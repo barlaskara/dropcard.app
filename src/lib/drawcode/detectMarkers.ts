@@ -464,18 +464,6 @@ function detectCornerMarkers(
     };
   }
 
-  const hasAnchor = candidates.some((c) => c.isDonut || (c.isSquare && !c.isCircle));
-  if (!hasAnchor) {
-    return {
-      found: false,
-      corners: null,
-      confidence: 0,
-      isDonutTL: false,
-      orientationUncertain: false,
-      candidatesCount: candidates.length,
-    };
-  }
-
   candidates.sort((a, b) => b.rankScore - a.rankScore);
   const pool = candidates.slice(0, 18);
   const poolLen = pool.length;
@@ -483,6 +471,7 @@ function detectCornerMarkers(
   let bestQuad: [Point, Point, Point, Point] | null = null;
   let bestTLIndex = 0;
   let bestIsDonut = false;
+  let bestUncertain = false;
   let bestConfidence = 0;
 
   const minTriangleArea2 = imgArea * 0.012;
@@ -562,9 +551,6 @@ function detectCornerMarkers(
           if (cl.isDonut) donutCount++;
           else if (cl.isSquare && !cl.isCircle) squareCount++;
 
-          const validAnchor = donutCount === 1 || (donutCount === 0 && squareCount === 1);
-          if (!validAnchor) continue;
-
           const mcx = (ci.x + cj.x + ck.x + cl.x) * 0.25;
           const mcy = (ci.y + cj.y + ck.y + cl.y) * 0.25;
 
@@ -619,15 +605,42 @@ function detectCornerMarkers(
           if (diamRatio < 0.038 || diamRatio > 0.26) continue;
 
           let tlIdx = 0;
-          const isDonutTL = donutCount === 1;
-          for (let idx = 0; idx < 4; idx++) {
-            if (isDonutTL ? ord[idx].isDonut : ord[idx].isSquare && !ord[idx].isCircle) {
-              tlIdx = idx;
-              break;
+          let isDonutTL = false;
+          let uncertain = false;
+
+          if (donutCount === 1) {
+            isDonutTL = true;
+            uncertain = false;
+            for (let idx = 0; idx < 4; idx++) {
+              if (ord[idx].isDonut) {
+                tlIdx = idx;
+                break;
+              }
+            }
+          } else if (donutCount === 0 && squareCount === 1) {
+            isDonutTL = false;
+            uncertain = false;
+            for (let idx = 0; idx < 4; idx++) {
+              if (ord[idx].isSquare && !ord[idx].isCircle) {
+                tlIdx = idx;
+                break;
+              }
+            }
+          } else {
+            // Anchor ambiguous or not found (e.g. 4 hand-drawn dots or rounded corners)
+            // Allow quad detection with orientationUncertain = true so downstream can test 4 rotations
+            isDonutTL = donutCount > 0;
+            uncertain = true;
+            let minCirc = 999;
+            for (let idx = 0; idx < 4; idx++) {
+              if (ord[idx].circularity < minCirc) {
+                minCirc = ord[idx].circularity;
+                tlIdx = idx;
+              }
             }
           }
 
-          // The 3 non-TL markers must be consistent solid circles (allow slight pen specular glare <= 0.34)
+          // The 3 non-TL markers should be consistent solid circles (allow slight pen specular glare <= 0.46)
           let minSolidA = Infinity;
           let maxSolidA = 0;
           let solidCount = 0;
@@ -636,10 +649,11 @@ function detectCornerMarkers(
             const ca = ord[idx].area;
             if (ca < minSolidA) minSolidA = ca;
             if (ca > maxSolidA) maxSolidA = ca;
-            if (!ord[idx].isDonut && ord[idx].coreRingRatio < 0.34) solidCount++;
+            if (!ord[idx].isDonut && ord[idx].coreRingRatio < 0.46) solidCount++;
           }
           const solidConsistency = maxSolidA > 0 ? minSolidA / maxSolidA : 0;
-          if (solidConsistency < 0.24 || solidCount < 3) continue;
+          const minRequiredSolids = uncertain ? 2 : (donutCount === 1 || squareCount === 1 ? 2 : 3);
+          if (solidConsistency < 0.16 || solidCount < minRequiredSolids) continue;
 
           const edgeClearRatio = sampleMarkerEdgeClearance(closedData, cols, rows, p0, p1, p2, p3);
           if (edgeClearRatio < 0.62) continue;
@@ -666,20 +680,21 @@ function detectCornerMarkers(
             edgeClearRatio * 0.18 +
             sizeScore * 0.12 +
             angleScore * 0.08 +
-            (isDonutTL ? 0.14 : 0.08);
+            (isDonutTL && !uncertain ? 0.14 : (!uncertain ? 0.08 : 0.04));
 
           if (quadScore > bestConfidence) {
             bestConfidence = quadScore;
             bestQuad = [p0, p1, p2, p3];
             bestTLIndex = tlIdx;
             bestIsDonut = isDonutTL;
+            bestUncertain = uncertain;
           }
         }
       }
     }
   }
 
-  if (!bestQuad || bestConfidence < 0.50) {
+  if (!bestQuad || bestConfidence < 0.38) {
     return {
       found: false,
       corners: null,
@@ -702,7 +717,7 @@ function detectCornerMarkers(
     corners: ordered,
     confidence: Math.min(1, bestConfidence),
     isDonutTL: bestIsDonut,
-    orientationUncertain: false,
+    orientationUncertain: bestUncertain,
     candidatesCount: candidates.length,
   };
 }
@@ -853,19 +868,27 @@ export function detectMarkers(
         return {
           point: p,
           label: isTL
-            ? markerRes.isDonutTL
-              ? 'TL (Donut)'
-              : 'TL (Square)'
+            ? markerRes.orientationUncertain
+              ? 'TL (Uncertain)'
+              : markerRes.isDonutTL
+                ? 'TL (Donut)'
+                : 'TL (Square)'
             : idx === 1
               ? 'TR (Circle)'
               : idx === 2
                 ? 'BR (Circle)'
                 : 'BL (Circle)',
-          isSquare: isTL && !markerRes.isDonutTL,
-          isDonut: isTL && markerRes.isDonutTL,
+          isSquare: isTL && !markerRes.isDonutTL && !markerRes.orientationUncertain,
+          isDonut: isTL && markerRes.isDonutTL && !markerRes.orientationUncertain,
           isCornerMark: false,
         };
       });
+
+      const statusText = markerRes.orientationUncertain
+        ? 'DrawCode locked (testing 4 angles)'
+        : markerRes.isDonutTL
+          ? 'DrawCode locked (Donut TL found)'
+          : 'DrawCode locked (Square TL found)';
 
       return {
         found: true,
@@ -881,9 +904,7 @@ export function detectMarkers(
         overlay: {
           quadPoints: orderedCorners,
           markerCenters,
-          statusText: markerRes.isDonutTL
-            ? 'DrawCode locked (Donut TL found)'
-            : 'DrawCode locked (Square TL found)',
+          statusText,
         },
       };
     }

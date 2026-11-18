@@ -10,28 +10,23 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as ChatsRouteImport } from './routes/chats'
-import { Route as CodesRouteImport } from './routes/codes'
-import { Route as MeRouteImport } from './routes/me'
+import { Route as DebugRouteImport } from './routes/debug'
+import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as RadarRouteImport } from './routes/radar'
 import { Route as ScanRouteImport } from './routes/scan'
-import { Route as AuthenticatedMatchesRouteImport } from './routes/_authenticated/matches'
-import { Route as AuthenticatedRadarRouteImport } from './routes/_authenticated/radar'
-import { Route as AuthenticatedSpacesRouteImport } from './routes/_authenticated/spaces'
+import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SpacesRouteImport } from './routes/spaces'
 import { Route as ChatChatIdRouteImport } from './routes/chat.$chatId'
+import { Route as JoinPoolIdRouteImport } from './routes/join.$poolId'
 import { Route as NShortIdRouteImport } from './routes/n.$shortId'
 import { Route as PairIndexRouteImport } from './routes/pair.index'
 import { Route as PairCodeRouteImport } from './routes/pair.$code'
-import { Route as AuthenticatedSShortIdRouteImport } from './routes/_authenticated/s.$shortId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
-  id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthRoute = AuthRouteImport.update({
@@ -44,14 +39,19 @@ const ChatsRoute = ChatsRouteImport.update({
   path: '/chats',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CodesRoute = CodesRouteImport.update({
-  id: '/codes',
-  path: '/codes',
+const DebugRoute = DebugRouteImport.update({
+  id: '/debug',
+  path: '/debug',
   getParentRoute: () => rootRouteImport,
 } as any)
-const MeRoute = MeRouteImport.update({
-  id: '/me',
-  path: '/me',
+const ProfileRoute = ProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RadarRoute = RadarRouteImport.update({
+  id: '/radar',
+  path: '/radar',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ScanRoute = ScanRouteImport.update({
@@ -59,24 +59,24 @@ const ScanRoute = ScanRouteImport.update({
   path: '/scan',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedMatchesRoute = AuthenticatedMatchesRouteImport.update({
-  id: '/matches',
-  path: '/matches',
-  getParentRoute: () => AuthenticatedRouteRoute,
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedRadarRoute = AuthenticatedRadarRouteImport.update({
-  id: '/radar',
-  path: '/radar',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedSpacesRoute = AuthenticatedSpacesRouteImport.update({
+const SpacesRoute = SpacesRouteImport.update({
   id: '/spaces',
   path: '/spaces',
-  getParentRoute: () => AuthenticatedRouteRoute,
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ChatChatIdRoute = ChatChatIdRouteImport.update({
   id: '/chat/$chatId',
   path: '/chat/$chatId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JoinPoolIdRoute = JoinPoolIdRouteImport.update({
+  id: '/join/$poolId',
+  path: '/join/$poolId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NShortIdRoute = NShortIdRouteImport.update({
@@ -94,61 +94,55 @@ const PairCodeRoute = PairCodeRouteImport.update({
   path: '/pair/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedSShortIdRoute = AuthenticatedSShortIdRouteImport.update({
-  id: '/s/$shortId',
-  path: '/s/$shortId',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/chats': typeof ChatsRoute
-  '/codes': typeof CodesRoute
-  '/me': typeof MeRoute
+  '/debug': typeof DebugRoute
+  '/profile': typeof ProfileRoute
+  '/radar': typeof RadarRoute
   '/scan': typeof ScanRoute
-  '/matches': typeof AuthenticatedMatchesRoute
-  '/radar': typeof AuthenticatedRadarRoute
-  '/spaces': typeof AuthenticatedSpacesRoute
+  '/settings': typeof SettingsRoute
+  '/spaces': typeof SpacesRoute
   '/chat/$chatId': typeof ChatChatIdRoute
+  '/join/$poolId': typeof JoinPoolIdRoute
   '/n/$shortId': typeof NShortIdRoute
   '/pair/$code': typeof PairCodeRoute
   '/pair/': typeof PairIndexRoute
-  '/s/$shortId': typeof AuthenticatedSShortIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/chats': typeof ChatsRoute
-  '/codes': typeof CodesRoute
-  '/me': typeof MeRoute
+  '/debug': typeof DebugRoute
+  '/profile': typeof ProfileRoute
+  '/radar': typeof RadarRoute
   '/scan': typeof ScanRoute
-  '/matches': typeof AuthenticatedMatchesRoute
-  '/radar': typeof AuthenticatedRadarRoute
-  '/spaces': typeof AuthenticatedSpacesRoute
+  '/settings': typeof SettingsRoute
+  '/spaces': typeof SpacesRoute
   '/chat/$chatId': typeof ChatChatIdRoute
+  '/join/$poolId': typeof JoinPoolIdRoute
   '/n/$shortId': typeof NShortIdRoute
   '/pair/$code': typeof PairCodeRoute
   '/pair': typeof PairIndexRoute
-  '/s/$shortId': typeof AuthenticatedSShortIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
   '/chats': typeof ChatsRoute
-  '/codes': typeof CodesRoute
-  '/me': typeof MeRoute
+  '/debug': typeof DebugRoute
+  '/profile': typeof ProfileRoute
+  '/radar': typeof RadarRoute
   '/scan': typeof ScanRoute
-  '/_authenticated/matches': typeof AuthenticatedMatchesRoute
-  '/_authenticated/radar': typeof AuthenticatedRadarRoute
-  '/_authenticated/spaces': typeof AuthenticatedSpacesRoute
+  '/settings': typeof SettingsRoute
+  '/spaces': typeof SpacesRoute
   '/chat/$chatId': typeof ChatChatIdRoute
+  '/join/$poolId': typeof JoinPoolIdRoute
   '/n/$shortId': typeof NShortIdRoute
   '/pair/$code': typeof PairCodeRoute
   '/pair/': typeof PairIndexRoute
-  '/_authenticated/s/$shortId': typeof AuthenticatedSShortIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -156,61 +150,63 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/chats'
-    | '/codes'
-    | '/me'
-    | '/scan'
-    | '/matches'
+    | '/debug'
+    | '/profile'
     | '/radar'
+    | '/scan'
+    | '/settings'
     | '/spaces'
     | '/chat/$chatId'
+    | '/join/$poolId'
     | '/n/$shortId'
     | '/pair/$code'
     | '/pair/'
-    | '/s/$shortId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/auth'
     | '/chats'
-    | '/codes'
-    | '/me'
-    | '/scan'
-    | '/matches'
+    | '/debug'
+    | '/profile'
     | '/radar'
+    | '/scan'
+    | '/settings'
     | '/spaces'
     | '/chat/$chatId'
+    | '/join/$poolId'
     | '/n/$shortId'
     | '/pair/$code'
     | '/pair'
-    | '/s/$shortId'
   id:
     | '__root__'
     | '/'
-    | '/_authenticated'
     | '/auth'
     | '/chats'
-    | '/codes'
-    | '/me'
+    | '/debug'
+    | '/profile'
+    | '/radar'
     | '/scan'
-    | '/_authenticated/matches'
-    | '/_authenticated/radar'
-    | '/_authenticated/spaces'
+    | '/settings'
+    | '/spaces'
     | '/chat/$chatId'
+    | '/join/$poolId'
     | '/n/$shortId'
     | '/pair/$code'
     | '/pair/'
-    | '/_authenticated/s/$shortId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   ChatsRoute: typeof ChatsRoute
-  CodesRoute: typeof CodesRoute
-  MeRoute: typeof MeRoute
+  DebugRoute: typeof DebugRoute
+  ProfileRoute: typeof ProfileRoute
+  RadarRoute: typeof RadarRoute
   ScanRoute: typeof ScanRoute
+  SettingsRoute: typeof SettingsRoute
+  SpacesRoute: typeof SpacesRoute
   ChatChatIdRoute: typeof ChatChatIdRoute
+  JoinPoolIdRoute: typeof JoinPoolIdRoute
   NShortIdRoute: typeof NShortIdRoute
   PairCodeRoute: typeof PairCodeRoute
   PairIndexRoute: typeof PairIndexRoute
@@ -223,13 +219,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_authenticated': {
-      id: '/_authenticated'
-      path: ''
-      fullPath: '/'
-      preLoaderRoute: typeof AuthenticatedRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth': {
@@ -246,18 +235,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/codes': {
-      id: '/codes'
-      path: '/codes'
-      fullPath: '/codes'
-      preLoaderRoute: typeof CodesRouteImport
+    '/debug': {
+      id: '/debug'
+      path: '/debug'
+      fullPath: '/debug'
+      preLoaderRoute: typeof DebugRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/me': {
-      id: '/me'
-      path: '/me'
-      fullPath: '/me'
-      preLoaderRoute: typeof MeRouteImport
+    '/profile': {
+      id: '/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/radar': {
+      id: '/radar'
+      path: '/radar'
+      fullPath: '/radar'
+      preLoaderRoute: typeof RadarRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/scan': {
@@ -267,32 +263,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ScanRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/matches': {
-      id: '/_authenticated/matches'
-      path: '/matches'
-      fullPath: '/matches'
-      preLoaderRoute: typeof AuthenticatedMatchesRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/radar': {
-      id: '/_authenticated/radar'
-      path: '/radar'
-      fullPath: '/radar'
-      preLoaderRoute: typeof AuthenticatedRadarRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/spaces': {
-      id: '/_authenticated/spaces'
+    '/spaces': {
+      id: '/spaces'
       path: '/spaces'
       fullPath: '/spaces'
-      preLoaderRoute: typeof AuthenticatedSpacesRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
+      preLoaderRoute: typeof SpacesRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/chat/$chatId': {
       id: '/chat/$chatId'
       path: '/chat/$chatId'
       fullPath: '/chat/$chatId'
       preLoaderRoute: typeof ChatChatIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/join/$poolId': {
+      id: '/join/$poolId'
+      path: '/join/$poolId'
+      fullPath: '/join/$poolId'
+      preLoaderRoute: typeof JoinPoolIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/n/$shortId': {
@@ -316,42 +312,21 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PairCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/s/$shortId': {
-      id: '/_authenticated/s/$shortId'
-      path: '/s/$shortId'
-      fullPath: '/s/$shortId'
-      preLoaderRoute: typeof AuthenticatedSShortIdRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
   }
 }
 
-interface AuthenticatedRouteRouteChildren {
-  AuthenticatedMatchesRoute: typeof AuthenticatedMatchesRoute
-  AuthenticatedRadarRoute: typeof AuthenticatedRadarRoute
-  AuthenticatedSpacesRoute: typeof AuthenticatedSpacesRoute
-  AuthenticatedSShortIdRoute: typeof AuthenticatedSShortIdRoute
-}
-
-const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
-  AuthenticatedMatchesRoute: AuthenticatedMatchesRoute,
-  AuthenticatedRadarRoute: AuthenticatedRadarRoute,
-  AuthenticatedSpacesRoute: AuthenticatedSpacesRoute,
-  AuthenticatedSShortIdRoute: AuthenticatedSShortIdRoute,
-}
-
-const AuthenticatedRouteRouteWithChildren =
-  AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
-
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   ChatsRoute: ChatsRoute,
-  CodesRoute: CodesRoute,
-  MeRoute: MeRoute,
+  DebugRoute: DebugRoute,
+  ProfileRoute: ProfileRoute,
+  RadarRoute: RadarRoute,
   ScanRoute: ScanRoute,
+  SettingsRoute: SettingsRoute,
+  SpacesRoute: SpacesRoute,
   ChatChatIdRoute: ChatChatIdRoute,
+  JoinPoolIdRoute: JoinPoolIdRoute,
   NShortIdRoute: NShortIdRoute,
   PairCodeRoute: PairCodeRoute,
   PairIndexRoute: PairIndexRoute,

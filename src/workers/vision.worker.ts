@@ -19,23 +19,41 @@ let extractionCanvas: any = null;
 let extractionCtx: any = null;
 
 function getExtractionCanvas(width: number, height: number): any {
-  if (extractionCanvas && extractionCanvas.width === width && extractionCanvas.height === height) {
+  if (
+    extractionCanvas &&
+    extractionCanvas.width === width &&
+    extractionCanvas.height === height &&
+    extractionCtx
+  ) {
     return extractionCanvas;
   }
-  let canvas: any;
+  let canvas: any = null;
   if (typeof OffscreenCanvas !== 'undefined') {
     canvas = new OffscreenCanvas(width, height);
   } else if (typeof (self as any).OffscreenCanvas !== 'undefined') {
     canvas = new (self as any).OffscreenCanvas(width, height);
-  } else if (typeof document !== 'undefined' && (document as any).createElement) {
-    canvas = (document as any).createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-  } else {
-    canvas = null;
+  } else if (
+    typeof document !== 'undefined' &&
+    typeof (document as any).createElement === 'function' &&
+    (document as any) !== (self as any).document
+  ) {
+    try {
+      const el = (document as any).createElement('canvas');
+      if (el && typeof el.getContext === 'function') {
+        canvas = el;
+        canvas.width = width;
+        canvas.height = height;
+      }
+    } catch {
+      canvas = null;
+    }
   }
+
   extractionCanvas = canvas;
-  extractionCtx = canvas?.getContext ? canvas.getContext('2d', { willReadFrequently: true }) : null;
+  extractionCtx =
+    canvas && typeof canvas.getContext === 'function'
+      ? canvas.getContext('2d', { willReadFrequently: true })
+      : null;
   return extractionCanvas;
 }
 
@@ -79,7 +97,10 @@ async function initOpenCV(): Promise<void> {
       // Polyfill document and window to prevent ReferenceErrors in Emscripten opencv.js
       const fakeDoc = {
         currentScript: { src: '/opencv/opencv.js' },
-        createElement: () => ({}),
+        createElement: (tag?: string) => {
+          if (tag === 'canvas') return null;
+          return {};
+        },
         getElementsByTagName: () => [],
       };
 
@@ -240,6 +261,54 @@ self.onmessage = async (e: MessageEvent) => {
         }
       } else {
         rawDetection = detectMarkers(cv, grayMat);
+      }
+
+      // Full-frame fallback: if pre-cropped ROI failed to lock all 4 markers (e.g. jitter or tilt shifted a corner outside the 86% box)
+      if (preCroppedRoi && !rawDetection.found && imageBitmap) {
+        const maxDim = 640;
+        const fullScale = Math.min(maxDim / width, maxDim / height, 1.0);
+        const procW = Math.round(width * fullScale);
+        const procH = Math.round(height * fullScale);
+
+        const canvas = getExtractionCanvas(procW, procH);
+        if (canvas && extractionCtx) {
+          extractionCtx.drawImage(imageBitmap, 0, 0, procW, procH);
+          const fullImgData = extractionCtx.getImageData(0, 0, procW, procH);
+          const fullSrcMat = cv.matFromImageData(fullImgData);
+          let fullGrayMat = fullSrcMat;
+          let ownsFullGray = false;
+
+          if (fullSrcMat.channels() === 4) {
+            fullGrayMat = new cv.Mat();
+            cv.cvtColor(fullSrcMat, fullGrayMat, cv.COLOR_RGBA2GRAY);
+            ownsFullGray = true;
+          } else if (fullSrcMat.channels() === 3) {
+            fullGrayMat = new cv.Mat();
+            cv.cvtColor(fullSrcMat, fullGrayMat, cv.COLOR_RGB2GRAY);
+            ownsFullGray = true;
+          }
+
+          const fullDetection: MarkerDetectionResult = detectMarkers(cv, fullGrayMat);
+          if (fullDetection.found && fullDetection.corners) {
+            rawDetection = fullDetection;
+            scale = fullScale;
+            cropOffsetX = 0;
+            cropOffsetY = 0;
+
+            if (ownsGray && grayMat) {
+              grayMat.delete();
+            }
+            srcMat.delete();
+            srcMat = fullSrcMat;
+            grayMat = fullGrayMat;
+            ownsGray = ownsFullGray;
+          } else {
+            if (ownsFullGray && fullGrayMat) {
+              fullGrayMat.delete();
+            }
+            fullSrcMat.delete();
+          }
+        }
       }
 
       // Rescale detected corners back to original video dimensions for UI overlay
@@ -456,6 +525,33 @@ self.onmessage = async (e: MessageEvent) => {
             corners: detection.corners as [Point, Point, Point, Point],
             orientationUncertain: detection.orientationUncertain,
           });
+        } else if (shouldLimit) {
+          // Burst ROI fallback: if cropped ROI missed markers, try full frame
+          const maxDim = 640;
+          const bScale = Math.min(maxDim / bmp.width, maxDim / bmp.height, 1.0);
+          const procW = Math.round(bmp.width * bScale);
+          const procH = Math.round(bmp.height * bScale);
+          const canvas = getExtractionCanvas(procW, procH);
+          if (canvas && extractionCtx) {
+            extractionCtx.drawImage(bmp, 0, 0, procW, procH);
+            const fullImgData = extractionCtx.getImageData(0, 0, procW, procH);
+            const fullRgbaMat = cv.matFromImageData(fullImgData);
+            const fullMat = new cv.Mat();
+            cv.cvtColor(fullRgbaMat, fullMat, cv.COLOR_RGBA2GRAY);
+            fullRgbaMat.delete();
+
+            const fullDet = detectMarkers(cv, fullMat);
+            if (fullDet.found && fullDet.corners) {
+              matsToFree.push(fullMat);
+              candidates.push({
+                mat: fullMat,
+                corners: fullDet.corners as [Point, Point, Point, Point],
+                orientationUncertain: fullDet.orientationUncertain,
+              });
+            } else {
+              fullMat.delete();
+            }
+          }
         }
       }
 
