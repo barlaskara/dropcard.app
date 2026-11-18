@@ -100,7 +100,7 @@ export interface DuplicateCheckResult {
  *
  * Checks if a newly drawn bitmap is too similar to any existing code.
  * CRITICAL RULE:
- * If a drawing is visually similar (> 0.70) to an existing code, but they are
+ * If a drawing is visually similar (>= 0.82) to an existing code, but they are
  * far away from each other (> maxConflictRadiusMeters), IT IS OKAY and allowed!
  *
  * Only drawings that are BOTH visually similar AND located within the same vicinity

@@ -2,23 +2,7 @@ import { CONFIG } from './config';
 import { MatTracker, withMatTracker, type OpenCVInstance } from './matTracker';
 import { evaluateImageQuality, type ImageQualityMetrics } from './sharpness';
 import type { MarkerCandidate, MarkerDetectionResult, Point } from './types';
-
-// Precomputed unit-circle sampling tables (zero trig in per-contour hot loops)
-const COS16 = new Float32Array(16);
-const SIN16 = new Float32Array(16);
-for (let i = 0; i < 16; i++) {
-  const a = (i * Math.PI * 2) / 16;
-  COS16[i] = Math.cos(a);
-  SIN16[i] = Math.sin(a);
-}
-
-const COS12 = new Float32Array(12);
-const SIN12 = new Float32Array(12);
-for (let i = 0; i < 12; i++) {
-  const a = (i * Math.PI * 2) / 12;
-  COS12[i] = Math.cos(a);
-  SIN12[i] = Math.sin(a);
-}
+import type { DetectionDiagnostics } from './types';
 
 // Fast angle thresholds without Math.acos / Math.atan2:
 // |cos(angle)| <= cos(48°) => angle in [48°, 132°]
@@ -128,85 +112,6 @@ function validateTrapezoidalQuadFast(
   }
 
   return { valid: true, maxCosDev };
-}
-
-/**
- * Measures ink ratio inside the inner 56%x56% drawing zone of a quad.
- */
-function sampleInnerDrawingInk(
-  inkData: Uint8Array,
-  cols: number,
-  rows: number,
-  p0: Point,
-  p1: Point,
-  p2: Point,
-  p3: Point
-): number {
-  let innerInk = 0;
-  let innerTotal = 0;
-
-  for (let vi = 0; vi < 9; vi++) {
-    const v = 0.22 + vi * 0.07;
-    const oneMinusV = 1 - v;
-    const lx = p0.x * oneMinusV + p3.x * v;
-    const ly = p0.y * oneMinusV + p3.y * v;
-    const rx = p1.x * oneMinusV + p2.x * v;
-    const ry = p1.y * oneMinusV + p2.y * v;
-    const spanX = rx - lx;
-    const spanY = ry - ly;
-
-    for (let ui = 0; ui < 9; ui++) {
-      const u = 0.22 + ui * 0.07;
-      const sx = Math.round(lx + spanX * u);
-      const sy = Math.round(ly + spanY * u);
-      if (sx >= 0 && sx < cols && sy >= 0 && sy < rows) {
-        innerTotal++;
-        if (inkData[sy * cols + sx] > 0) innerInk++;
-      }
-    }
-  }
-
-  return innerTotal > 0 ? innerInk / innerTotal : 0;
-}
-
-/**
- * Samples edge-margin clearance (middle 56% of each edge) between the 4 corner markers.
- */
-function sampleMarkerEdgeClearance(
-  inkData: Uint8Array,
-  cols: number,
-  rows: number,
-  p0: Point,
-  p1: Point,
-  p2: Point,
-  p3: Point
-): number {
-  const edges: [Point, Point][] = [
-    [p0, p1],
-    [p1, p2],
-    [p2, p3],
-    [p3, p0],
-  ];
-  let edgeClear = 0;
-  let edgeTotal = 0;
-
-  for (let e = 0; e < 4; e++) {
-    const a = edges[e][0];
-    const b = edges[e][1];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    for (let s = 0; s < 9; s++) {
-      const t = 0.22 + s * 0.07;
-      const sx = Math.round(a.x + dx * t);
-      const sy = Math.round(a.y + dy * t);
-      if (sx >= 0 && sx < cols && sy >= 0 && sy < rows) {
-        edgeTotal++;
-        if (inkData[sy * cols + sx] === 0) edgeClear++;
-      }
-    }
-  }
-
-  return edgeTotal > 0 ? edgeClear / edgeTotal : 0;
 }
 
 /**
@@ -333,6 +238,7 @@ function detectCornerMarkers(
     const equivDiam = equivRadius * 2;
 
     // Core luminance sampling to detect Donut (hollow orientation anchor)
+    // rCore is sized to the MARKER's own bounding dimension (not the image minDim)
     const rCore = Math.max(2, Math.min(8, Math.round(dimMin * 0.25)));
     const rCoreSq = rCore * rCore;
     let coreSum = 0;
@@ -420,9 +326,11 @@ function detectCornerMarkers(
     };
   }
 
-  // STAGE 2.3: Rank candidates and take top pool
+  // STAGE 2.3: Rank candidates by compactness+contrast and take top pool.
+  // Pool capped at 24: C(24,4)=10,626 quad checks vs C(32,4)=35,960 — 3.4× faster worst case.
+  // The ranking (solidity, aspect, contrast, type bonus) already pushes real markers to the top.
   candidates.sort((a, b) => b.rankScore - a.rankScore);
-  const pool = candidates.slice(0, 32);
+  const pool = candidates.slice(0, 24);
   const poolLen = pool.length;
 
   diag.stage = 'quad_search';
@@ -693,9 +601,10 @@ export function detectMarkers(
     }
     const normData: Uint8Array = grayNorm.data;
 
-    // STAGE 1: Dual Thresholding
-    // Combine Gaussian adaptive threshold (for local shadows) with Otsu global threshold
-    // (ensures solid markers never hollow out).
+    // STAGE 1: Dual Thresholding (identical to Spark)
+    // Gaussian adaptive (blockSize=51, C=10) preserves large solid dots under local shadows.
+    // Otsu global ensures solid marker centers never hollow out into rings.
+    // bitwise_OR union: a pixel is ink if EITHER threshold considers it ink.
     const binAdaptive = tracker.track(new cv.Mat());
     cv.adaptiveThreshold(
       grayNorm,
@@ -715,8 +624,11 @@ export function detectMarkers(
 
     const maxTilt = CONFIG.MAX_TILT_RATIO || 2.2;
 
-    // Pass 1: Combined Dual Mask (Gaussian + Otsu via bitwise_or)
-    let markerRes = detectCornerMarkers(
+    // Single detection pass on the dual-threshold union mask.
+    // No second pass: Pass 2 doubled CPU cost on every miss-frame and offered no benefit
+    // because if the OR mask (richer than adaptive alone) can't find markers, the
+    // adaptive-only subset has even fewer candidates.
+    const markerRes = detectCornerMarkers(
       cv,
       tracker,
       binary,
@@ -727,24 +639,6 @@ export function detectMarkers(
       imgArea,
       maxTilt
     );
-
-    // Pass 2: Pure local adaptive fallback (handles faint pencil or heavy shadow gradients)
-    if (!markerRes.found) {
-      const fallbackRes = detectCornerMarkers(
-        cv,
-        tracker,
-        binAdaptive,
-        grayNorm,
-        normData,
-        cols,
-        rows,
-        imgArea,
-        maxTilt
-      );
-      if (fallbackRes.found) {
-        markerRes = fallbackRes;
-      }
-    }
 
     if (markerRes.found && markerRes.corners) {
       const orderedCorners = markerRes.corners;

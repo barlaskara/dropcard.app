@@ -221,7 +221,10 @@ function validateScans(variants: Uint8Array[]) {
   duplicateError.value = null;
   error.value = null;
 
-  const averaged = averageBitmaps(variants, 0.5, 64);
+  // Build consensus: a pixel is kept only if it appears in >= 60% of scans.
+  // Stricter than the previous 50% — eliminates isolated noise strokes that appear
+  // in only one or two captures (lint, motion jitter, reflection artifacts).
+  const averaged = averageBitmaps(variants, 0.60, 64);
   averagedBitmap.value = averaged;
 
   let minScore = 1;

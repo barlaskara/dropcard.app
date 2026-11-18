@@ -32,7 +32,7 @@ function getPreparedTarget(rawTarget: Uint8Array, gridSize: GridSize): PreparedB
 
 /**
  * Searches stored DrawCodes to find the best match for a query bitmap.
- * Enforces tAccept (0.80) and tMargin (0.08) rules.
+ * Enforces tAccept (0.90) and tMargin (0.12) rules.
  * Automatically resamples stored 64x64 or 128x128 codes to match query resolution.
  * Supports location-based search filtering to shrink the search space and boost accuracy.
  */
@@ -147,9 +147,13 @@ export function findBestMatch(
         screenRatio = Math.max(screenRatio, overlap / queryPrep.popcnt);
       }
 
-      if (screenRatio < 0.40) {
+      // Pre-screen: skip obvious mismatches before doing the expensive 25-shift search.
+      // With the fixed scoring formula (60% exact Dice + 40% dilated), the screening
+      // threshold of 0.25 is proportional — a code with <25% one-sided overlap won't
+      // reach 0.90 final score even with perfect shift alignment.
+      if (screenRatio < 0.25) {
         if (screenRatio > codeBestScore) {
-          codeBestScore = screenRatio * 0.7;
+          codeBestScore = screenRatio * 0.5; // deflated — won't meet ACCEPT_THRESHOLD
         }
         continue;
       }

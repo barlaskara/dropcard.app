@@ -195,6 +195,20 @@ export function prepareQueryShifts(query: PreparedBitmap): PreparedBitmap {
 
 /**
  * Computes maximum similarity score between query and candidate across all 25 shifts (-2..+2).
+ *
+ * SCORING FORMULA:
+ * The score combines two components weighted 60/40:
+ *   - exactScore:  2 * count(qShifted & candBitRows) / (|A| + |B|)
+ *                  Pure Dice coefficient — only pixels at the SAME position count.
+ *                  This is the primary discriminator between different drawings.
+ *   - dilatedScore: (count(qShifted & candDilated) + count(cand & qShiftedDil)) / (|A| + |B|)
+ *                  Soft proximity bonus — tolerates 1-2px alignment jitter from perspective warp.
+ *
+ * WHY: Using dilatedScore alone causes massive false-positives. At 10% ink density with 3×3
+ * dilation, 90% of the grid is covered by the dilated mask, so ANY two drawings score ~0.90
+ * regardless of content. The exact component anchors the score to actual pixel overlap.
+ *
+ * Final score = exactScore * 0.60 + dilatedScore * 0.40
  */
 export function computeMaxShiftSimilarity(
   query: PreparedBitmap,
@@ -213,21 +227,29 @@ export function computeMaxShiftSimilarity(
   let bestDx = 0;
   let bestDy = 0;
 
+  function evalShift(qShifted: Uint32Array, qShiftedDil: Uint32Array): number {
+    let exactOverlap = 0; // exact pixel-on-pixel match (no dilation)
+    let dilOverlap1 = 0;  // query shifted into candidate's dilated zone
+    let dilOverlap2 = 0;  // candidate into query's dilated zone
+
+    for (let i = 0; i < totalWords; i++) {
+      const qs = qShifted[i];
+      const cb = candBitRows[i];
+      exactOverlap += popcnt32(qs & cb);
+      dilOverlap1  += popcnt32(qs & candDilated[i]);
+      dilOverlap2  += popcnt32(cb & qShiftedDil[i]);
+    }
+
+    const exactScore   = (exactOverlap * 2) / denominator;        // Dice: punishes different drawings
+    const dilatedScore = (dilOverlap1 + dilOverlap2) / denominator; // soft alignment tolerance
+    // Blend: 60% exact (structural) + 40% dilated (tolerance)
+    return exactScore * 0.60 + dilatedScore * 0.40;
+  }
+
   if (query.shifts) {
     for (let s = 0; s < query.shifts.length; s++) {
       const item = query.shifts[s];
-      const qShifted = item.shifted;
-      const qShiftedDil = item.shiftedDilated;
-
-      let overlap1 = 0;
-      let overlap2 = 0;
-
-      for (let i = 0; i < totalWords; i++) {
-        overlap1 += popcnt32(qShifted[i] & candDilated[i]);
-        overlap2 += popcnt32(candBitRows[i] & qShiftedDil[i]);
-      }
-
-      const score = (overlap1 + overlap2) / denominator;
+      const score = evalShift(item.shifted, item.shiftedDilated);
       if (score > maxScore) {
         maxScore = score;
         bestDx = item.dx;
@@ -236,15 +258,7 @@ export function computeMaxShiftSimilarity(
       }
     }
   } else {
-    // Check shift (0,0) first
-    let overlap1_0 = 0;
-    let overlap2_0 = 0;
-    for (let i = 0; i < totalWords; i++) {
-      overlap1_0 += popcnt32(query.bitRows[i] & candDilated[i]);
-      overlap2_0 += popcnt32(candBitRows[i] & query.dilated[i]);
-    }
-    const score0 = (overlap1_0 + overlap2_0) / denominator;
-    maxScore = score0;
+    maxScore = evalShift(query.bitRows, query.dilated);
 
     for (let dy: number = CONFIG.SHIFT_MIN; dy <= CONFIG.SHIFT_MAX; dy++) {
       for (let dx: number = CONFIG.SHIFT_MIN; dx <= CONFIG.SHIFT_MAX; dx++) {
@@ -252,16 +266,8 @@ export function computeMaxShiftSimilarity(
 
         const qShifted = shiftBitRows(query.bitRows, dx, dy, query.gridSize);
         const qShiftedDil = shiftBitRows(query.dilated, dx, dy, query.gridSize);
+        const score = evalShift(qShifted, qShiftedDil);
 
-        let overlap1 = 0;
-        let overlap2 = 0;
-
-        for (let i = 0; i < totalWords; i++) {
-          overlap1 += popcnt32(qShifted[i] & candDilated[i]);
-          overlap2 += popcnt32(candBitRows[i] & qShiftedDil[i]);
-        }
-
-        const score = (overlap1 + overlap2) / denominator;
         if (score > maxScore) {
           maxScore = score;
           bestDx = dx;
@@ -302,7 +308,7 @@ export function computeSimilarity(
   let bestDx = baseResult.bestDx;
   let bestDy = baseResult.bestDy;
 
-  if (checkRotations && bestScore < 0.95) {
+  if (checkRotations && bestScore < 0.98) {
     const rotations: (90 | 180 | 270)[] = [90, 180, 270];
     for (const deg of rotations) {
       const rotA = rotateBitmap(alignedA, deg, commonSize);
