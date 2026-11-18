@@ -6,8 +6,7 @@ const schema = z.object({
 
 export default defineEventHandler(async (event) => {
   const auth = await requireSupabaseAuth(event);
-  const raw = (await readBody(event).catch(() => ({}))) ?? {};
-  const data = schema.parse(raw);
+  const data = await readValidatedBodySafe(event, schema, { allowEmpty: true });
   const userId = auth.userId;
   const identity = await resolveIdentity(event, data.anonToken);
   const anonToken = identity.anonToken;

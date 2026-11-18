@@ -725,7 +725,7 @@ const _inlineRuntimeConfig = {
       }
     }
   },
-  "appSecret": "a926ea4d905dded1119ccc8163a161f5c87ad99dbec8f218e802a50616b1e5a4",
+  "appSecret": "a54ed4d5a140e4a6312c27ce240e5d89366eb3ad6950e32169e74ed44fba8d81",
   "public": {
     "supabaseUrl": "https://bidtbrmsjowcfjonvnms.supabase.co",
     "supabasePublishableKey": "sb_publishable_OcFfR2g4am0qKNFSt3bN_A_MeeaWp28"
@@ -4146,6 +4146,19 @@ async function requireSupabaseAuth(event) {
   };
 }
 
+async function readValidatedBodySafe(event, schema, options) {
+  var _a, _b, _c;
+  const raw = (options == null ? void 0 : options.allowEmpty) ? (_a = await readBody(event).catch(() => ({}))) != null ? _a : {} : (_b = await readBody(event).catch(() => null)) != null ? _b : {};
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: ((_c = parsed.error.issues[0]) == null ? void 0 : _c.message) || (options == null ? void 0 : options.fallbackMessage) || "Invalid request payload."
+    });
+  }
+  return parsed.data;
+}
+
 const DEVICE_COOKIE = "mb_device";
 const DEVICE_SESSION_MAX_AGE = 60 * 60 * 24 * 180;
 function b64url(bytes) {
@@ -4440,10 +4453,8 @@ const schema$x = z.object({
   anonToken: z.string().min(16).max(128).optional()
 });
 const bind_post = defineEventHandler(async (event) => {
-  var _a;
   const auth = await requireSupabaseAuth(event);
-  const raw = (_a = await readBody(event).catch(() => ({}))) != null ? _a : {};
-  const data = schema$x.parse(raw);
+  const data = await readValidatedBodySafe(event, schema$x, { allowEmpty: true });
   const userId = auth.userId;
   const identity = await resolveIdentity(event, data.anonToken);
   const anonToken = identity.anonToken;
@@ -5302,9 +5313,8 @@ const schema$v = z.object({
   anonToken: z.string().min(16).max(128).optional()
 });
 const list_post = defineEventHandler(async (event) => {
-  var _a, _b;
-  const raw = (_a = await readBody(event).catch(() => ({}))) != null ? _a : {};
-  const data = schema$v.parse(raw);
+  var _a;
+  const data = await readValidatedBodySafe(event, schema$v, { allowEmpty: true });
   void maybeRunScheduledCleanup().catch(() => {
   });
   const identity = await resolveIdentity(event, data.anonToken);
@@ -5323,14 +5333,14 @@ const list_post = defineEventHandler(async (event) => {
   const counts = /* @__PURE__ */ new Map();
   for (const m of msgs != null ? msgs : []) {
     if (!last.has(m.chat_id)) last.set(m.chat_id, m);
-    counts.set(m.chat_id, ((_b = counts.get(m.chat_id)) != null ? _b : 0) + 1);
+    counts.set(m.chat_id, ((_a = counts.get(m.chat_id)) != null ? _a : 0) + 1);
   }
   const chats = list.map((c) => {
-    var _a2, _b2, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n;
+    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n;
     const mine = (_a2 = slotFor(c, identity)) != null ? _a2 : "b";
     const l = last.get(c.id);
     const qr = c.qr_codes;
-    const waitingForJoin = ((_b2 = c.kind) != null ? _b2 : "note") === "note" && c.anon_token_b == null && c.device_b == null && c.participant_b_id == null;
+    const waitingForJoin = ((_b = c.kind) != null ? _b : "note") === "note" && c.anon_token_b == null && c.device_b == null && c.participant_b_id == null;
     return {
       id: c.id,
       kind: (_c = c.kind) != null ? _c : "note",
@@ -5520,7 +5530,7 @@ const schema$t = z.object({
 });
 const keep_post = defineEventHandler(async (event) => {
   var _a;
-  const data = schema$t.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$t);
   const identity = await requireIdentity(event, data.anonToken);
   const { data: chat } = await supabaseAdmin.from("chats").select(
     "id, kind, keep_a, keep_b, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id"
@@ -5551,8 +5561,7 @@ const keep_post$1 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.definePropert
 
 const schema$s = z.object({ anonToken: z.string().min(16).max(128).optional() });
 const listRequests_post = defineEventHandler(async (event) => {
-  var _a;
-  const data = schema$s.parse((_a = await readBody(event).catch(() => ({}))) != null ? _a : {});
+  const data = await readValidatedBodySafe(event, schema$s, { allowEmpty: true });
   const identity = await resolveIdentity(event, data.anonToken);
   if (!identity.deviceId) return { requests: [] };
   const { data: rows } = await supabaseAdmin.from("contact_requests").select("id, from_user, created_at").eq("to_device", identity.deviceId).eq("status", "pending").order("created_at", { ascending: false });
@@ -5565,11 +5574,11 @@ const listRequests_post = defineEventHandler(async (event) => {
   }
   return {
     requests: list.map((r) => {
-      var _a2;
+      var _a;
       return {
         id: r.id,
         created_at: r.created_at,
-        display_name: r.from_user ? (_a2 = names.get(r.from_user)) != null ? _a2 : null : null
+        display_name: r.from_user ? (_a = names.get(r.from_user)) != null ? _a : null : null
       };
     })
   };
@@ -5582,8 +5591,8 @@ const listRequests_post$1 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defin
 
 const schema$r = z.object({ anonToken: z.string().min(16).max(128).optional() });
 const myCode_post = defineEventHandler(async (event) => {
-  var _a, _b;
-  const data = schema$r.parse((_a = await readBody(event).catch(() => ({}))) != null ? _a : {});
+  var _a;
+  const data = await readValidatedBodySafe(event, schema$r, { allowEmpty: true });
   const identity = await requireIdentity(event, data.anonToken);
   if (!identity.deviceId) {
     throw createError({ statusCode: 400, statusMessage: "This device isn't set up yet." });
@@ -5607,7 +5616,7 @@ const myCode_post = defineEventHandler(async (event) => {
     expires_at: FAR_FUTURE
   }).select("short_id").single();
   if (error || !row) {
-    throw createError({ statusCode: 500, statusMessage: (_b = error == null ? void 0 : error.message) != null ? _b : "Could not create your code." });
+    throw createError({ statusCode: 500, statusMessage: (_a = error == null ? void 0 : error.message) != null ? _a : "Could not create your code." });
   }
   return { shortId: row.short_id };
 });
@@ -5622,7 +5631,7 @@ const schema$q = z.object({
   anonToken: z.string().min(16).max(128).optional()
 });
 const remove_post = defineEventHandler(async (event) => {
-  const data = schema$q.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$q);
   const identity = await requireIdentity(event, data.anonToken);
   const { data: chat } = await supabaseAdmin.from("chats").select(
     "id, qr_code_id, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id"
@@ -5686,7 +5695,7 @@ const schema$p = z.object({
   anonToken: z.string().min(16).max(128).optional()
 });
 const request_post = defineEventHandler(async (event) => {
-  const data = schema$p.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$p);
   const identity = await requireIdentity(event, data.anonToken);
   if (!identity.deviceId) {
     throw createError({ statusCode: 400, statusMessage: "This device isn't set up yet." });
@@ -5739,7 +5748,7 @@ const schema$o = z.object({
 });
 const resolve_post = defineEventHandler(async (event) => {
   var _a, _b, _c, _d, _e;
-  const data = schema$o.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$o);
   const identity = await resolveIdentity(event, data.anonToken);
   const { data: qr } = await supabaseAdmin.from("qr_codes").select("id, kind, message, label, doodle_hex, owner_device_id, owner_anon_token, owner_id, expires_at, locked").eq("short_id", data.shortId).maybeSingle();
   if (!qr) throw createError({ statusCode: 404, statusMessage: "That code doesn't exist any more." });
@@ -5788,7 +5797,7 @@ const schema$n = z.object({
   anonToken: z.string().min(16).max(128).optional()
 });
 const respond_post = defineEventHandler(async (event) => {
-  const data = schema$n.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$n);
   const identity = await requireIdentity(event, data.anonToken);
   const { data: req } = await supabaseAdmin.from("contact_requests").select("id, from_device, from_user, to_device, status").eq("id", data.requestId).maybeSingle();
   if (!req || req.to_device !== identity.deviceId) {
@@ -5823,12 +5832,12 @@ const respond_post$1 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProp
 
 const schema$m = z.object({ label: z.string().max(64).optional() });
 const adopt_post = defineEventHandler(async (event) => {
-  var _a, _b;
+  var _a;
   const auth = await requireSupabaseAuth(event);
-  const data = schema$m.parse((_a = await readBody(event).catch(() => ({}))) != null ? _a : {});
+  const data = await readValidatedBodySafe(event, schema$m, { allowEmpty: true });
   const deviceId = await verifyDeviceSession(getCookie(event, DEVICE_COOKIE));
   if (!deviceId) return { adopted: false };
-  await supabaseAdmin.from("devices").update({ user_id: auth.userId, label: (_b = data.label) != null ? _b : null }).eq("id", deviceId);
+  await supabaseAdmin.from("devices").update({ user_id: auth.userId, label: (_a = data.label) != null ? _a : null }).eq("id", deviceId);
   return { adopted: true, deviceId };
 });
 
@@ -5839,7 +5848,7 @@ const adopt_post$1 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProper
 
 const schema$l = z.object({ deviceId: z.string().uuid() });
 const challenge_post = defineEventHandler(async (event) => {
-  const data = schema$l.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$l);
   void maybeRunScheduledCleanup().catch(() => {
   });
   const { data: device } = await supabaseAdmin.from("devices").select("id, revoked_at").eq("id", data.deviceId).maybeSingle();
@@ -5878,7 +5887,7 @@ const schema$k = z.object({
 });
 const register_post = defineEventHandler(async (event) => {
   var _a, _b, _c;
-  const data = schema$k.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$k);
   const anonToken = (_a = data.legacyAnonToken) != null ? _a : `${crypto.randomUUID()}.${crypto.randomUUID()}`;
   const { data: device, error } = await supabaseAdmin.from("devices").insert({
     public_key_jwk: data.publicKeyJwk,
@@ -5907,7 +5916,7 @@ const schema$j = z.object({
   signature: z.string().min(16).max(512)
 });
 const verify_post = defineEventHandler(async (event) => {
-  const data = schema$j.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$j);
   const { data: challenge } = await supabaseAdmin.from("device_challenges").select("nonce, device_id, expires_at, used_at").eq("nonce", data.nonce).maybeSingle();
   if (!challenge || challenge.used_at || challenge.device_id !== data.deviceId || new Date(challenge.expires_at).getTime() < Date.now()) {
     if (challenge && new Date(challenge.expires_at).getTime() < Date.now()) {
@@ -6156,7 +6165,7 @@ const schema$i = z.object({
   anonToken: z.string().min(16).max(128).optional()
 });
 const claim_post$2 = defineEventHandler(async (event) => {
-  const data = schema$i.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$i);
   const identity = await requireIdentity(event, data.anonToken);
   if (!identity.deviceId) {
     throw createError({ statusCode: 400, statusMessage: "This device isn't set up yet." });
@@ -6193,8 +6202,7 @@ const claim_post$3 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProper
 
 const schema$h = z.object({ anonToken: z.string().min(16).max(128).optional() });
 const create_post$4 = defineEventHandler(async (event) => {
-  var _a;
-  const data = schema$h.parse((_a = await readBody(event).catch(() => ({}))) != null ? _a : {});
+  const data = await readValidatedBodySafe(event, schema$h, { allowEmpty: true });
   void maybeRunScheduledCleanup().catch(() => {
   });
   const identity = await requireIdentity(event, data.anonToken);
@@ -6225,7 +6233,7 @@ const create_post$5 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.definePrope
 
 const schema$g = z.object({ code: z.string().min(4).max(16) });
 const status_post = defineEventHandler(async (event) => {
-  const data = schema$g.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$g);
   const identity = await requireIdentity(event);
   const { data: row } = await supabaseAdmin.from("pairing_codes").select("code, source_device, claimed_at, expires_at").eq("code", data.code).maybeSingle();
   if (!row || row.source_device !== identity.deviceId) {
@@ -6276,7 +6284,7 @@ const schema$f = z.object({
 });
 const update_post = defineEventHandler(async (event) => {
   const auth = await requireSupabaseAuth(event);
-  const data = schema$f.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$f);
   const patch = { first_name: data.firstName };
   if (data.age !== void 0) patch.age = data.age;
   if (data.photoUrl !== void 0) patch.photo_url = data.photoUrl;
@@ -6312,7 +6320,7 @@ const schema$e = z.object({
 });
 const subscribe_post = defineEventHandler(async (event) => {
   var _a, _b;
-  const data = schema$e.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$e);
   const identity = await requireIdentity(event, data.anonToken);
   const { error } = await supabaseAdmin.from("push_subscriptions").upsert(
     {
@@ -6335,8 +6343,7 @@ const subscribe_post$1 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.definePr
 
 const schema$d = z.object({ anonToken: z.string().min(16).max(128).optional() });
 const test_post = defineEventHandler(async (event) => {
-  var _a;
-  const data = schema$d.parse((_a = await readBody(event).catch(() => ({}))) != null ? _a : {});
+  const data = await readValidatedBodySafe(event, schema$d, { allowEmpty: true });
   const identity = await resolveIdentity(event, data.anonToken);
   if (!identity.deviceId && !identity.userId) {
     throw createError({ statusCode: 400, statusMessage: "Device identity isn't ready yet." });
@@ -6361,7 +6368,7 @@ const test_post$1 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.definePropert
 
 const schema$c = z.object({ endpoint: z.string().url().max(2048) });
 const unsubscribe_post = defineEventHandler(async (event) => {
-  const data = schema$c.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$c);
   await supabaseAdmin.from("push_subscriptions").delete().eq("endpoint", data.endpoint);
   return { ok: true };
 });
@@ -6442,7 +6449,7 @@ const schema$b = z.object({
 });
 const checkin_post = defineEventHandler(async (event) => {
   var _a, _b;
-  const data = schema$b.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$b);
   const identity = await resolveIdentity(event, data.anonToken);
   let space = null;
   if (data.shortId === "open") {
@@ -6573,7 +6580,7 @@ const schema$9 = z.object({
   anonToken: z.string().min(16).max(128).optional()
 });
 const delete_post = defineEventHandler(async (event) => {
-  const data = schema$9.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$9);
   const owned = await findOwnedSpaceOrNull(
     event,
     data.shortId,
@@ -6596,7 +6603,7 @@ const schema$8 = z.object({
 });
 const hi_post = defineEventHandler(async (event) => {
   var _a, _b, _c, _d, _e, _f, _g;
-  const data = schema$8.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$8);
   const identity = await requireIdentity(event, data.anonToken);
   if (!identity.deviceId) {
     throw createError({
@@ -6670,7 +6677,7 @@ const schema$7 = z.object({
   anonToken: z.string().min(16).max(128).optional()
 });
 const offer_post = defineEventHandler(async (event) => {
-  const data = schema$7.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$7);
   const owned = await findOwnedSpaceOrNull(
     event,
     data.shortId,
@@ -6710,7 +6717,7 @@ const schema$6 = z.object({
 });
 const peers_post = defineEventHandler(async (event) => {
   var _a, _b;
-  const data = schema$6.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$6);
   void maybeRunScheduledCleanup().catch(() => {
   });
   const identity = await resolveIdentity(event, data.anonToken);
@@ -6792,7 +6799,7 @@ const schema$5 = z.object({
 });
 const redeem_post = defineEventHandler(async (event) => {
   var _a, _b, _c, _d;
-  const data = schema$5.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$5);
   const identity = await resolveIdentity(event, data.anonToken);
   const { data: space } = await supabaseAdmin.from("spaces").select("id").eq("short_id", data.shortId).maybeSingle();
   if (!space) return { ok: false, redemptions: 0 };
@@ -6826,8 +6833,8 @@ const redeem_post$1 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.definePrope
 
 const schema$4 = z.object({ anonToken: z.string().min(16).max(128).optional() });
 const snapshot_post = defineEventHandler(async (event) => {
-  var _a, _b;
-  const data = schema$4.parse((_a = await readBody(event).catch(() => ({}))) != null ? _a : {});
+  var _a;
+  const data = await readValidatedBodySafe(event, schema$4, { allowEmpty: true });
   void maybeRunScheduledCleanup().catch(() => {
   });
   const identity = await resolveIdentity(event, data.anonToken);
@@ -6843,14 +6850,14 @@ const snapshot_post = defineEventHandler(async (event) => {
   const offersBySpace = new Map((offerRows != null ? offerRows : []).map((o) => [o.space_id, o]));
   const liveCounts = /* @__PURE__ */ new Map();
   for (const c of checkinRows != null ? checkinRows : []) {
-    liveCounts.set(c.space_id, ((_b = liveCounts.get(c.space_id)) != null ? _b : 0) + 1);
+    liveCounts.set(c.space_id, ((_a = liveCounts.get(c.space_id)) != null ? _a : 0) + 1);
   }
   const pools = spaces.filter((s) => {
     const isHost = identity.userId != null && s.host_id === identity.userId || identity.deviceId != null && s.host_device_id === identity.deviceId;
     const notExpired = !s.ends_at || new Date(s.ends_at).getTime() > Date.now();
     return isHost || s.active && notExpired;
   }).map((s) => {
-    var _a2, _b2;
+    var _a2, _b;
     const offer = offersBySpace.get(s.id);
     const hostedByMe = s.short_id !== "open" && (identity.userId != null && s.host_id === identity.userId || identity.deviceId != null && s.host_device_id === identity.deviceId);
     return {
@@ -6869,7 +6876,7 @@ const snapshot_post = defineEventHandler(async (event) => {
         code: offer.code,
         terms: offer.terms,
         active: Boolean(offer.active),
-        redemptions: (_b2 = offer.redemptions_count) != null ? _b2 : 0
+        redemptions: (_b = offer.redemptions_count) != null ? _b : 0
       } : void 0
     };
   });
@@ -6887,7 +6894,7 @@ const schema$3 = z.object({
   anonToken: z.string().min(16).max(128).optional()
 });
 const toggle_post = defineEventHandler(async (event) => {
-  const data = schema$3.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema$3);
   const owned = await findOwnedSpaceOrNull(
     event,
     data.shortId,

@@ -10,7 +10,6 @@ const props = defineProps<{
   match: MatchRecord;
 }>();
 
-const router = useRouter();
 const { peer, closeMatch, state } = useMatchbox();
 
 const p = computed(() => peer(props.match.peerId));
@@ -22,9 +21,9 @@ const activeOffer = computed(() => (peerPool.value?.offer?.active ? peerPool.val
 
 function openChat() {
   if (props.match.threadId) {
-    void router.push(`/chat/${props.match.threadId}`);
+    void navigateTo(`/chat/${props.match.threadId}`);
   } else {
-    void router.push("/chats");
+    void navigateTo("/chats");
   }
 }
 </script>

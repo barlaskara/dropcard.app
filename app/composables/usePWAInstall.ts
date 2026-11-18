@@ -1,42 +1,45 @@
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { computed, shallowRef } from "vue";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
 }
 
-export function usePWAInstall() {
-  const deferredPrompt = ref<BeforeInstallPromptEvent | null>(null);
-  const isInstalled = ref(false);
-  const isIOS = ref(false);
+// Non-serializable DOM event stored client-side once by bootstrap.client.ts
+const deferredPrompt = shallowRef<BeforeInstallPromptEvent | null>(null);
 
-  const handleBeforeInstallPrompt = (e: Event) => {
+/**
+ * Captures `beforeinstallprompt` and `appinstalled` globally from initial page
+ * load so the install prompt is never missed when navigating to /profile or /settings.
+ */
+export function initPWAInstall() {
+  if (!import.meta.client) return;
+
+  const isInstalled = useState<boolean>("mb-pwa-installed", () => false);
+  const isIOS = useState<boolean>("mb-pwa-ios", () => false);
+
+  const isStandalone =
+    window.matchMedia("(display-mode: standalone)").matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+  isInstalled.value = isStandalone;
+
+  const userAgent = window.navigator.userAgent.toLowerCase();
+  isIOS.value = /iphone|ipad|ipod/.test(userAgent);
+
+  window.addEventListener("beforeinstallprompt", (e: Event) => {
     e.preventDefault();
     deferredPrompt.value = e as BeforeInstallPromptEvent;
-  };
+  });
 
-  const handleAppInstalled = () => {
+  window.addEventListener("appinstalled", () => {
     isInstalled.value = true;
     deferredPrompt.value = null;
-  };
-
-  onMounted(() => {
-    const isStandalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    isInstalled.value = isStandalone;
-
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    isIOS.value = /iphone|ipad|ipod/.test(userAgent);
-
-    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
-    window.addEventListener("appinstalled", handleAppInstalled);
   });
+}
 
-  onUnmounted(() => {
-    window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
-    window.removeEventListener("appinstalled", handleAppInstalled);
-  });
+export function usePWAInstall() {
+  const isInstalled = useState<boolean>("mb-pwa-installed", () => false);
+  const isIOS = useState<boolean>("mb-pwa-ios", () => false);
 
   async function install(): Promise<boolean> {
     if (!deferredPrompt.value) return false;

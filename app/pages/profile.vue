@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-vue-next";
+import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import AvatarEditorSheet from "~/components/matchbox/AvatarEditorSheet.vue";
 import MyContactCode from "~/components/matchbox/MyContactCode.vue";
@@ -32,20 +33,14 @@ import { saveCryptoIdentity } from "~~/shared/identity/identity";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
 import { HI_ALLOWANCE, MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
 
-useHead({
+useSeoMeta({
   title: "Profile & Identity — Matchbox",
-  meta: [
-    {
-      name: "description",
-      content:
-        "Your anonymous on-device identity, customizable avatar, personal add-me QR, Hi balance, device pairing, and optional cloud sync.",
-    },
-    { property: "og:title", content: "Profile & Identity — Matchbox" },
-    { property: "og:description", content: "Avatar, personal QR, Hi balance, and device controls." },
-  ],
+  description:
+    "Your anonymous on-device identity, customizable avatar, personal add-me QR, Hi balance, device pairing, and optional cloud sync.",
+  ogTitle: "Profile & Identity — Matchbox",
+  ogDescription: "Avatar, personal QR, Hi balance, and device controls.",
 });
 
-const router = useRouter();
 const { state, hiBalance, activeMatches, setIdentity, setPresence } = useMatchbox();
 const identity = computed(() => state.value.identity);
 const { copyText } = useCopyFeedback();
@@ -178,7 +173,7 @@ async function handleSignOut() {
   const supabase = getSupabaseClient();
   await supabase.auth.signOut();
   toast.success("Signed out of cloud sync");
-  await router.push("/");
+  await navigateTo("/");
 }
 
 function handleRecoverySave(recoveryEmail: string) {
@@ -507,12 +502,11 @@ function handleAvatarSave(patch: {
                 Age (optional)
               </label>
               <input
+                v-model.number="age"
                 type="number"
                 min="18"
                 max="120"
-                :value="age"
                 class="w-full rounded-xl border border-border bg-surface-2 px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-                @input="age = parseInt(($event.target as HTMLInputElement).value || '18', 10)"
               />
             </div>
           </div>
@@ -653,34 +647,28 @@ function handleAvatarSave(patch: {
     />
 
     <!-- Personal Add-Me Contact QR Sheet -->
-    <div v-if="qrOpen" class="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-      <div
-        class="absolute inset-0 bg-black/75 backdrop-blur-sm"
-        aria-hidden="true"
+    <BaseModal
+      :open="qrOpen"
+      label="Your Personal Contact QR"
+      variant="sheet"
+      panel-class="max-w-sm p-6 text-center space-y-4"
+      @close="qrOpen = false"
+    >
+      <button
+        type="button"
+        aria-label="Close"
+        class="theme-motion absolute right-4 top-4 rounded-full p-2 text-muted-foreground hover:bg-surface-2 hover:text-foreground"
         @click="qrOpen = false"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Your Personal Contact QR"
-        class="animate-rise relative w-full max-w-sm rounded-t-3xl border border-border bg-card text-card-foreground p-6 text-center shadow-lift sm:rounded-3xl space-y-4"
       >
-        <button
-          type="button"
-          aria-label="Close"
-          class="theme-motion absolute right-4 top-4 rounded-full p-2 text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-          @click="qrOpen = false"
-        >
-          <X class="size-4" aria-hidden="true" />
-        </button>
-        <div class="space-y-1">
-          <h2 class="font-display text-lg font-bold">Scan to Add Me</h2>
-          <p class="text-xs text-muted-foreground">
-            Let someone scan this in person with Matchbox Scan or their phone camera.
-          </p>
-        </div>
-        <MyContactCode embedded />
+        <X class="size-4" aria-hidden="true" />
+      </button>
+      <div class="space-y-1">
+        <h2 class="font-display text-lg font-bold">Scan to Add Me</h2>
+        <p class="text-xs text-muted-foreground">
+          Let someone scan this in person with Matchbox Scan or their phone camera.
+        </p>
       </div>
-    </div>
+      <MyContactCode embedded />
+    </BaseModal>
   </AppShell>
 </template>

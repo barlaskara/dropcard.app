@@ -6,15 +6,18 @@ import { getSupabaseClient } from "~/utils/supabase";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
 
-useHead({
+definePageMeta({
+  layout: "minimal",
+});
+
+useSeoMeta({
   title: "Matchbox · Sign in",
-  meta: [{ name: "robots", content: "noindex" }],
+  robots: "noindex",
 });
 
 type Mode = "signin" | "signup";
 
 const route = useRoute();
-const router = useRouter();
 const next = computed(() => (typeof route.query.next === "string" ? route.query.next : "/profile"));
 
 const mode = ref<Mode>("signin");
@@ -36,7 +39,7 @@ onMounted(() => {
       } catch {
         /* non-fatal */
       }
-      void router.push(next.value);
+      void navigateTo(next.value);
     }
   });
   authSub = data.subscription;
@@ -45,7 +48,7 @@ onMounted(() => {
     if (sessionData.session) {
       apiPost("/api/chats/bind", { anonToken: getAnonToken() })
         .catch(() => {})
-        .finally(() => void router.push(next.value));
+        .finally(() => void navigateTo(next.value));
     }
   });
 });

@@ -10,24 +10,15 @@ import { useMatchbox } from "~/composables/useMatchbox";
 import { POOL_CATEGORY_LABELS, type MatchPool } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
 
-useHead({
+useSeoMeta({
   title: "Spaces & Host Mode — Matchbox",
-  meta: [
-    {
-      name: "description",
-      content:
-        "Join an open nearby or venue pool, or switch to Host Mode to create printable QR pools and matched-pair discounts for cafés, festivals, and parties.",
-    },
-    { property: "og:title", content: "Spaces & Host Mode — Matchbox" },
-    {
-      property: "og:description",
-      content: "Join local spaces or host printable QR match pools with paired order discounts.",
-    },
-  ],
+  description:
+    "Join an open nearby or venue pool, or switch to Host Mode to create printable QR pools and matched-pair discounts for cafés, festivals, and parties.",
+  ogTitle: "Spaces & Host Mode — Matchbox",
+  ogDescription: "Join local spaces or host printable QR match pools with paired order discounts.",
 });
 
 const route = useRoute();
-const router = useRouter();
 const { state, setPresence, poolLiveCount, joinSpacePool } = useMatchbox();
 
 const tab = ref<"join" | "host">(route.query.mode === "host" ? "host" : "join");
@@ -58,12 +49,12 @@ function choose(pool: MatchPool) {
           ? `Match here to unlock ${pool.offer.discountLabel} (${pool.offer.title}).`
           : "You'll drop out of this pool when you leave the space.",
       });
-      void router.push("/radar");
+      void navigateTo("/radar");
     }, 750);
     return;
   }
   setPresence({ pool: pool.id, checkedInAt: Date.now() });
-  void router.push("/radar");
+  void navigateTo("/radar");
 }
 
 function handleJoinByCode() {
@@ -91,7 +82,7 @@ function handleJoinByCode() {
   });
   joinInput.value = "";
   toast.success(`Joined ${joined.name}`);
-  void router.push("/radar");
+  void navigateTo("/radar");
 }
 </script>
 

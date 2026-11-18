@@ -34,7 +34,7 @@ defineProps<{
         <div class="flex shrink-0 items-center gap-2">
           <PWAInstallButton variant="compact" />
           <slot name="right">
-            <HiBalanceChip v-if="!hideDefaultRight" class-name="hidden xs:inline-flex" />
+            <HiBalanceChip v-if="!hideDefaultRight" class="hidden xs:inline-flex" />
           </slot>
         </div>
       </div>

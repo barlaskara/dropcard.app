@@ -8,7 +8,7 @@ const schema = z.object({
 });
 
 export default defineEventHandler(async (event) => {
-  const data = schema.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema);
   const owned = await findOwnedSpaceOrNull(
     event,
     data.shortId,

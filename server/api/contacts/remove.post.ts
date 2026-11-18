@@ -6,7 +6,7 @@ const schema = z.object({
 });
 
 export default defineEventHandler(async (event) => {
-  const data = schema.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema);
   const identity = await requireIdentity(event, data.anonToken);
 
   const { data: chat } = await supabaseAdmin

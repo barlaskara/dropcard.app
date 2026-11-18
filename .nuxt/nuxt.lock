@@ -1,6 +1,6 @@
 {
-  "pid": 506,
-  "startedAt": 1795017937222,
+  "pid": 392,
+  "startedAt": 1795036857572,
   "interactive": false,
   "command": "dev",
   "cwd": "/app/applet",

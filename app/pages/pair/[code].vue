@@ -6,24 +6,15 @@ import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { apiPost } from "~/utils/api";
 import SectionHeader from "~/components/matchbox/SectionHeader.vue";
 
-useHead({
+useSeoMeta({
   title: "Matchbox · Confirm device pairing",
-  meta: [
-    {
-      name: "description",
-      content: "Confirm linking this phone to your existing anonymous Matchbox identity.",
-    },
-    { property: "og:title", content: "Matchbox · Confirm device pairing" },
-    {
-      property: "og:description",
-      content: "Link this phone to your existing chats and contacts.",
-    },
-    { name: "robots", content: "noindex" },
-  ],
+  description: "Confirm linking this phone to your existing anonymous Matchbox identity.",
+  ogTitle: "Matchbox · Confirm device pairing",
+  ogDescription: "Link this phone to your existing chats and contacts.",
+  robots: "noindex",
 });
 
 const route = useRoute();
-const router = useRouter();
 const code = computed(() => String(route.params.code ?? ""));
 
 const anonToken = useAnonToken();
@@ -61,7 +52,7 @@ async function confirmPairing() {
     <button
       type="button"
       class="mt-6 bg-flare text-night px-5 py-3 rounded-xl text-sm font-semibold font-display"
-      @click="void router.push('/chats')"
+      @click="void navigateTo('/chats')"
     >
       Open my chats
     </button>

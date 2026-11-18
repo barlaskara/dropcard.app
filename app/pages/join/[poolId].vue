@@ -8,19 +8,13 @@ import { formatPoolFallbackName, isValidPoolCategory } from "~~/shared/matchbox/
 import { useMatchbox } from "~/composables/useMatchbox";
 import { POOL_CATEGORY_LABELS, type PoolCategory, type PoolOffer } from "~~/shared/matchbox/types";
 
-useHead({
+useSeoMeta({
   title: "Join Match Pool — Matchbox",
-  meta: [
-    {
-      name: "description",
-      content:
-        "Check in to a local Matchbox venue, festival, party, or campus pool using your anonymous device identity.",
-    },
-  ],
+  description:
+    "Check in to a local Matchbox venue, festival, party, or campus pool using your anonymous device identity.",
 });
 
 const route = useRoute();
-const router = useRouter();
 const { state, poolLiveCount, joinSpacePool } = useMatchbox();
 
 const poolId = computed(() => String(route.params.poolId ?? ""));
@@ -69,7 +63,7 @@ function handleJoin() {
       ? `Match here to unlock ${previewOffer.value.discountLabel}: ${previewOffer.value.title}.`
       : "Your fuzzy presence is live here until you switch or leave.",
   });
-  void router.push("/radar");
+  void navigateTo("/radar");
 }
 </script>
 
@@ -78,7 +72,7 @@ function handleJoin() {
     <div class="space-y-4">
       <section class="surface-card space-y-5 p-6 text-center">
         <div class="mx-auto grid size-14 place-items-center rounded-2xl bg-primary/15 text-primary">
-          <PoolCategoryIcon :category="displayCategory" class-name="size-6" />
+          <PoolCategoryIcon :category="displayCategory" class="size-6" />
         </div>
 
         <div class="space-y-1.5">

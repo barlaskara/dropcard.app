@@ -3,7 +3,7 @@ import { z } from "zod";
 const schema = z.object({ anonToken: z.string().min(16).max(128).optional() });
 
 export default defineEventHandler(async (event) => {
-  const data = schema.parse((await readBody(event).catch(() => ({}))) ?? {});
+  const data = await readValidatedBodySafe(event, schema, { allowEmpty: true });
   const identity = await resolveIdentity(event, data.anonToken);
   if (!identity.deviceId) return { requests: [] };
 

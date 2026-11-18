@@ -32,15 +32,10 @@ import {
 } from "~~/shared/drawcode";
 import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
 
-useHead({
+useSeoMeta({
   title: "Scan Slip or QR — Matchbox",
-  meta: [
-    {
-      name: "description",
-      content:
-        "Scan a hand-drawn Paper Slip (4 corner markers ○ + 3 ●) or any Matchbox QR code in one viewfinder.",
-    },
-  ],
+  description:
+    "Scan a hand-drawn Paper Slip (4 corner markers ○ + 3 ●) or any Matchbox QR code in one viewfinder.",
 });
 
 type ScanStatus = "scanning" | "location_gate" | "matched" | "no_match";
@@ -57,8 +52,6 @@ interface MatchDrawCodeResp {
   distanceM?: number | null;
   locationLabel?: string | null;
 }
-
-const router = useRouter();
 
 const {
   videoRef,
@@ -158,13 +151,13 @@ function routeToQrTarget(target: ScannedQrTarget) {
 
   if (target.kind === "join") {
     toast.success("Space QR detected");
-    void router.push({ path: `/join/${target.poolId}`, query: target.search });
+    void navigateTo({ path: `/join/${target.poolId}`, query: target.search });
   } else if (target.kind === "note") {
     toast.success("Matchbox QR detected");
-    void router.push(`/n/${target.shortId}`);
+    void navigateTo(`/n/${target.shortId}`);
   } else if (target.kind === "pair") {
     toast.success("Device pairing QR detected");
-    void router.push(`/pair/${target.code}`);
+    void navigateTo(`/pair/${target.code}`);
   }
 }
 
@@ -497,10 +490,10 @@ async function handleOpenAnonymousThread() {
       lng: userCoords?.lng ?? null,
     });
     if (res?.chatId) {
-      void router.push(`/chat/${res.chatId}`);
+      void navigateTo(`/chat/${res.chatId}`);
       return;
     }
-    void router.push("/chats");
+    void navigateTo("/chats");
   } catch (serverErr: unknown) {
     claimError.value =
       serverErr instanceof Error ? serverErr.message : "Could not claim this spark.";

@@ -52,7 +52,8 @@ const emit = defineEmits<{
           pixel-color="#10b981"
           bg-color="#171615"
           :show-border="false"
-          class-name="h-full w-full"
+          fluid
+          class="h-full w-full"
         />
       </div>
       <div

@@ -1,15 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from "vue";
 
-const props = withDefaults(
-  defineProps<{
-    expiresAt: string | null;
-    className?: string;
-  }>(),
-  {
-    className: "",
-  },
-);
+const props = defineProps<{
+  expiresAt: string | null;
+}>();
 
 const now = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -47,7 +41,6 @@ const label = computed(() => {
       expired
         ? 'bg-pulse/20 text-pulse ring-1 ring-pulse/30'
         : 'bg-pulse/10 text-pulse ring-1 ring-pulse/20',
-      className,
     ]"
   >
     <span class="size-1.5 rounded-full bg-pulse animate-pulse" />

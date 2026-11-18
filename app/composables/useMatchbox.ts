@@ -1,4 +1,4 @@
-import { computed, onMounted, watch } from "vue";
+import { computed, watch } from "vue";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
 import { LEGACY_SAMPLE_POOL_IDS, OPEN_POOL, createInitialState } from "~~/shared/matchbox/seed";
@@ -60,8 +60,6 @@ function reconcile(state: AppState, now = Date.now()): AppState {
   return { ...state, his, matches: promotedMatches };
 }
 
-let bootStarted = false;
-
 export function useMatchbox() {
   const state = useState<AppState>("matchbox-state", () => createInitialState());
   const loaded = useState<boolean>("matchbox-loaded", () => false);
@@ -120,9 +118,8 @@ export function useMatchbox() {
     }
   };
 
-  onMounted(() => {
-    if (bootStarted) return;
-    bootStarted = true;
+  const hydrateAndStartSync = () => {
+    if (!import.meta.client || loaded.value) return;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
@@ -199,7 +196,7 @@ export function useMatchbox() {
     setInterval(() => {
       state.value = reconcile(state.value);
     }, 15000);
-  });
+  };
 
   const hiBalance = computed(() => {
     const spent = state.value.his.filter((h) => h.status === "sent" || h.status === "accepted").length;
@@ -579,6 +576,7 @@ export function useMatchbox() {
   return {
     state,
     loaded,
+    hydrateAndStartSync,
     hiBalance,
     activeMatches,
     pendingMatches,

@@ -36,18 +36,15 @@ function submit() {
       </label>
       <input
         id="recovery-email"
+        v-model="value"
         type="email"
         inputmode="email"
         autocomplete="email"
-        :value="value"
         placeholder="you@gmail.com"
         :aria-invalid="!!error"
         aria-describedby="recovery-help"
         class="min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base outline-none focus-visible:border-ring"
-        @input="
-          value = ($event.target as HTMLInputElement).value;
-          saved = false;
-        "
+        @input="saved = false"
       />
       <p id="recovery-help" class="text-xs text-muted-foreground">
         Only well-known providers are accepted. Your address is used for account recovery and to

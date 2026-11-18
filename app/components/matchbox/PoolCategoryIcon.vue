@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, useAttrs } from "vue";
 import {
   Coffee,
   GraduationCap,
@@ -10,26 +11,42 @@ import {
   Wine,
 } from "lucide-vue-next";
 import type { MatchPool, PoolCategory } from "~~/shared/matchbox/types";
+import { cn } from "~~/shared/utils";
 
-withDefaults(
-  defineProps<{
-    category?: PoolCategory;
-    kind?: MatchPool["kind"];
-    className?: string;
-  }>(),
-  {
-    className: "size-5",
-  },
-);
+defineOptions({ inheritAttrs: false });
+
+const props = defineProps<{
+  category?: PoolCategory;
+  kind?: MatchPool["kind"];
+}>();
+
+const attrs = useAttrs();
+
+const iconComponent = computed(() => {
+  if (props.kind === "gps") return MapPin;
+  switch (props.category) {
+    case "cafe":
+      return Coffee;
+    case "festival":
+      return Music;
+    case "party":
+      return PartyPopper;
+    case "uni":
+      return GraduationCap;
+    case "bar":
+      return Wine;
+    case "event":
+      return Sparkles;
+    default:
+      return QrCode;
+  }
+});
 </script>
 
 <template>
-  <MapPin v-if="kind === 'gps'" :class="className" aria-hidden="true" />
-  <Coffee v-else-if="category === 'cafe'" :class="className" aria-hidden="true" />
-  <Music v-else-if="category === 'festival'" :class="className" aria-hidden="true" />
-  <PartyPopper v-else-if="category === 'party'" :class="className" aria-hidden="true" />
-  <GraduationCap v-else-if="category === 'uni'" :class="className" aria-hidden="true" />
-  <Wine v-else-if="category === 'bar'" :class="className" aria-hidden="true" />
-  <Sparkles v-else-if="category === 'event'" :class="className" aria-hidden="true" />
-  <QrCode v-else :class="className" aria-hidden="true" />
+  <component
+    :is="iconComponent"
+    :class="cn('size-5', attrs.class as string | undefined)"
+    aria-hidden="true"
+  />
 </template>

@@ -19,15 +19,10 @@ import DetectionOverlay from "~/components/drawcode/DetectionOverlay.vue";
 import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
 import type { MarkerDetectionResult, NormalizationResult, GridSize } from "~~/shared/drawcode";
 
-useHead({
+useSeoMeta({
   title: "Matchbox · DrawCode Vision Lab",
-  meta: [
-    {
-      name: "description",
-      content:
-        "Marker diagnostic lab, OpenCV pipeline telemetry, and multi-resolution skeleton inspector.",
-    },
-  ],
+  description:
+    "Marker diagnostic lab, OpenCV pipeline telemetry, and multi-resolution skeleton inspector.",
 });
 
 const {

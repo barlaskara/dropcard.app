@@ -1,34 +1,39 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, useAttrs, getCurrentInstance } from "vue";
 import { Hand, Loader2 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import MatchCelebration from "~/components/matchbox/MatchCelebration.vue";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { cn } from "~~/shared/utils";
 
+defineOptions({ inheritAttrs: false });
+
 const props = withDefaults(
   defineProps<{
     peerId: string;
     sent: boolean;
     busy?: boolean;
-    onSayHi?: (peerId: string) => void | Promise<void>;
     size?: "sm" | "md";
-    className?: string;
   }>(),
   {
     busy: false,
     size: "md",
-    className: "",
   },
 );
 
+const emit = defineEmits<{
+  sayHi: [peerId: string];
+}>();
+
+const attrs = useAttrs();
+const instance = getCurrentInstance();
 const { sendHi, peer } = useMatchbox();
 const celebrate = ref<"mutual" | "pending" | null>(null);
 const target = computed(() => peer(props.peerId));
 
 function handle() {
-  if (props.onSayHi) {
-    void props.onSayHi(props.peerId);
+  if (instance?.vnode.props?.onSayHi) {
+    emit("sayHi", props.peerId);
     return;
   }
   const { result } = sendHi(props.peerId);
@@ -54,7 +59,7 @@ function handle() {
       cn(
         'theme-motion inline-flex items-center justify-center gap-2 rounded-xl bg-primary font-semibold text-primary-foreground shadow-soft hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45',
         size === 'sm' ? 'min-h-10 w-full px-3 text-xs' : 'min-h-12 px-5 text-sm',
-        className,
+        attrs.class as string | undefined,
       )
     "
     @click="handle"

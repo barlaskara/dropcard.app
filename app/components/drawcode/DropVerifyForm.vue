@@ -11,11 +11,7 @@ defineProps<{
   scannedVariants: Uint8Array[];
   consensusScorePct: number | null;
   inkRatioPct: number;
-  message: string;
-  claimLimit: number;
   pinLocation: boolean;
-  radiusM: number;
-  locationLabel: string;
   geoStatus: GeoStatus;
   geoCoords: GeoCoords | null;
   geoSource: GeoSource;
@@ -24,12 +20,13 @@ defineProps<{
   error: string | null;
 }>();
 
+const message = defineModel<string>("message", { required: true });
+const claimLimit = defineModel<number>("claimLimit", { required: true });
+const radiusM = defineModel<number>("radiusM", { required: true });
+const locationLabel = defineModel<string>("locationLabel", { required: true });
+
 const emit = defineEmits<{
-  "update:message": [value: string];
-  "update:claimLimit": [limit: number];
   togglePinLocation: [];
-  "update:radiusM": [radius: number];
-  "update:locationLabel": [label: string];
   refreshGeo: [];
   selectOsmLocation: [coords: GeoCoords, label: string];
   addScan: [];
@@ -78,7 +75,8 @@ const emit = defineEmits<{
             pixel-color="#10b981"
             bg-color="#171615"
             :show-border="false"
-            class-name="h-full w-full"
+            fluid
+            class="h-full w-full"
           />
         </div>
         <div class="space-y-0.5 text-xs">
@@ -106,7 +104,8 @@ const emit = defineEmits<{
               pixel-color="#e5e0d5"
               bg-color="#171615"
               :show-border="false"
-              class-name="h-full w-full"
+              fluid
+              class="h-full w-full"
             />
           </div>
           <span class="font-mono text-[9px] text-muted-foreground">#{{ i + 1 }}</span>
@@ -120,12 +119,11 @@ const emit = defineEmits<{
       </label>
       <textarea
         id="spark-message"
+        v-model="message"
         rows="3"
         maxlength="200"
-        :value="message"
         placeholder="Write something short for whoever scans this slip…"
         class="w-full resize-none rounded-2xl border border-border bg-background p-3 text-sm text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/60"
-        @input="emit('update:message', ($event.target as HTMLTextAreaElement).value)"
       />
       <div class="flex justify-between text-[11px] text-muted-foreground tabular-nums">
         <span>Auto-burns after 48h</span>
@@ -148,7 +146,7 @@ const emit = defineEmits<{
               ? 'border-primary bg-primary text-primary-foreground shadow-soft'
               : 'border-border bg-secondary text-secondary-foreground hover:bg-secondary/80',
           ]"
-          @click="emit('update:claimLimit', lim)"
+          @click="claimLimit = lim"
         >
           {{ lim === 1 ? "1 person" : `${lim} people` }}
         </button>
@@ -156,17 +154,15 @@ const emit = defineEmits<{
     </div>
 
     <LocationLockCard
+      v-model:radius-m="radiusM"
+      v-model:location-label="locationLabel"
       :pin-location="pinLocation"
-      :radius-m="radiusM"
-      :location-label="locationLabel"
       :geo-status="geoStatus"
       :geo-coords="geoCoords"
       :geo-source="geoSource"
       :geo-error="geoError"
       description="Require scanners to be physically nearby to unlock this slip."
       @toggle-pin-location="emit('togglePinLocation')"
-      @update:radius-m="emit('update:radiusM', $event)"
-      @update:location-label="emit('update:locationLabel', $event)"
       @request-gps="emit('refreshGeo')"
       @select-osm-location="(c, l) => emit('selectOsmLocation', c, l)"
     />

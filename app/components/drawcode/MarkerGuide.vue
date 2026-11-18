@@ -8,11 +8,9 @@ import { cn } from "~~/shared/utils";
 const props = withDefaults(
   defineProps<{
     defaultExpanded?: boolean;
-    className?: string;
   }>(),
   {
     defaultExpanded: true,
-    className: "",
   },
 );
 
@@ -55,7 +53,7 @@ const activeStyle = computed(
 </script>
 
 <template>
-  <div :class="['surface-card overflow-hidden', className]">
+  <div class="surface-card overflow-hidden">
     <button
       type="button"
       :aria-expanded="isExpanded"
@@ -121,7 +119,7 @@ const activeStyle = computed(
           </button>
         </div>
 
-        <DrawCodeSlipFrame :anchor-style="anchorStyle" class-name="max-w-[240px]">
+        <DrawCodeSlipFrame :anchor-style="anchorStyle" class="max-w-[240px]">
           <SampleDrawCodeDoodle />
         </DrawCodeSlipFrame>
 

@@ -24,8 +24,6 @@ interface OsmLocationSuggestion {
 const props = withDefaults(
   defineProps<{
     pinLocation: boolean;
-    radiusM: number;
-    locationLabel: string;
     geoStatus: GeoStatus;
     geoCoords: GeoCoords | null;
     geoSource: GeoSource;
@@ -37,10 +35,11 @@ const props = withDefaults(
   },
 );
 
+const radiusM = defineModel<number>("radiusM", { required: true });
+const locationLabel = defineModel<string>("locationLabel", { required: true });
+
 const emit = defineEmits<{
   togglePinLocation: [];
-  "update:radiusM": [radius: number];
-  "update:locationLabel": [label: string];
   requestGps: [];
   selectOsmLocation: [coords: GeoCoords, label: string];
 }>();
@@ -235,18 +234,13 @@ function handleKeyDown(e: KeyboardEvent) {
           />
           <input
             id="osm-location-search"
+            v-model="query"
             type="text"
             autocomplete="off"
-            :value="query"
             placeholder="Type street, café, park, or campus…"
             class="min-h-10 w-full rounded-xl border border-border bg-background py-2 pr-8 pl-8.5 text-xs text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/60"
-            @input="
-              query = ($event.target as HTMLInputElement).value;
-              if (query.trim().length >= 2) isDropdownOpen = true;
-            "
-            @focus="
-              if (results.length > 0 || hasSearched) isDropdownOpen = true;
-            "
+            @input="if (query.trim().length >= 2) isDropdownOpen = true;"
+            @focus="if (results.length > 0 || hasSearched) isDropdownOpen = true;"
             @keydown="handleKeyDown"
           />
           <Loader2
@@ -332,7 +326,7 @@ function handleKeyDown(e: KeyboardEvent) {
                   : 'border-border bg-card text-muted-foreground hover:text-foreground',
               )
             "
-            @click="emit('update:radiusM', r)"
+            @click="radiusM = r"
           >
             {{ r >= 1000 ? `${r / 1000} km` : `${r} m` }}
           </button>
@@ -345,12 +339,11 @@ function handleKeyDown(e: KeyboardEvent) {
         </label>
         <input
           id="spark-spot-hint"
+          v-model="locationLabel"
           type="text"
           maxlength="60"
-          :value="locationLabel"
           placeholder="e.g. Blue Bottle Patio, Main Stage, Library 2F"
           class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/60"
-          @input="emit('update:locationLabel', ($event.target as HTMLInputElement).value)"
         />
       </div>
     </div>

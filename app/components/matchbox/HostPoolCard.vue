@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, computed } from "vue";
 import { Pause, Pencil, Play, Printer, TicketPercent, Trash2, Users } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import PoolCategoryIcon from "~/components/matchbox/PoolCategoryIcon.vue";
@@ -30,6 +30,13 @@ const editOfferDraft = ref<PoolOffer>({
   terms: "",
   active: true,
   redemptions: 0,
+});
+
+const editOfferCode = computed({
+  get: () => editOfferDraft.value.code,
+  set: (v: string) => {
+    editOfferDraft.value.code = v.toUpperCase();
+  },
 });
 
 function openOfferEditor() {
@@ -206,10 +213,9 @@ function removeOffer() {
           class="min-h-9 rounded-lg border border-border bg-background px-2.5 text-xs outline-none focus-visible:border-ring"
         />
         <input
-          :value="editOfferDraft.code"
+          v-model="editOfferCode"
           placeholder="Coupon code"
           class="min-h-9 rounded-lg border border-border bg-background px-2.5 font-mono text-xs uppercase outline-none focus-visible:border-ring"
-          @input="editOfferDraft.code = ($event.target as HTMLInputElement).value.toUpperCase()"
         />
         <input
           v-model="editOfferDraft.title"

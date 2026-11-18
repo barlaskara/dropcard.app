@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, computed, watch, onMounted, useAttrs } from "vue";
 import { detectGridSize, unpackBitmap, type GridSize } from "~~/shared/drawcode";
 
 const props = withDefaults(
@@ -7,19 +7,22 @@ const props = withDefaults(
     bitmap: Uint8Array;
     gridSize?: GridSize;
     size?: number;
+    fluid?: boolean;
     pixelColor?: string;
     bgColor?: string;
-    className?: string;
     showBorder?: boolean;
   }>(),
   {
     size: 128,
+    fluid: false,
     pixelColor: "#171615",
     bgColor: "#f7f3ea",
-    className: "",
     showBorder: true,
   },
 );
+
+const attrs = useAttrs();
+const attrClass = computed(() => (typeof attrs.class === "string" ? attrs.class : ""));
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const resolvedGrid = computed<GridSize>(() => props.gridSize || detectGridSize(props.bitmap));
@@ -77,8 +80,8 @@ watch(
 );
 
 const canvasStyle = computed(() => ({
-  width: props.className.includes("w-full") ? "100%" : `${props.size}px`,
-  height: props.className.includes("h-full") ? "100%" : `${props.size}px`,
+  width: props.fluid || attrClass.value.includes("w-full") ? "100%" : `${props.size}px`,
+  height: props.fluid || attrClass.value.includes("h-full") ? "100%" : `${props.size}px`,
   imageRendering: "pixelated" as const,
   backgroundColor: props.bgColor,
 }));
@@ -92,9 +95,8 @@ const canvasStyle = computed(() => ({
     :style="canvasStyle"
     :class="[
       '[image-rendering:pixelated] [image-rendering:-webkit-optimize-contrast]',
-      className.includes('rounded-') ? '' : 'rounded-lg',
+      attrClass.includes('rounded-') ? '' : 'rounded-lg',
       showBorder ? 'border border-zinc-300 shadow-sm' : '',
-      className,
     ]"
   />
 </template>

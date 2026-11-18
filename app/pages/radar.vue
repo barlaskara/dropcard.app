@@ -27,22 +27,16 @@ import { useMatchbox } from "~/composables/useMatchbox";
 import type { RadarView } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
 
-useHead({
+useSeoMeta({
   title: "Radar — Matchbox",
-  meta: [
-    {
-      name: "description",
-      content:
-        "See who is checked into this space or nearby pool, set your blur & caption inline, and send a blind mutual Hi.",
-    },
-    { property: "og:title", content: "Radar — Matchbox" },
-    { property: "og:description", content: "Presence-based, private, and never public." },
-  ],
+  description:
+    "See who is checked into this space or nearby pool, set your blur & caption inline, and send a blind mutual Hi.",
+  ogTitle: "Radar — Matchbox",
+  ogDescription: "Presence-based, private, and never public.",
 });
 
 const CAPTION_IDEAS = ["Waiting for a friend.", "Reading / coffee break.", "Down to chat."];
 
-const router = useRouter();
 const { ready: deviceReady } = useDeviceIdentity();
 const { state, setPresence, pendingMatches } = useMatchbox();
 
@@ -56,6 +50,12 @@ const sendingHiId = ref<string | null>(null);
 const editingPresence = ref(false);
 const captionDraft = ref(state.value.presence.caption);
 const anonymityDraft = ref(state.value.presence.anonymity);
+const anonymityPercent = computed({
+  get: () => Math.round(anonymityDraft.value * 100),
+  set: (v: number) => {
+    anonymityDraft.value = v / 100;
+  },
+});
 
 watch(
   () => [state.value.presence.caption, state.value.presence.anonymity] as const,
@@ -166,7 +166,7 @@ async function handleSayHi(targetDeviceId: string) {
         description: "You both said Hi — opening your private chat.",
         action: {
           label: "Open Chat",
-          onClick: () => void router.push(`/chat/${chatId}`),
+          onClick: () => void navigateTo(`/chat/${chatId}`),
         },
       });
     } else {
@@ -308,14 +308,13 @@ function handlePassCurrent() {
                 </span>
               </div>
               <input
+                v-model.number="anonymityPercent"
                 type="range"
                 min="0"
                 max="100"
                 step="5"
-                :value="Math.round(anonymityDraft * 100)"
                 aria-label="Anonymity blur level"
                 class="w-full accent-[var(--color-primary)]"
-                @input="anonymityDraft = Number(($event.target as HTMLInputElement).value) / 100"
               />
             </div>
           </div>
@@ -407,7 +406,7 @@ function handlePassCurrent() {
           :peer="current"
           :hi-sent="Boolean(current.alreadySentByMe)"
           :hi-busy="sendingHiId === current.id"
-          :on-say-hi="handleSayHi"
+          @say-hi="handleSayHi"
           @pass="handlePassCurrent"
         />
         <div class="flex items-center justify-between text-xs text-muted-foreground">
@@ -443,7 +442,7 @@ function handlePassCurrent() {
           :peer="p"
           :hi-sent="Boolean(p.alreadySentByMe)"
           :hi-busy="sendingHiId === p.id"
-          :on-say-hi="handleSayHi"
+          @say-hi="handleSayHi"
         />
       </div>
     </div>

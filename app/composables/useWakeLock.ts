@@ -2,13 +2,11 @@ import { ref, onMounted, onUnmounted } from "vue";
 
 export function useWakeLock() {
   const isLocked = ref(false);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let sentinel: any = null;
 
   async function requestLock() {
     if (typeof navigator !== "undefined" && "wakeLock" in navigator && !sentinel) {
       try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const s = await (navigator as any).wakeLock.request("screen");
         sentinel = s;
         isLocked.value = true;

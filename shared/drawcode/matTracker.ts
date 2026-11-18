@@ -2,11 +2,9 @@
  * Scoped helper that tracks and deletes every cv.Mat to prevent memory leaks in Emscripten.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type OpenCVInstance = any;
 
 export class MatTracker {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private mats: any[] = [];
 
   /**

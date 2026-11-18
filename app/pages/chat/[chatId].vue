@@ -23,9 +23,9 @@ import { hexToBytes } from "~~/shared/drawcode";
 import { clockTime } from "~~/shared/matchbox/time";
 import { cn } from "~~/shared/utils";
 
-useHead({
+useSeoMeta({
   title: "Chat — Matchbox",
-  meta: [{ name: "robots", content: "noindex" }],
+  robots: "noindex",
 });
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -66,7 +66,6 @@ function formatCountdown(expiresAt: string, nowMs: number): string {
 }
 
 const route = useRoute();
-const router = useRouter();
 const chatId = computed(() => String(route.params.chatId || ""));
 
 const { state: matchboxState } = useMatchbox();
@@ -416,7 +415,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
         @close="safetyOpen = false"
         @blocked="
           removeCachedChat(chatId);
-          router.push('/chats');
+          navigateTo('/chats');
         "
       />
 
@@ -450,7 +449,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           }}
         </p>
         <div v-if="doodleBitmap" class="py-1">
-          <DrawCodeSlipFrame :bitmap="doodleBitmap" class-name="max-w-[180px]" />
+          <DrawCodeSlipFrame :bitmap="doodleBitmap" class="max-w-[180px]" />
         </div>
         <div v-if="state.chat.short_id" class="flex flex-wrap items-center gap-3">
           <button
@@ -541,7 +540,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             v-else
             type="button"
             class="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
-            @click="router.push({ path: '/auth', query: { next: `/chat/${chatId}` } })"
+            @click="navigateTo({ path: '/auth', query: { next: `/chat/${chatId}` } })"
           >
             Save
           </button>

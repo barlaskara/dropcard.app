@@ -3,7 +3,7 @@ import { z } from "zod";
 const schema = z.object({ deviceId: z.string().uuid() });
 
 export default defineEventHandler(async (event) => {
-  const data = schema.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema);
   void maybeRunScheduledCleanup().catch(() => {});
 
   const { data: device } = await supabaseAdmin

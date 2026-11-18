@@ -5,8 +5,7 @@ const schema = z.object({
 });
 
 export default defineEventHandler(async (event) => {
-  const raw = (await readBody(event).catch(() => ({}))) ?? {};
-  const data = schema.parse(raw);
+  const data = await readValidatedBodySafe(event, schema, { allowEmpty: true });
   void maybeRunScheduledCleanup().catch(() => {});
   const identity = await resolveIdentity(event, data.anonToken);
   const ors = chatParticipantOrFilters(identity);

@@ -15,11 +15,11 @@ defineProps<{
   peer: RadarPeerView;
   hiSent: boolean;
   hiBusy?: boolean;
-  onSayHi?: (peerId: string) => void | Promise<void>;
 }>();
 
 const emit = defineEmits<{
   pass: [];
+  sayHi: [peerId: string];
 }>();
 </script>
 
@@ -69,8 +69,8 @@ const emit = defineEmits<{
           :peer-id="peer.id"
           :sent="hiSent"
           :busy="hiBusy"
-          :on-say-hi="onSayHi"
-          class-name="flex-[2]"
+          class="flex-[2]"
+          @say-hi="emit('sayHi', $event)"
         />
       </div>
     </div>

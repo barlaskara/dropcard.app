@@ -1,18 +1,15 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import QRCode from "qrcode";
-import { cn } from "~~/shared/utils";
 
 const props = withDefaults(
   defineProps<{
     value: string;
     size?: number;
-    className?: string;
     label?: string;
   }>(),
   {
     size: 220,
-    className: "",
   },
 );
 
@@ -42,7 +39,7 @@ watch(
 </script>
 
 <template>
-  <div :class="cn('inline-flex flex-col items-center gap-2', className)">
+  <div class="inline-flex flex-col items-center gap-2">
     <div
       class="grid place-items-center rounded-xl border border-border bg-white p-3"
       :style="{ width: `${size}px`, height: `${size}px` }"

@@ -21,16 +21,13 @@ interface Resolved {
 }
 
 const route = useRoute();
-const router = useRouter();
 const shortId = computed(() => String(route.params.shortId ?? ""));
 
-useHead(() => ({
-  title: `Matchbox · ${shortId.value}`,
-  meta: [
-    { name: "description", content: "Open this matchbox spark." },
-    { name: "robots", content: "noindex" },
-  ],
-}));
+useSeoMeta({
+  title: () => `Matchbox · ${shortId.value}`,
+  description: "Open this matchbox spark.",
+  robots: "noindex",
+});
 
 const url = ref("");
 const { copied, copyText } = useCopyFeedback(1500);
@@ -82,7 +79,7 @@ async function openChat() {
       shortId: shortId.value,
       anonToken: getAnonToken(),
     });
-    await router.push(`/chat/${res.chatId}`);
+    await navigateTo(`/chat/${res.chatId}`);
   } catch (e) {
     err.value = e instanceof Error ? e.message : "Could not open chat.";
   } finally {
@@ -100,7 +97,7 @@ async function sendConnect() {
       anonToken: getAnonToken() || undefined,
     });
     if (res.status === "connected" && res.chatId) {
-      await router.push(`/chat/${res.chatId}`);
+      await navigateTo(`/chat/${res.chatId}`);
       return;
     }
     sent.value = true;

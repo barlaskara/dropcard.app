@@ -7,21 +7,13 @@ import { apiPost } from "~/utils/api";
 import QRCodeView from "~/components/matchbox/QRCodeView.vue";
 import SectionHeader from "~/components/matchbox/SectionHeader.vue";
 
-useHead({
+useSeoMeta({
   title: "Matchbox · Link another device",
-  meta: [
-    {
-      name: "description",
-      content:
-        "Scan one code to carry your Matchbox chats and contacts to a second phone — no account required.",
-    },
-    { property: "og:title", content: "Matchbox · Link another device" },
-    {
-      property: "og:description",
-      content: "Pair a second phone to the same anonymous identity in three steps.",
-    },
-    { name: "robots", content: "noindex" },
-  ],
+  description:
+    "Scan one code to carry your Matchbox chats and contacts to a second phone — no account required.",
+  ogTitle: "Matchbox · Link another device",
+  ogDescription: "Pair a second phone to the same anonymous identity in three steps.",
+  robots: "noindex",
 });
 
 const anonToken = useAnonToken();

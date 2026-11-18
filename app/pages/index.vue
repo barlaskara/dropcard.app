@@ -39,21 +39,14 @@ import {
 import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
 import { cn } from "~~/shared/utils";
 
-useHead({
+useSeoMeta({
   title: "Drop a Spark — Matchbox",
-  meta: [
-    {
-      name: "description",
-      content:
-        "Hand-draw a Paper Slip (default) or create a Quick QR Spark to open an anonymous 48h chat request.",
-    },
-  ],
+  description:
+    "Hand-draw a Paper Slip (default) or create a Quick QR Spark to open an anonymous 48h chat request.",
 });
 
 type CreationMode = "paper" | "quick";
 type Stage = "capture" | "verify" | "confirmed";
-
-const router = useRouter();
 
 const creationMode = ref<CreationMode>("paper");
 const stage = ref<Stage>("capture");
@@ -923,17 +916,15 @@ const progressPct = computed(() =>
           </div>
 
           <LocationLockCard
+            v-model:radius-m="radiusM"
+            v-model:location-label="locationLabel"
             :pin-location="pinLocation"
-            :radius-m="radiusM"
-            :location-label="locationLabel"
             :geo-status="geoStatus"
             :geo-coords="geoCoords"
             :geo-source="geoSource"
             :geo-error="geoError"
             description="Require scanners to be physically nearby to unlock this Spark."
             @toggle-pin-location="handleTogglePinLocation"
-            @update:radius-m="radiusM = $event"
-            @update:location-label="locationLabel = $event"
             @request-gps="handleRequestGps()"
             @select-osm-location="handleSelectOsmLocation"
           />
@@ -958,27 +949,23 @@ const progressPct = computed(() =>
 
         <DropVerifyForm
           v-if="stage === 'verify'"
+          v-model:message="message"
+          v-model:claim-limit="claimLimit"
+          v-model:radius-m="radiusM"
+          v-model:location-label="locationLabel"
           :scan-count="scanCount"
           :averaged-bitmap="averagedBitmap"
           :scanned-variants="scannedVariants"
           :consensus-score-pct="consensusScorePct"
           :ink-ratio-pct="inkRatioPct"
-          :message="message"
-          :claim-limit="claimLimit"
           :pin-location="pinLocation"
-          :radius-m="radiusM"
-          :location-label="locationLabel"
           :geo-status="geoStatus"
           :geo-coords="geoCoords"
           :geo-source="geoSource"
           :geo-error="geoError"
           :busy="busy"
           :error="error"
-          @update:message="message = $event"
-          @update:claim-limit="claimLimit = $event"
           @toggle-pin-location="handleTogglePinLocation"
-          @update:radius-m="radiusM = $event"
-          @update:location-label="locationLabel = $event"
           @refresh-geo="handleRequestGps()"
           @select-osm-location="handleSelectOsmLocation"
           @add-scan="
@@ -1007,10 +994,10 @@ const progressPct = computed(() =>
           :can-open-chat="true"
           @open-chat="
             createdDrop.chatId
-              ? router.push(`/chat/${createdDrop.chatId}`)
-              : router.push('/chats')
+              ? navigateTo(`/chat/${createdDrop.chatId}`)
+              : navigateTo('/chats')
           "
-          @test-scan="router.push('/scan')"
+          @test-scan="navigateTo('/scan')"
           @reset-new="
             message = '';
             locationLabel = '';

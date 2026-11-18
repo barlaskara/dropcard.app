@@ -3,7 +3,7 @@ import { z } from "zod";
 const schema = z.object({ code: z.string().min(4).max(16) });
 
 export default defineEventHandler(async (event) => {
-  const data = schema.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema);
   const identity = await requireIdentity(event);
 
   const { data: row } = await supabaseAdmin

@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
+import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import ContactRequests from "~/components/matchbox/ContactRequests.vue";
 import ActiveMatchCard from "~/components/matchbox/ActiveMatchCard.vue";
@@ -32,9 +33,9 @@ import { MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
 import { hexToBytes, unpackBitmap } from "~~/shared/drawcode/bitmap";
 import { countdown, timeAgo } from "~~/shared/matchbox/time";
 
-useHead({
+useSeoMeta({
   title: "Chats — Matchbox",
-  meta: [{ name: "robots", content: "noindex" }],
+  robots: "noindex",
 });
 
 type ChatRow = {
@@ -262,7 +263,8 @@ const chatSections = computed(() => [
                       pixel-color="#e5e0d5"
                       bg-color="#171615"
                       :show-border="false"
-                      class-name="h-full w-full"
+                      fluid
+                      class="h-full w-full"
                     />
                   </div>
                   <span
@@ -441,12 +443,16 @@ const chatSections = computed(() => [
       </div>
     </div>
 
-    <div
-      v-if="confirmRemove"
-      class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 backdrop-blur-sm sm:items-center"
-      @click="!removing && (confirmRemove = null)"
+    <BaseModal
+      :open="Boolean(confirmRemove)"
+      label="Confirm remove conversation"
+      variant="sheet"
+      backdrop-class="bg-black/70 backdrop-blur-sm"
+      panel-class="space-y-4 p-5"
+      :close-on-backdrop="!removing"
+      @close="!removing && (confirmRemove = null)"
     >
-      <div class="surface-card w-full max-w-md space-y-4 p-5" @click.stop>
+      <template v-if="confirmRemove">
         <div class="space-y-1">
           <h3 class="font-display text-lg font-bold text-foreground">
             {{
@@ -485,8 +491,8 @@ const chatSections = computed(() => [
             Cancel
           </button>
         </div>
-      </div>
-    </div>
+      </template>
+    </BaseModal>
 
     <SparkCodeModal
       v-if="viewingSlip && viewingSlip.short_id"

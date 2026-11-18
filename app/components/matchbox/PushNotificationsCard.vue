@@ -60,7 +60,8 @@ async function handleTest() {
 </script>
 
 <template>
-  <template v-if="!supported">
+  <ClientOnly>
+    <template v-if="!supported">
     <section
       v-if="props.variant === 'card'"
       class="surface-card p-4 text-xs text-muted-foreground"
@@ -170,4 +171,5 @@ async function handleTest() {
       </button>
     </div>
   </section>
+  </ClientOnly>
 </template>

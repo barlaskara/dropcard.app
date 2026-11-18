@@ -16,7 +16,7 @@ const schema = z.object({
 });
 
 export default defineEventHandler(async (event) => {
-  const data = schema.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema);
   const anonToken = data.legacyAnonToken ?? `${crypto.randomUUID()}.${crypto.randomUUID()}`;
 
   const { data: device, error } = await supabaseAdmin

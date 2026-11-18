@@ -5,22 +5,17 @@ withDefaults(
   defineProps<{
     bitmap?: Uint8Array | null;
     anchorStyle?: "donut" | "square";
-    className?: string;
   }>(),
   {
     bitmap: null,
     anchorStyle: "donut",
-    className: "",
   },
 );
 </script>
 
 <template>
   <div
-    :class="[
-      'relative aspect-square w-full max-w-[280px] mx-auto bg-white rounded-xl border border-zinc-200 shadow-sm overflow-hidden select-none',
-      className,
-    ]"
+    class="relative aspect-square w-full max-w-[280px] mx-auto bg-white rounded-xl border border-zinc-200 shadow-sm overflow-hidden select-none"
   >
     <!-- TOP-LEFT: DONUT (Hollow orientation anchor) OR SQUARE -->
     <div
@@ -67,7 +62,8 @@ withDefaults(
         pixel-color="#09090b"
         bg-color="#ffffff"
         :show-border="false"
-        class-name="w-full h-full rounded-none"
+        fluid
+        class="w-full h-full rounded-none"
       />
       <slot v-else />
     </div>

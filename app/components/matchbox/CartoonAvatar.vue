@@ -10,13 +10,11 @@ const props = withDefaults(
     fuzz?: number;
     config?: AvatarCustomConfig;
     imageUrl?: string;
-    className?: string;
     title?: string;
   }>(),
   {
     size: 64,
     fuzz: 0,
-    className: "",
   },
 );
 
@@ -31,7 +29,7 @@ const blurStyle = computed(() =>
   <div
     v-if="imageUrl"
     :style="{ width: `${size}px`, height: `${size}px` }"
-    :class="`relative shrink-0 overflow-hidden rounded-full bg-surface-2 ${className}`"
+    class="relative shrink-0 overflow-hidden rounded-full bg-surface-2"
   >
     <img
       :src="imageUrl"
@@ -48,7 +46,6 @@ const blurStyle = computed(() =>
     viewBox="0 0 100 100"
     role="img"
     :aria-label="title ?? `Cartoon identity avatar for ${seed}`"
-    :class="className"
     :style="blurStyle"
   >
     <defs>

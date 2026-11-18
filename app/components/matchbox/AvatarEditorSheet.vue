@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from "vue";
+import { ref, computed, watch } from "vue";
 import { Camera, Check, Shuffle, Sparkles, Trash2, Upload, X } from "lucide-vue-next";
 import { toast } from "vue-sonner";
+import BaseModal from "~/components/BaseModal.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import {
   AVATAR_BACKS,
@@ -61,29 +62,23 @@ const photoUrl = ref<string | undefined>(props.identity.avatarDataUrl);
 const fuzz = ref<number>(props.initialFuzz);
 const uploading = ref(false);
 
-function onKey(e: KeyboardEvent) {
-  if (e.key === "Escape") emit("close");
-}
+const fuzzPercent = computed({
+  get: () => Math.round(fuzz.value * 100),
+  set: (v: number) => {
+    fuzz.value = Number(v) / 100;
+  },
+});
 
 watch(
   () => props.open,
   (isOpen) => {
-    if (typeof window === "undefined") return;
-    if (isOpen) {
-      tab.value = props.identity.avatarDataUrl ? "photo" : "cartoon";
-      photoUrl.value = props.identity.avatarDataUrl;
-      fuzz.value = props.initialFuzz;
-      config.value = makeInitialConfig();
-      window.addEventListener("keydown", onKey);
-    } else {
-      window.removeEventListener("keydown", onKey);
-    }
+    if (!isOpen) return;
+    tab.value = props.identity.avatarDataUrl ? "photo" : "cartoon";
+    photoUrl.value = props.identity.avatarDataUrl;
+    fuzz.value = props.initialFuzz;
+    config.value = makeInitialConfig();
   },
 );
-
-onUnmounted(() => {
-  if (typeof window !== "undefined") window.removeEventListener("keydown", onKey);
-});
 
 async function processPhotoFile(file: File): Promise<string> {
   const url = URL.createObjectURL(file);
@@ -154,14 +149,13 @@ function handleSave() {
 </script>
 
 <template>
-  <div v-if="open" class="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-    <div class="absolute inset-0 bg-black/75 backdrop-blur-sm" aria-hidden="true" @click="emit('close')" />
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Customize avatar"
-      class="animate-rise relative w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-t-3xl border border-border bg-card text-card-foreground p-5 shadow-lift sm:rounded-3xl space-y-5"
-    >
+  <BaseModal
+    :open="open"
+    label="Customize avatar"
+    variant="sheet"
+    panel-class="max-h-[88dvh] overflow-y-auto p-5 space-y-5"
+    @close="emit('close')"
+  >
       <div class="flex items-center justify-between gap-3">
         <div>
           <h2 class="font-display text-lg font-bold leading-tight">Customize Avatar</h2>
@@ -193,14 +187,13 @@ function handleSave() {
             <span class="font-mono">{{ Math.round(fuzz * 100) }}%</span>
           </div>
           <input
+            v-model.number="fuzzPercent"
             type="range"
             min="0"
             max="100"
             step="5"
-            :value="Math.round(fuzz * 100)"
             aria-label="Avatar privacy blur"
             class="w-full accent-[var(--color-primary)]"
-            @input="fuzz = Number(($event.target as HTMLInputElement).value) / 100"
           />
         </div>
       </div>
@@ -443,6 +436,5 @@ function handleSave() {
         <Check class="size-4" aria-hidden="true" />
         <span>Save Avatar</span>
       </button>
-    </div>
-  </div>
+  </BaseModal>
 </template>

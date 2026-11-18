@@ -68,7 +68,11 @@ function handleCreatePool(input: {
 }) {
   const created = createPool(input);
   expandedQrPoolId.value = created.id;
-  return created;
+  toast.success(`Created "${created.name}"`, {
+    description: input.offer
+      ? `Unique Pool QR & coupon ${input.offer.code} ready to print.`
+      : "Unique Pool QR ready to print below.",
+  });
 }
 
 function handleDelete(poolId: string) {
@@ -82,7 +86,7 @@ function handleDelete(poolId: string) {
   <div class="space-y-5">
     <HostMetricsStrip :metrics="metrics" />
 
-    <HostCreatePoolForm :on-create-pool="handleCreatePool" />
+    <HostCreatePoolForm @create-pool="handleCreatePool" />
 
     <div class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2 px-1 print:hidden">

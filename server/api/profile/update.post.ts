@@ -12,7 +12,7 @@ const schema = z.object({
 
 export default defineEventHandler(async (event) => {
   const auth = await requireSupabaseAuth(event);
-  const data = schema.parse(await readBody(event));
+  const data = await readValidatedBodySafe(event, schema);
 
   const patch: {
     first_name: string;

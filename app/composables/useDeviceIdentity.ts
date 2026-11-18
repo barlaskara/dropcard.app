@@ -1,32 +1,32 @@
-import { onMounted } from "vue";
 import { apiPost } from "~/utils/api";
 import { ensureDeviceSession } from "~/utils/device-identity";
-
-let bootPromise: Promise<string | null> | null = null;
 
 export function useDeviceIdentity() {
   const deviceId = useState<string | null>("mb-device-id", () => null);
   const ready = useState<boolean>("mb-device-ready", () => false);
+  return { deviceId, ready };
+}
 
-  onMounted(() => {
-    if (ready.value) return;
-    if (!bootPromise) {
-      bootPromise = ensureDeviceSession({
-        getDeviceIdentity: () =>
-          apiPost<{ deviceId: string | null; hasSession: boolean }>("/api/device/identity"),
-        registerDevice: ({ data }) =>
-          apiPost<{ deviceId: string; nonce: string }>("/api/device/register", data as any),
-        requestDeviceChallenge: ({ data }) =>
-          apiPost<{ nonce: string | null; unknown: boolean }>("/api/device/challenge", data as any),
-        verifyDeviceChallenge: ({ data }) =>
-          apiPost<{ deviceId: string }>("/api/device/verify", data as any),
-      });
-    }
-    void bootPromise.then((id) => {
-      deviceId.value = id;
-      ready.value = true;
-    });
+/**
+ * Called once from `app/plugins/bootstrap.client.ts` to verify or register the
+ * on-device cryptographic session without duplicating work across components.
+ */
+export async function initDeviceIdentity() {
+  const { deviceId, ready } = useDeviceIdentity();
+  if (ready.value) return deviceId.value;
+
+  const id = await ensureDeviceSession({
+    getDeviceIdentity: () =>
+      apiPost<{ deviceId: string | null; hasSession: boolean }>("/api/device/identity"),
+    registerDevice: ({ data }) =>
+      apiPost<{ deviceId: string; nonce: string }>("/api/device/register", data as any),
+    requestDeviceChallenge: ({ data }) =>
+      apiPost<{ nonce: string | null; unknown: boolean }>("/api/device/challenge", data as any),
+    verifyDeviceChallenge: ({ data }) =>
+      apiPost<{ deviceId: string }>("/api/device/verify", data as any),
   });
 
-  return { deviceId, ready };
+  deviceId.value = id;
+  ready.value = true;
+  return id;
 }

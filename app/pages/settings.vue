@@ -9,16 +9,11 @@ import { THEMES, THEME_STORAGE_KEY, applyDocumentTheme } from "~/utils/theme";
 import type { ThemeName } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
 
-useHead({
+useSeoMeta({
   title: "Settings — Matchbox",
-  meta: [
-    {
-      name: "description",
-      content: "Theme selection and honest notes about cryptographic on-device security and limits.",
-    },
-    { property: "og:title", content: "Settings — Matchbox" },
-    { property: "og:description", content: "Themes, privacy notes, security architecture." },
-  ],
+  description: "Theme selection and honest notes about cryptographic on-device security and limits.",
+  ogTitle: "Settings — Matchbox",
+  ogDescription: "Themes, privacy notes, security architecture.",
 });
 
 const NOTES: { title: string; body: string }[] = [

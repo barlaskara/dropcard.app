@@ -1,18 +1,20 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, computed } from "vue";
 import { Plus, TicketPercent } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { POOL_CATEGORY_OPTIONS, makeCouponCode } from "~~/shared/matchbox/pools";
-import type { MatchPool, PoolCategory, PoolOffer } from "~~/shared/matchbox/types";
+import type { PoolCategory, PoolOffer } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
 
-const props = defineProps<{
-  onCreatePool: (input: {
-    name: string;
-    category: PoolCategory;
-    blurb: string;
-    offer?: Omit<PoolOffer, "redemptions">;
-  }) => MatchPool;
+export interface CreatePoolInput {
+  name: string;
+  category: PoolCategory;
+  blurb: string;
+  offer?: Omit<PoolOffer, "redemptions">;
+}
+
+const emit = defineEmits<{
+  createPool: [input: CreatePoolInput];
 }>();
 
 const hostName = ref("");
@@ -24,6 +26,13 @@ const discountLabel = ref("");
 const offerTitle = ref("");
 const offerCode = ref("");
 const offerTerms = ref("");
+
+const offerCodeModel = computed({
+  get: () => offerCode.value,
+  set: (v: string) => {
+    offerCode.value = v.toUpperCase();
+  },
+});
 
 function handleSubmit() {
   if (!hostName.value.trim()) {
@@ -43,7 +52,7 @@ function handleSubmit() {
       }
     : undefined;
 
-  const created = props.onCreatePool({
+  emit("createPool", {
     name: hostName.value,
     category: hostCategory.value,
     blurb: hostBlurb.value,
@@ -52,11 +61,6 @@ function handleSubmit() {
 
   hostName.value = "";
   hostBlurb.value = "";
-  toast.success(`Created "${created.name}"`, {
-    description: offerPayload
-      ? `Unique Pool QR & coupon ${offerPayload.code} ready to print.`
-      : "Unique Pool QR ready to print below.",
-  });
 }
 </script>
 
@@ -152,11 +156,10 @@ function handleSubmit() {
           <div class="flex gap-1.5">
             <input
               id="offer-code"
-              :value="offerCode"
+              v-model="offerCodeModel"
               maxlength="18"
               placeholder="LINDEN-PAIR"
               class="min-h-10 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 font-mono text-xs uppercase outline-none focus-visible:border-ring"
-              @input="offerCode = ($event.target as HTMLInputElement).value.toUpperCase()"
             />
             <button
               type="button"

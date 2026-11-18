@@ -8,7 +8,6 @@ import {
   type Point,
 } from '../../shared/drawcode';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let cv: any = null;
 let isInitializing = false;
 let isReady = false;

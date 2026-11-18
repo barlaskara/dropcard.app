@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { Download, Share, Smartphone, X } from "lucide-vue-next";
+import BaseModal from "~/components/BaseModal.vue";
 import { usePWAInstall } from "~/composables/usePWAInstall";
 
 withDefaults(
@@ -25,64 +26,57 @@ function handleTrigger() {
 </script>
 
 <template>
-  <template v-if="!isInstalled">
-    <template v-if="variant === 'compact'">
-      <button
-        v-if="isInstallable || isIOS"
-        type="button"
-        class="theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/12 px-2.5 text-xs font-semibold text-primary hover:bg-primary/20"
-        title="Install Matchbox as an app"
-        @click="handleTrigger"
-      >
-        <Download class="size-3.5" aria-hidden="true" />
-        <span>Install</span>
-      </button>
-    </template>
+  <ClientOnly>
+    <template v-if="!isInstalled">
+      <template v-if="variant === 'compact'">
+        <button
+          v-if="isInstallable || isIOS"
+          type="button"
+          class="theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/12 px-2.5 text-xs font-semibold text-primary hover:bg-primary/20"
+          title="Install Matchbox as an app"
+          @click="handleTrigger"
+        >
+          <Download class="size-3.5" aria-hidden="true" />
+          <span>Install</span>
+        </button>
+      </template>
 
-    <section v-else class="surface-card p-4 flex items-center justify-between gap-3">
-      <div class="flex min-w-0 items-center gap-3">
-        <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
-          <Smartphone class="size-4" aria-hidden="true" />
-        </span>
-        <div class="min-w-0">
-          <p class="text-sm font-semibold text-foreground">Install Matchbox App</p>
-          <p class="text-xs text-muted-foreground">
-            {{
-              isInstallable
-                ? "Add to your home screen for instant scanning & push alerts."
-                : isIOS
-                  ? "Add Matchbox to your iPhone or iPad Home Screen."
-                  : "Use your browser menu → Install app / Add to Home Screen."
-            }}
-          </p>
+      <section v-else class="surface-card p-4 flex items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-3">
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
+            <Smartphone class="size-4" aria-hidden="true" />
+          </span>
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-foreground">Install Matchbox App</p>
+            <p class="text-xs text-muted-foreground">
+              {{
+                isInstallable
+                  ? "Add to your home screen for instant scanning & push alerts."
+                  : isIOS
+                    ? "Add Matchbox to your iPhone or iPad Home Screen."
+                    : "Use your browser menu → Install app / Add to Home Screen."
+              }}
+            </p>
+          </div>
         </div>
-      </div>
 
-      <button
-        v-if="isInstallable || isIOS"
-        type="button"
-        class="theme-motion shrink-0 inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-soft"
-        @click="handleTrigger"
-      >
-        <Download class="size-3.5" aria-hidden="true" />
-        <span>{{ isIOS ? "How to install" : "Install" }}</span>
-      </button>
-    </section>
+        <button
+          v-if="isInstallable || isIOS"
+          type="button"
+          class="theme-motion shrink-0 inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-soft"
+          @click="handleTrigger"
+        >
+          <Download class="size-3.5" aria-hidden="true" />
+          <span>{{ isIOS ? "How to install" : "Install" }}</span>
+        </button>
+      </section>
 
-    <div
-      v-if="showIOSGuide"
-      class="fixed inset-0 z-50 flex items-end justify-center sm:items-center p-0 sm:p-4"
-    >
-      <div
-        class="absolute inset-0 bg-black/75 backdrop-blur-sm"
-        aria-hidden="true"
-        @click="showIOSGuide = false"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Install on iPhone or iPad"
-        class="animate-rise relative w-full max-w-sm rounded-t-3xl border border-border bg-card p-6 text-card-foreground shadow-lift sm:rounded-3xl space-y-4"
+      <BaseModal
+        :open="showIOSGuide"
+        label="Install on iPhone or iPad"
+        variant="sheet"
+        panel-class="max-w-sm p-6 space-y-4"
+        @close="showIOSGuide = false"
       >
         <button
           type="button"
@@ -119,7 +113,7 @@ function handleTrigger() {
         >
           Got it
         </button>
-      </div>
-    </div>
-  </template>
+      </BaseModal>
+    </template>
+  </ClientOnly>
 </template>
