@@ -1,0 +1,128 @@
+<script setup lang="ts">
+import {
+  ArrowRight,
+  CheckCircle2,
+  Loader2,
+  Lock,
+  MapPin,
+  RotateCcw,
+  Sparkles,
+} from "lucide-vue-next";
+import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
+import type { MatchedCandidate } from "~/components/drawcode/scanTypes";
+
+withDefaults(
+  defineProps<{
+    candidate: MatchedCandidate;
+    claiming?: boolean;
+    claimError?: string | null;
+  }>(),
+  {
+    claiming: false,
+    claimError: null,
+  },
+);
+
+const emit = defineEmits<{
+  openThread: [];
+  reset: [];
+}>();
+</script>
+
+<template>
+  <div class="surface-card relative space-y-4 overflow-hidden border-2 border-emerald-500/50 p-6">
+    <div class="flex items-center justify-between gap-2 border-b border-border pb-3">
+      <span class="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-500 dark:text-emerald-400">
+        <CheckCircle2 class="size-4" aria-hidden="true" />
+        <span>Matched ({{ Math.round(candidate.score * 100) }}%)</span>
+      </span>
+      <span class="font-mono text-[11px] text-muted-foreground tabular-nums">
+        Angle {{ candidate.rotation }}° · 48h ephemeral
+      </span>
+    </div>
+
+    <div class="flex items-center gap-4">
+      <div
+        v-if="candidate.bitmap"
+        class="size-16 shrink-0 overflow-hidden rounded-2xl border-2 border-emerald-500/40 bg-zinc-900 p-1"
+      >
+        <BitmapCanvas
+          :bitmap="candidate.bitmap"
+          :grid-size="64"
+          pixel-color="#10b981"
+          bg-color="#171615"
+          :show-border="false"
+          class-name="h-full w-full"
+        />
+      </div>
+      <div
+        v-else
+        class="flex size-16 shrink-0 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
+      >
+        <Sparkles class="size-8" aria-hidden="true" />
+      </div>
+
+      <div class="min-w-0">
+        <h2 class="truncate font-display text-lg font-bold text-foreground">
+          {{ candidate.title }}
+        </h2>
+        <p class="font-mono text-xs text-muted-foreground">{{ candidate.codeId }}</p>
+        <p
+          v-if="candidate.location?.radiusM"
+          class="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-500 dark:text-emerald-400"
+        >
+          <MapPin class="size-3" aria-hidden="true" />
+          <span>
+            Location verified{{
+              candidate.location.locationLabel ? ` · ${candidate.location.locationLabel}` : ""
+            }}
+          </span>
+        </p>
+      </div>
+    </div>
+
+    <div class="rounded-2xl border border-border bg-secondary/70 p-4">
+      <div class="mb-1 flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+        <Lock class="size-3 text-primary" aria-hidden="true" />
+        <span>Secret Note</span>
+      </div>
+      <p class="text-sm font-medium italic leading-relaxed text-foreground">
+        “{{ candidate.message }}”
+      </p>
+    </div>
+
+    <div
+      v-if="claimError"
+      class="rounded-2xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
+    >
+      {{ claimError }}
+    </div>
+
+    <div class="space-y-2">
+      <button
+        type="button"
+        :disabled="claiming"
+        class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-bold text-primary-foreground shadow-soft disabled:opacity-60 active:scale-[0.98]"
+        @click="emit('openThread')"
+      >
+        <template v-if="claiming">
+          <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+          <span>Opening anonymous thread…</span>
+        </template>
+        <template v-else>
+          <span>Open Anonymous Thread (48h)</span>
+          <ArrowRight class="size-4" aria-hidden="true" />
+        </template>
+      </button>
+
+      <button
+        type="button"
+        class="theme-motion flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+        @click="emit('reset')"
+      >
+        <RotateCcw class="size-3.5" aria-hidden="true" />
+        <span>Scan Another Slip</span>
+      </button>
+    </div>
+  </div>
+</template>

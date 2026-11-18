@@ -1,0 +1,10 @@
+{
+  "pid": 506,
+  "startedAt": 1795017937222,
+  "interactive": false,
+  "command": "dev",
+  "cwd": "/app/applet",
+  "port": 3000,
+  "hostname": "0.0.0.0",
+  "url": "http://0.0.0.0:3000"
+}

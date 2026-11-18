@@ -1,58 +1,79 @@
 import js from "@eslint/js";
-import eslintPluginPrettier from "eslint-plugin-prettier/recommended";
 import globals from "globals";
-import reactHooks from "eslint-plugin-react-hooks";
-import reactRefresh from "eslint-plugin-react-refresh";
+import pluginVue from "eslint-plugin-vue";
 import tseslint from "typescript-eslint";
+import vueParser from "vue-eslint-parser";
 
 export default tseslint.config(
   {
     ignores: [
-      "dist",
-      "dev-dist",
-      ".output",
-      ".vinxi",
+      "dist/**",
+      "dev-dist/**",
+      ".nuxt/**",
+      ".output/**",
+      ".nitro/**",
+      ".vinxi/**",
+      "node_modules/**",
       "supabase/**",
     ],
   },
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  ...pluginVue.configs["flat/recommended"],
   {
-    extends: [js.configs.recommended, ...tseslint.configs.recommended],
-    files: ["**/*.{ts,tsx}"],
+    files: ["**/*.{ts,vue}"],
     languageOptions: {
-      ecmaVersion: 2020,
-      globals: globals.browser,
-    },
-    plugins: {
-      "react-hooks": reactHooks,
-      "react-refresh": reactRefresh,
-    },
-    rules: {
-      ...reactHooks.configs.recommended.rules,
-      "no-restricted-imports": [
-        "error",
-        {
-          paths: [
-            {
-              name: "server-only",
-              message:
-                "TanStack Start does not use the Next.js `server-only` package. Rename the module to `*.server.ts` or mark it with `@tanstack/react-start/server-only`.",
-            },
-          ],
-        },
-      ],
-      "react-refresh/only-export-components": [
-        "warn",
-        { allowConstantExport: true },
-      ],
-      "@typescript-eslint/no-unused-vars": "off",
-      "@typescript-eslint/no-explicit-any": "off",
-      "prettier/prettier": "off",
+      ecmaVersion: 2022,
+      sourceType: "module",
+      globals: {
+        ...globals.browser,
+        ...globals.node,
+        // Nuxt auto-imported globals
+        defineNuxtConfig: "readonly",
+        defineEventHandler: "readonly",
+        readBody: "readonly",
+        getQuery: "readonly",
+        getHeader: "readonly",
+        getCookie: "readonly",
+        setCookie: "readonly",
+        deleteCookie: "readonly",
+        createError: "readonly",
+        useRuntimeConfig: "readonly",
+        useHead: "readonly",
+        useRoute: "readonly",
+        useRouter: "readonly",
+        navigateTo: "readonly",
+        clearError: "readonly",
+      },
     },
   },
-  eslintPluginPrettier,
+  {
+    files: ["**/*.vue"],
+    languageOptions: {
+      parser: vueParser,
+      parserOptions: {
+        parser: tseslint.parser,
+        extraFileExtensions: [".vue"],
+        sourceType: "module",
+      },
+    },
+  },
   {
     rules: {
-      "prettier/prettier": "off",
+      "@typescript-eslint/no-unused-vars": "off",
+      "@typescript-eslint/no-explicit-any": "off",
+      "no-undef": "off",
+      "no-empty": "off",
+      "vue/multi-word-component-names": "off",
+      "vue/require-default-prop": "off",
+      "vue/max-attributes-per-line": "off",
+      "vue/singleline-html-element-content-newline": "off",
+      "vue/html-self-closing": "off",
+      "vue/attributes-order": "off",
+      "vue/html-indent": "off",
+      "vue/html-closing-bracket-newline": "off",
+      "vue/first-attribute-linebreak": "off",
+      "vue/no-v-html": "off",
     },
   },
 );

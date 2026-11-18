@@ -1,0 +1,501 @@
+<script setup lang="ts">
+import { ref, computed, watch, onUnmounted } from "vue";
+import {
+  Cloud,
+  Flame,
+  Loader2,
+  MapPin,
+  MessagesSquare,
+  PenTool,
+  QrCode,
+  ScanLine,
+  Smartphone,
+  Sparkles,
+  Trash2,
+} from "lucide-vue-next";
+import { toast } from "vue-sonner";
+import AppShell from "~/components/matchbox/AppShell.vue";
+import ContactRequests from "~/components/matchbox/ContactRequests.vue";
+import ActiveMatchCard from "~/components/matchbox/ActiveMatchCard.vue";
+import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
+import PushNotificationsCard from "~/components/matchbox/PushNotificationsCard.vue";
+import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
+import CountdownBadge from "~/components/CountdownBadge.vue";
+import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
+import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
+import { apiPost } from "~/utils/api";
+import { removeCachedChat } from "~/utils/chat-cache";
+import { useAnonToken } from "~/composables/useAnonToken";
+import { useAuthed } from "~/composables/useAuthed";
+import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
+import { MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
+import { hexToBytes, unpackBitmap } from "~~/shared/drawcode/bitmap";
+import { countdown, timeAgo } from "~~/shared/matchbox/time";
+
+useHead({
+  title: "Chats — Matchbox",
+  meta: [{ name: "robots", content: "noindex" }],
+});
+
+type ChatRow = {
+  id: string;
+  kind: "note" | "contact";
+  waiting_for_join: boolean;
+  my_keep: boolean;
+  their_keep: boolean;
+  last_activity_at: string;
+  expires_at: string | null;
+  bound: boolean;
+  opener: string | null;
+  label: string | null;
+  doodle_hex: string | null;
+  radius_m: number | null;
+  location_label: string | null;
+  claim_limit: number | null;
+  claims_used: number | null;
+  peer_name?: string | null;
+  short_id: string | null;
+  role: "a" | "b";
+  message_count: number;
+  last_body: string | null;
+  last_at: string;
+  last_from_me: boolean;
+};
+
+function idleWarning(lastActivityAt: string): string | null {
+  const daysIdle = (Date.now() - new Date(lastActivityAt).getTime()) / 86_400_000;
+  const left = Math.ceil(30 - daysIdle);
+  if (left > 7) return null;
+  return left <= 1 ? "Drops today" : `Drops in ${left}d`;
+}
+
+function decodeDoodleThumb(hex: string): Uint8Array | null {
+  try {
+    return unpackBitmap(hexToBytes(hex), 64);
+  } catch {
+    return null;
+  }
+}
+
+function chatTitle(c: ChatRow): string {
+  if (c.peer_name) return c.peer_name;
+  if (c.kind === "contact") return `Contact · ${c.id.slice(0, 4)}`;
+  if (c.waiting_for_join) {
+    return c.label || (c.short_id ? `Spark · ${c.short_id.toUpperCase()}` : "Pending Spark");
+  }
+  return c.bound ? c.label || "Matched Spark" : `Stranger #${c.id.slice(0, 4)}`;
+}
+
+const anonToken = useAnonToken();
+const { ready } = useDeviceIdentity();
+const { authed } = useAuthed();
+const { state, activeMatches, pendingMatches, peer } = useMatchbox();
+
+const chats = ref<ChatRow[]>([]);
+const loading = ref(true);
+const confirmRemove = ref<ChatRow | null>(null);
+const viewingSlip = ref<ChatRow | null>(null);
+const removing = ref(false);
+
+let timer: ReturnType<typeof setInterval> | null = null;
+let alive = true;
+
+async function loadChats() {
+  try {
+    const res = await apiPost<{ chats: ChatRow[] }>("/api/chats/list", {
+      anonToken: anonToken.value || undefined,
+    });
+    if (!alive) return;
+    chats.value = res.chats;
+  } finally {
+    if (alive) loading.value = false;
+  }
+}
+
+watch(
+  [ready, anonToken],
+  ([isReady]) => {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+    if (!isReady) return;
+    void loadChats();
+    timer = setInterval(() => void loadChats(), 8000);
+  },
+  { immediate: true },
+);
+
+onUnmounted(() => {
+  alive = false;
+  if (timer) clearInterval(timer);
+});
+
+async function doRemove() {
+  const target = confirmRemove.value;
+  if (!target) return;
+  removing.value = true;
+  try {
+    await apiPost("/api/contacts/remove", {
+      chatId: target.id,
+      anonToken: anonToken.value || undefined,
+    });
+    removeCachedChat(target.id);
+    chats.value = chats.value.filter((c) => c.id !== target.id);
+    confirmRemove.value = null;
+    toast.success(target.kind === "contact" ? "Contact removed" : "Chat deleted");
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : "Couldn't remove that chat.");
+  } finally {
+    removing.value = false;
+  }
+}
+
+const contacts = computed(() => chats.value.filter((c) => c.kind === "contact"));
+const activeSparks = computed(() =>
+  chats.value.filter((c) => c.kind === "note" && !c.waiting_for_join),
+);
+const pendingSparks = computed(() =>
+  chats.value.filter((c) => c.kind === "note" && c.waiting_for_join),
+);
+
+const requests = computed(() =>
+  state.value.his.filter((h) => h.kind === "request" && h.status === "sent"),
+);
+const waitingHis = computed(() =>
+  state.value.his.filter((h) => h.kind === "hi" && h.status === "sent"),
+);
+
+const hasAnyContent = computed(
+  () =>
+    chats.value.length > 0 ||
+    activeMatches.value.length > 0 ||
+    pendingMatches.value.length > 0 ||
+    requests.value.length > 0 ||
+    waitingHis.value.length > 0,
+);
+
+const chatSections = computed(() => [
+  {
+    key: "contacts",
+    title: `Contacts (${contacts.value.length})`,
+    desc: "No countdown — kept while you both keep talking.",
+    rows: contacts.value,
+  },
+  {
+    key: "active",
+    title: `Active Chats (${activeSparks.value.length})`,
+    desc: "Live conversations — 48h sparks can be marked Keep if you both agree.",
+    rows: activeSparks.value,
+  },
+  {
+    key: "pending",
+    title: `Pending Sparks (${pendingSparks.value.length})`,
+    desc: "Created and waiting for the other person to scan your slip or QR to join.",
+    rows: pendingSparks.value,
+  },
+]);
+</script>
+
+<template>
+  <AppShell title="Chats" subtitle="Sparks, matches & kept conversations on this device">
+    <div class="space-y-6">
+      <PushNotificationsCard variant="banner" />
+      <ContactRequests @change="loadChats()" />
+
+      <div
+        v-if="loading && !hasAnyContent"
+        class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
+      >
+        <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
+        <span>Loading chats…</span>
+      </div>
+
+      <div v-else-if="!hasAnyContent" class="surface-card space-y-4 p-8 text-center">
+        <MessagesSquare class="mx-auto size-7 text-muted-foreground" aria-hidden="true" />
+        <div class="space-y-1">
+          <p class="font-display text-lg font-bold text-foreground">No chats yet</p>
+          <p class="mx-auto max-w-xs text-sm text-muted-foreground">
+            Every Spark you drop opens a pending chat right here until someone scans it and joins.
+          </p>
+        </div>
+        <div class="flex flex-wrap justify-center gap-2 pt-1">
+          <NuxtLink
+            to="/"
+            class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
+          >
+            <Flame class="size-3.5" aria-hidden="true" />
+            <span>Drop a Spark</span>
+          </NuxtLink>
+          <NuxtLink
+            to="/scan"
+            class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+          >
+            <ScanLine class="size-3.5" aria-hidden="true" />
+            <span>Scan Slip</span>
+          </NuxtLink>
+        </div>
+      </div>
+
+      <div v-else class="space-y-7">
+        <template v-for="sec in chatSections" :key="sec.key">
+          <section v-if="sec.rows.length > 0" class="space-y-2.5">
+            <div>
+              <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {{ sec.title }}
+              </h2>
+              <p class="text-xs text-muted-foreground">{{ sec.desc }}</p>
+            </div>
+            <ul class="space-y-3">
+              <li v-for="c in sec.rows" :key="c.id" class="surface-card overflow-hidden">
+                <NuxtLink
+                  :to="`/chat/${c.id}`"
+                  class="theme-motion flex items-start gap-3 p-4 hover:bg-secondary/40"
+                >
+                  <div
+                    v-if="c.doodle_hex && decodeDoodleThumb(c.doodle_hex)"
+                    class="size-11 shrink-0 overflow-hidden rounded-xl border border-border bg-zinc-900 p-1"
+                  >
+                    <BitmapCanvas
+                      :bitmap="decodeDoodleThumb(c.doodle_hex)!"
+                      :grid-size="64"
+                      pixel-color="#e5e0d5"
+                      bg-color="#171615"
+                      :show-border="false"
+                      class-name="h-full w-full"
+                    />
+                  </div>
+                  <span
+                    v-else
+                    class="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-secondary text-primary"
+                  >
+                    <Sparkles v-if="c.waiting_for_join" class="size-5" aria-hidden="true" />
+                    <MessagesSquare v-else class="size-5" aria-hidden="true" />
+                  </span>
+
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="truncate font-display text-sm font-bold text-foreground">
+                        {{ chatTitle(c) }}
+                      </span>
+                      <template v-if="c.kind === 'contact'">
+                        <span
+                          v-if="idleWarning(c.last_activity_at)"
+                          class="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-destructive"
+                        >
+                          {{ idleWarning(c.last_activity_at) }}
+                        </span>
+                        <span
+                          v-else
+                          class="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+                        >
+                          Kept
+                        </span>
+                      </template>
+                      <CountdownBadge v-else-if="c.expires_at" :expires-at="c.expires_at" />
+                    </div>
+
+                    <p v-if="c.last_body" class="line-clamp-1 text-sm text-muted-foreground">
+                      <span v-if="c.last_from_me" class="font-medium text-foreground/75">You: </span>
+                      {{ c.last_body }}
+                    </p>
+                    <p v-else class="line-clamp-1 text-sm italic text-muted-foreground">
+                      {{ c.opener ? `“${c.opener}”` : "No messages yet." }}
+                    </p>
+
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px]">
+                      <span
+                        v-if="c.kind === 'note'"
+                        :class="
+                          c.waiting_for_join
+                            ? 'font-semibold text-amber-500 dark:text-amber-400'
+                            : 'font-semibold text-primary'
+                        "
+                      >
+                        {{
+                          c.waiting_for_join
+                            ? "Pending · waiting for someone to scan & join"
+                            : "Connected"
+                        }}
+                      </span>
+                      <span
+                        v-if="c.radius_m"
+                        class="inline-flex items-center gap-1 text-muted-foreground"
+                      >
+                        <MapPin class="size-3 text-primary" aria-hidden="true" />
+                        <span>
+                          {{ c.location_label ? `${c.location_label} · ` : "" }}
+                          {{ c.radius_m >= 1000 ? `${c.radius_m / 1000} km` : `${c.radius_m} m` }}
+                          lock
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                </NuxtLink>
+
+                <div class="flex items-center border-t border-border/80 bg-secondary/20">
+                  <button
+                    v-if="c.kind === 'note' && c.role === 'a' && !!c.short_id"
+                    type="button"
+                    class="flex items-center gap-1.5 px-4 py-2.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                    @click="viewingSlip = c"
+                  >
+                    <template v-if="c.doodle_hex">
+                      <PenTool class="size-3.5 text-primary" aria-hidden="true" />
+                      <span>Show Paper DrawCode</span>
+                    </template>
+                    <template v-else>
+                      <QrCode class="size-3.5 text-primary" aria-hidden="true" />
+                      <span>Show QR</span>
+                    </template>
+                  </button>
+                  <button
+                    type="button"
+                    class="ml-auto flex items-center gap-1.5 px-4 py-2.5 text-[11px] font-semibold text-muted-foreground hover:text-destructive"
+                    @click="confirmRemove = c"
+                  >
+                    <Trash2 class="size-3.5" aria-hidden="true" />
+                    <span>
+                      {{
+                        c.kind === "contact"
+                          ? "Remove"
+                          : c.waiting_for_join
+                            ? "Cancel spark"
+                            : "Delete"
+                      }}
+                    </span>
+                  </button>
+                </div>
+              </li>
+            </ul>
+          </section>
+        </template>
+
+        <section
+          v-if="activeMatches.length > 0 || pendingMatches.length > 0"
+          class="space-y-3"
+        >
+          <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Radar Matches · {{ activeMatches.length }} of {{ MAX_ACTIVE_MATCHES }}
+          </h2>
+          <ActiveMatchCard v-for="m in activeMatches" :key="m.id" :match="m" />
+          <PendingMatchCard v-for="m in pendingMatches" :key="m.id" :match="m" />
+        </section>
+
+        <section v-if="requests.length > 0" class="space-y-3">
+          <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Message requests sent
+          </h2>
+          <div v-for="r in requests" :key="r.id" class="surface-card p-4">
+            <p class="text-sm font-medium">{{ peer(r.peerId)?.displayHint ?? r.peerId }}</p>
+            <p class="mt-1 text-xs text-muted-foreground">“{{ r.note }}”</p>
+            <p class="mt-2 text-[11px] text-muted-foreground">
+              Sent {{ timeAgo(r.sentAt) }} · refunds in {{ countdown(r.sentAt + 24 * 3600 * 1000) }}
+            </p>
+          </div>
+        </section>
+
+        <section v-if="waitingHis.length > 0" class="space-y-3">
+          <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Hi's waiting
+          </h2>
+          <div
+            v-for="h in waitingHis"
+            :key="h.id"
+            class="surface-card flex items-center gap-3 p-4"
+          >
+            <CartoonAvatar
+              :seed="peer(h.peerId)?.avatarSeed ?? h.peerId"
+              :size="40"
+              :fuzz="peer(h.peerId)?.anonymity ?? 0"
+            />
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-sm font-medium">
+                {{ peer(h.peerId)?.displayHint ?? h.peerId }}
+              </p>
+              <p class="text-xs text-muted-foreground">
+                Hi sent {{ timeAgo(h.sentAt) }} · refunds in
+                {{ countdown(h.sentAt + 24 * 3600 * 1000) }}
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="flex flex-col gap-2.5 pt-2">
+        <NuxtLink
+          to="/pair"
+          class="surface-card theme-motion flex min-h-11 items-center justify-center gap-2 px-4 py-3 text-xs font-semibold text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+        >
+          <Smartphone class="size-4 text-primary" aria-hidden="true" />
+          <span>Link another device to these chats</span>
+        </NuxtLink>
+        <NuxtLink
+          v-if="!authed"
+          :to="{ path: '/auth', query: { next: '/chats' } }"
+          class="surface-card theme-motion flex min-h-11 items-center justify-center gap-2 px-4 py-3 text-xs font-semibold text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+        >
+          <Cloud class="size-4 text-primary" aria-hidden="true" />
+          <span>Create an account to sync across devices</span>
+        </NuxtLink>
+      </div>
+    </div>
+
+    <div
+      v-if="confirmRemove"
+      class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 backdrop-blur-sm sm:items-center"
+      @click="!removing && (confirmRemove = null)"
+    >
+      <div class="surface-card w-full max-w-md space-y-4 p-5" @click.stop>
+        <div class="space-y-1">
+          <h3 class="font-display text-lg font-bold text-foreground">
+            {{
+              confirmRemove.kind === "contact"
+                ? "Remove this contact?"
+                : confirmRemove.waiting_for_join
+                  ? "Cancel this pending Spark?"
+                  : "Delete this chat?"
+            }}
+          </h3>
+          <p class="text-xs leading-relaxed text-muted-foreground">
+            {{
+              confirmRemove.waiting_for_join
+                ? "This removes the pending chat and its Spark from your list."
+                : "The conversation and its messages are deleted for both of you. This can't be undone."
+            }}
+          </p>
+        </div>
+        <div class="space-y-2">
+          <button
+            type="button"
+            :disabled="removing"
+            class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-destructive/30 bg-destructive/15 px-4 text-sm font-semibold text-destructive disabled:opacity-50"
+            @click="doRemove"
+          >
+            <Loader2 v-if="removing" class="size-4 animate-spin" aria-hidden="true" />
+            <Trash2 v-else class="size-4" aria-hidden="true" />
+            <span>Yes, remove</span>
+          </button>
+          <button
+            type="button"
+            :disabled="removing"
+            class="min-h-10 w-full rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground"
+            @click="confirmRemove = null"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <SparkCodeModal
+      v-if="viewingSlip && viewingSlip.short_id"
+      :open="true"
+      :short-id="viewingSlip.short_id"
+      :doodle-hex="viewingSlip.doodle_hex"
+      :title="viewingSlip.label"
+      :message="viewingSlip.opener"
+      @close="viewingSlip = null"
+    />
+  </AppShell>
+</template>

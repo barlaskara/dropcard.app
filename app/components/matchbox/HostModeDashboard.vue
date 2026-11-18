@@ -1,0 +1,168 @@
+<script setup lang="ts">
+import { ref, computed } from "vue";
+import { Search } from "lucide-vue-next";
+import { toast } from "vue-sonner";
+import HostCreatePoolForm from "~/components/matchbox/HostCreatePoolForm.vue";
+import HostMetricsStrip from "~/components/matchbox/HostMetricsStrip.vue";
+import HostPoolCard from "~/components/matchbox/HostPoolCard.vue";
+import { useMatchbox } from "~/composables/useMatchbox";
+import type { MatchPool, PoolCategory, PoolOffer } from "~~/shared/matchbox/types";
+import { cn } from "~~/shared/utils";
+
+const emit = defineEmits<{
+  openRadar: [pool: MatchPool];
+}>();
+
+const {
+  state,
+  poolLiveCount,
+  createPool,
+  updatePoolOffer,
+  togglePoolActive,
+  deletePool,
+} = useMatchbox();
+
+const filterStatus = ref<"all" | "live" | "paused">("all");
+const searchQuery = ref("");
+const expandedQrPoolId = ref<string | null>(null);
+
+const hostedPools = computed(() => state.value.pools.filter((p) => p.hostedByMe));
+
+const metrics = computed(() => {
+  const livePools = hostedPools.value.filter((p) => p.active);
+  const liveVisitors = livePools.reduce((sum, p) => sum + poolLiveCount(p.id), 0);
+  const activeOffers = hostedPools.value.filter((p) => p.active && p.offer?.active).length;
+  const totalRedemptions = hostedPools.value.reduce(
+    (sum, p) => sum + (p.offer?.redemptions ?? 0),
+    0,
+  );
+  return {
+    totalPools: hostedPools.value.length,
+    livePools: livePools.length,
+    liveVisitors,
+    activeOffers,
+    totalRedemptions,
+  };
+});
+
+const filteredPools = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase();
+  return hostedPools.value.filter((p) => {
+    if (filterStatus.value === "live" && !p.active) return false;
+    if (filterStatus.value === "paused" && p.active) return false;
+    if (!q) return true;
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.id.toLowerCase().includes(q) ||
+      (p.offer?.code.toLowerCase().includes(q) ?? false) ||
+      (p.offer?.title.toLowerCase().includes(q) ?? false)
+    );
+  });
+});
+
+function handleCreatePool(input: {
+  name: string;
+  category: PoolCategory;
+  blurb: string;
+  offer?: Omit<PoolOffer, "redemptions">;
+}) {
+  const created = createPool(input);
+  expandedQrPoolId.value = created.id;
+  return created;
+}
+
+function handleDelete(poolId: string) {
+  deletePool(poolId);
+  if (expandedQrPoolId.value === poolId) expandedQrPoolId.value = null;
+  toast("Pool removed");
+}
+</script>
+
+<template>
+  <div class="space-y-5">
+    <HostMetricsStrip :metrics="metrics" />
+
+    <HostCreatePoolForm :on-create-pool="handleCreatePool" />
+
+    <div class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-1 print:hidden">
+        <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Your Hosted Pools ({{ hostedPools.length }})
+        </h2>
+
+        <div v-if="hostedPools.length > 0" class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-xl border border-border bg-secondary p-0.5 text-[11px]">
+            <button
+              v-for="status in (['all', 'live', 'paused'] as const)"
+              :key="status"
+              type="button"
+              :class="
+                cn(
+                  'rounded-lg px-2.5 py-1 font-semibold capitalize transition-colors',
+                  filterStatus === status
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                )
+              "
+              @click="filterStatus = status"
+            >
+              {{ status }}
+            </button>
+          </div>
+
+          <div class="relative">
+            <Search
+              class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <input
+              v-model="searchQuery"
+              type="search"
+              placeholder="Filter pools…"
+              aria-label="Filter hosted pools"
+              class="h-8 w-36 rounded-xl border border-border bg-background pl-7 pr-2.5 text-xs outline-none focus-visible:border-ring"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div
+        v-if="hostedPools.length === 0"
+        class="surface-card p-6 text-center text-sm text-muted-foreground"
+      >
+        No hosted pools yet. Create one above for your café, festival, party, or public event.
+      </div>
+
+      <div
+        v-else-if="filteredPools.length === 0"
+        class="surface-card p-6 text-center text-sm text-muted-foreground"
+      >
+        No pools match this filter.
+        <button
+          type="button"
+          class="font-semibold text-primary hover:underline"
+          @click="
+            filterStatus = 'all';
+            searchQuery = '';
+          "
+        >
+          Reset filters
+        </button>
+      </div>
+
+      <HostPoolCard
+        v-for="pool in filteredPools"
+        v-else
+        :key="pool.id"
+        :pool="pool"
+        :live-visitors="poolLiveCount(pool.id)"
+        :is-qr-expanded="expandedQrPoolId === pool.id"
+        @toggle-qr="expandedQrPoolId = expandedQrPoolId === pool.id ? null : pool.id"
+        @open-radar="emit('openRadar', pool)"
+        @toggle-active="togglePoolActive(pool.id)"
+        @update-offer="updatePoolOffer(pool.id, $event)"
+        @delete="handleDelete(pool.id)"
+      />
+    </div>
+  </div>
+</template>

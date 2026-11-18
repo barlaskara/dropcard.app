@@ -1,0 +1,637 @@
+<script setup lang="ts">
+import { ref, computed, watch, onMounted, onUnmounted } from "vue";
+import { HelpCircle, QrCode, Upload } from "lucide-vue-next";
+import { toast } from "vue-sonner";
+import AppShell from "~/components/matchbox/AppShell.vue";
+import DrawCodeScannerView from "~/components/drawcode/DrawCodeScannerView.vue";
+import MarkerGuide from "~/components/drawcode/MarkerGuide.vue";
+import ScanLocationGateCard from "~/components/drawcode/ScanLocationGateCard.vue";
+import ScanMatchedCard from "~/components/drawcode/ScanMatchedCard.vue";
+import ScanNoMatchCard from "~/components/drawcode/ScanNoMatchCard.vue";
+import type { LocationGateInfo, MatchedCandidate } from "~/components/drawcode/scanTypes";
+import { useCamera } from "~/composables/useCamera";
+import { getCurrentCoords } from "~/composables/useGeolocation";
+import { useVisionWorker } from "~/composables/useVisionWorker";
+import { useVisionLoop } from "~/composables/useVisionLoop";
+import { useWakeLock } from "~/composables/useWakeLock";
+import { apiPost } from "~/utils/api";
+import { getAnonToken } from "~/utils/anon";
+import {
+  decodeQrFromImageData,
+  decodeQrFromVideo,
+  parseScannedQrPayload,
+  type ScannedQrTarget,
+} from "~~/shared/qr/decodeQr";
+import {
+  bytesToHex,
+  packBitmap,
+  playMatchSound,
+  triggerHaptic,
+  HAPTIC_PATTERNS,
+  type MarkerDetectionResult,
+} from "~~/shared/drawcode";
+import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
+
+useHead({
+  title: "Scan Slip or QR — Matchbox",
+  meta: [
+    {
+      name: "description",
+      content:
+        "Scan a hand-drawn Paper Slip (4 corner markers ○ + 3 ●) or any Matchbox QR code in one viewfinder.",
+    },
+  ],
+});
+
+type ScanStatus = "scanning" | "location_gate" | "matched" | "no_match";
+
+interface MatchDrawCodeResp {
+  matched: boolean;
+  status?: "unlocked" | "location_required" | "out_of_range";
+  shortId?: string;
+  title?: string;
+  message?: string;
+  score?: number;
+  rotation?: number;
+  radiusM?: number | null;
+  distanceM?: number | null;
+  locationLabel?: string | null;
+}
+
+const router = useRouter();
+
+const {
+  videoRef,
+  attachVideoRef,
+  isActive,
+  isLoading: isCameraLoading,
+  isVideoReady,
+  error: cameraError,
+  errorMessage: cameraErrorMessage,
+  hasMultipleCameras,
+  switchCamera,
+  hasTorch,
+  isTorchOn,
+  toggleTorch,
+  hasZoom,
+  currentZoom,
+  isAutoZoomEnabled,
+  setIsAutoZoomEnabled,
+  adjustAutoZoom,
+  startCamera,
+  stopCamera,
+  grabFrame,
+  grabBurstFrames,
+} = useCamera();
+
+const { isReady: isWorkerReady, initWorker, processFrame, processBurstSnapshots } =
+  useVisionWorker();
+const { requestLock, releaseLock } = useWakeLock();
+
+const scanStatus = ref<ScanStatus>("scanning");
+const detection = ref<MarkerDetectionResult | null>(null);
+const isBurstActive = ref(false);
+const showGuide = ref(false);
+const fileScanError = ref<string | null>(null);
+const matchedCandidate = ref<MatchedCandidate | null>(null);
+const locationGate = ref<LocationGateInfo | null>(null);
+const geoError = ref<string | null>(null);
+const isVerifyingGeo = ref(false);
+const claimingThread = ref(false);
+const claimError = ref<string | null>(null);
+
+let noMatchFrames = 0;
+let isBurstInProgress = false;
+let isRemoteChecking = false;
+let lastRemoteCheckAt = 0;
+let lastQrScanAt = 0;
+let handledQr = false;
+let userCoords: { lat: number; lng: number } | null = null;
+let lastQueryHex: { hex: string; orientationUncertain: boolean } | null = null;
+let wasLocked = false;
+let burstCooldownTimer: ReturnType<typeof setTimeout> | null = null;
+let mounted = true;
+
+onMounted(() => {
+  mounted = true;
+  initWorker();
+});
+
+onUnmounted(() => {
+  mounted = false;
+  if (burstCooldownTimer !== null) {
+    clearTimeout(burstCooldownTimer);
+    burstCooldownTimer = null;
+  }
+  stopCamera();
+  void releaseLock();
+});
+
+watch(
+  scanStatus,
+  (st) => {
+    if (st === "scanning") {
+      handledQr = false;
+      void startCamera();
+      void requestLock();
+    } else {
+      stopCamera();
+      void releaseLock();
+      wasLocked = false;
+      isBurstActive.value = false;
+    }
+  },
+  { immediate: true },
+);
+
+function routeToQrTarget(target: ScannedQrTarget) {
+  if (handledQr) return;
+  handledQr = true;
+  try {
+    triggerHaptic(HAPTIC_PATTERNS.MATCH_SUCCESS);
+    playMatchSound();
+  } catch {
+    // ignore
+  }
+  stopCamera();
+  void releaseLock();
+
+  if (target.kind === "join") {
+    toast.success("Space QR detected");
+    void router.push({ path: `/join/${target.poolId}`, query: target.search });
+  } else if (target.kind === "note") {
+    toast.success("Matchbox QR detected");
+    void router.push(`/n/${target.shortId}`);
+  } else if (target.kind === "pair") {
+    toast.success("Device pairing QR detected");
+    void router.push(`/pair/${target.code}`);
+  }
+}
+
+async function tryRemoteMatch(
+  queryBitmap: Uint8Array,
+  orientationUncertain: boolean,
+  force = false,
+): Promise<boolean> {
+  const now = Date.now();
+  if (isRemoteChecking) return false;
+  if (!force && now - lastRemoteCheckAt < 700) return false;
+
+  isRemoteChecking = true;
+  lastRemoteCheckAt = now;
+
+  try {
+    const queryHex = bytesToHex(packBitmap(queryBitmap, 64));
+    lastQueryHex = { hex: queryHex, orientationUncertain };
+
+    const res = await apiPost<MatchDrawCodeResp>("/api/sparks/match", {
+      queryHex,
+      orientationUncertain,
+      lat: userCoords?.lat ?? null,
+      lng: userCoords?.lng ?? null,
+      anonToken: getAnonToken(),
+    });
+
+    if (!mounted || scanStatus.value !== "scanning") return false;
+    if (!res.matched || !res.shortId) return false;
+
+    try {
+      triggerHaptic(HAPTIC_PATTERNS.MATCH_SUCCESS);
+      playMatchSound();
+    } catch {
+      // ignore
+    }
+    stopCamera();
+
+    if (res.status === "unlocked") {
+      matchedCandidate.value = {
+        codeId: res.shortId,
+        title: res.title,
+        message: res.message,
+        score: res.score ?? 1,
+        rotation: res.rotation ?? 0,
+        bitmap: queryBitmap,
+        location: res.radiusM
+          ? {
+              radiusM: res.radiusM,
+              distanceM: res.distanceM ?? null,
+              locationLabel: res.locationLabel ?? null,
+            }
+          : undefined,
+      };
+      scanStatus.value = "matched";
+      return true;
+    }
+
+    const dist = res.distanceM ?? null;
+    matchedCandidate.value = {
+      codeId: res.shortId,
+      title: res.title,
+      score: res.score ?? 1,
+      rotation: res.rotation ?? 0,
+      bitmap: queryBitmap,
+      location: {
+        radiusM: res.radiusM ?? 300,
+        distanceM: dist,
+        locationLabel: res.locationLabel ?? null,
+      },
+    };
+    locationGate.value = {
+      reason: res.status === "out_of_range" ? "out_of_range" : "location_required",
+      radiusM: res.radiusM ?? 300,
+      distanceM: dist,
+      locationLabel: res.locationLabel ?? null,
+    };
+    scanStatus.value = "location_gate";
+    return true;
+  } catch {
+    return false;
+  } finally {
+    isRemoteChecking = false;
+  }
+}
+
+async function evaluateQueryBitmap(
+  queryBitmap: Uint8Array,
+  orientationUncertain = false,
+  isLuckyBurst = false,
+  triggerRemoteIfMiss = true,
+): Promise<boolean> {
+  if (triggerRemoteIfMiss) {
+    const remoteMatched = await tryRemoteMatch(queryBitmap, orientationUncertain, isLuckyBurst);
+    if (remoteMatched) return true;
+  }
+
+  noMatchFrames++;
+  if (noMatchFrames >= 14) {
+    triggerHaptic(HAPTIC_PATTERNS.NO_MATCH);
+    scanStatus.value = "no_match";
+    stopCamera();
+  }
+  return false;
+}
+
+const visionEnabled = computed(() => isActive.value && scanStatus.value === "scanning");
+
+const { videoDims } = useVisionLoop({
+  enabled: visionEnabled,
+  isVideoReady,
+  isWorkerReady,
+  videoRef,
+  grabFrame,
+  intervalMs: 1000 / 12,
+  shouldSkipFrame: () => isBurstInProgress || handledQr,
+  onFrame: async (frame, { dims, isStale }) => {
+    const now = Date.now();
+    if (videoRef.value && now - lastQrScanAt >= 240) {
+      lastQrScanAt = now;
+      const qrRaw = decodeQrFromVideo(videoRef.value);
+      if (qrRaw) {
+        const target = parseScannedQrPayload(qrRaw);
+        if (target) {
+          try {
+            if ("close" in frame && typeof frame.close === "function") frame.close();
+          } catch {
+            // ignore
+          }
+          routeToQrTarget(target);
+          return;
+        }
+      }
+    }
+
+    const res = await processFrame(frame, true, true, 64);
+    if (isStale() || scanStatus.value !== "scanning" || handledQr || !res) return;
+
+    detection.value = res.detection;
+    void adjustAutoZoom(res.detection?.corners || null, dims.width || 640, dims.height || 480);
+
+    if (res.detection.found) {
+      if (!wasLocked) {
+        wasLocked = true;
+        triggerHaptic(HAPTIC_PATTERNS.LOCK_ACQUIRED);
+      }
+    } else {
+      wasLocked = false;
+    }
+
+    let matchedNow = false;
+    if (res.detection.found && res.normalization?.success && res.normalization.bitmap) {
+      matchedNow = await evaluateQueryBitmap(
+        res.normalization.bitmap,
+        res.detection.orientationUncertain,
+      );
+    }
+
+    if (
+      !matchedNow &&
+      scanStatus.value === "scanning" &&
+      !handledQr &&
+      (res.detection.found || (res.detection.candidatesCount ?? 0) >= 3) &&
+      !isBurstInProgress
+    ) {
+      isBurstInProgress = true;
+      isBurstActive.value = true;
+      triggerHaptic(HAPTIC_PATTERNS.BURST_CAPTURE);
+
+      try {
+        const burstBitmaps = await grabBurstFrames(3, 40);
+        if (isStale() || scanStatus.value !== "scanning" || !mounted || handledQr) {
+          for (const b of burstBitmaps) {
+            try {
+              b.close();
+            } catch {
+              // ignore
+            }
+          }
+          return;
+        }
+
+        if (burstBitmaps.length > 0) {
+          const burstRes = await processBurstSnapshots(burstBitmaps, true, 64);
+          if (
+            !isStale() &&
+            scanStatus.value === "scanning" &&
+            mounted &&
+            burstRes.success &&
+            burstRes.bestResult?.bitmap
+          ) {
+            await evaluateQueryBitmap(
+              burstRes.bestResult.bitmap,
+              Boolean(burstRes.orientationUncertain || res.detection.orientationUncertain),
+              true,
+            );
+          }
+        }
+      } catch (burstErr) {
+        console.warn("Burst scan error:", burstErr);
+      } finally {
+        if (mounted) isBurstActive.value = false;
+        if (burstCooldownTimer !== null) clearTimeout(burstCooldownTimer);
+        burstCooldownTimer = setTimeout(() => {
+          isBurstInProgress = false;
+          burstCooldownTimer = null;
+        }, 300);
+      }
+    }
+  },
+});
+
+function handleResetScan() {
+  handledQr = false;
+  matchedCandidate.value = null;
+  locationGate.value = null;
+  geoError.value = null;
+  claimError.value = null;
+  fileScanError.value = null;
+  detection.value = null;
+  noMatchFrames = 0;
+  wasLocked = false;
+  isBurstInProgress = false;
+  isRemoteChecking = false;
+  isBurstActive.value = false;
+  scanStatus.value = "scanning";
+}
+
+async function handleVerifyLocation() {
+  if (!matchedCandidate.value || !lastQueryHex) return;
+
+  isVerifyingGeo.value = true;
+  geoError.value = null;
+
+  try {
+    const coords = await getCurrentCoords({ maximumAge: 15000 });
+    userCoords = coords;
+
+    const res = await apiPost<MatchDrawCodeResp>("/api/sparks/match", {
+      queryHex: lastQueryHex.hex,
+      orientationUncertain: lastQueryHex.orientationUncertain,
+      lat: coords.lat,
+      lng: coords.lng,
+      anonToken: getAnonToken(),
+    });
+    if (!res.matched) {
+      scanStatus.value = "no_match";
+      return;
+    }
+    if (res.status === "unlocked") {
+      matchedCandidate.value = {
+        ...matchedCandidate.value,
+        message: res.message,
+        location: res.radiusM
+          ? {
+              radiusM: res.radiusM,
+              distanceM: res.distanceM ?? null,
+              locationLabel: res.locationLabel ?? null,
+            }
+          : matchedCandidate.value.location,
+      };
+      locationGate.value = null;
+      scanStatus.value = "matched";
+      return;
+    }
+    locationGate.value = {
+      reason: res.status === "out_of_range" ? "out_of_range" : "location_required",
+      radiusM: res.radiusM ?? 300,
+      distanceM: res.distanceM ?? null,
+      locationLabel: res.locationLabel ?? null,
+    };
+  } catch (err: unknown) {
+    geoError.value = err instanceof Error ? err.message : "Could not verify GPS location.";
+  } finally {
+    isVerifyingGeo.value = false;
+  }
+}
+
+async function handleUploadFile(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+
+  fileScanError.value = null;
+  try {
+    const { imageData } = await loadImageFileAsImageData(file);
+
+    const qrRaw = decodeQrFromImageData(imageData);
+    if (qrRaw) {
+      const target = parseScannedQrPayload(qrRaw);
+      if (target) {
+        routeToQrTarget(target);
+        return;
+      }
+    }
+
+    const res = await processFrame(imageData, true, false, 64);
+    if (res?.detection?.found && res.normalization?.success && res.normalization.bitmap) {
+      detection.value = res.detection;
+      const matched = await evaluateQueryBitmap(
+        res.normalization.bitmap,
+        res.detection.orientationUncertain,
+        true,
+        true,
+      );
+      if (!matched) {
+        scanStatus.value = "no_match";
+      }
+    } else {
+      fileScanError.value =
+        "No Matchbox QR or 4-corner paper slip markers (○ or ■ top-left + 3 solid dots ●) detected in this image.";
+    }
+  } catch (err: unknown) {
+    fileScanError.value = err instanceof Error ? err.message : "Failed to process image file";
+  } finally {
+    input.value = "";
+  }
+}
+
+async function handleOpenAnonymousThread() {
+  if (!matchedCandidate.value || claimingThread.value) return;
+  claimError.value = null;
+  claimingThread.value = true;
+
+  try {
+    const res = await apiPost<{ chatId?: string }>("/api/sparks/claim", {
+      shortId: matchedCandidate.value.codeId,
+      anonToken: getAnonToken(),
+      lat: userCoords?.lat ?? null,
+      lng: userCoords?.lng ?? null,
+    });
+    if (res?.chatId) {
+      void router.push(`/chat/${res.chatId}`);
+      return;
+    }
+    void router.push("/chats");
+  } catch (serverErr: unknown) {
+    claimError.value =
+      serverErr instanceof Error ? serverErr.message : "Could not claim this spark.";
+  } finally {
+    claimingThread.value = false;
+  }
+}
+
+const scannerStatusLabel = computed(() =>
+  isBurstActive.value
+    ? "Capturing sharp burst…"
+    : detection.value?.found
+      ? "Matching against live Sparks…"
+      : "Point at Paper Slip or Matchbox QR",
+);
+</script>
+
+<template>
+  <AppShell title="Scan Slip or QR" subtitle="Point at a Paper Slip or any Matchbox QR code">
+    <template #right>
+      <button
+        type="button"
+        :class="[
+          'theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium',
+          showGuide
+            ? 'border-primary/40 bg-primary/15 text-primary'
+            : 'border-border bg-secondary text-secondary-foreground hover:bg-secondary/80',
+        ]"
+        title="Paper Slip Guide"
+        @click="showGuide = !showGuide"
+      >
+        <HelpCircle class="size-3.5" aria-hidden="true" />
+        <span>Guide</span>
+      </button>
+    </template>
+
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+      <div class="space-y-3 lg:col-span-7">
+        <template v-if="scanStatus === 'scanning'">
+          <DrawCodeScannerView
+            :attach-video-ref="attachVideoRef"
+            :is-active="isActive"
+            :is-loading="isCameraLoading"
+            :is-video-ready="isVideoReady"
+            :camera-error="Boolean(cameraError)"
+            :camera-error-message="cameraErrorMessage"
+            :detection="detection"
+            :video-width="videoDims.width"
+            :video-height="videoDims.height"
+            :status-label="scannerStatusLabel"
+            :has-multiple-cameras="hasMultipleCameras"
+            :has-torch="hasTorch"
+            :is-torch-on="isTorchOn"
+            :has-zoom="hasZoom"
+            :current-zoom="currentZoom"
+            :is-auto-zoom-enabled="isAutoZoomEnabled"
+            @retry-camera="startCamera()"
+            @switch-camera="switchCamera()"
+            @toggle-torch="toggleTorch()"
+            @toggle-auto-zoom="setIsAutoZoomEnabled(!isAutoZoomEnabled)"
+          >
+            <template #upload-fallback>
+              <label class="inline-flex min-h-10 cursor-pointer items-center rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground">
+                Upload Photo
+                <input type="file" accept="image/*" hidden @change="handleUploadFile" />
+              </label>
+            </template>
+          </DrawCodeScannerView>
+
+          <label class="theme-motion flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-secondary">
+            <Upload class="size-4 text-primary" aria-hidden="true" />
+            <span>Upload Photo of Slip or QR</span>
+            <input type="file" accept="image/*" hidden @change="handleUploadFile" />
+          </label>
+
+          <div class="surface-card flex items-center justify-between gap-3 p-3.5 text-xs text-muted-foreground">
+            <span>Reads paper slips, quick Sparks, contact QRs, and venue posters.</span>
+            <NuxtLink to="/" class="shrink-0 font-semibold text-primary hover:underline">
+              Drop one →
+            </NuxtLink>
+          </div>
+
+          <div
+            v-if="fileScanError"
+            class="rounded-2xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
+          >
+            {{ fileScanError }}
+          </div>
+        </template>
+
+        <ScanLocationGateCard
+          v-if="scanStatus === 'location_gate' && matchedCandidate && locationGate"
+          :candidate="matchedCandidate"
+          :gate="locationGate"
+          :verifying="isVerifyingGeo"
+          :geo-error="geoError"
+          @verify-location="handleVerifyLocation"
+          @reset="handleResetScan"
+        />
+
+        <ScanMatchedCard
+          v-if="scanStatus === 'matched' && matchedCandidate"
+          :candidate="matchedCandidate"
+          :claiming="claimingThread"
+          :claim-error="claimError"
+          @open-thread="handleOpenAnonymousThread"
+          @reset="handleResetScan"
+        />
+
+        <ScanNoMatchCard v-if="scanStatus === 'no_match'" @reset="handleResetScan" />
+      </div>
+
+      <aside class="space-y-4 lg:col-span-5">
+        <MarkerGuide v-if="showGuide" :default-expanded="true" />
+
+        <div class="surface-card space-y-2.5 p-4">
+          <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
+            <QrCode class="size-4 text-primary" aria-hidden="true" />
+            <span>Joining a Café or Uni pool manually?</span>
+          </div>
+          <p class="text-xs leading-relaxed text-muted-foreground">
+            Scan any venue table QR right above, or browse &amp; type a space code in Spaces.
+          </p>
+          <NuxtLink
+            to="/spaces"
+            class="theme-motion inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-border bg-secondary text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+          >
+            Open Spaces &amp; Enter Code
+          </NuxtLink>
+        </div>
+      </aside>
+    </div>
+  </AppShell>
+</template>

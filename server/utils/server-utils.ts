@@ -1,0 +1,115 @@
+import { hexToBytes } from "../../shared/drawcode/bitmap";
+import { haversineDistanceMeters } from "../../shared/drawcode/geo";
+import type { StoredDrawCode } from "../../shared/drawcode/types";
+import type { Identity } from "./identity";
+
+const SHORT_ID_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+
+export const FAR_FUTURE = "2999-01-01T00:00:00.000Z";
+
+export function makeShortId(len = 6): string {
+  const bytes = new Uint8Array(len);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (let i = 0; i < len; i++) {
+    out += SHORT_ID_ALPHABET[bytes[i]! % SHORT_ID_ALPHABET.length];
+  }
+  return out;
+}
+
+export function metresBetween(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  return Math.round(
+    haversineDistanceMeters(
+      { latitude: lat1, longitude: lng1 },
+      { latitude: lat2, longitude: lng2 },
+    ),
+  );
+}
+
+export type ChatSlots = {
+  device_a: string | null;
+  device_b: string | null;
+  anon_token_a: string | null;
+  anon_token_b: string | null;
+  participant_a_id: string | null;
+  participant_b_id: string | null;
+};
+
+export function slotFor(chat: ChatSlots, identity: Identity): "a" | "b" | null {
+  if (identity.deviceId && chat.device_a === identity.deviceId) return "a";
+  if (identity.deviceId && chat.device_b === identity.deviceId) return "b";
+  if (identity.userId && chat.participant_a_id === identity.userId) return "a";
+  if (identity.userId && chat.participant_b_id === identity.userId) return "b";
+  if (identity.anonToken && chat.anon_token_a === identity.anonToken) return "a";
+  if (identity.anonToken && chat.anon_token_b === identity.anonToken) return "b";
+  return null;
+}
+
+export function chatParticipantOrFilters(identity: Identity): string[] {
+  const ors: string[] = [];
+  if (identity.deviceId) {
+    ors.push(`device_a.eq.${identity.deviceId}`, `device_b.eq.${identity.deviceId}`);
+  }
+  if (identity.userId) {
+    ors.push(`participant_a_id.eq.${identity.userId}`, `participant_b_id.eq.${identity.userId}`);
+  }
+  if (identity.anonToken) {
+    ors.push(`anon_token_a.eq.${identity.anonToken}`, `anon_token_b.eq.${identity.anonToken}`);
+  }
+  return ors;
+}
+
+export function isSpaceHost(
+  space: { host_id: string | null; host_device_id: string | null },
+  identity: Identity,
+): boolean {
+  return (
+    (space.host_id == null && space.host_device_id == null) ||
+    (identity.userId != null && space.host_id === identity.userId) ||
+    (identity.deviceId != null && space.host_device_id === identity.deviceId)
+  );
+}
+
+export function qrRowToStoredDrawCode(
+  row: {
+    id: string;
+    short_id: string;
+    label: string | null;
+    doodle_hex: string | null;
+    doodle_variants_hex?: string[] | null;
+    message?: string | null;
+    claims_used?: number | null;
+    created_at: string;
+    lat: number | null;
+    lng: number | null;
+    radius_m: number | null;
+    location_label: string | null;
+  },
+  useShortIdAsId = false,
+): StoredDrawCode {
+  const primary = hexToBytes(row.doodle_hex!);
+  const variants = (row.doodle_variants_hex ?? [])
+    .filter(Boolean)
+    .map((hex) => hexToBytes(hex));
+
+  return {
+    id: useShortIdAsId ? row.short_id : row.id,
+    title: row.label || `Spark #${row.short_id.toUpperCase()}`,
+    bitmap: primary,
+    ...(variants.length > 0 ? { variants } : {}),
+    payload: row.message ?? "",
+    kind: "text",
+    scan_count: row.claims_used ?? 0,
+    created_at: row.created_at,
+    updated_at: row.created_at,
+    location:
+      row.lat != null && row.lng != null
+        ? {
+            latitude: row.lat,
+            longitude: row.lng,
+            radiusMeters: row.radius_m ?? 300,
+            name: row.location_label ?? undefined,
+          }
+        : undefined,
+  };
+}

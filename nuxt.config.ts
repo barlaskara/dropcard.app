@@ -1,0 +1,100 @@
+import tailwindcss from "@tailwindcss/vite";
+
+const THEME_INIT_SCRIPT = `(function(){try{var k='matchbox_theme';var t=localStorage.getItem(k)||'night';var map={night:'dark',ember:'theme-ember dark',paper:'theme-paper light',light:'theme-paper light',mint:'theme-mint light',brutal:'theme-brutal dark',playful:'theme-playful light',editorial:'theme-editorial light'};var cls=map[t]||map.night;var r=document.documentElement;r.classList.remove('dark','light','theme-ember','theme-paper','theme-mint','theme-brutal','theme-playful','theme-editorial');cls.split(' ').forEach(function(c){r.classList.add(c);});r.dataset.theme=t==='light'?'paper':t;}catch(e){}})();`;
+
+export default defineNuxtConfig({
+  compatibilityDate: "2025-07-15",
+  telemetry: false,
+  devtools: { enabled: false },
+  css: ["~/assets/css/main.css"],
+
+  vite: {
+    plugins: [tailwindcss()],
+    server: {
+      hmr: false,
+    },
+    worker: {
+      format: "es",
+    },
+    optimizeDeps: {
+      exclude: ["opencv.js"],
+    },
+  },
+
+  runtimeConfig: {
+    supabaseUrl: process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "",
+    supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || "",
+    supabasePublishableKey:
+      process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || "",
+    public: {
+      supabaseUrl:
+        process.env.NUXT_PUBLIC_SUPABASE_URL ||
+        process.env.VITE_SUPABASE_URL ||
+        process.env.SUPABASE_URL ||
+        "",
+      supabasePublishableKey:
+        process.env.NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+        process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+        process.env.SUPABASE_PUBLISHABLE_KEY ||
+        "",
+    },
+  },
+
+  app: {
+    head: {
+      htmlAttrs: {
+        lang: "en",
+        class: "dark",
+      },
+      title: "Matchbox — Spark a connection",
+      meta: [
+        { charset: "utf-8" },
+        {
+          name: "viewport",
+          content: "width=device-width, initial-scale=1, viewport-fit=cover",
+        },
+        { name: "theme-color", content: "#09090b" },
+        {
+          name: "description",
+          content:
+            "Drop a digital note. Scan, chat, meet. Zero account, ephemeral by design — sparks fade in 48 hours.",
+        },
+        { property: "og:site_name", content: "Matchbox" },
+        { property: "og:type", content: "website" },
+        { property: "og:title", content: "Matchbox — Spark a connection" },
+        {
+          property: "og:description",
+          content:
+            "Drop a digital note. Scan, chat, meet. Zero account, ephemeral by design — sparks fade in 48 hours.",
+        },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "apple-mobile-web-app-capable", content: "yes" },
+        { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
+        { name: "apple-mobile-web-app-title", content: "Matchbox" },
+      ],
+      link: [
+        { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+        { rel: "manifest", href: "/manifest.webmanifest" },
+        { rel: "apple-touch-icon", href: "/icon-192.png" },
+        { rel: "preconnect", href: "https://fonts.googleapis.com" },
+        { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" },
+        {
+          rel: "stylesheet",
+          href: "https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap",
+        },
+      ],
+      script: [
+        {
+          innerHTML: THEME_INIT_SCRIPT,
+          tagPosition: "head",
+        },
+      ],
+    },
+  },
+
+  nitro: {
+    externals: {
+      inline: [],
+    },
+  },
+});
