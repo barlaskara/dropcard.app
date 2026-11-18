@@ -77,8 +77,8 @@ watch(
 );
 
 const canvasStyle = computed(() => ({
-  width: props.className.includes("w-full") ? undefined : `${props.size}px`,
-  height: props.className.includes("h-full") ? undefined : `${props.size}px`,
+  width: props.className.includes("w-full") ? "100%" : `${props.size}px`,
+  height: props.className.includes("h-full") ? "100%" : `${props.size}px`,
   imageRendering: "pixelated" as const,
   backgroundColor: props.bgColor,
 }));
@@ -91,6 +91,7 @@ const canvasStyle = computed(() => ({
     :height="resolvedGrid"
     :style="canvasStyle"
     :class="[
+      '[image-rendering:pixelated] [image-rendering:-webkit-optimize-contrast]',
       className.includes('rounded-') ? '' : 'rounded-lg',
       showBorder ? 'border border-zinc-300 shadow-sm' : '',
       className,
