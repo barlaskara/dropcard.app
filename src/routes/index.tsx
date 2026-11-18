@@ -4,18 +4,17 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowRight,
   Camera,
-  CheckCircle2,
   HelpCircle,
-  Loader2,
-  MapPin,
   PenTool,
   QrCode,
   RotateCcw,
   Upload,
 } from "lucide-react";
 import { createQrNote } from "@/lib/sparks.functions";
+import { reverseGeocodeOsm } from "@/lib/location.functions";
 import { getAnonToken } from "@/lib/anon";
 import { AppShell } from "@/components/matchbox/AppShell";
+import { LocationLockCard } from "@/components/matchbox/LocationLockCard";
 import { MarkerGuide } from "@/components/drawcode/MarkerGuide";
 import { DrawCodeScannerView } from "@/components/drawcode/DrawCodeScannerView";
 import { DropConsensusStrip } from "@/components/drawcode/DropConsensusStrip";
@@ -36,7 +35,7 @@ import {
 } from "@/lib/drawcode";
 import { loadImageFileAsImageData } from "@/lib/drawcode/imageFile";
 import { useCamera } from "@/hooks/useCamera";
-import { useGeolocation } from "@/hooks/useGeolocation";
+import { useGeolocation, type GeoCoords } from "@/hooks/useGeolocation";
 import { useVisionWorker } from "@/hooks/useVisionWorker";
 import { useVisionLoop } from "@/hooks/useVisionLoop";
 import { useWakeLock } from "@/hooks/useWakeLock";
@@ -68,6 +67,7 @@ type Stage = "capture" | "verify" | "confirmed";
 function DropPage() {
   const navigate = useNavigate();
   const create = useServerFn(createQrNote);
+  const reverseGeocode = useServerFn(reverseGeocodeOsm);
 
   // Paper DrawCode MUST remain the default mode (no printer needed)
   const [creationMode, setCreationMode] = useState<CreationMode>("paper");
@@ -94,12 +94,19 @@ function DropPage() {
   const [complexityError, setComplexityError] = useState<string | null>(null);
   const [duplicateError, setDuplicateError] = useState<string | null>(null);
 
-  // Optional GPS location lock state
+  // Optional GPS / OpenStreetMap location lock state
   const [pinLocation, setPinLocation] = useState(false);
   const [radiusM, setRadiusM] = useState(300);
   const [locationLabel, setLocationLabel] = useState("");
-  const { status: geoStatus, coords: geoCoords, error: geoError, requestLocation } =
-    useGeolocation();
+  const {
+    status: geoStatus,
+    coords: geoCoords,
+    source: geoSource,
+    error: geoError,
+    requestLocation,
+    setManualLocation,
+    clearLocation,
+  } = useGeolocation();
 
   // Auto-capture & steady holding state
   const [autoCaptureEnabled, setAutoCaptureEnabled] = useState(true);
@@ -210,15 +217,38 @@ function DropPage() {
     };
   }, [creationMode, stage, isCameraOpen, startCamera, stopCamera, requestLock, releaseLock]);
 
+  const handleRequestGps = useCallback(async () => {
+    const next = await requestLocation();
+    if (!next || !mountedRef.current) return;
+    setError(null);
+    try {
+      const rev = await reverseGeocode({ data: { lat: next.lat, lng: next.lng } });
+      if (mountedRef.current && rev.label) {
+        setLocationLabel((prev) => (prev.trim() ? prev : rev.label!));
+      }
+    } catch {
+      // Reverse geocoding is best-effort only
+    }
+  }, [requestLocation, reverseGeocode]);
+
+  const handleSelectOsmLocation = useCallback(
+    (coords: GeoCoords, label: string) => {
+      setManualLocation(coords);
+      setLocationLabel(label);
+      setError(null);
+    },
+    [setManualLocation],
+  );
+
   const handleTogglePinLocation = useCallback(() => {
     setPinLocation((prev) => {
       const next = !prev;
       if (next && !geoCoords) {
-        void requestLocation();
+        void handleRequestGps();
       }
       return next;
     });
-  }, [geoCoords, requestLocation]);
+  }, [geoCoords, handleRequestGps]);
 
   const validateScans = useCallback(
     (
@@ -561,7 +591,7 @@ function DropPage() {
       } else {
         setError(
           res?.normalization?.error ||
-            "Could not detect a drawn box border (□ + ◤ TL mark) in this photo. Make sure the box is closed and the top-left corner is shaded.",
+            "Could not detect a paper slip marker (□+◤ Box+TL, □ Plain Box, or ○+3● 4-Corner) in this photo.",
         );
       }
     } catch (err: unknown) {
@@ -579,7 +609,7 @@ function DropPage() {
       return;
     }
     if (pinLocation && !geoCoords) {
-      setError("Wait for GPS coordinates or turn off Location Lock.");
+      setError("Pin your GPS location or choose an address from OpenStreetMap, or turn off Location Lock.");
       return;
     }
 
@@ -645,30 +675,17 @@ function DropPage() {
     !complexityError &&
     !duplicateError;
 
-  const headerActions = (
-    <div className="flex items-center gap-1.5">
-      {creationMode === "paper" && stage === "capture" && !showGuideBanner && (
-        <button
-          type="button"
-          onClick={handleShowGuideBanner}
-          className="theme-motion inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-xs font-medium text-secondary-foreground hover:bg-secondary/80"
-        >
-          <HelpCircle className="size-3.5 text-primary" aria-hidden />
-          <span>Guide</span>
-        </button>
-      )}
-      {creationMode === "paper" && stage === "capture" && scanCount > 0 && (
-        <button
-          type="button"
-          onClick={handleRetakeAll}
-          className="theme-motion inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-        >
-          <RotateCcw className="size-3.5" aria-hidden />
-          <span>Reset</span>
-        </button>
-      )}
-    </div>
-  );
+  const headerActions =
+    creationMode === "paper" && stage === "capture" && !showGuideBanner ? (
+      <button
+        type="button"
+        onClick={handleShowGuideBanner}
+        className="theme-motion inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-xs font-medium text-secondary-foreground hover:bg-secondary/80"
+      >
+        <HelpCircle className="size-3.5 text-primary" aria-hidden />
+        <span>Guide</span>
+      </button>
+    ) : undefined;
 
   return (
     <AppShell
@@ -769,6 +786,18 @@ function DropPage() {
                       </span>
                     </button>
 
+                    {scanCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleRetakeAll}
+                        title="Reset captured scans"
+                        className="theme-motion flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-border bg-secondary px-3.5 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80 active:scale-[0.98]"
+                      >
+                        <RotateCcw className="size-4 text-muted-foreground" aria-hidden />
+                        <span>Reset</span>
+                      </button>
+                    )}
+
                     <label className="theme-motion flex min-h-12 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80">
                       <Upload className="size-4 text-primary" aria-hidden />
                       <span>Photo</span>
@@ -799,7 +828,7 @@ function DropPage() {
                             ? autoCaptureEnabled
                               ? `Hold steady — scan ${scanCount + 1} of ${CONFIG.REGISTRATION_SCANS_MIN}`
                               : "Markers locked — tap capture"
-                            : "Align drawn box (□ + ◤ TL)"
+                            : "Align slip (□+◤, □ Box, or ○+3●)"
                     }
                     hasMultipleCameras={hasMultipleCameras}
                     onSwitchCamera={() => void switchCamera()}
@@ -848,19 +877,30 @@ function DropPage() {
                         isCapturingManual ||
                         scanCount >= CONFIG.REGISTRATION_SCANS_MAX
                       }
-                      className="theme-motion flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-bold text-primary-foreground shadow-soft disabled:opacity-50 active:scale-[0.98]"
+                      className="theme-motion flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-primary px-3 text-sm font-bold text-primary-foreground shadow-soft disabled:opacity-50 active:scale-[0.98]"
                     >
-                      <Camera className="size-4" aria-hidden />
-                      <span>
+                      <Camera className="size-4 shrink-0" aria-hidden />
+                      <span className="truncate">
                         {isCapturingManual
                           ? "Capturing…"
                           : scanCount >= CONFIG.REGISTRATION_SCANS_MAX
                             ? `Max ${CONFIG.REGISTRATION_SCANS_MAX} Scans`
-                            : `Capture Scan (#${scanCount + 1})`}
+                            : `Capture (#${scanCount + 1})`}
                       </span>
                     </button>
 
-                    <label className="theme-motion flex min-h-12 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80">
+                    <button
+                      type="button"
+                      onClick={handleRetakeAll}
+                      disabled={scanCount === 0}
+                      title="Reset captured scans"
+                      className="theme-motion flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-border bg-secondary px-3.5 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-40 active:scale-[0.98]"
+                    >
+                      <RotateCcw className="size-4 text-muted-foreground" aria-hidden />
+                      <span>Reset</span>
+                    </button>
+
+                    <label className="theme-motion flex min-h-12 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-border bg-secondary px-3.5 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80">
                       <Upload className="size-4 text-primary" aria-hidden />
                       <span>Photo</span>
                       <input type="file" accept="image/*" hidden onChange={handleFileUpload} />
@@ -938,92 +978,21 @@ function DropPage() {
                 </div>
               </div>
 
-              <div className="space-y-3 rounded-2xl border border-border bg-secondary/40 p-3.5">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <MapPin className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-                    <div>
-                      <p className="text-xs font-bold text-foreground">Location Lock (Optional)</p>
-                      <p className="text-[11px] leading-snug text-muted-foreground">
-                        Require scanners to be physically nearby to unlock this Spark.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleTogglePinLocation}
-                    role="switch"
-                    aria-checked={pinLocation}
-                    className={cn(
-                      "theme-motion min-h-8 shrink-0 rounded-xl border px-3 text-xs font-bold",
-                      pinLocation
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-card text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {pinLocation ? "On" : "Off"}
-                  </button>
-                </div>
-
-                {pinLocation && (
-                  <div className="space-y-2.5 border-t border-border/80 pt-2.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      {geoStatus === "locating" && (
-                        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                          <Loader2 className="size-3.5 animate-spin text-primary" aria-hidden />
-                          <span>Pinning current GPS spot…</span>
-                        </span>
-                      )}
-                      {geoStatus === "ready" && geoCoords && (
-                        <span className="inline-flex items-center gap-1.5 font-mono text-emerald-500 dark:text-emerald-400">
-                          <CheckCircle2 className="size-3.5" aria-hidden />
-                          <span>
-                            Pinned ({geoCoords.lat.toFixed(4)}, {geoCoords.lng.toFixed(4)})
-                          </span>
-                        </span>
-                      )}
-                      {geoStatus === "error" && (
-                        <span className="text-destructive">{geoError || "GPS unavailable."}</span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void requestLocation()}
-                        disabled={geoStatus === "locating"}
-                        className="shrink-0 font-semibold text-primary hover:underline disabled:opacity-50"
-                      >
-                        Refresh GPS
-                      </button>
-                    </div>
-
-                    <div className="flex gap-1.5">
-                      {[100, 300, 1000].map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          onClick={() => setRadiusM(r)}
-                          className={cn(
-                            "theme-motion min-h-8 flex-1 rounded-xl border text-[11px] font-semibold",
-                            radiusM === r
-                              ? "border-primary/60 bg-primary/15 text-primary"
-                              : "border-border bg-card text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {r >= 1000 ? `${r / 1000} km` : `${r} m`}
-                        </button>
-                      ))}
-                    </div>
-
-                    <input
-                      type="text"
-                      maxLength={60}
-                      value={locationLabel}
-                      onChange={(e) => setLocationLabel(e.target.value)}
-                      placeholder="Spot hint (optional, e.g. patio)"
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/60"
-                    />
-                  </div>
-                )}
-              </div>
+              <LocationLockCard
+                pinLocation={pinLocation}
+                onTogglePinLocation={handleTogglePinLocation}
+                radiusM={radiusM}
+                onRadiusChange={setRadiusM}
+                locationLabel={locationLabel}
+                onLocationLabelChange={setLocationLabel}
+                geoStatus={geoStatus}
+                geoCoords={geoCoords}
+                geoSource={geoSource}
+                geoError={geoError}
+                onRequestGps={() => void handleRequestGps()}
+                onSelectOsmLocation={handleSelectOsmLocation}
+                description="Require scanners to be physically nearby to unlock this Spark."
+              />
 
               {error && (
                 <div className="rounded-2xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive">
@@ -1062,8 +1031,10 @@ function DropPage() {
               onLocationLabelChange={setLocationLabel}
               geoStatus={geoStatus}
               geoCoords={geoCoords}
+              geoSource={geoSource}
               geoError={geoError}
-              onRefreshGeo={() => void requestLocation()}
+              onRefreshGeo={() => void handleRequestGps()}
+              onSelectOsmLocation={handleSelectOsmLocation}
               busy={busy}
               error={error}
               onAddScan={() => {
@@ -1100,6 +1071,7 @@ function DropPage() {
                 setMessage("");
                 setLocationLabel("");
                 setPinLocation(false);
+                clearLocation();
                 setCreatedDrop(null);
                 handleRetakeAll();
                 setIsCameraOpen(false);

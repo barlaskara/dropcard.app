@@ -31,9 +31,10 @@ export function DropGuideBanner({
 
       <ol className="list-inside list-decimal space-y-1 text-xs text-muted-foreground">
         <li>
-          Draw a closed <strong className="text-foreground">square box (□)</strong>, shade or dot
-          the <strong className="text-foreground">top-left corner (◤)</strong>, and draw your
-          doodle inside.
+          Draw your doodle using any of the 3 marker styles:{" "}
+          <strong className="text-foreground">Box + TL mark (□ + ◤)</strong>,{" "}
+          <strong className="text-foreground">Plain Box (□)</strong>, or{" "}
+          <strong className="text-foreground">4-Corner markers (○ + 3 ●)</strong>.
         </li>
         <li>
           Tap <strong className="text-foreground">Open Camera</strong> to capture{" "}

@@ -1,5 +1,7 @@
-import { ArrowRight, CheckCircle2, Loader2, MapPin, Plus, RotateCcw } from "lucide-react";
+import { ArrowRight, CheckCircle2, Plus, RotateCcw } from "lucide-react";
 import { BitmapCanvas } from "./BitmapCanvas";
+import { LocationLockCard } from "@/components/matchbox/LocationLockCard";
+import type { GeoCoords, GeoSource, GeoStatus } from "@/hooks/useGeolocation";
 import { CONFIG } from "@/lib/drawcode";
 
 interface DropVerifyFormProps {
@@ -18,10 +20,12 @@ interface DropVerifyFormProps {
   onRadiusChange: (radius: number) => void;
   locationLabel: string;
   onLocationLabelChange: (label: string) => void;
-  geoStatus: "idle" | "locating" | "ready" | "error";
-  geoCoords: { lat: number; lng: number } | null;
+  geoStatus: GeoStatus;
+  geoCoords: GeoCoords | null;
+  geoSource: GeoSource;
   geoError: string | null;
   onRefreshGeo: () => void;
+  onSelectOsmLocation: (coords: GeoCoords, label: string) => void;
   busy: boolean;
   error: string | null;
   onAddScan: () => void;
@@ -47,8 +51,10 @@ export function DropVerifyForm({
   onLocationLabelChange,
   geoStatus,
   geoCoords,
+  geoSource,
   geoError,
   onRefreshGeo,
+  onSelectOsmLocation,
   busy,
   error,
   onAddScan,
@@ -174,101 +180,22 @@ export function DropVerifyForm({
         </div>
       </div>
 
-      {/* Optional Location Lock */}
-      <div className="space-y-3 rounded-2xl border border-border bg-secondary/40 p-3.5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <MapPin className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-            <div>
-              <p className="text-xs font-bold text-foreground">Location Lock (Optional)</p>
-              <p className="text-[11px] leading-snug text-muted-foreground">
-                Require scanners to be physically nearby to unlock this slip.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onTogglePinLocation}
-            role="switch"
-            aria-checked={pinLocation}
-            className={`theme-motion min-h-8 shrink-0 rounded-xl border px-3 text-xs font-bold ${
-              pinLocation
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-card text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {pinLocation ? "On" : "Off"}
-          </button>
-        </div>
-
-        {pinLocation && (
-          <div className="space-y-2.5 border-t border-border/80 pt-2.5">
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              {geoStatus === "locating" && (
-                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                  <Loader2 className="size-3.5 animate-spin text-primary" aria-hidden />
-                  <span>Pinning your current GPS spot…</span>
-                </span>
-              )}
-              {geoStatus === "ready" && geoCoords && (
-                <span className="inline-flex items-center gap-1.5 font-mono text-emerald-500 dark:text-emerald-400">
-                  <CheckCircle2 className="size-3.5" aria-hidden />
-                  <span>
-                    Pinned ({geoCoords.lat.toFixed(4)}, {geoCoords.lng.toFixed(4)})
-                  </span>
-                </span>
-              )}
-              {geoStatus === "error" && (
-                <span className="text-destructive">{geoError || "Could not get GPS signal."}</span>
-              )}
-              {geoStatus === "idle" && (
-                <span className="text-muted-foreground">GPS not pinned yet.</span>
-              )}
-              <button
-                type="button"
-                onClick={onRefreshGeo}
-                disabled={geoStatus === "locating"}
-                className="shrink-0 font-semibold text-primary hover:underline disabled:opacity-50"
-              >
-                {geoStatus === "locating" ? "Locating…" : "Refresh GPS"}
-              </button>
-            </div>
-
-            <div className="space-y-1">
-              <span className="block text-[11px] font-medium text-muted-foreground">
-                Allowed scan radius
-              </span>
-              <div className="flex gap-1.5">
-                {[100, 300, 1000].map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => onRadiusChange(r)}
-                    className={`theme-motion min-h-8 flex-1 rounded-xl border text-[11px] font-semibold ${
-                      radiusM === r
-                        ? "border-primary/60 bg-primary/15 text-primary"
-                        : "border-border bg-card text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {r >= 1000 ? `${r / 1000} km` : `${r} m`}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <input
-                type="text"
-                maxLength={60}
-                value={locationLabel}
-                onChange={(e) => onLocationLabelChange(e.target.value)}
-                placeholder="Spot hint (optional, e.g. main stage, patio)"
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/60"
-              />
-            </div>
-          </div>
-        )}
-      </div>
+      {/* Optional Location Lock (Device GPS + OpenStreetMap Autocomplete) */}
+      <LocationLockCard
+        pinLocation={pinLocation}
+        onTogglePinLocation={onTogglePinLocation}
+        radiusM={radiusM}
+        onRadiusChange={onRadiusChange}
+        locationLabel={locationLabel}
+        onLocationLabelChange={onLocationLabelChange}
+        geoStatus={geoStatus}
+        geoCoords={geoCoords}
+        geoSource={geoSource}
+        geoError={geoError}
+        onRequestGps={onRefreshGeo}
+        onSelectOsmLocation={onSelectOsmLocation}
+        description="Require scanners to be physically nearby to unlock this slip."
+      />
 
       {error && (
         <div className="rounded-2xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive">

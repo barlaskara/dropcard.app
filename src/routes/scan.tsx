@@ -503,7 +503,7 @@ function ScanPage() {
         }
       } else {
         setFileScanError(
-          "No Matchbox QR or drawn box border (□ + ◤ TL mark) detected in this image.",
+          "No Matchbox QR or paper slip marker (□+◤ Box+TL, □ Plain Box, or ○+3● 4-Corner) detected in this image.",
         );
       }
     } catch (err: unknown) {
