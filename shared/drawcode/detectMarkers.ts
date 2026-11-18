@@ -4,11 +4,41 @@ import { evaluateImageQuality, type ImageQualityMetrics } from './sharpness';
 import type { MarkerCandidate, MarkerDetectionResult, Point } from './types';
 import type { DetectionDiagnostics } from './types';
 
-// Fast angle thresholds without Math.acos / Math.atan2:
-// |cos(angle)| <= cos(48°) => angle in [48°, 132°]
-const MAX_ABS_COS_CORNER = Math.cos((48 * Math.PI) / 180);
-// |cos(edgeA, edgeB)| >= cos(40°) => acute angle diff <= 40°
-const MIN_ABS_COS_PARALLEL = Math.cos((40 * Math.PI) / 180);
+// ─── Approximate-Square Shape Gates ───────────────────────────────────────────
+//
+// A DrawCode slip is a physical square. Under camera perspective it projects as
+// a quadrilateral, but the distortion is bounded by realistic hand-held angles.
+// These constants define what "approximately square" means geometrically:
+//
+//  CORNER ANGLE  [62°, 118°]  — Each internal angle must be close to 90°.
+//                               cos(62°)≈0.469. Anything sharper (e.g. a narrow
+//                               trapezoid wedge at 40°) or more obtuse (140°)
+//                               cannot be a square seen from a hand-held camera.
+//
+//  PARALLELISM   within 28°   — Opposite edge pairs (top↔bottom, left↔right)
+//                               must run roughly parallel. cos(28°)≈0.883.
+//                               A sharp keystone where top and bottom diverge by
+//                               35° is rejected here.
+//
+//  DIAGONAL BAL  ≥ 0.70       — The two diagonals of a true square are equal.
+//                               Under perspective the shorter diagonal is at least
+//                               70% of the longer one. Values below that indicate
+//                               a heavily skewed non-square polygon.
+//
+//  SQUARENESS    ≥ 0.62       — avgWidth / avgHeight (or inverse) must be ≥ 0.62,
+//                               meaning the quad is at most a ~1.6:1 rectangle.
+//                               This rejects thin elongated shapes that are clearly
+//                               not square DrawCode slips.
+//
+//  TAPER RATIO   ≥ 0.52       — The shorter of the two parallel opposite sides must
+//                               be at least 52% of the longer. This directly rejects
+//                               sharp keystones where the slip is severely foreshortened
+//                               on one edge (e.g. top edge is 1/3 of bottom edge).
+
+// Corner angle: |cos(internal angle)| ≤ cos(62°) → angle in [62°, 118°]
+const MAX_ABS_COS_CORNER = Math.cos((62 * Math.PI) / 180);
+// Opposite-edge parallelism: |cos(edgeA, edgeB)| ≥ cos(28°) → within 28° of parallel
+const MIN_ABS_COS_PARALLEL = Math.cos((28 * Math.PI) / 180);
 
 interface InternalCandidate extends MarkerCandidate {
   x: number;
@@ -47,11 +77,17 @@ function pseudoAngleCW(dx: number, dy: number): number {
 }
 
 /**
- * Checks 4 clockwise-ordered points for:
- * 1. Strict convexity
- * 2. Internal angles in [48°, 132°]
- * 3. Opposite-edge parallelism within 40°
- * 4. Diagonal ratio >= 0.54
+ * Validates that 4 clockwise-ordered points form an approximately square quadrilateral,
+ * as expected from a DrawCode slip viewed at a hand-held camera angle.
+ *
+ * Checks (all without expensive trig — pure dot/cross products):
+ *  1. Strict convexity — all cross products must be positive clockwise.
+ *  2. Internal angles in [62°, 118°] — rejects sharp wedge corners and obtuse-dominant
+ *     shapes. A square at ≤45° camera tilt stays within this range.
+ *  3. Opposite-edge parallelism within 28° — top↔bottom and left↔right must run
+ *     roughly parallel, rejecting severe keystone distortions.
+ *  4. Diagonal balance ≥ 0.70 — the two diagonals of a square are equal; heavy
+ *     imbalance (< 0.70) means the polygon is too skewed to be a square.
  */
 function validateTrapezoidalQuadFast(
   p0: Point,
@@ -107,7 +143,7 @@ function validateTrapezoidalQuadFast(
     return { valid: false, maxCosDev };
   }
   const diagRatio = d1 < d2 ? d1 / d2 : d2 / d1;
-  if (diagRatio < 0.54) {
+  if (diagRatio < 0.70) {
     return { valid: false, maxCosDev };
   }
 
@@ -281,6 +317,18 @@ function detectCornerMarkers(
       Math.min(1, localContrast / 90) * 0.15 +
       (isDonut ? 0.20 : isSquare ? 0.10 : 0.05);
 
+    // Corner-proximity bonus: since the frame is already the detection-box ROI,
+    // the 4 real slip markers should sit in the 4 corner quadrants (each ~35% of
+    // the image width/height). A candidate within its nearest corner quadrant gets
+    // a +0.30 bonus, pushing all 4 real markers above any midfield noise.
+    const cornerBonusThresh = 0.35;
+    const nearLeft  = cx / cols  < cornerBonusThresh;
+    const nearRight = cx / cols  > (1 - cornerBonusThresh);
+    const nearTop   = cy / rows  < cornerBonusThresh;
+    const nearBot   = cy / rows  > (1 - cornerBonusThresh);
+    const inCornerZone = (nearLeft || nearRight) && (nearTop || nearBot);
+    const cornerBonus = inCornerZone ? 0.30 : 0;
+
     candidates.push({
       center: { x: cx, y: cy },
       x: cx,
@@ -299,7 +347,7 @@ function detectCornerMarkers(
       localContrast,
       hasTopologicalHole: isDonut,
       coreRingRatio: coreBrightnessRatio,
-      rankScore,
+      rankScore: rankScore + cornerBonus,
     });
 
     cnt.delete();
@@ -437,10 +485,19 @@ function detectCornerMarkers(
           const tilt2 = s1 > s3 ? s1 / s3 : s3 / s1;
           if (tilt1 > maxTilt || tilt2 > maxTilt) continue;
 
+          // TAPER CHECK: reject sharp keystones where one side is much shorter than its
+          // opposite. s0=top edge, s2=bottom edge, s1=right edge, s3=left edge (CW order).
+          // Shorter opposite side must be >= 52% of the longer (perspective taper limit).
+          const taperTB = s0 < s2 ? s0 / s2 : s2 / s0;
+          const taperLR = s1 < s3 ? s1 / s3 : s3 / s1;
+          if (taperTB < 0.52 || taperLR < 0.52) continue;
+
+          // SQUARENESS CHECK: a DrawCode slip is a square, so avgW and avgH must be close.
+          // Allow up to ~1.6:1 ratio (squareness >= 0.62) to accommodate camera tilt.
           const avgW = (s0 + s2) * 0.5;
           const avgH = (s1 + s3) * 0.5;
           const squareness = avgW < avgH ? avgW / avgH : avgH / avgW;
-          if (squareness < 0.48) continue;
+          if (squareness < 0.62) continue;
 
           let tlIdx = 0;
           let isDonutTL = false;

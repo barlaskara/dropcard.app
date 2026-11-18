@@ -32,6 +32,24 @@ const innerQuad = computed(() =>
 const box = computed(() => getSquaredDetectionBox(props.videoWidth, props.videoHeight));
 const cornerBracketLen = computed(() => Math.max(20, Math.round(box.value.width * 0.08)));
 
+// Guide marker size: large enough to be a clear alignment target.
+// Placed at the 4 corners of the scan box, inset by markerInset so they sit inside the frame.
+// Always visible (even after lock) so user can keep markers aligned.
+const markerR = computed(() => Math.max(20, Math.round(box.value.width * 0.11)));
+const markerInset = computed(() => markerR.value + 6);
+
+// Guide marker centers — TL, TR, BR, BL (clockwise from top-left, matching slip layout).
+const guideMarkers = computed(() => {
+  const { x, y, width } = box.value;
+  const ins = markerInset.value;
+  return [
+    { x: x + ins,         y: y + ins,         kind: "donut" }, // TL — hollow donut (orientation anchor)
+    { x: x + width - ins, y: y + ins,         kind: "dot"   }, // TR — solid dot
+    { x: x + width - ins, y: y + width - ins, kind: "dot"   }, // BR — solid dot
+    { x: x + ins,         y: y + width - ins, kind: "dot"   }, // BL — solid dot
+  ];
+});
+
 function isDonutMarker(idx: number) {
   if (idx !== 0) return false;
   const meta = props.detection?.overlay?.markerCenters?.[idx];
@@ -71,7 +89,28 @@ function isSquareMarker(idx: number) {
         rx="12"
       />
 
-      <!-- Top-Left -->
+      <!-- Guide markers: always visible so user can keep paper markers aligned to corners.
+           Red when searching, dimmed to 40% opacity once the slip is locked (green overlay takes over). -->
+      <g :opacity="isFound ? 0.40 : 0.82">
+        <g
+          v-for="(gm, idx) in guideMarkers"
+          :key="idx"
+          :transform="`translate(${gm.x}, ${gm.y})`"
+        >
+          <!-- TL: hollow donut — orientation anchor marker (○) -->
+          <g v-if="gm.kind === 'donut'">
+            <circle :r="markerR" fill="rgba(239,68,68,0.15)" stroke="#ef4444" stroke-width="3" />
+            <circle :r="markerR * 0.38" fill="rgba(0,0,0,0.4)" stroke="#ef4444" stroke-width="1.5" />
+          </g>
+          <!-- TR / BR / BL: solid dot markers (●) -->
+          <g v-else>
+            <circle :r="markerR" fill="rgba(239,68,68,0.15)" stroke="#ef4444" stroke-width="3" />
+            <circle :r="markerR * 0.38" fill="#ef4444" />
+          </g>
+        </g>
+      </g>
+
+      <!-- Top-Left bracket -->
       <path
         :d="`M ${box.x} ${box.y + cornerBracketLen} V ${box.y + 8} Q ${box.x} ${box.y} ${box.x + 8} ${box.y} H ${box.x + cornerBracketLen}`"
         fill="none"
@@ -192,7 +231,7 @@ function isSquareMarker(idx: number) {
       class="absolute bottom-3 inset-x-0 flex justify-center pointer-events-none"
     >
       <div class="bg-black/60 backdrop-blur-xs text-white/90 text-[11px] font-mono px-3 py-1 rounded-full border border-white/20">
-        Fit all 4 corner markers (○ + 3 ●) inside square
+        Align paper markers ○ ● ● ● with the 4 corner guides above
       </div>
     </div>
   </div>

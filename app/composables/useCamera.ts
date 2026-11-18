@@ -46,7 +46,7 @@ export function useCamera() {
   const hasZoom = ref(false);
   const zoomCapabilities = ref<{ min: number; max: number; step: number } | null>(null);
   const currentZoom = ref(1);
-  const isAutoZoomEnabled = ref(true);
+  const isAutoZoomEnabled = ref(false); // off by default; user opts in via camera overlay toggle
 
   let lastZoomAdjustmentTime = 0;
   let lastQuadSeenTime = Date.now();

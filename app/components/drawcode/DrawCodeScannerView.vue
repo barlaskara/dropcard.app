@@ -164,13 +164,17 @@ function handleVideoRef(el: unknown) {
         <button
           type="button"
           :class="[
-            'flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold backdrop-blur-md',
-            isAutoZoomEnabled ? 'bg-amber-400 text-zinc-950' : 'bg-black/65 text-white',
+            'flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold backdrop-blur-md transition-colors',
+            isAutoZoomEnabled ? 'bg-amber-400 text-zinc-950' : 'bg-black/65 text-white hover:bg-black/85',
           ]"
+          :title="isAutoZoomEnabled ? 'Auto zoom ON — tap to disable' : 'Auto zoom OFF — tap to enable'"
           @click="emit('toggleAutoZoom')"
         >
           <ZoomIn class="size-3" aria-hidden="true" />
-          <span>{{ currentZoom.toFixed(1) }}x {{ isAutoZoomEnabled ? "Auto" : "Manual" }}</span>
+          <span>{{ currentZoom.toFixed(1) }}x</span>
+          <span :class="isAutoZoomEnabled ? 'text-zinc-900' : 'text-white/60'">
+            {{ isAutoZoomEnabled ? "Auto" : "Manual" }}
+          </span>
         </button>
       </div>
 
