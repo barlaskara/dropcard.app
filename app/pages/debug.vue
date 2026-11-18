@@ -323,6 +323,21 @@ async function handleToggleCamera() {
         >
           {{ detection.hints.join(" • ") }}
         </div>
+
+        <div
+          v-if="detection?.diagnostics && !detection.found"
+          class="p-2.5 bg-purple-500/10 border border-purple-500/20 rounded-xl text-[11px] text-purple-300 font-mono space-y-1"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-purple-200 font-bold">Stage: {{ detection.diagnostics.stage }}</span>
+            <span class="text-[10px] text-purple-400">
+              Cands: {{ detection.diagnostics.candidatesCount }} | Quads: {{ detection.diagnostics.quadsEvaluated }}
+            </span>
+          </div>
+          <div v-if="detection.diagnostics.rejectionReason" class="text-[10px] text-purple-200/80 leading-relaxed">
+            {{ detection.diagnostics.rejectionReason }}
+          </div>
+        </div>
       </div>
 
       <div class="bg-embers ring-1 ring-white/10 rounded-2xl p-4 space-y-3">

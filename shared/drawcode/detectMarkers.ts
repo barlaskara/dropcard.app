@@ -221,6 +221,7 @@ function detectCornerMarkers(
   cv: OpenCVInstance,
   tracker: MatTracker,
   inkMask: OpenCVInstance,
+  grayNormMat: OpenCVInstance,
   normData: Uint8Array,
   cols: number,
   rows: number,
@@ -233,26 +234,27 @@ function detectCornerMarkers(
   isDonutTL: boolean;
   orientationUncertain: boolean;
   candidatesCount: number;
+  diagnostics: DetectionDiagnostics;
 } {
+  // STAGE 2.1: Morphological clean and contour discovery
   const kernel3 = tracker.track(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3)));
-  const closed = tracker.track(new cv.Mat());
-  cv.morphologyEx(inkMask, closed, cv.MORPH_CLOSE, kernel3);
-  const closedData: Uint8Array = closed.data;
+  const opened = tracker.track(new cv.Mat());
+  cv.morphologyEx(inkMask, opened, cv.MORPH_OPEN, kernel3);
 
   const contours = tracker.track(new cv.MatVector());
   const hierarchy = tracker.track(new cv.Mat());
-  cv.findContours(closed, contours, hierarchy, cv.RETR_CCOMP, cv.CHAIN_APPROX_SIMPLE);
+  // RETR_EXTERNAL isolates outer marker boundaries without inner void duplicates
+  cv.findContours(opened, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
 
-  const hData: Int32Array = hierarchy.data32S;
   const totalContours = contours.size();
-
   const candidates: InternalCandidate[] = [];
-  const minMarkerArea = Math.max(36, imgArea * 0.00028);
-  const maxMarkerArea = imgArea * 0.05;
 
+  // Area limits: supports both distant slips and close-ups (calibrated with Spark)
+  const minMarkerArea = Math.max(25, imgArea * 0.00008);
+  const maxMarkerArea = imgArea * 0.12;
+
+  // STAGE 2.2: Per-contour shape and contrast analysis
   for (let i = 0; i < totalContours; i++) {
-    if (hData[i * 4 + 3] !== -1) continue;
-
     const cnt = contours.get(i);
     const area = cv.contourArea(cnt);
     if (area < minMarkerArea || area > maxMarkerArea) {
@@ -266,8 +268,13 @@ function detectCornerMarkers(
       continue;
     }
 
-    const circularity = (4 * Math.PI * area) / (perimeter * perimeter);
-    if (circularity < 0.34) {
+    const hull = new cv.Mat();
+    cv.convexHull(cnt, hull);
+    const hullArea = cv.contourArea(hull);
+    hull.delete();
+
+    const solidity = hullArea > 0 ? area / hullArea : 0;
+    if (solidity < 0.45) {
       cnt.delete();
       continue;
     }
@@ -280,7 +287,7 @@ function detectCornerMarkers(
     }
 
     const extent = area / minRectArea;
-    if (extent < 0.44) {
+    if (extent < 0.38) {
       cnt.delete();
       continue;
     }
@@ -288,18 +295,29 @@ function detectCornerMarkers(
     const dimMax = Math.max(minRect.size.width, minRect.size.height);
     const dimMin = Math.min(minRect.size.width, minRect.size.height);
     const aspectRatio = dimMin > 0 ? dimMax / dimMin : 999;
-    if (aspectRatio > 2.2) {
+    // Allow up to 2.8 for camera vibration streaks and perspective tilt
+    if (aspectRatio > 2.8) {
       cnt.delete();
       continue;
     }
 
-    const hull = new cv.Mat();
-    cv.convexHull(cnt, hull);
-    const hullArea = cv.contourArea(hull);
-    hull.delete();
+    const circularity = (4 * Math.PI * area) / (perimeter * perimeter);
+    if (circularity < 0.20) {
+      cnt.delete();
+      continue;
+    }
 
-    const solidity = hullArea > 0 ? area / hullArea : 0;
-    if (solidity < 0.60) {
+    // Contrast & ink intensity check (3px pad around bounding box)
+    const bRect = cv.boundingRect(cnt);
+    const pad = 3;
+    const x0 = Math.max(0, bRect.x - pad);
+    const y0 = Math.max(0, bRect.y - pad);
+    const w0 = Math.min(cols - x0, bRect.width + pad * 2);
+    const h0 = Math.min(rows - y0, bRect.height + pad * 2);
+    const roi = tracker.track(grayNormMat.roi(new cv.Rect(x0, y0, w0, h0)));
+    const minMax = cv.minMaxLoc(roi);
+    const localContrast = minMax.maxVal - minMax.minVal;
+    if (localContrast < 14 || minMax.minVal > 190) {
       cnt.delete();
       continue;
     }
@@ -314,35 +332,8 @@ function detectCornerMarkers(
     const equivRadius = Math.sqrt(area / Math.PI);
     const equivDiam = equivRadius * 2;
 
-    const rHalo = Math.max(dimMax * 0.72 + 2.5, equivRadius * 1.50 + 2.5);
-    let haloClearCount = 0;
-    let haloGraySum = 0;
-    let haloSamples = 0;
-
-    for (let a = 0; a < 16; a++) {
-      const hx = Math.round(cx + rHalo * COS16[a]);
-      const hy = Math.round(cy + rHalo * SIN16[a]);
-      if (hx >= 0 && hx < cols && hy >= 0 && hy < rows) {
-        const idx = hy * cols + hx;
-        haloSamples++;
-        if (closedData[idx] === 0) haloClearCount++;
-        haloGraySum += normData[idx];
-      }
-    }
-
-    if (haloSamples < 8) {
-      cnt.delete();
-      continue;
-    }
-
-    const haloClearance = haloClearCount / haloSamples;
-    if (haloClearance < 0.55) {
-      cnt.delete();
-      continue;
-    }
-    const haloBrightness = haloGraySum / haloSamples;
-
-    const rCore = Math.max(1.5, Math.min(8, dimMin * 0.22));
+    // Core luminance sampling to detect Donut (hollow orientation anchor)
+    const rCore = Math.max(2, Math.min(8, Math.round(dimMin * 0.25)));
     const rCoreSq = rCore * rCore;
     let coreSum = 0;
     let coreCount = 0;
@@ -362,72 +353,27 @@ function detectCornerMarkers(
         }
       }
     }
-    const coreMean =
-      coreCount > 0 ? coreSum / coreCount : normData[Math.round(cy) * cols + Math.round(cx)];
 
-    const rRing = Math.max(2, dimMin * 0.36);
-    let ringSum = 0;
-    let ringCount = 0;
-    let ringMin = 255;
-    for (let a = 0; a < 12; a++) {
-      const rx = Math.round(cx + rRing * COS12[a]);
-      const ry = Math.round(cy + rRing * SIN12[a]);
-      if (rx >= 0 && rx < cols && ry >= 0 && ry < rows) {
-        const v = normData[ry * cols + rx];
-        ringSum += v;
-        ringCount++;
-        if (v < ringMin) ringMin = v;
-      }
-    }
-    const ringMean = ringCount > 0 ? ringSum / ringCount : coreMean;
-    const inkVal = Math.min(coreMean, ringMean, ringMin);
-    const localContrast = haloBrightness - inkVal;
+    const coreMean = coreCount > 0 ? coreSum / coreCount : minMax.minVal;
+    const coreBrightnessRatio = (coreMean - minMax.minVal) / Math.max(1, localContrast);
 
-    if (localContrast < 18 || inkVal > 180) {
-      cnt.delete();
-      continue;
-    }
+    // Donut: center is visibly brighter substrate
+    const isDonut = coreBrightnessRatio >= 0.36 && circularity >= 0.50;
 
-    let hasTopologicalHole = false;
-    let childIdx = hData[i * 4 + 2];
-    while (childIdx >= 0) {
-      const childCnt = contours.get(childIdx);
-      const holeArea = cv.contourArea(childCnt);
-      childCnt.delete();
-      const holeRatio = holeArea / area;
-      if (holeRatio >= 0.08 && holeRatio <= 0.65) {
-        hasTopologicalHole = true;
-        break;
-      }
-      childIdx = hData[childIdx * 4 + 0];
-    }
+    // Polygon approximation for solid shapes
+    const approx = new cv.Mat();
+    cv.approxPolyDP(cnt, approx, 0.045 * perimeter, true);
+    const vertices = approx.rows;
+    approx.delete();
 
-    const ringContrast = Math.max(1, haloBrightness - ringMean);
-    const coreRingRatio = (coreMean - ringMean) / ringContrast;
-
-    const isDonut =
-      ((hasTopologicalHole && coreRingRatio >= 0.22) || coreRingRatio >= 0.40) &&
-      circularity >= 0.46 &&
-      aspectRatio <= 1.95;
-
-    let isSquare = false;
-    let isCircle = false;
-    if (!isDonut) {
-      const approx = new cv.Mat();
-      cv.approxPolyDP(cnt, approx, 0.045 * perimeter, true);
-      const vertices = approx.rows;
-      approx.delete();
-
-      isSquare = (vertices === 4 && extent >= 0.74) || (extent >= 0.80 && circularity < 0.78);
-      isCircle = !isSquare && circularity >= 0.64 && extent < 0.88;
-    }
+    const isSquare = !isDonut && ((vertices === 4 && extent >= 0.72) || (extent >= 0.76 && circularity < 0.82));
+    const isCircle = !isDonut && !isSquare && (circularity >= 0.60 && extent < 0.88);
 
     const rankScore =
-      solidity * 0.26 +
-      (1 / aspectRatio) * 0.18 +
-      haloClearance * 0.30 +
-      Math.min(1, localContrast / 90) * 0.12 +
-      (isDonut ? 0.16 : isCircle ? 0.08 : 0.02);
+      solidity * 0.45 +
+      (1 / aspectRatio) * 0.30 +
+      Math.min(1, localContrast / 90) * 0.15 +
+      (isDonut ? 0.20 : isSquare ? 0.10 : 0.05);
 
     candidates.push({
       center: { x: cx, y: cy },
@@ -441,19 +387,28 @@ function detectCornerMarkers(
       isDonut,
       isSquare,
       isCircle,
-      haloClearance,
+      haloClearance: 1.0,
       equivDiam,
-      inkVal,
+      inkVal: minMax.minVal,
       localContrast,
-      hasTopologicalHole,
-      coreRingRatio,
+      hasTopologicalHole: isDonut,
+      coreRingRatio: coreBrightnessRatio,
       rankScore,
     });
 
     cnt.delete();
   }
 
+  // Diagnostics tracking
+  const diag: DetectionDiagnostics = {
+    stage: 'candidates',
+    rawContoursCount: totalContours,
+    candidatesCount: candidates.length,
+    quadsEvaluated: 0,
+  };
+
   if (candidates.length < 4) {
+    diag.rejectionReason = `Fewer than 4 candidate markers found (${candidates.length}/${totalContours} contours passed). Position all 4 corner dots inside the viewfinder.`;
     return {
       found: false,
       corners: null,
@@ -461,95 +416,75 @@ function detectCornerMarkers(
       isDonutTL: false,
       orientationUncertain: false,
       candidatesCount: candidates.length,
+      diagnostics: diag,
     };
   }
 
+  // STAGE 2.3: Rank candidates and take top pool
   candidates.sort((a, b) => b.rankScore - a.rankScore);
-  const pool = candidates.slice(0, 18);
+  const pool = candidates.slice(0, 32);
   const poolLen = pool.length;
+
+  diag.stage = 'quad_search';
 
   let bestQuad: [Point, Point, Point, Point] | null = null;
   let bestTLIndex = 0;
   let bestIsDonut = false;
   let bestUncertain = false;
   let bestConfidence = 0;
+  let quadsChecked = 0;
 
-  const minTriangleArea2 = imgArea * 0.012;
   const ord: InternalCandidate[] = [pool[0], pool[0], pool[0], pool[0]];
   const ang = new Float64Array(4);
 
+  // STAGE 3: Combinatorial 4-tuple search with geometric validation
   for (let i = 0; i < poolLen - 3; i++) {
     const ci = pool[i];
     for (let j = i + 1; j < poolLen - 2; j++) {
       const cj = pool[j];
       const minA2 = ci.area < cj.area ? ci.area : cj.area;
       const maxA2 = ci.area > cj.area ? ci.area : cj.area;
-      if (minA2 < maxA2 * 0.18) continue;
-      if (Math.abs(ci.inkVal - cj.inkVal) > 95) continue;
+      if (minA2 < maxA2 * 0.08) continue;
 
       const dxij = cj.x - ci.x;
       const dyij = cj.y - ci.y;
-      const minSepIJ = (ci.equivDiam + cj.equivDiam) * 1.6;
+      const minSepIJ = (ci.equivDiam + cj.equivDiam) * 1.2;
       if (dxij * dxij + dyij * dyij < minSepIJ * minSepIJ) continue;
 
       for (let k = j + 1; k < poolLen - 1; k++) {
         const ck = pool[k];
         const minA3 = ck.area < minA2 ? ck.area : minA2;
         const maxA3 = ck.area > maxA2 ? ck.area : maxA2;
-        if (minA3 < maxA3 * 0.18) continue;
-
-        const minInk3 = Math.min(ci.inkVal, cj.inkVal, ck.inkVal);
-        const maxInk3 = Math.max(ci.inkVal, cj.inkVal, ck.inkVal);
-        if (maxInk3 - minInk3 > 95) continue;
+        if (minA3 < maxA3 * 0.08) continue;
 
         const dxik = ck.x - ci.x;
         const dyik = ck.y - ci.y;
-        const minSepIK = (ci.equivDiam + ck.equivDiam) * 1.6;
+        const minSepIK = (ci.equivDiam + ck.equivDiam) * 1.2;
         if (dxik * dxik + dyik * dyik < minSepIK * minSepIK) continue;
 
         const dxjk = ck.x - cj.x;
         const dyjk = ck.y - cj.y;
-        const minSepJK = (cj.equivDiam + ck.equivDiam) * 1.6;
+        const minSepJK = (cj.equivDiam + ck.equivDiam) * 1.2;
         if (dxjk * dxjk + dyjk * dyjk < minSepJK * minSepJK) continue;
-
-        if (Math.abs(dxij * dyik - dyij * dxik) < minTriangleArea2) continue;
 
         for (let l = k + 1; l < poolLen; l++) {
           const cl = pool[l];
           const minA = cl.area < minA3 ? cl.area : minA3;
           const maxA = cl.area > maxA3 ? cl.area : maxA3;
-          const areaConsistency = minA / maxA;
-          if (areaConsistency < 0.20) continue;
+          if (minA < maxA * 0.08) continue;
 
-          const minInk = cl.inkVal < minInk3 ? cl.inkVal : minInk3;
-          const maxInk = cl.inkVal > maxInk3 ? cl.inkVal : maxInk3;
-          if (maxInk - minInk > 95) continue;
-
-          const dxil = cl.x - ci.x;
-          const dyil = cl.y - ci.y;
-          const minSepIL = (ci.equivDiam + cl.equivDiam) * 1.6;
-          if (dxil * dxil + dyil * dyil < minSepIL * minSepIL) continue;
-
-          const dxjl = cl.x - cj.x;
-          const dyjl = cl.y - cj.y;
-          const minSepJL = (cj.equivDiam + cl.equivDiam) * 1.6;
-          if (dxjl * dxjl + dyjl * dyjl < minSepJL * minSepJL) continue;
-
-          const dxkl = cl.x - ck.x;
-          const dykl = cl.y - ck.y;
-          const minSepKL = (ck.equivDiam + cl.equivDiam) * 1.6;
-          if (dxkl * dxkl + dykl * dykl < minSepKL * minSepKL) continue;
+          quadsChecked++;
 
           let donutCount = 0;
           let squareCount = 0;
           if (ci.isDonut) donutCount++;
-          else if (ci.isSquare && !ci.isCircle) squareCount++;
+          else if (ci.isSquare) squareCount++;
           if (cj.isDonut) donutCount++;
-          else if (cj.isSquare && !cj.isCircle) squareCount++;
+          else if (cj.isSquare) squareCount++;
           if (ck.isDonut) donutCount++;
-          else if (ck.isSquare && !ck.isCircle) squareCount++;
+          else if (ck.isSquare) squareCount++;
           if (cl.isDonut) donutCount++;
-          else if (cl.isSquare && !cl.isCircle) squareCount++;
+          else if (cl.isSquare) squareCount++;
 
           const mcx = (ci.x + cj.x + ck.x + cl.x) * 0.25;
           const mcy = (ci.y + cj.y + ck.y + cl.y) * 0.25;
@@ -559,6 +494,7 @@ function detectCornerMarkers(
           ord[2] = ck; ang[2] = pseudoAngleCW(ck.x - mcx, ck.y - mcy);
           ord[3] = cl; ang[3] = pseudoAngleCW(cl.x - mcx, cl.y - mcy);
 
+          // Fast insertion sort clockwise
           for (let a = 1; a < 4; a++) {
             const keyAng = ang[a];
             const keyCand = ord[a];
@@ -582,7 +518,7 @@ function detectCornerMarkers(
 
           const qArea = polygonArea4(p0, p1, p2, p3);
           const quadAreaRatio = qArea / imgArea;
-          if (quadAreaRatio < 0.035) continue;
+          if (quadAreaRatio < 0.015) continue;
 
           const s0 = dist(p0, p1);
           const s1 = dist(p1, p2);
@@ -596,13 +532,7 @@ function detectCornerMarkers(
           const avgW = (s0 + s2) * 0.5;
           const avgH = (s1 + s3) * 0.5;
           const squareness = avgW < avgH ? avgW / avgH : avgH / avgW;
-          if (squareness < 0.54) continue;
-
-          const avgSide = (avgW + avgH) * 0.5;
-          const avgDiam =
-            (ord[0].equivDiam + ord[1].equivDiam + ord[2].equivDiam + ord[3].equivDiam) * 0.25;
-          const diamRatio = avgDiam / avgSide;
-          if (diamRatio < 0.038 || diamRatio > 0.26) continue;
+          if (squareness < 0.48) continue;
 
           let tlIdx = 0;
           let isDonutTL = false;
@@ -627,8 +557,7 @@ function detectCornerMarkers(
               }
             }
           } else {
-            // Anchor ambiguous or not found (e.g. 4 hand-drawn dots or rounded corners)
-            // Allow quad detection with orientationUncertain = true so downstream can test 4 rotations
+            // Anchor ambiguous or not found: nominal TL chosen, 4 rotations tested downstream
             isDonutTL = donutCount > 0;
             uncertain = true;
             let minCirc = 999;
@@ -640,47 +569,18 @@ function detectCornerMarkers(
             }
           }
 
-          // The 3 non-TL markers should be consistent solid circles (allow slight pen specular glare <= 0.46)
-          let minSolidA = Infinity;
-          let maxSolidA = 0;
-          let solidCount = 0;
-          for (let idx = 0; idx < 4; idx++) {
-            if (idx === tlIdx) continue;
-            const ca = ord[idx].area;
-            if (ca < minSolidA) minSolidA = ca;
-            if (ca > maxSolidA) maxSolidA = ca;
-            if (!ord[idx].isDonut && ord[idx].coreRingRatio < 0.46) solidCount++;
-          }
-          const solidConsistency = maxSolidA > 0 ? minSolidA / maxSolidA : 0;
-          const minRequiredSolids = uncertain ? 2 : (donutCount === 1 || squareCount === 1 ? 2 : 3);
-          if (solidConsistency < 0.16 || solidCount < minRequiredSolids) continue;
-
-          const edgeClearRatio = sampleMarkerEdgeClearance(closedData, cols, rows, p0, p1, p2, p3);
-          if (edgeClearRatio < 0.62) continue;
-
-          const innerInkRatio = sampleInnerDrawingInk(closedData, cols, rows, p0, p1, p2, p3);
-          if (innerInkRatio < 0.015 || innerInkRatio > 0.72) continue;
-
-          const avgSolidity =
-            (ord[0].solidity + ord[1].solidity + ord[2].solidity + ord[3].solidity) * 0.25;
-          const avgHalo =
-            (ord[0].haloClearance +
-              ord[1].haloClearance +
-              ord[2].haloClearance +
-              ord[3].haloClearance) *
-            0.25;
-          const sizeScore = Math.min(1, quadAreaRatio / 0.20);
-          const angleScore = Math.max(0, 1 - trapCheck.maxCosDev / 0.5);
+          const areaConsistency = minA / maxA;
+          const avgSolidity = (ord[0].solidity + ord[1].solidity + ord[2].solidity + ord[3].solidity) * 0.25;
+          const sizeScore = Math.min(1, quadAreaRatio / 0.15);
+          const angleScore = Math.max(0, 1 - trapCheck.maxCosDev / 0.6);
+          const orientationBonus = isDonutTL && !uncertain ? 0.18 : (!uncertain ? 0.12 : 0.04);
 
           const quadScore =
-            solidConsistency * 0.16 +
-            areaConsistency * 0.10 +
-            avgSolidity * 0.12 +
-            avgHalo * 0.18 +
-            edgeClearRatio * 0.18 +
-            sizeScore * 0.12 +
-            angleScore * 0.08 +
-            (isDonutTL && !uncertain ? 0.14 : (!uncertain ? 0.08 : 0.04));
+            areaConsistency * 0.25 +
+            avgSolidity * 0.25 +
+            sizeScore * 0.20 +
+            angleScore * 0.15 +
+            orientationBonus;
 
           if (quadScore > bestConfidence) {
             bestConfidence = quadScore;
@@ -694,7 +594,10 @@ function detectCornerMarkers(
     }
   }
 
-  if (!bestQuad || bestConfidence < 0.38) {
+  diag.quadsEvaluated = quadsChecked;
+
+  if (!bestQuad || bestConfidence < 0.25) {
+    diag.rejectionReason = `Evaluated ${quadsChecked} quad combinations, but none formed a valid convex polygon within tilt limits. Hold camera parallel to paper.`;
     return {
       found: false,
       corners: null,
@@ -702,8 +605,11 @@ function detectCornerMarkers(
       isDonutTL: false,
       orientationUncertain: false,
       candidatesCount: candidates.length,
+      diagnostics: diag,
     };
   }
+
+  diag.stage = 'complete';
 
   const ordered: [Point, Point, Point, Point] = [
     bestQuad[bestTLIndex],
@@ -719,6 +625,7 @@ function detectCornerMarkers(
     isDonutTL: bestIsDonut,
     orientationUncertain: bestUncertain,
     candidatesCount: candidates.length,
+    diagnostics: diag,
   };
 }
 
@@ -786,43 +693,34 @@ export function detectMarkers(
     }
     const normData: Uint8Array = grayNorm.data;
 
-    let blockSize = Math.max(19, Math.min(29, Math.round(minDim * 0.052)));
-    if ((blockSize & 1) === 0) blockSize += 1;
-
+    // STAGE 1: Dual Thresholding
+    // Combine Gaussian adaptive threshold (for local shadows) with Otsu global threshold
+    // (ensures solid markers never hollow out).
     const binAdaptive = tracker.track(new cv.Mat());
     cv.adaptiveThreshold(
       grayNorm,
       binAdaptive,
       255,
-      cv.ADAPTIVE_THRESH_MEAN_C,
+      cv.ADAPTIVE_THRESH_GAUSSIAN_C,
       cv.THRESH_BINARY_INV,
-      blockSize,
-      9
+      51,
+      10
     );
 
-    const binOtsuTmp = tracker.track(new cv.Mat());
-    const otsuThresh = cv.threshold(
-      grayNorm,
-      binOtsuTmp,
-      0,
-      255,
-      cv.THRESH_BINARY_INV + cv.THRESH_OTSU
-    );
-    const substrateBright = isDarkBackground ? 255 - centerP75 : centerP75;
-    const darkInkCeiling = Math.max(105, Math.min(165, Math.min(otsuThresh * 1.04, substrateBright * 0.72)));
-    const binDarkInk = tracker.track(new cv.Mat());
-    cv.threshold(grayNorm, binDarkInk, darkInkCeiling, 255, cv.THRESH_BINARY_INV);
+    const binOtsu = tracker.track(new cv.Mat());
+    cv.threshold(grayNorm, binOtsu, 0, 255, cv.THRESH_BINARY_INV + cv.THRESH_OTSU);
 
-    const inkMaskClean = tracker.track(new cv.Mat());
-    cv.bitwise_and(binAdaptive, binDarkInk, inkMaskClean);
+    const binary = tracker.track(new cv.Mat());
+    cv.bitwise_or(binAdaptive, binOtsu, binary);
 
     const maxTilt = CONFIG.MAX_TILT_RATIO || 2.2;
 
-    // Pass 1: Clean dark-ink mask (suppresses faint notebook grids & dark desk shadows)
+    // Pass 1: Combined Dual Mask (Gaussian + Otsu via bitwise_or)
     let markerRes = detectCornerMarkers(
       cv,
       tracker,
-      inkMaskClean,
+      binary,
+      grayNorm,
       normData,
       cols,
       rows,
@@ -832,16 +730,20 @@ export function detectMarkers(
 
     // Pass 2: Pure local adaptive fallback (handles faint pencil or heavy shadow gradients)
     if (!markerRes.found) {
-      markerRes = detectCornerMarkers(
+      const fallbackRes = detectCornerMarkers(
         cv,
         tracker,
         binAdaptive,
+        grayNorm,
         normData,
         cols,
         rows,
         imgArea,
         maxTilt
       );
+      if (fallbackRes.found) {
+        markerRes = fallbackRes;
+      }
     }
 
     if (markerRes.found && markerRes.corners) {
@@ -901,6 +803,7 @@ export function detectMarkers(
         brightness: quality.brightness,
         candidatesCount: markerRes.candidatesCount,
         isDarkBackground,
+        diagnostics: markerRes.diagnostics,
         overlay: {
           quadPoints: orderedCorners,
           markerCenters,
@@ -908,6 +811,13 @@ export function detectMarkers(
         },
       };
     }
+
+    const statusText =
+      markerRes.candidatesCount === 0
+        ? 'Fit all 4 corner markers (○ + 3 ●) inside square'
+        : markerRes.candidatesCount < 4
+          ? `Found ${markerRes.candidatesCount}/4 markers — align frame`
+          : `Evaluating ${markerRes.candidatesCount} markers — hold flat`;
 
     return {
       found: false,
@@ -919,8 +829,9 @@ export function detectMarkers(
       brightness: quality.brightness,
       candidatesCount: markerRes.candidatesCount,
       isDarkBackground,
+      diagnostics: markerRes.diagnostics,
       overlay: {
-        statusText: 'Fit all 4 corner markers (○ + 3 ●) inside square',
+        statusText,
       },
     };
   });

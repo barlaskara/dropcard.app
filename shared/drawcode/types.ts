@@ -21,6 +21,15 @@ export interface MarkerCandidate {
 
 export type CornerQuad = [Point, Point, Point, Point]; // TL, TR, BR, BL
 
+export interface DetectionDiagnostics {
+  stage: 'quality' | 'threshold' | 'candidates' | 'quad_search' | 'complete';
+  rawContoursCount: number;
+  candidatesCount: number;
+  quadsEvaluated: number;
+  rejectionReason?: string;
+  isDarkBackground?: boolean;
+}
+
 export interface MarkerDetectionResult {
   found: boolean;
   /** Detection mode ('markers' = 4-corner Donut/Square TL + 3 solid dots) */
@@ -34,6 +43,7 @@ export interface MarkerDetectionResult {
   brightness: number;
   candidatesCount: number;
   isDarkBackground?: boolean;
+  diagnostics?: DetectionDiagnostics;
   // Overlay metadata for debug and UI rendering
   overlay?: {
     quadPoints?: Point[];
