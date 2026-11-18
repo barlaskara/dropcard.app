@@ -38,7 +38,7 @@ export const Route = createFileRoute("/scan")({
       {
         name: "description",
         content:
-          "Scan a hand-drawn Paper Slip (□ box + ◤ TL corner mark) or any Matchbox QR code in one viewfinder.",
+          "Scan a hand-drawn Paper Slip (4 corner markers ○ + 3 ●) or any Matchbox QR code in one viewfinder.",
       },
       { property: "og:title", content: "Scan Slip or QR — Matchbox" },
       {
@@ -503,7 +503,7 @@ function ScanPage() {
         }
       } else {
         setFileScanError(
-          "No Matchbox QR or paper slip marker (□+◤ Box+TL, □ Plain Box, or ○+3● 4-Corner) detected in this image.",
+          "No Matchbox QR or 4-corner paper slip markers (○ or ■ top-left + 3 solid dots ●) detected in this image.",
         );
       }
     } catch (err: unknown) {

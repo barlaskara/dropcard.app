@@ -447,7 +447,7 @@ function DropPage() {
       const msg =
         normRes?.normalization?.error ||
         normRes?.detection?.overlay?.statusText ||
-        "Could not lock onto the drawn box border (□ + ◤ TL mark). Keep the full box inside the viewfinder.";
+        "Could not lock onto the 4 corner markers (○ + 3 ●). Keep all 4 corners visible inside the viewfinder.";
       setError(msg);
       return false;
     } catch (err: unknown) {
@@ -591,7 +591,7 @@ function DropPage() {
       } else {
         setError(
           res?.normalization?.error ||
-            "Could not detect a paper slip marker (□+◤ Box+TL, □ Plain Box, or ○+3● 4-Corner) in this photo.",
+            "Could not detect 4 corner markers (○ or ■ top-left + 3 solid dots ●) in this photo.",
         );
       }
     } catch (err: unknown) {
@@ -828,7 +828,7 @@ function DropPage() {
                             ? autoCaptureEnabled
                               ? `Hold steady — scan ${scanCount + 1} of ${CONFIG.REGISTRATION_SCANS_MIN}`
                               : "Markers locked — tap capture"
-                            : "Align slip (□+◤, □ Box, or ○+3●)"
+                            : "Align 4 corner markers (○ + 3 ●)"
                     }
                     hasMultipleCameras={hasMultipleCameras}
                     onSwitchCamera={() => void switchCamera()}

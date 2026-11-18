@@ -126,12 +126,11 @@ export const DetectionOverlay: React.FC<DetectionOverlayProps> = ({
               />
             )}
 
-            {/* Corner Reticles (Top-Left Anchor Mark / Donut & Other Corners) */}
+            {/* Corner Reticles (Top-Left Donut/Square Anchor & 3 Solid Circle Corners) */}
             {corners.map((p, idx) => {
               const isTL = idx === 0;
               const markerMeta = detection?.overlay?.markerCenters?.[idx];
-              const isBorderMode = detection?.mode === 'border' || Boolean(markerMeta?.isCornerMark);
-              const isDonut = isTL && !isBorderMode && (markerMeta ? Boolean(markerMeta.isDonut) : true);
+              const isDonut = isTL && (markerMeta ? Boolean(markerMeta.isDonut) : true);
               const isSquare = isTL && !isDonut;
 
               return (
@@ -139,17 +138,7 @@ export const DetectionOverlay: React.FC<DetectionOverlayProps> = ({
                   <line x1="-10" y1="0" x2="10" y2="0" stroke="#171615" strokeWidth="2.5" />
                   <line x1="0" y1="-10" x2="0" y2="10" stroke="#171615" strokeWidth="2.5" />
 
-                  {isBorderMode && isTL ? (
-                    <g>
-                      <rect x="-14" y="-14" width="28" height="28" rx="4" fill="#10b981" stroke="#171615" strokeWidth="2.5" />
-                      <polygon points="-7,-7 7,-7 -7,7" fill="#ffffff" />
-                    </g>
-                  ) : isBorderMode ? (
-                    <g>
-                      <circle r="10" fill="#10b981" stroke="#171615" strokeWidth="2.5" />
-                      <circle r="3.5" fill="#ffffff" />
-                    </g>
-                  ) : isDonut ? (
+                  {isDonut ? (
                     <g>
                       <circle r="15" fill="#10b981" stroke="#171615" strokeWidth="2.5" />
                       <circle r="6.5" fill="#ffffff" stroke="#171615" strokeWidth="1.5" />
@@ -202,7 +191,7 @@ export const DetectionOverlay: React.FC<DetectionOverlayProps> = ({
       {!isFound && (
         <div className="absolute bottom-3 inset-x-0 flex justify-center pointer-events-none">
           <div className="bg-black/60 backdrop-blur-xs text-white/90 text-[11px] font-mono px-3 py-1 rounded-full border border-white/20">
-            Fit drawn box (□ + ◤ TL) inside square
+            Fit all 4 corner markers (○ + 3 ●) inside square
           </div>
         </div>
       )}

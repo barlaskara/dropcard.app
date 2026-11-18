@@ -6,47 +6,65 @@ interface DrawCodeSlipFrameProps {
   bitmap?: Uint8Array | null;
   /** Optional fallback SVG/element rendered inside the exact same inner 68% drawing zone (e.g. sample guide) */
   children?: ReactNode;
+  /** Top-left corner anchor style: 'donut' (○, default) or 'square' (■) */
+  anchorStyle?: 'donut' | 'square';
   className?: string;
 }
 
 /**
- * Canonical scannable paper slip frame shared by MarkerGuide (sample) and
- * PrintableDropCard (confirmed spark).
+ * Canonical scannable 4-corner paper slip frame shared by MarkerGuide (sample),
+ * PrintableDropCard (confirmed spark), and Chat spark previews.
  *
  * Geometry matches src/lib/drawcode/detectMarkers.ts & normalize.ts:
- * - Outer pure #ffffff quiet margin (7% on all sides) so RETR_TREE cleanly isolates
- *   the closed dark square border contour.
- * - Closed dark square border frame (□) around the code area.
- * - Top-Left filled corner triangle (◤) tucked strictly inside the outer 16% margin
- *   (leg length 20% => u + v <= 0.20, completely outside the inner 68% drawing crop
- *   where u >= 0.16 && v >= 0.16 => u + v >= 0.32).
+ * - Outer pure #ffffff quiet margin so corner marker halos stay completely clear.
+ * - Top-Left Anchor: Hollow Donut (○) or Filled Square (■).
+ * - Other 3 Corners: Solid Dots (●) at Top-Right, Bottom-Right, and Bottom-Left.
  * - Inner 68% drawing zone matching CONFIG.MARGIN_CROP_RATIO (0.16).
  */
 export function DrawCodeSlipFrame({
   bitmap,
   children,
+  anchorStyle = 'donut',
   className = '',
 }: DrawCodeSlipFrameProps) {
   return (
     <div
-      className={`relative aspect-square w-full max-w-[280px] mx-auto bg-white rounded-xl border border-zinc-200 p-[7%] shadow-sm overflow-hidden select-none ${className}`}
+      className={`relative aspect-square w-full max-w-[280px] mx-auto bg-white rounded-xl border border-zinc-200 p-[8%] shadow-sm overflow-hidden select-none ${className}`}
     >
-      {/* CLOSED SQUARE BORDER FRAME (□) */}
-      <div
-        aria-label="DrawCode Square Border Frame"
-        className="relative h-full w-full border-[5px] border-zinc-950 bg-white"
-      >
-        {/* TOP-LEFT CORNER ANCHOR MARK (◤) */}
-        <svg
-          viewBox="0 0 100 100"
-          aria-label="Top-Left Corner Orientation Mark"
-          className="pointer-events-none absolute top-0 left-0 size-[22%] text-zinc-950"
-        >
-          <polygon points="0,0 100,0 0,100" fill="currentColor" />
-        </svg>
+      <div aria-label="DrawCode 4-Corner Marker Frame" className="relative h-full w-full">
+        {/* TOP-LEFT CORNER ANCHOR: HOLLOW DONUT (○) OR FILLED SQUARE (■) */}
+        {anchorStyle === 'square' ? (
+          <span
+            aria-label="Top-Left Filled Square Marker"
+            className="absolute top-0 left-0 block size-[14%] bg-zinc-950"
+          />
+        ) : (
+          <span
+            aria-label="Top-Left Hollow Donut Marker"
+            className="absolute top-0 left-0 block size-[16%] rounded-full border-[5px] border-zinc-950 bg-white"
+          />
+        )}
+
+        {/* TOP-RIGHT SOLID DOT (●) */}
+        <span
+          aria-label="Top-Right Solid Dot Marker"
+          className="absolute top-0 right-0 block size-[14%] rounded-full bg-zinc-950"
+        />
+
+        {/* BOTTOM-RIGHT SOLID DOT (●) */}
+        <span
+          aria-label="Bottom-Right Solid Dot Marker"
+          className="absolute right-0 bottom-0 block size-[14%] rounded-full bg-zinc-950"
+        />
+
+        {/* BOTTOM-LEFT SOLID DOT (●) */}
+        <span
+          aria-label="Bottom-Left Solid Dot Marker"
+          className="absolute bottom-0 left-0 block size-[14%] rounded-full bg-zinc-950"
+        />
 
         {/* INNER 68% SCANNABLE DRAWING ZONE (matches MARGIN_CROP_RATIO = 0.16) */}
-        <div className="absolute inset-[16%] flex items-center justify-center">
+        <div className="absolute inset-[18%] flex items-center justify-center">
           {bitmap ? (
             <BitmapCanvas
               bitmap={bitmap}

@@ -31,10 +31,11 @@ export function DropGuideBanner({
 
       <ol className="list-inside list-decimal space-y-1 text-xs text-muted-foreground">
         <li>
-          Draw your doodle using any of the 3 marker styles:{" "}
-          <strong className="text-foreground">Box + TL mark (□ + ◤)</strong>,{" "}
-          <strong className="text-foreground">Plain Box (□)</strong>, or{" "}
-          <strong className="text-foreground">4-Corner markers (○ + 3 ●)</strong>.
+          Draw <strong className="text-foreground">4 corner markers</strong> — a hollow{" "}
+          <strong className="text-foreground">Donut (○)</strong> or{" "}
+          <strong className="text-foreground">Square (■)</strong> in the top-left corner and{" "}
+          <strong className="text-foreground">3 solid dots (●)</strong> in the other corners — then
+          doodle inside.
         </li>
         <li>
           Tap <strong className="text-foreground">Open Camera</strong> to capture{" "}

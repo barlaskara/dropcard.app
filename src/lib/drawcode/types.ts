@@ -23,8 +23,8 @@ export type CornerQuad = [Point, Point, Point, Point]; // TL, TR, BR, BL
 
 export interface MarkerDetectionResult {
   found: boolean;
-  /** Detection mode that produced the lock ('border' = closed box + TL corner mark, 'markers' = legacy Donut + 3 dots) */
-  mode?: 'border' | 'markers';
+  /** Detection mode ('markers' = 4-corner Donut/Square TL + 3 solid dots) */
+  mode?: 'markers';
   // 4 corners ordered clockwise: [Top-Left, Top-Right, Bottom-Right, Bottom-Left]
   corners: [Point, Point, Point, Point] | null;
   orientationUncertain: boolean;
