@@ -9,10 +9,11 @@ export default defineEventHandler(async (event) => {
   const data = await readValidatedBodySafe(event, schema);
   const identity = await resolveIdentity(event, data.anonToken);
 
+  const cleanId = data.shortId.trim();
   const { data: qr } = await supabaseAdmin
     .from("qr_codes")
-    .select("id, kind, message, label, doodle_hex, owner_device_id, owner_anon_token, owner_id, expires_at, locked")
-    .eq("short_id", data.shortId)
+    .select("id, kind, message, label, doodle_hex, owner_device_id, owner_anon_token, owner_id, expires_at, locked, short_id, code, approval_code")
+    .or(`short_id.ilike.${cleanId},code.eq.${cleanId},approval_code.eq.${cleanId}`)
     .maybeSingle();
   if (!qr) throw createError({ statusCode: 404, statusMessage: "That code doesn't exist any more." });
 
@@ -34,6 +35,8 @@ export default defineEventHandler(async (event) => {
       expiresAt: qr.expires_at ?? null,
       mine,
       displayName: null,
+      shortId: qr.short_id,
+      approvalCode: qr.approval_code || qr.code || qr.short_id,
     };
   }
 

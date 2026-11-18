@@ -35,10 +35,10 @@ import type { DetectionDiagnostics } from './types';
 //                               sharp keystones where the slip is severely foreshortened
 //                               on one edge (e.g. top edge is 1/3 of bottom edge).
 
-// Corner angle: |cos(internal angle)| ≤ cos(62°) → angle in [62°, 118°]
-const MAX_ABS_COS_CORNER = Math.cos((62 * Math.PI) / 180);
-// Opposite-edge parallelism: |cos(edgeA, edgeB)| ≥ cos(28°) → within 28° of parallel
-const MIN_ABS_COS_PARALLEL = Math.cos((28 * Math.PI) / 180);
+// Corner angle: |cos(internal angle)| ≤ cos(50°) → angle in [50°, 130°]
+const MAX_ABS_COS_CORNER = Math.cos((50 * Math.PI) / 180);
+// Opposite-edge parallelism: |cos(edgeA, edgeB)| ≥ cos(38°) → within 38° of parallel
+const MIN_ABS_COS_PARALLEL = Math.cos((38 * Math.PI) / 180);
 
 interface InternalCandidate extends MarkerCandidate {
   x: number;
@@ -143,7 +143,7 @@ function validateTrapezoidalQuadFast(
     return { valid: false, maxCosDev };
   }
   const diagRatio = d1 < d2 ? d1 / d2 : d2 / d1;
-  if (diagRatio < 0.70) {
+  if (diagRatio < 0.58) {
     return { valid: false, maxCosDev };
   }
 
@@ -375,10 +375,8 @@ function detectCornerMarkers(
   }
 
   // STAGE 2.3: Rank candidates by compactness+contrast and take top pool.
-  // Pool capped at 24: C(24,4)=10,626 quad checks vs C(32,4)=35,960 — 3.4× faster worst case.
-  // The ranking (solidity, aspect, contrast, type bonus) already pushes real markers to the top.
   candidates.sort((a, b) => b.rankScore - a.rankScore);
-  const pool = candidates.slice(0, 24);
+  const pool = candidates.slice(0, 32);
   const poolLen = pool.length;
 
   diag.stage = 'quad_search';
@@ -485,19 +483,16 @@ function detectCornerMarkers(
           const tilt2 = s1 > s3 ? s1 / s3 : s3 / s1;
           if (tilt1 > maxTilt || tilt2 > maxTilt) continue;
 
-          // TAPER CHECK: reject sharp keystones where one side is much shorter than its
-          // opposite. s0=top edge, s2=bottom edge, s1=right edge, s3=left edge (CW order).
-          // Shorter opposite side must be >= 52% of the longer (perspective taper limit).
+          // TAPER CHECK: reject sharp keystones where one side is much shorter than its opposite.
           const taperTB = s0 < s2 ? s0 / s2 : s2 / s0;
           const taperLR = s1 < s3 ? s1 / s3 : s3 / s1;
-          if (taperTB < 0.52 || taperLR < 0.52) continue;
+          if (taperTB < 0.46 || taperLR < 0.46) continue;
 
-          // SQUARENESS CHECK: a DrawCode slip is a square, so avgW and avgH must be close.
-          // Allow up to ~1.6:1 ratio (squareness >= 0.62) to accommodate camera tilt.
+          // SQUARENESS CHECK: a DrawCode slip is a square viewed under perspective.
           const avgW = (s0 + s2) * 0.5;
           const avgH = (s1 + s3) * 0.5;
           const squareness = avgW < avgH ? avgW / avgH : avgH / avgW;
-          if (squareness < 0.62) continue;
+          if (squareness < 0.50) continue;
 
           let tlIdx = 0;
           let isDonutTL = false;
@@ -681,11 +676,8 @@ export function detectMarkers(
 
     const maxTilt = CONFIG.MAX_TILT_RATIO || 2.2;
 
-    // Single detection pass on the dual-threshold union mask.
-    // No second pass: Pass 2 doubled CPU cost on every miss-frame and offered no benefit
-    // because if the OR mask (richer than adaptive alone) can't find markers, the
-    // adaptive-only subset has even fewer candidates.
-    const markerRes = detectCornerMarkers(
+    // Pass 1: Dual-threshold union mask (Gaussian + Otsu via bitwise_or)
+    let markerRes = detectCornerMarkers(
       cv,
       tracker,
       binary,
@@ -696,6 +688,24 @@ export function detectMarkers(
       imgArea,
       maxTilt
     );
+
+    // Pass 2: Adaptive-only fallback if union missed (e.g. pencil or strong gradient shadows)
+    if (!markerRes.found) {
+      const fallbackRes = detectCornerMarkers(
+        cv,
+        tracker,
+        binAdaptive,
+        grayNorm,
+        normData,
+        cols,
+        rows,
+        imgArea,
+        maxTilt
+      );
+      if (fallbackRes.found) {
+        markerRes = fallbackRes;
+      }
+    }
 
     if (markerRes.found && markerRes.corners) {
       const orderedCorners = markerRes.corners;

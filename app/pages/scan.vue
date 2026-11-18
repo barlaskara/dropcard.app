@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
-import { HelpCircle, QrCode, Upload } from "lucide-vue-next";
+import { ArrowRight, HelpCircle, KeyRound, QrCode, Upload } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import DrawCodeScannerView from "~/components/drawcode/DrawCodeScannerView.vue";
@@ -502,6 +502,50 @@ async function handleOpenAnonymousThread() {
   }
 }
 
+const showDirectCodeInput = ref(false);
+const directCode = ref("");
+
+async function handleClaimByCode(rawCode: string) {
+  const code = rawCode.trim();
+  if (!code) return;
+  claimingThread.value = true;
+  claimError.value = null;
+
+  try {
+    const coords = userCoords ?? (await getCurrentCoords({ maximumAge: 30000 }).catch(() => null));
+    userCoords = coords;
+
+    const res = await apiPost<{
+      chatId?: string;
+      status?: "unlocked" | "location_required" | "out_of_range";
+      role?: "a" | "b";
+    }>("/api/sparks/claim", {
+      shortId: code,
+      anonToken: getAnonToken(),
+      lat: coords?.lat ?? null,
+      lng: coords?.lng ?? null,
+    });
+
+    if (res?.chatId) {
+      try {
+        triggerHaptic(HAPTIC_PATTERNS.MATCH_SUCCESS);
+        playMatchSound();
+      } catch {
+        // ignore
+      }
+      stopCamera();
+      toast.success("Spark code verified! Opening chat…");
+      await navigateTo(`/chat/${res.chatId}`);
+      return;
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Could not claim this code.";
+    toast.error(msg);
+  } finally {
+    claimingThread.value = false;
+  }
+}
+
 const scannerStatusLabel = computed(() =>
   isBurstActive.value
     ? "Capturing sharp burst…"
@@ -569,6 +613,45 @@ const scannerStatusLabel = computed(() =>
             <input type="file" accept="image/*" hidden @change="handleUploadFile" />
           </label>
 
+          <!-- 6-digit code direct entry -->
+          <div class="rounded-2xl border border-border bg-card p-3.5 space-y-2.5">
+            <button
+              type="button"
+              class="flex w-full items-center justify-between text-xs font-semibold text-foreground"
+              @click="showDirectCodeInput = !showDirectCodeInput"
+            >
+              <span class="flex items-center gap-2">
+                <KeyRound class="size-4 text-primary" aria-hidden="true" />
+                <span>Have a 6-digit slip code?</span>
+              </span>
+              <span class="text-xs font-bold text-primary">
+                {{ showDirectCodeInput ? "Hide" : "Enter Code →" }}
+              </span>
+            </button>
+
+            <form
+              v-if="showDirectCodeInput"
+              class="flex items-center gap-2 pt-1"
+              @submit.prevent="handleClaimByCode(directCode)"
+            >
+              <input
+                v-model="directCode"
+                type="text"
+                maxlength="16"
+                placeholder="6-digit code e.g. 749201"
+                class="min-h-10 flex-1 rounded-xl border border-border bg-background px-3 font-mono text-sm uppercase tracking-wider text-foreground outline-none focus:border-primary placeholder:text-muted-foreground/60"
+              />
+              <button
+                type="submit"
+                :disabled="!directCode.trim() || claimingThread"
+                class="theme-motion flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground disabled:opacity-50"
+              >
+                <span>Open Chat</span>
+                <ArrowRight class="size-3.5" aria-hidden="true" />
+              </button>
+            </form>
+          </div>
+
           <div class="surface-card flex items-center justify-between gap-3 p-3.5 text-xs text-muted-foreground">
             <span>Reads paper slips, quick Sparks, contact QRs, and venue posters.</span>
             <NuxtLink to="/" class="shrink-0 font-semibold text-primary hover:underline">
@@ -603,7 +686,12 @@ const scannerStatusLabel = computed(() =>
           @reset="handleResetScan"
         />
 
-        <ScanNoMatchCard v-if="scanStatus === 'no_match'" @reset="handleResetScan" />
+        <ScanNoMatchCard
+          v-if="scanStatus === 'no_match'"
+          :busy="claimingThread"
+          @claim-code="handleClaimByCode"
+          @reset="handleResetScan"
+        />
       </div>
 
       <aside class="space-y-4 lg:col-span-5">

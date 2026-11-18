@@ -1,7 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../../shared/supabase/types";
 import { createMockSupabaseClient } from "../../shared/supabase/mock-db";
-import { ensureSchemaBootstrapped } from "./bootstrap";
 
 type RecordedOp = { method: string; args: unknown[] };
 const warnedMissingTables = new Set<string>();
@@ -60,21 +59,13 @@ function wrapQueryBuilder(
       if (prop === "then") {
         return (onfulfilled?: (v: any) => any, onrejected?: (r: any) => any) => {
           const exec = (async () => {
-            const status = await ensureSchemaBootstrapped();
             let result = await buildRealQuery(realClient, tableName, ops);
-
-            if (result?.error && isMissingTableError(result.error)) {
-              if (status === "ready") {
-                await new Promise((r) => setTimeout(r, 250));
-                result = await buildRealQuery(realClient, tableName, ops);
-              }
-            }
 
             if (result?.error && isMissingTableError(result.error)) {
               if (!warnedMissingTables.has(tableName)) {
                 warnedMissingTables.add(tableName);
                 console.warn(
-                  `[supabase] Remote table 'public.${tableName}' not found in schema cache; falling back to in-memory store until migrations are applied or SUPABASE_DB_URL is set.`,
+                  `[supabase] Remote table 'public.${tableName}' not found in schema cache; falling back to in-memory store.`,
                 );
               }
               return await replayMockQuery(mockClient, tableName, ops);
@@ -88,12 +79,7 @@ function wrapQueryBuilder(
 
       if (prop === "catch" || prop === "finally") {
         const exec = (async () => {
-          const status = await ensureSchemaBootstrapped();
           let result = await buildRealQuery(realClient, tableName, ops);
-          if (result?.error && isMissingTableError(result.error) && status === "ready") {
-            await new Promise((r) => setTimeout(r, 250));
-            result = await buildRealQuery(realClient, tableName, ops);
-          }
           if (result?.error && isMissingTableError(result.error)) {
             return await replayMockQuery(mockClient, tableName, ops);
           }

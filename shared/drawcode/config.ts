@@ -60,29 +60,22 @@ export const CONFIG = {
 
   // Registration consistency thresholds
   // Each individual scan must score >= CONSISTENCY_THRESHOLD against the averaged consensus.
-  // Raised from 0.85 → 0.90 so that a visually inconsistent capture (blur, partial markers)
-  // is rejected at registration time rather than silently polluting the stored drawing.
+  // Rebalanced to 0.82 to allow natural hand line thickness variations without rejecting real drawings.
   REGISTRATION_SCANS_MIN: 3,
   REGISTRATION_SCANS_MAX: 5,
-  CONSISTENCY_THRESHOLD: 0.90, // each scan must score >= 0.90 against average
+  CONSISTENCY_THRESHOLD: 0.82, // each scan must score >= 0.82 against average
 
   // Duplicate rejection during registration.
   // A new drawing that scores >= DUPLICATE_REJECT_THRESHOLD against an EXISTING stored code
-  // is rejected (prevents registering two near-identical doodles that would confuse the matcher).
-  // Raised from 0.70 → 0.82 — with the fixed scoring formula, different drawings score <0.30,
-  // so 0.82 is a safe gap above noise while still below the 0.90 acceptance bar.
-  DUPLICATE_REJECT_THRESHOLD: 0.82,
+  // is rejected (prevents registering two near-identical doodles).
+  DUPLICATE_REJECT_THRESHOLD: 0.72,
 
   // Matching thresholds
   // ACCEPT_THRESHOLD: minimum score for a confirmed match.
-  //   Raised from 0.80 → 0.90 — with exact Dice as the primary component, 0.90 means the
-  //   query and stored drawing share ≥ 85% of their ink pixels at the same locations.
-  //   This eliminates false matches between visually different drawings.
+  // Rebalanced to 0.78 so phone camera perspective warp and stroke jitter match smoothly.
   // MARGIN_THRESHOLD: required gap between rank-1 and rank-2 scores.
-  //   Raised from 0.08 → 0.12 — prevents "ambiguous" ties from being accepted when two
-  //   different drawings score similarly (e.g. two circles, two X marks).
-  ACCEPT_THRESHOLD: 0.90, // tAccept: minimum score for a confirmed match
-  MARGIN_THRESHOLD: 0.12, // tMargin: required margin between top-1 and top-2
+  ACCEPT_THRESHOLD: 0.78, // tAccept: minimum score for a confirmed match
+  MARGIN_THRESHOLD: 0.08, // tMargin: required margin between top-1 and top-2
 
   // Search shifts and rotations
   SHIFT_MIN: -2,

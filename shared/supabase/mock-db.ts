@@ -161,6 +161,11 @@ export class MockQueryBuilder {
     const clauses = filterString.split(",").map((s) => s.trim()).filter(Boolean);
     this.filters.push((row) => {
       return clauses.some((clause) => {
+        if (clause.includes(".ilike.")) {
+          const [col, val] = clause.split(".ilike.");
+          if (!col || val === undefined) return false;
+          return String(row[col] ?? "").toLowerCase() === String(val).toLowerCase();
+        }
         if (clause.includes(".eq.")) {
           const [col, val] = clause.split(".eq.");
           if (!col) return false;

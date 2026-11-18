@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted, nextTick } from "vue";
-import { ArrowUp, Clock, Lock, MapPin, PenTool, QrCode } from "lucide-vue-next";
+import { ArrowUp, Clock, Lock, MapPin, Pencil, PenTool, QrCode } from "lucide-vue-next";
+import { toast } from "vue-sonner";
+import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import MatchOfferBanner from "~/components/matchbox/MatchOfferBanner.vue";
 import SafetyButton from "~/components/matchbox/SafetyButton.vue";
@@ -84,6 +86,40 @@ const realtimeActive = ref(false);
 const safetyOpen = ref(false);
 const slipModalOpen = ref(false);
 const nowMs = ref(Date.now());
+const isEditingNote = ref(false);
+const editNoteDraft = ref("");
+const savingNote = ref(false);
+
+function openEditNoteModal() {
+  editNoteDraft.value = state.value?.chat.opener_message || "";
+  isEditingNote.value = true;
+}
+
+async function handleSaveEditedNote() {
+  const trimmed = editNoteDraft.value.trim();
+  if (!trimmed || savingNote.value || !state.value) return;
+  savingNote.value = true;
+  try {
+    const res = await apiPost<{ success: boolean; message: string }>("/api/sparks/update", {
+      chatId: chatId.value,
+      message: trimmed,
+      anonToken: anonToken.value || undefined,
+    });
+    if (res.success) {
+      state.value.chat.opener_message = res.message;
+      if (state.value.messages.length > 0 && isSecretNoteMessage(state.value.messages[0]!, 0)) {
+        state.value.messages[0]!.body = res.message;
+      }
+      isEditingNote.value = false;
+      toast.success("Secret note updated!");
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Failed to update note.";
+    toast.error(msg);
+  } finally {
+    savingNote.value = false;
+  }
+}
 
 const bottomRef = ref<HTMLDivElement | null>(null);
 let channelRef: ReturnType<ReturnType<typeof getSupabaseClient>["channel"]> | null = null;
@@ -463,6 +499,15 @@ function isSecretNoteMessage(m: Msg, idx: number) {
               {{ doodleBitmap ? "Expand Paper DrawCode / QR" : "Show shareable QR & link" }}
             </span>
           </button>
+          <button
+            v-if="state.role === 'a'"
+            type="button"
+            class="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
+            @click="openEditNoteModal"
+          >
+            <Pencil class="size-3.5" aria-hidden="true" />
+            <span>Edit Secret Note</span>
+          </button>
         </div>
       </div>
 
@@ -499,13 +544,24 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             v-if="isSecretNoteMessage(m, idx)"
             :class="
               cn(
-                'mb-1 inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider',
+                'mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider',
                 m.sender_slot === state.role ? 'text-primary-foreground/80' : 'text-primary',
               )
             "
           >
-            <Lock class="size-2.5" aria-hidden="true" />
-            <span>Secret note</span>
+            <span class="inline-flex items-center gap-1">
+              <Lock class="size-2.5" aria-hidden="true" />
+              <span>Secret note</span>
+            </span>
+            <button
+              v-if="state.role === 'a'"
+              type="button"
+              class="ml-2 opacity-80 hover:opacity-100"
+              title="Edit secret note"
+              @click="openEditNoteModal"
+            >
+              <Pencil class="size-3" aria-hidden="true" />
+            </button>
           </span>
           <p class="text-pretty leading-relaxed">{{ m.body }}</p>
           <span
@@ -587,5 +643,50 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       :message="state.chat.opener_message"
       @close="slipModalOpen = false"
     />
+
+    <BaseModal
+      :open="isEditingNote"
+      label="Edit Secret Note"
+      variant="dialog"
+      panel-class="max-w-md p-5 space-y-4"
+      @close="isEditingNote = false"
+    >
+      <div class="space-y-1">
+        <h3 class="font-display text-base font-bold text-foreground">Edit Secret Note</h3>
+        <p class="text-xs text-muted-foreground">
+          Update the secret note revealed when someone unlocks your spark.
+        </p>
+      </div>
+      <div class="space-y-1.5">
+        <textarea
+          v-model="editNoteDraft"
+          rows="4"
+          maxlength="280"
+          placeholder="Write your secret note…"
+          class="w-full resize-none rounded-xl border border-border bg-background p-3 text-sm text-foreground outline-none focus:border-primary placeholder:text-muted-foreground/60"
+        />
+        <div class="flex justify-between text-[11px] text-muted-foreground tabular-nums">
+          <span>Max 280 characters</span>
+          <span>{{ editNoteDraft.length }}/280</span>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-border">
+        <button
+          type="button"
+          class="rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+          @click="isEditingNote = false"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          :disabled="!editNoteDraft.trim() || savingNote"
+          class="rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          @click="handleSaveEditedNote"
+        >
+          {{ savingNote ? "Saving…" : "Save Note" }}
+        </button>
+      </div>
+    </BaseModal>
   </AppShell>
 </template>

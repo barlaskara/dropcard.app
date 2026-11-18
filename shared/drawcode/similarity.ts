@@ -242,8 +242,8 @@ export function computeMaxShiftSimilarity(
 
     const exactScore   = (exactOverlap * 2) / denominator;        // Dice: punishes different drawings
     const dilatedScore = (dilOverlap1 + dilOverlap2) / denominator; // soft alignment tolerance
-    // Blend: 60% exact (structural) + 40% dilated (tolerance)
-    return exactScore * 0.60 + dilatedScore * 0.40;
+    // Balanced blend: 30% exact (structural anchor) + 70% dilated (camera perspective/warp tolerance)
+    return exactScore * 0.30 + dilatedScore * 0.70;
   }
 
   if (query.shifts) {
@@ -308,7 +308,7 @@ export function computeSimilarity(
   let bestDx = baseResult.bestDx;
   let bestDy = baseResult.bestDy;
 
-  if (checkRotations && bestScore < 0.98) {
+  if (checkRotations && bestScore < 0.95) {
     const rotations: (90 | 180 | 270)[] = [90, 180, 270];
     for (const deg of rotations) {
       const rotA = rotateBitmap(alignedA, deg, commonSize);

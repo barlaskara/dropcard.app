@@ -16,10 +16,11 @@ export default defineEventHandler(async (event) => {
   const identity = await requireIdentity(event, data.anonToken);
   const anonToken = identity.anonToken;
 
+  const cleanCode = data.shortId.trim();
   const { data: qr } = await supabaseAdmin
     .from("qr_codes")
     .select("*")
-    .eq("short_id", data.shortId)
+    .or(`short_id.ilike.${cleanCode},code.eq.${cleanCode},approval_code.eq.${cleanCode}`)
     .maybeSingle();
 
   if (!qr) throw createError({ statusCode: 404, statusMessage: "This note no longer exists or has expired." });

@@ -17,6 +17,15 @@ export function makeShortId(len = 6): string {
   return out;
 }
 
+/**
+ * Generates a clean 6-digit numeric approval/unlock code (100000 - 999999).
+ */
+export function make6DigitCode(): string {
+  const bytes = new Uint32Array(1);
+  crypto.getRandomValues(bytes);
+  return String(100000 + (bytes[0]! % 900000));
+}
+
 export function metresBetween(lat1: number, lng1: number, lat2: number, lng2: number): number {
   return Math.round(
     haversineDistanceMeters(

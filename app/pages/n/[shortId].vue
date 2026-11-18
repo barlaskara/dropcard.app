@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from "vue";
-import { Copy, Printer, Share2, MessageCircle, UserPlus, Check } from "lucide-vue-next";
+import { Copy, Printer, Share2, MessageCircle, UserPlus, Check, Pencil } from "lucide-vue-next";
+import { toast } from "vue-sonner";
+import BaseModal from "~/components/BaseModal.vue";
 import CountdownBadge from "~/components/CountdownBadge.vue";
 import QRCodeView from "~/components/matchbox/QRCodeView.vue";
 import SparkCodeDisplay from "~/components/drawcode/SparkCodeDisplay.vue";
@@ -35,6 +37,37 @@ const busy = ref(false);
 const err = ref<string | null>(null);
 const resolved = ref<Resolved | null>(null);
 const sent = ref(false);
+const isEditingNote = ref(false);
+const editNoteDraft = ref("");
+const savingNote = ref(false);
+
+function openEditNoteModal() {
+  editNoteDraft.value = resolved.value?.message || "";
+  isEditingNote.value = true;
+}
+
+async function handleSaveEditedNote() {
+  const trimmed = editNoteDraft.value.trim();
+  if (!trimmed || savingNote.value || !resolved.value) return;
+  savingNote.value = true;
+  try {
+    const res = await apiPost<{ success: boolean; message: string }>("/api/sparks/update", {
+      shortId: shortId.value,
+      message: trimmed,
+      anonToken: getAnonToken() || undefined,
+    });
+    if (res.success) {
+      resolved.value.message = res.message;
+      isEditingNote.value = false;
+      toast.success("Secret note updated!");
+    }
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : "Failed to update note.";
+    toast.error(msg);
+  } finally {
+    savingNote.value = false;
+  }
+}
 
 const { ready } = useDeviceIdentity();
 
@@ -200,6 +233,17 @@ const expiresAt = computed(
         :message="resolved.message"
       />
 
+      <div v-if="resolved?.mine && resolved?.kind === 'note'" class="mt-3 text-center">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-foreground hover:bg-secondary/80"
+          @click="openEditNoteModal"
+        >
+          <Pencil class="size-3.5 text-primary" aria-hidden="true" />
+          <span>Edit Secret Note</span>
+        </button>
+      </div>
+
       <template v-else>
         <div class="relative bg-ink text-night rounded-[32px] p-8 shadow-2xl flex flex-col items-center overflow-hidden">
           <div class="grain-overlay absolute inset-0" />
@@ -277,5 +321,50 @@ const expiresAt = computed(
         }}
       </p>
     </div>
+
+    <BaseModal
+      :open="isEditingNote"
+      label="Edit Secret Note"
+      variant="dialog"
+      panel-class="max-w-md p-5 space-y-4"
+      @close="isEditingNote = false"
+    >
+      <div class="space-y-1">
+        <h3 class="font-display text-base font-bold text-foreground">Edit Secret Note</h3>
+        <p class="text-xs text-muted-foreground">
+          Update the secret note revealed when someone unlocks this spark.
+        </p>
+      </div>
+      <div class="space-y-1.5">
+        <textarea
+          v-model="editNoteDraft"
+          rows="4"
+          maxlength="280"
+          placeholder="Write your secret note…"
+          class="w-full resize-none rounded-xl border border-border bg-background p-3 text-sm text-foreground outline-none focus:border-primary placeholder:text-muted-foreground/60"
+        />
+        <div class="flex justify-between text-[11px] text-muted-foreground tabular-nums">
+          <span>Max 280 characters</span>
+          <span>{{ editNoteDraft.length }}/280</span>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-border">
+        <button
+          type="button"
+          class="rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+          @click="isEditingNote = false"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          :disabled="!editNoteDraft.trim() || savingNote"
+          class="rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          @click="handleSaveEditedNote"
+        >
+          {{ savingNote ? "Saving…" : "Save Note" }}
+        </button>
+      </div>
+    </BaseModal>
   </section>
 </template>

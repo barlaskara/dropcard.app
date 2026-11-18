@@ -51,7 +51,9 @@ function handlePrint() {
           <CheckCircle class="size-3" aria-hidden="true" /> Verified
         </span>
         <span aria-hidden="true">·</span>
-        <span class="font-bold text-zinc-500">#{{ shortId }}</span>
+        <span class="rounded bg-zinc-200/80 px-1.5 py-0.5 font-bold tracking-wider text-zinc-800">
+          Code: {{ shortId }}
+        </span>
       </div>
     </div>
 
@@ -64,7 +66,7 @@ function handlePrint() {
     </DrawCodeSlipFrame>
 
     <div class="flex items-center justify-between pt-3 border-t border-zinc-200 text-[11px] text-zinc-500">
-      <span class="font-mono text-[10px]">Burns out in 48 hours</span>
+      <span class="font-mono text-[10px]">Burns out in 48h · Code: #{{ shortId }}</span>
       <button
         type="button"
         class="flex items-center gap-1.5 font-bold text-zinc-900 bg-amber-400 hover:bg-amber-300 px-3 py-1.5 rounded-lg text-xs transition-all shadow-xs active:scale-95"

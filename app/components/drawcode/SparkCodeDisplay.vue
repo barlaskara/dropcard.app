@@ -97,7 +97,7 @@ async function handleShare() {
     <div v-else class="surface-card flex flex-col items-center gap-4 p-5 text-center">
       <div class="space-y-1">
         <p class="font-mono text-xs font-semibold uppercase tracking-widest text-primary">
-          Spark · {{ shortId.toUpperCase() }}
+          Spark · 6-Digit Code #{{ shortId }}
         </p>
         <p v-if="message" class="text-sm italic text-muted-foreground">“{{ message }}”</p>
       </div>
