@@ -1,6 +1,6 @@
-import type { Identity } from "../identity/types";
+import type { AvatarCustomConfig, Identity } from "../identity/types";
 
-export type { Identity };
+export type { AvatarCustomConfig, Identity };
 
 export type ThemeName = "night" | "ember" | "brutal" | "paper" | "mint" | "playful" | "editorial";
 
@@ -17,6 +17,37 @@ export const POOL_CATEGORY_LABELS: Record<PoolCategory, string> = {
   event: "Public Event",
   other: "Shared Space",
 };
+
+export type GenderOption = "woman" | "man" | "nonbinary" | "other";
+
+export const GENDER_LABELS: Record<GenderOption, string> = {
+  woman: "Woman",
+  man: "Man",
+  nonbinary: "Non-binary",
+  other: "Other",
+};
+
+export interface RadarLocation {
+  lat: number;
+  lng: number;
+  label: string;
+}
+
+export interface RadarFilters {
+  genders: GenderOption[];
+  minAge: number;
+  maxAge: number;
+}
+
+export interface RadarBalance {
+  hiRemaining: number;
+  hiTotal: number;
+  nextHiRefundAt: number | null;
+  dmRemaining: number;
+  dmTotal: number;
+  nextDmRefundAt: number | null;
+  activeMatchCount?: number;
+}
 
 export interface PoolOffer {
   /** Short headline e.g. "2-for-1 Drinks Together" */
@@ -69,14 +100,26 @@ export type PresenceState = "active" | "idle" | "left";
 export interface Peer {
   id: string;
   avatarSeed: string;
+  avatarMode?: "photo" | "cartoon" | undefined;
+  photoUrl?: string | null | undefined;
+  avatarConfig?: AvatarCustomConfig | null | undefined;
   displayHint: string;
+  age?: number | null | undefined;
+  gender?: GenderOption | null | undefined;
+  bio?: string | null | undefined;
+  interests?: string[] | undefined;
   caption: string;
   pool: PoolId;
   presence: PresenceState;
   anonymity: number;
   registered: boolean;
-  /** Peer already sent you a Hi (so your Hi becomes mutual immediately). */
-  sentYouHi: boolean;
+  distanceKm?: number | null | undefined;
+  locationLabel?: string | null | undefined;
+  /** Legacy local-only field; never populated from server before mutual match. */
+  sentYouHi?: boolean | undefined;
+  alreadySentByMe?: boolean | undefined;
+  dmSentByMe?: boolean | undefined;
+  mutualChatId?: string | null | undefined;
   lastSeenAt: number;
 }
 
@@ -102,7 +145,6 @@ export interface MatchRecord {
   lastMessageAt?: number | undefined;
 }
 
-
 export interface PresenceSetup {
   pool: PoolId;
   view: RadarView | "auto";
@@ -110,6 +152,9 @@ export interface PresenceSetup {
   anonymity: number;
   showPhoto: boolean;
   checkedInAt?: number | undefined;
+  location?: RadarLocation | null | undefined;
+  radiusKm?: number | undefined;
+  filters?: RadarFilters | undefined;
 }
 
 export type ReportReason =
@@ -157,6 +202,12 @@ export interface AppState {
 }
 
 export const HI_ALLOWANCE = 10;
+export const DM_ALLOWANCE = 3;
 export const MAX_ACTIVE_MATCHES = 5;
 export const HI_REFUND_MS = 24 * 60 * 60 * 1000;
+export const DM_REFUND_MS = 24 * 60 * 60 * 1000;
 export const MATCH_EXPIRY_MS = 48 * 60 * 60 * 1000;
+export const MAX_RADAR_RADIUS_KM = 50;
+export const DEFAULT_RADAR_RADIUS_KM = 15;
+export const DEFAULT_MIN_AGE = 18;
+export const DEFAULT_MAX_AGE = 99;

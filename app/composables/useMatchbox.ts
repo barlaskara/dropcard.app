@@ -4,16 +4,25 @@ import { apiPost } from "~/utils/api";
 import { useAuthed } from "~/composables/useAuthed";
 import { LEGACY_SAMPLE_POOL_IDS, OPEN_POOL, createInitialState } from "~~/shared/matchbox/seed";
 import {
+  DEFAULT_MAX_AGE,
+  DEFAULT_MIN_AGE,
+  DEFAULT_RADAR_RADIUS_KM,
+  DM_ALLOWANCE,
+  DM_REFUND_MS,
   HI_ALLOWANCE,
   HI_REFUND_MS,
   MATCH_EXPIRY_MS,
   MAX_ACTIVE_MATCHES,
   type AppState,
+  type GenderOption,
   type Identity,
   type MatchPool,
   type PoolCategory,
   type PoolOffer,
   type PresenceSetup,
+  type RadarBalance,
+  type RadarFilters,
+  type RadarLocation,
   type ReportReason,
   type ReportRecord,
   type ReportTargetKind,
@@ -64,7 +73,69 @@ function reconcile(state: AppState, now = Date.now()): AppState {
 export function useMatchbox() {
   const state = useState<AppState>("matchbox-state", () => createInitialState());
   const loaded = useState<boolean>("matchbox-loaded", () => false);
+  const remoteBalance = useState<RadarBalance | null>("matchbox-remote-balance", () => null);
+  const remotePhotoUrl = useState<string | null>("matchbox-remote-photo-url", () => null);
+  const remoteAvatarMode = useState<"photo" | "cartoon">("matchbox-remote-avatar-mode", () => "cartoon");
   const { authed } = useAuthed();
+
+  const setRemoteBalance = (next: RadarBalance | null) => {
+    remoteBalance.value = next;
+  };
+
+  const setRemoteAvatar = (mode: "photo" | "cartoon", photoUrl: string | null) => {
+    remoteAvatarMode.value = mode;
+    remotePhotoUrl.value = photoUrl;
+  };
+
+  const syncAccountBalance = async () => {
+    if (!authed.value) {
+      remoteBalance.value = null;
+      return;
+    }
+    try {
+      const res = await apiPost<{
+        balance?: RadarBalance;
+        photo_url?: string | null;
+        avatar_mode?: "photo" | "cartoon";
+        avatar_config?: Identity["avatarConfig"] | null;
+        anonymity?: number;
+        location?: RadarLocation | null;
+        radiusKm?: number;
+        filters?: RadarFilters;
+      }>("/api/profile/get", {});
+      if (res?.balance) {
+        remoteBalance.value = res.balance;
+      }
+      if (res) {
+        remoteAvatarMode.value = res.avatar_mode === "photo" && res.photo_url ? "photo" : "cartoon";
+        remotePhotoUrl.value = res.photo_url ?? null;
+
+        // Hydrate synced presence location/radius/filters if local state doesn't have one yet
+        const curPresence = state.value.presence;
+        const nextPresence: PresenceSetup = {
+          ...curPresence,
+          ...(res.location && !curPresence.location ? { location: res.location } : {}),
+          ...(res.radiusKm && !curPresence.radiusKm ? { radiusKm: res.radiusKm } : {}),
+          ...(res.filters && !curPresence.filters ? { filters: res.filters } : {}),
+        };
+        if (nextPresence !== curPresence) {
+          state.value = { ...state.value, presence: nextPresence };
+        }
+        if (state.value.identity && res.avatar_config && !state.value.identity.avatarConfig) {
+          state.value = {
+            ...state.value,
+            identity: {
+              ...state.value.identity,
+              avatarConfig: res.avatar_config,
+              anonymity: res.anonymity ?? state.value.identity.anonymity,
+            },
+          };
+        }
+      }
+    } catch {
+      /* ignore offline */
+    }
+  };
 
   const syncPools = async () => {
     if (!authed.value) return;
@@ -199,6 +270,9 @@ export function useMatchbox() {
       (isAuthed) => {
         if (isAuthed) {
           void syncPools();
+          void syncAccountBalance();
+        } else {
+          remoteBalance.value = null;
         }
       },
       { immediate: true },
@@ -213,11 +287,26 @@ export function useMatchbox() {
   };
 
   const hiBalance = computed(() => {
+    if (authed.value && remoteBalance.value) {
+      return remoteBalance.value.hiRemaining;
+    }
     const spent = state.value.his.filter((h) => h.status === "sent" || h.status === "accepted").length;
     return Math.max(0, HI_ALLOWANCE - spent);
   });
 
+  const dmBalance = computed(() => {
+    if (authed.value && remoteBalance.value) {
+      return remoteBalance.value.dmRemaining;
+    }
+    return DM_ALLOWANCE;
+  });
+
   const activeMatches = computed(() => state.value.matches.filter((m) => m.status === "active"));
+  const activeMatchCount = computed(() =>
+    authed.value && remoteBalance.value?.activeMatchCount !== undefined
+      ? remoteBalance.value.activeMatchCount
+      : activeMatches.value.length,
+  );
   const pendingMatches = computed(() => state.value.matches.filter((m) => m.status === "pending"));
 
   const peer = (id: string) => state.value.peers.find((p) => p.id === id);
@@ -236,24 +325,43 @@ export function useMatchbox() {
   };
 
   const setPresence = (patch: Partial<PresenceSetup>) => {
-    const merged = { ...state.value.presence, ...patch };
+    const merged: PresenceSetup = { ...state.value.presence, ...patch };
     state.value = { ...state.value, presence: merged };
     if (
       authed.value &&
       (patch.pool !== undefined ||
         patch.caption !== undefined ||
         patch.anonymity !== undefined ||
-        patch.checkedInAt !== undefined)
+        patch.checkedInAt !== undefined ||
+        patch.location !== undefined ||
+        patch.radiusKm !== undefined ||
+        patch.filters !== undefined)
     ) {
-      void apiPost<{ ok: boolean; liveVisitors: number }>("/api/spaces/checkin", {
+      const loc = merged.location;
+      const filters = merged.filters;
+      void apiPost<{ ok: boolean; liveVisitors: number; balance?: RadarBalance }>("/api/spaces/checkin", {
         shortId: merged.pool,
         anonToken: getAnonToken() || undefined,
         caption: merged.caption,
         anonymity: merged.anonymity,
         avatarSeed: state.value.identity?.avatarSeed || state.value.identity?.publicKeyHex,
+        avatarConfig: state.value.identity?.avatarConfig,
         displayHint: state.value.identity?.id,
+        ...(loc ? { lat: loc.lat, lng: loc.lng, locationLabel: loc.label } : {}),
+        ...(patch.location === null ? { clearLocation: true } : {}),
+        radiusKm: merged.radiusKm ?? DEFAULT_RADAR_RADIUS_KM,
+        ...(filters
+          ? {
+              filterGenders: filters.genders as GenderOption[],
+              filterMinAge: filters.minAge ?? DEFAULT_MIN_AGE,
+              filterMaxAge: filters.maxAge ?? DEFAULT_MAX_AGE,
+            }
+          : {}),
       })
         .then((res) => {
+          if (res?.balance) {
+            remoteBalance.value = res.balance;
+          }
           if (res?.ok) {
             state.value = {
               ...state.value,
@@ -576,15 +684,20 @@ export function useMatchbox() {
     }
 
     if (authed.value) {
-      void apiPost<{ ok: boolean; liveVisitors: number }>("/api/spaces/checkin", {
+      const loc = state.value.presence.location;
+      void apiPost<{ ok: boolean; liveVisitors: number; balance?: RadarBalance }>("/api/spaces/checkin", {
         shortId: cleanId,
         anonToken: getAnonToken() || undefined,
         caption: state.value.presence.caption,
         anonymity: state.value.presence.anonymity,
         avatarSeed: state.value.identity?.avatarSeed || state.value.identity?.publicKeyHex,
+        avatarConfig: state.value.identity?.avatarConfig,
         displayHint: state.value.identity?.id,
+        ...(loc ? { lat: loc.lat, lng: loc.lng, locationLabel: loc.label } : {}),
+        radiusKm: state.value.presence.radiusKm ?? DEFAULT_RADAR_RADIUS_KM,
       })
         .then((res) => {
+          if (res?.balance) remoteBalance.value = res.balance;
           if (res?.ok) {
             state.value = {
               ...state.value,
@@ -604,8 +717,16 @@ export function useMatchbox() {
     state,
     loaded,
     hydrateAndStartSync,
+    remoteBalance,
+    remotePhotoUrl,
+    remoteAvatarMode,
+    setRemoteBalance,
+    setRemoteAvatar,
+    syncAccountBalance,
     hiBalance,
+    dmBalance,
     activeMatches,
+    activeMatchCount,
     pendingMatches,
     peer,
     setTheme,
@@ -630,4 +751,4 @@ export function useMatchbox() {
   };
 }
 
-export { HI_ALLOWANCE, MAX_ACTIVE_MATCHES, HI_REFUND_MS, MATCH_EXPIRY_MS };
+export { HI_ALLOWANCE, DM_ALLOWANCE, MAX_ACTIVE_MATCHES, HI_REFUND_MS, DM_REFUND_MS, MATCH_EXPIRY_MS };

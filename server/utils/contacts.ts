@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "./supabase";
+import { parseDevicePresence, serializeDevicePresence } from "./spaces";
 
 export async function findContactChat(deviceX: string, deviceY: string): Promise<string | null> {
   const { data } = await supabaseAdmin
@@ -19,6 +20,27 @@ async function tokenForDevice(deviceId: string): Promise<string> {
   return data?.legacy_anon_token ?? `device:${deviceId}`;
 }
 
+async function popDmOpeningNote(fromDeviceId: string, requestId: string): Promise<string | null> {
+  const { data: dev } = await supabaseAdmin
+    .from("devices")
+    .select("label")
+    .eq("id", fromDeviceId)
+    .maybeSingle();
+  if (!dev?.label) return null;
+  const meta = parseDevicePresence(dev.label);
+  const entry = meta.dmNotes?.[requestId];
+  if (!entry?.note) return null;
+
+  const remainingNotes = { ...(meta.dmNotes ?? {}) };
+  delete remainingNotes[requestId];
+  await supabaseAdmin
+    .from("devices")
+    .update({ label: serializeDevicePresence({ ...meta, dmNotes: remainingNotes }) })
+    .eq("id", fromDeviceId);
+
+  return entry.note;
+}
+
 export async function acceptRequest(requestId: string): Promise<string> {
   const { data: req } = await supabaseAdmin
     .from("contact_requests")
@@ -27,38 +49,51 @@ export async function acceptRequest(requestId: string): Promise<string> {
     .maybeSingle();
   if (!req) throw new Error("Request not found.");
 
+  const openingNote = await popDmOpeningNote(req.from_device, req.id);
   const existing = await findContactChat(req.from_device, req.to_device);
-  if (existing) {
-    await supabaseAdmin
-      .from("contact_requests")
-      .update({ status: "accepted", chat_id: existing })
-      .eq("id", req.id);
-    return existing;
-  }
 
-  const { data: chat, error } = await supabaseAdmin
-    .from("chats")
-    .insert({
-      kind: "contact",
-      keep_a: true,
-      keep_b: true,
-      expires_at: null,
-      device_a: req.from_device,
-      device_b: req.to_device,
-      participant_a_id: req.from_user,
-      participant_b_id: req.to_user,
-      anon_token_a: await tokenForDevice(req.from_device),
-      anon_token_b: await tokenForDevice(req.to_device),
-      bound_at: new Date().toISOString(),
-    })
-    .select("id")
-    .single();
-  if (error || !chat) throw new Error(error?.message ?? "Could not open the contact chat.");
+  let chatId = existing;
+  if (!chatId) {
+    const { data: chat, error } = await supabaseAdmin
+      .from("chats")
+      .insert({
+        kind: "contact",
+        keep_a: true,
+        keep_b: true,
+        expires_at: null,
+        device_a: req.from_device,
+        device_b: req.to_device,
+        participant_a_id: req.from_user,
+        participant_b_id: req.to_user,
+        anon_token_a: await tokenForDevice(req.from_device),
+        anon_token_b: await tokenForDevice(req.to_device),
+        bound_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single();
+    if (error || !chat) throw new Error(error?.message ?? "Could not open the contact chat.");
+    chatId = chat.id;
+  }
 
   await supabaseAdmin
     .from("contact_requests")
-    .update({ status: "accepted", chat_id: chat.id })
+    .update({ status: "accepted", chat_id: chatId })
     .eq("id", req.id);
 
-  return chat.id;
+  if (openingNote) {
+    const nowIso = new Date().toISOString();
+    await supabaseAdmin.from("messages").insert({
+      chat_id: chatId,
+      sender_id: req.from_user,
+      sender_device: req.from_device,
+      body: openingNote,
+      created_at: nowIso,
+    });
+    await supabaseAdmin
+      .from("chats")
+      .update({ last_message_at: nowIso })
+      .eq("id", chatId);
+  }
+
+  return chatId;
 }

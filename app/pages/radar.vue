@@ -7,17 +7,21 @@ import {
   LayoutGrid,
   Layers,
   Loader2,
+  LocateFixed,
   MapPin,
   QrCode,
   RefreshCw,
   SlidersHorizontal,
   TicketPercent,
+  UserRoundPen,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import RadarCard, { type RadarPeerView } from "~/components/matchbox/RadarCard.vue";
 import RadarGridCard from "~/components/matchbox/RadarGridCard.vue";
+import RadarFilterSheet from "~/components/matchbox/RadarFilterSheet.vue";
+import DirectMessageSheet from "~/components/matchbox/DirectMessageSheet.vue";
 import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { getAnonToken } from "~/utils/anon";
@@ -25,30 +29,51 @@ import { apiPost } from "~/utils/api";
 import { playMatchSound } from "~~/shared/drawcode";
 import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
+import { useGeolocation } from "~/composables/useGeolocation";
 import { useMatchbox } from "~/composables/useMatchbox";
-import type { RadarView } from "~~/shared/matchbox/types";
+import {
+  DEFAULT_MAX_AGE,
+  DEFAULT_MIN_AGE,
+  DEFAULT_RADAR_RADIUS_KM,
+  type RadarBalance,
+  type RadarFilters,
+  type RadarLocation,
+  type RadarView,
+} from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
   title: "Radar — Matchbox",
   description:
-    "See who is checked into this space or nearby pool, set your blur & caption inline, and send a blind mutual Hi.",
+    "Discover nearby signed-in people within up to 50 km or inside a hosted venue space, filter by gender & age, and send a blind Hi or Direct Message request.",
   ogTitle: "Radar — Matchbox",
-  ogDescription: "Presence-based, private, and never public.",
+  ogDescription: "Geo-filtered nearby presence, blind mutual His, and Direct Message requests.",
 });
 
 const CAPTION_IDEAS = ["Waiting for a friend.", "Reading / coffee break.", "Down to chat."];
 
 const { authed, ready: authReady } = useAuthed();
 const { ready: deviceReady } = useDeviceIdentity();
-const { state, setPresence, pendingMatches } = useMatchbox();
+const { requestLocation, status: geoStatus, error: geoError } = useGeolocation();
+const {
+  state,
+  remotePhotoUrl,
+  remoteAvatarMode,
+  setRemoteBalance,
+  setPresence,
+  pendingMatches,
+} = useMatchbox();
 
 const manualView = ref<RadarView | null>(null);
 const index = ref(0);
 const livePeers = ref<RadarPeerView[]>([]);
 const loadingPeers = ref(true);
+const needsLocation = ref(false);
 const passedIds = ref<Set<string>>(new Set());
 const sendingHiId = ref<string | null>(null);
+
+const filterSheetOpen = ref(false);
+const dmTargetPeer = ref<RadarPeerView | null>(null);
 
 const editingPresence = ref(false);
 const captionDraft = ref(state.value.presence.caption);
@@ -69,6 +94,38 @@ watch(
 );
 
 const pool = computed(() => state.value.presence.pool);
+const isOpenNearby = computed(() => pool.value === "open");
+
+const currentLocation = computed<RadarLocation | null>(
+  () => state.value.presence.location ?? null,
+);
+const currentRadiusKm = computed<number>(
+  () => state.value.presence.radiusKm ?? DEFAULT_RADAR_RADIUS_KM,
+);
+const currentFilters = computed<RadarFilters>(() => ({
+  genders: state.value.presence.filters?.genders ?? [],
+  minAge: state.value.presence.filters?.minAge ?? DEFAULT_MIN_AGE,
+  maxAge: state.value.presence.filters?.maxAge ?? DEFAULT_MAX_AGE,
+}));
+
+const activeFilterCount = computed(() => {
+  let count = 0;
+  if (currentFilters.value.genders.length > 0) count += 1;
+  if (
+    currentFilters.value.minAge > DEFAULT_MIN_AGE ||
+    currentFilters.value.maxAge < DEFAULT_MAX_AGE
+  ) {
+    count += 1;
+  }
+  return count;
+});
+
+const myAvatarUrl = computed(() => {
+  if (remoteAvatarMode.value === "photo") {
+    return remotePhotoUrl.value || state.value.identity?.avatarDataUrl || undefined;
+  }
+  return undefined;
+});
 
 async function refreshRadar() {
   if (!authed.value) {
@@ -77,24 +134,53 @@ async function refreshRadar() {
     return;
   }
   const anonToken = getAnonToken() || undefined;
+  const loc = currentLocation.value;
+  const filters = currentFilters.value;
+
   try {
-    await apiPost("/api/spaces/checkin", {
+    const checkinRes = await apiPost<{ ok: boolean; balance?: RadarBalance }>("/api/spaces/checkin", {
       shortId: pool.value,
       anonToken,
       caption: state.value.presence.caption,
       anonymity: state.value.presence.anonymity,
       avatarSeed: state.value.identity?.avatarSeed || state.value.identity?.publicKeyHex,
+      avatarConfig: state.value.identity?.avatarConfig,
       displayHint: state.value.identity?.id,
+      ...(loc ? { lat: loc.lat, lng: loc.lng, locationLabel: loc.label } : {}),
+      radiusKm: currentRadiusKm.value,
+      filterGenders: filters.genders,
+      filterMinAge: filters.minAge,
+      filterMaxAge: filters.maxAge,
     });
+    if (checkinRes?.balance) setRemoteBalance(checkinRes.balance);
   } catch {
     // keep reading peers even if heartbeat skipped
   }
 
   try {
-    const res = await apiPost<{ peers?: RadarPeerView[] }>("/api/spaces/peers", {
+    const res = await apiPost<{
+      peers?: RadarPeerView[];
+      balance?: RadarBalance;
+      myLocation?: RadarLocation | null;
+      radiusKm?: number;
+      filters?: RadarFilters;
+      needsLocation?: boolean;
+    }>("/api/spaces/peers", {
       shortId: pool.value,
       anonToken,
+      ...(loc ? { lat: loc.lat, lng: loc.lng } : {}),
+      radiusKm: currentRadiusKm.value,
+      filterGenders: filters.genders,
+      filterMinAge: filters.minAge,
+      filterMaxAge: filters.maxAge,
     });
+    if (res?.balance) {
+      setRemoteBalance(res.balance);
+    }
+    if (res?.myLocation && !state.value.presence.location) {
+      setPresence({ location: res.myLocation });
+    }
+    needsLocation.value = Boolean(res?.needsLocation);
     if (res?.peers) {
       livePeers.value = res.peers;
     }
@@ -139,12 +225,58 @@ const peers = computed(() => {
 const recommended = computed<RadarView>(() => (peers.value.length >= 13 ? "swipe" : "grid"));
 const view = computed<RadarView>(() => manualView.value ?? recommended.value);
 
-const current = computed(() => peers.value[Math.min(index.value, Math.max(0, peers.value.length - 1))]);
+const current = computed(
+  () => peers.value[Math.min(index.value, Math.max(0, peers.value.length - 1))],
+);
 const poolMeta = computed(
   () =>
     state.value.pools.find((p) => p.id === pool.value) ??
     state.value.pools[0] ?? { id: "open", name: "Open · nearby", kind: "gps" as const },
 );
+
+async function handleQuickGps() {
+  const coords = await requestLocation();
+  if (!coords) {
+    if (geoError.value) toast.error(geoError.value);
+    filterSheetOpen.value = true;
+    return;
+  }
+  let label = "Current area";
+  try {
+    const rev = await $fetch<{ label: string | null }>(
+      `/api/location/reverse?lat=${encodeURIComponent(coords.lat)}&lng=${encodeURIComponent(coords.lng)}`,
+    );
+    if (rev?.label) label = rev.label;
+  } catch {
+    // keep fallback
+  }
+  setPresence({
+    location: { lat: coords.lat, lng: coords.lng, label },
+    radiusKm: currentRadiusKm.value,
+    checkedInAt: Date.now(),
+  });
+  needsLocation.value = false;
+  toast.success(`Nearby Radar set to ${label} (${currentRadiusKm.value} km)`);
+  loadingPeers.value = true;
+  setTimeout(() => void refreshRadar(), 150);
+}
+
+function handleApplyFilters(payload: {
+  location: RadarLocation | null;
+  radiusKm: number;
+  filters: RadarFilters;
+}) {
+  setPresence({
+    location: payload.location,
+    radiusKm: payload.radiusKm,
+    filters: payload.filters,
+    checkedInAt: Date.now(),
+  });
+  index.value = 0;
+  loadingPeers.value = true;
+  toast.success("Discovery filters updated");
+  setTimeout(() => void refreshRadar(), 150);
+}
 
 function handleSavePresence() {
   setPresence({
@@ -153,18 +285,25 @@ function handleSavePresence() {
     checkedInAt: Date.now(),
   });
   editingPresence.value = false;
-  toast.success("Presence updated for this space");
-  setTimeout(() => void refreshRadar(), 250);
+  toast.success("Presence updated");
+  setTimeout(() => void refreshRadar(), 200);
 }
 
 async function handleSayHi(targetDeviceId: string) {
   if (sendingHiId.value) return;
   sendingHiId.value = targetDeviceId;
   try {
-    const res = await apiPost<{ status: "mutual" | "sent"; chatId?: string }>("/api/spaces/hi", {
+    const res = await apiPost<{
+      status: "mutual" | "sent";
+      chatId?: string | null;
+      balance?: RadarBalance;
+    }>("/api/spaces/hi", {
       toDeviceId: targetDeviceId,
       anonToken: getAnonToken() || undefined,
     });
+    if (res.balance) {
+      setRemoteBalance(res.balance);
+    }
     if (res.status === "mutual" && res.chatId) {
       try {
         playMatchSound();
@@ -187,7 +326,7 @@ async function handleSayHi(targetDeviceId: string) {
         p.id === targetDeviceId ? { ...p, alreadySentByMe: true } : p,
       );
       toast.success("Hi sent silently", {
-        description: "They'll only know if they say Hi back to you.",
+        description: "Costs 1 Hi · refunds automatically in 24h if unanswered.",
       });
     }
   } catch (e) {
@@ -195,6 +334,24 @@ async function handleSayHi(targetDeviceId: string) {
   } finally {
     sendingHiId.value = null;
   }
+}
+
+function handleDmSent(payload: {
+  peerId: string;
+  status: "pending" | "connected";
+  chatId: string | null;
+  balance?: RadarBalance;
+}) {
+  if (payload.balance) setRemoteBalance(payload.balance);
+  livePeers.value = livePeers.value.map((p) =>
+    p.id === payload.peerId
+      ? {
+          ...p,
+          dmSentByMe: true,
+          ...(payload.chatId ? { mutualChatId: payload.chatId } : {}),
+        }
+      : p,
+  );
 }
 
 function handlePassCurrent() {
@@ -211,7 +368,9 @@ function handlePassCurrent() {
     title="Radar"
     :subtitle="
       authed
-        ? `${peers.length} ${peers.length === 1 ? 'person' : 'people'} live · ${poolMeta.name}`
+        ? isOpenNearby && currentLocation
+          ? `${peers.length} nearby · ${currentLocation.label} (${currentRadiusKm} km)`
+          : `${peers.length} ${peers.length === 1 ? 'person' : 'people'} live · ${poolMeta.name}`
         : 'Sign in required for nearby presence & spaces'
     "
   >
@@ -223,7 +382,7 @@ function handlePassCurrent() {
         @click="void refreshRadar()"
       >
         <RefreshCw :class="cn('size-3.5', loadingPeers && 'animate-spin')" aria-hidden="true" />
-        <span>Sync</span>
+        <span class="hidden sm:inline">Sync</span>
       </button>
     </template>
 
@@ -238,23 +397,34 @@ function handlePassCurrent() {
     <RadarAuthGate v-else-if="!authed" next-path="/radar" />
 
     <div v-else class="space-y-4">
-      <!-- Pool Switcher + View Switcher -->
+      <!-- Top Controls: Space Switcher + Location/Filters + View Toggle -->
       <div class="flex flex-wrap items-center gap-2">
         <NuxtLink
           to="/spaces"
-          class="theme-motion inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-secondary"
+          class="theme-motion inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-secondary"
         >
           <MapPin v-if="poolMeta.kind === 'gps'" class="size-3.5 text-primary" aria-hidden="true" />
           <QrCode v-else class="size-3.5 text-primary" aria-hidden="true" />
           <span>{{ poolMeta.name }}</span>
         </NuxtLink>
 
-        <NuxtLink
-          :to="{ path: '/spaces', query: { mode: 'host' } }"
-          class="theme-motion inline-flex min-h-10 items-center rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+        <button
+          type="button"
+          class="theme-motion inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+          @click="filterSheetOpen = true"
         >
-          Host a Space
-        </NuxtLink>
+          <SlidersHorizontal class="size-3.5 text-primary" aria-hidden="true" />
+          <span v-if="isOpenNearby">
+            {{ currentLocation ? `${currentRadiusKm} km` : "Set location" }}
+          </span>
+          <span v-else>Filters</span>
+          <span
+            v-if="activeFilterCount > 0"
+            class="font-mono text-[11px] font-bold text-primary tabular-nums"
+          >
+            ({{ activeFilterCount }})
+          </span>
+        </button>
 
         <div
           role="group"
@@ -268,7 +438,7 @@ function handlePassCurrent() {
             :aria-pressed="view === v"
             :class="
               cn(
-                'theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium',
+                'theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-xs font-medium',
                 view === v
                   ? 'bg-primary font-bold text-primary-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground',
@@ -276,8 +446,8 @@ function handlePassCurrent() {
             "
             @click="manualView = v"
           >
-            <Layers v-if="v === 'swipe'" class="size-3.5" />
-            <LayoutGrid v-else class="size-3.5" />
+            <Layers v-if="v === 'swipe'" class="size-3.5" aria-hidden="true" />
+            <LayoutGrid v-else class="size-3.5" aria-hidden="true" />
             <span>{{ v === "swipe" ? "Swipe" : "Grid" }}</span>
           </button>
         </div>
@@ -287,7 +457,7 @@ function handlePassCurrent() {
       <section class="surface-card overflow-hidden">
         <button
           type="button"
-          class="theme-motion flex w-full items-center gap-3 p-3.5 text-left hover:bg-secondary/40"
+          class="theme-motion flex min-h-14 w-full items-center gap-3 p-3.5 text-left hover:bg-secondary/40"
           @click="editingPresence = !editingPresence"
         >
           <CartoonAvatar
@@ -295,26 +465,25 @@ function handlePassCurrent() {
             :size="44"
             :fuzz="state.presence.anonymity"
             :config="state.identity?.avatarConfig"
-            :image-url="state.identity?.avatarDataUrl"
+            :image-url="myAvatarUrl"
           />
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
-              <span class="text-xs font-bold text-foreground">
-                Your presence in {{ poolMeta.name }}
+              <span class="truncate text-xs font-bold text-foreground">
+                Your Radar card
               </span>
-              <span class="font-mono text-[11px] text-primary tabular-nums">
+              <span class="shrink-0 font-mono text-[11px] text-primary tabular-nums">
                 {{ Math.round(state.presence.anonymity * 100) }}% blur
               </span>
             </div>
             <p class="truncate text-xs text-muted-foreground">
-              “{{ state.presence.caption || "Tap to add a short status note" }}”
+              {{ state.presence.caption ? `“${state.presence.caption}”` : "Tap to update status note or blur" }}
             </p>
           </div>
           <span class="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">
-            <SlidersHorizontal class="size-3.5" aria-hidden="true" />
             <span>{{ editingPresence ? "Hide" : "Edit" }}</span>
-            <ChevronUp v-if="editingPresence" class="size-3.5" />
-            <ChevronDown v-else class="size-3.5" />
+            <ChevronUp v-if="editingPresence" class="size-3.5" aria-hidden="true" />
+            <ChevronDown v-else class="size-3.5" aria-hidden="true" />
           </span>
         </button>
 
@@ -325,11 +494,11 @@ function handlePassCurrent() {
               :size="64"
               :fuzz="anonymityDraft"
               :config="state.identity?.avatarConfig"
-              :image-url="state.identity?.avatarDataUrl"
+              :image-url="myAvatarUrl"
             />
             <div class="min-w-0 flex-1 space-y-1.5">
               <div class="flex items-center justify-between text-xs">
-                <span class="font-semibold text-foreground">Avatar Fuzziness</span>
+                <span class="font-semibold text-foreground">Avatar privacy blur</span>
                 <span class="font-mono text-muted-foreground tabular-nums">
                   {{ Math.round(anonymityDraft * 100) }}%
                 </span>
@@ -341,14 +510,14 @@ function handlePassCurrent() {
                 max="100"
                 step="5"
                 aria-label="Anonymity blur level"
-                class="w-full accent-[var(--color-primary)]"
+                class="h-6 w-full cursor-pointer accent-[var(--color-primary)]"
               />
             </div>
           </div>
 
           <div class="space-y-2">
             <label for="radar-caption" class="block text-xs font-semibold text-foreground">
-              Short caption
+              Live status note
             </label>
             <input
               id="radar-caption"
@@ -362,7 +531,7 @@ function handlePassCurrent() {
                 v-for="idea in CAPTION_IDEAS"
                 :key="idea"
                 type="button"
-                class="theme-motion rounded-lg border border-border bg-secondary px-2.5 py-1 text-[11px] font-medium text-secondary-foreground hover:bg-secondary/80"
+                class="theme-motion min-h-9 rounded-lg border border-border bg-secondary px-2.5 text-[11px] font-medium text-secondary-foreground hover:bg-secondary/80"
                 @click="captionDraft = idea"
               >
                 {{ idea }}
@@ -370,17 +539,27 @@ function handlePassCurrent() {
             </div>
           </div>
 
-          <button
-            type="button"
-            class="theme-motion inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-xs font-bold text-primary-foreground shadow-soft"
-            @click="handleSavePresence"
-          >
-            <Check class="size-4" aria-hidden="true" />
-            <span>Save Presence</span>
-          </button>
+          <div class="flex items-center gap-2">
+            <NuxtLink
+              to="/profile"
+              class="theme-motion inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-secondary px-3.5 text-xs font-semibold text-foreground hover:bg-secondary/80"
+            >
+              <UserRoundPen class="size-3.5 text-primary" aria-hidden="true" />
+              <span>Edit Profile &amp; Avatar</span>
+            </NuxtLink>
+            <button
+              type="button"
+              class="theme-motion inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary text-xs font-bold text-primary-foreground shadow-soft"
+              @click="handleSavePresence"
+            >
+              <Check class="size-4" aria-hidden="true" />
+              <span>Save Presence</span>
+            </button>
+          </div>
         </div>
       </section>
 
+      <!-- Venue Offer Banner (Hosted Spaces) -->
       <div
         v-if="'offer' in poolMeta && poolMeta.offer?.active"
         class="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 px-3.5 py-2.5 text-xs"
@@ -401,32 +580,89 @@ function handlePassCurrent() {
         <PendingMatchCard v-for="m in pendingMatches" :key="m.id" :match="m" />
       </div>
 
+      <!-- Location Prompt when Open Nearby has no location yet -->
+      <section
+        v-if="isOpenNearby && needsLocation && !loadingPeers"
+        class="surface-card space-y-4 p-6 text-center"
+      >
+        <div class="mx-auto grid size-12 place-items-center rounded-2xl bg-primary/15 text-primary">
+          <MapPin class="size-6" aria-hidden="true" />
+        </div>
+        <div class="space-y-1.5">
+          <h2 class="font-display text-lg font-bold text-foreground">
+            Set your location to see people nearby
+          </h2>
+          <p class="mx-auto max-w-sm text-sm text-muted-foreground">
+            Open Nearby filters signed-in people within up to 50 km. Your exact coordinates are
+            never shared — others only see approximate distance.
+          </p>
+        </div>
+        <div class="mx-auto flex max-w-sm flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            :disabled="geoStatus === 'locating'"
+            class="theme-motion inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
+            @click="handleQuickGps"
+          >
+            <Loader2 v-if="geoStatus === 'locating'" class="size-4 animate-spin" aria-hidden="true" />
+            <LocateFixed v-else class="size-4" aria-hidden="true" />
+            <span>{{ geoStatus === "locating" ? "Detecting GPS…" : "Use My GPS" }}</span>
+          </button>
+          <button
+            type="button"
+            class="theme-motion inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-border bg-secondary px-4 text-sm font-semibold text-foreground hover:bg-secondary/80"
+            @click="filterSheetOpen = true"
+          >
+            <MapPin class="size-4 text-primary" aria-hidden="true" />
+            <span>Pick City / Area</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Loading State -->
       <div
-        v-if="loadingPeers && peers.length === 0"
+        v-else-if="loadingPeers && peers.length === 0"
         class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
       >
         <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
-        <span>Checking who is checked in here…</span>
+        <span>Scanning nearby presence…</span>
       </div>
 
-      <div v-else-if="peers.length === 0" class="surface-card space-y-2 p-8 text-center">
+      <!-- Empty State -->
+      <div v-else-if="peers.length === 0" class="surface-card space-y-3 p-8 text-center">
         <h2 class="font-display text-lg font-bold text-foreground">
-          Nobody else checked into {{ poolMeta.name }} right now
+          {{
+            isOpenNearby
+              ? `Nobody matching within ${currentRadiusKm} km right now`
+              : `Nobody else checked into ${poolMeta.name} right now`
+          }}
         </h2>
         <p class="mx-auto max-w-sm text-sm text-muted-foreground">
-          Presence is live only while visitors are checked in — no fake profiles, no expired
-          posts. Invite others with a venue QR or try another space.
+          {{
+            isOpenNearby
+              ? "Try widening your distance radius up to 50 km or adjusting gender & age filters."
+              : "Presence is live only while visitors are checked in — invite others with a venue QR or try Open Nearby."
+          }}
         </p>
-        <div class="flex flex-wrap justify-center gap-4 pt-2 text-sm font-medium">
-          <NuxtLink to="/spaces" class="text-primary hover:underline">
-            Switch or join space
-          </NuxtLink>
-          <NuxtLink :to="{ path: '/spaces', query: { mode: 'host' } }" class="text-primary hover:underline">
-            Host &amp; print QR →
+        <div class="flex flex-wrap justify-center gap-3 pt-1">
+          <button
+            type="button"
+            class="theme-motion inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
+            @click="filterSheetOpen = true"
+          >
+            <SlidersHorizontal class="size-3.5" aria-hidden="true" />
+            <span>Adjust Location &amp; Filters</span>
+          </button>
+          <NuxtLink
+            to="/spaces"
+            class="theme-motion inline-flex min-h-11 items-center rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-foreground hover:bg-secondary/80"
+          >
+            Switch Space
           </NuxtLink>
         </div>
       </div>
 
+      <!-- Swipe View -->
       <div v-if="view === 'swipe' && current" class="mx-auto max-w-md space-y-3">
         <RadarCard
           :key="current.id"
@@ -434,13 +670,14 @@ function handlePassCurrent() {
           :hi-sent="Boolean(current.alreadySentByMe)"
           :hi-busy="sendingHiId === current.id"
           @say-hi="handleSayHi"
+          @open-dm="dmTargetPeer = $event"
           @pass="handlePassCurrent"
         />
         <div class="flex items-center justify-between text-xs text-muted-foreground">
           <button
             type="button"
             :disabled="index === 0"
-            class="theme-motion min-h-10 rounded-xl px-3 hover:bg-secondary disabled:opacity-40"
+            class="theme-motion min-h-11 rounded-xl px-3 hover:bg-secondary disabled:opacity-40"
             @click="index = Math.max(0, index - 1)"
           >
             ← Previous
@@ -451,7 +688,7 @@ function handlePassCurrent() {
           <button
             type="button"
             :disabled="index >= peers.length - 1"
-            class="theme-motion min-h-10 rounded-xl px-3 hover:bg-secondary disabled:opacity-40"
+            class="theme-motion min-h-11 rounded-xl px-3 hover:bg-secondary disabled:opacity-40"
             @click="index = Math.min(peers.length - 1, index + 1)"
           >
             Next →
@@ -459,6 +696,7 @@ function handlePassCurrent() {
         </div>
       </div>
 
+      <!-- Responsive Grid View -->
       <div
         v-if="view === 'grid' && peers.length > 0"
         class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
@@ -470,8 +708,29 @@ function handlePassCurrent() {
           :hi-sent="Boolean(p.alreadySentByMe)"
           :hi-busy="sendingHiId === p.id"
           @say-hi="handleSayHi"
+          @open-dm="dmTargetPeer = $event"
         />
       </div>
     </div>
+
+    <!-- Discovery Location & Filters Sheet -->
+    <RadarFilterSheet
+      :open="filterSheetOpen"
+      :is-open-nearby="isOpenNearby"
+      :location="currentLocation"
+      :radius-km="currentRadiusKm"
+      :filters="currentFilters"
+      @close="filterSheetOpen = false"
+      @apply="handleApplyFilters"
+    />
+
+    <!-- Direct Message Request Sheet -->
+    <DirectMessageSheet
+      :open="Boolean(dmTargetPeer)"
+      :peer="dmTargetPeer"
+      :space-name="poolMeta.name"
+      @close="dmTargetPeer = null"
+      @sent="handleDmSent"
+    />
   </AppShell>
 </template>
