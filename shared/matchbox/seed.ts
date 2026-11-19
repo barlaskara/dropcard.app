@@ -26,7 +26,7 @@ export function createInitialState(theme: AppState["theme"] = "night"): AppState
       caption: "",
       anonymity: 0.35,
       showPhoto: false,
-      checkedInAt: Date.now(),
+      checkedInAt: 0,
     },
     pools: [{ ...OPEN_POOL }],
     peers: [],

@@ -105,12 +105,16 @@ function copyHandle() {
 async function handleSaveAccountProfile() {
   savingCloud.value = true;
   try {
+    const parsedAge =
+      typeof age.value === "number" && Number.isFinite(age.value)
+        ? Math.trunc(age.value)
+        : null;
     await apiPost("/api/profile/update", {
-      firstName: firstName.value,
-      age: age.value,
+      firstName: firstName.value.trim() || null,
+      age: parsedAge,
       photoUrl: photoUrl.value,
       gender: gender.value ? (gender.value as "woman" | "man" | "nonbinary" | "other") : null,
-      bio: bio.value || null,
+      bio: bio.value.trim() || null,
       avatarMode: avatarMode.value,
       interests: interests.value,
     });
@@ -140,9 +144,13 @@ async function handlePhotoUpload(file: File) {
       .createSignedUrl(path, 60 * 60 * 24 * 30);
     const newUrl = signed?.signedUrl ?? null;
     photoUrl.value = newUrl;
+    const parsedAge =
+      typeof age.value === "number" && Number.isFinite(age.value)
+        ? Math.trunc(age.value)
+        : null;
     await apiPost("/api/profile/update", {
-      firstName: firstName.value || "You",
-      age: age.value,
+      firstName: firstName.value.trim() || "You",
+      age: parsedAge,
       photoUrl: newUrl,
     });
     toast.success("Photo updated");

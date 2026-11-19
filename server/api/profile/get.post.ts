@@ -1,6 +1,6 @@
 export default defineEventHandler(async (event) => {
   const auth = await requireSupabaseAuth(event);
-  const { data } = await auth.supabase
+  const { data } = await supabaseAdmin
     .from("profiles")
     .select("id, first_name, age, photo_url, gender, bio, cartoon_url, avatar_mode, interests")
     .eq("id", auth.userId)

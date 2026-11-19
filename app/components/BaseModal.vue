@@ -56,44 +56,46 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition
-      enter-active-class="transition-opacity duration-150 ease-out"
-      enter-from-class="opacity-0"
-      leave-active-class="transition-opacity duration-100 ease-in"
-      leave-to-class="opacity-0"
-    >
-      <div
-        v-if="open"
-        :class="
-          cn(
-            'fixed inset-0 z-50 flex justify-center',
-            variant === 'sheet' ? 'items-end sm:items-center' : 'items-center p-4',
-          )
-        "
+  <ClientOnly>
+    <Teleport to="body">
+      <Transition
+        enter-active-class="transition-opacity duration-150 ease-out"
+        enter-from-class="opacity-0"
+        leave-active-class="transition-opacity duration-100 ease-in"
+        leave-to-class="opacity-0"
       >
         <div
-          :class="cn('absolute inset-0', backdropClass)"
-          aria-hidden="true"
-          @click="closeOnBackdrop && emit('close')"
-        />
-        <div
-          role="dialog"
-          aria-modal="true"
-          :aria-label="label"
+          v-if="open"
           :class="
             cn(
-              'animate-rise relative w-full border border-border bg-card text-card-foreground shadow-lift',
-              variant === 'sheet'
-                ? 'max-w-md rounded-t-3xl sm:rounded-3xl'
-                : 'max-w-sm rounded-3xl',
-              panelClass,
+              'fixed inset-0 z-50 flex justify-center',
+              variant === 'sheet' ? 'items-end sm:items-center' : 'items-center p-4',
             )
           "
         >
-          <slot />
+          <div
+            :class="cn('absolute inset-0', backdropClass)"
+            aria-hidden="true"
+            @click="closeOnBackdrop && emit('close')"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            :aria-label="label"
+            :class="
+              cn(
+                'animate-rise relative w-full border border-border bg-card text-card-foreground shadow-lift',
+                variant === 'sheet'
+                  ? 'max-w-md rounded-t-3xl sm:rounded-3xl'
+                  : 'max-w-sm rounded-3xl',
+                panelClass,
+              )
+            "
+          >
+            <slot />
+          </div>
         </div>
-      </div>
-    </Transition>
-  </Teleport>
+      </Transition>
+    </Teleport>
+  </ClientOnly>
 </template>
