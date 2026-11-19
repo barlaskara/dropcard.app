@@ -127,15 +127,15 @@ export function checkDuplicateWithLocation(
         );
 
         if (distance <= conflictThreshold) {
-          // CONFLICT: Visually similar AND in the same area
-          const distStr = formatDistance(distance);
-          const locationLabel = existing.location.name ? ` near ${existing.location.name}` : '';
+          // CONFLICT: Visually similar AND in the same area.
+          // Never expose the existing code's 6-digit ID, title, or location details.
           return {
             isDuplicate: true,
             conflictingCode: existing,
             score: sim.score,
             distanceMeters: distance,
-            message: `Drawing is too similar to existing DrawCode "${existing.title || 'Untitled'}"${locationLabel} (${(sim.score * 100).toFixed(0)}% match, ${distStr} away). In this local area, codes must be distinct.`,
+            message:
+              'This hand-drawn code is too similar to an active note in this area. Add a little extra unique detail and try again.',
           };
         } else {
           // FAR AWAY: It is okay! Keep track of highest remote match for informational feedback
@@ -149,13 +149,13 @@ export function checkDuplicateWithLocation(
         }
       } else {
         // At least one code does NOT have a location.
-        // If neither has a location, enforce global uniqueness.
-        // If candidate has location but existing is global, enforce conflict unless explicitly decoupled.
+        // Never expose the existing code's 6-digit ID or title.
         return {
           isDuplicate: true,
           conflictingCode: existing,
           score: sim.score,
-          message: `Drawing is too similar to global DrawCode "${existing.title || 'Untitled'}" (${(sim.score * 100).toFixed(0)}% match). Tag your drawing with a location to allow local reuse.`,
+          message:
+            'This hand-drawn code is too similar to an existing active note. Add a little extra unique detail or tag your location to allow local reuse.',
         };
       }
     }

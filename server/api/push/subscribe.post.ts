@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 const schema = z.object({
-  endpoint: z.string().url().max(2048),
+  endpoint: safeHttpsUrlSchema,
   p256dh: z.string().min(8).max(512),
   auth: z.string().min(4).max(256),
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
@@ -22,6 +22,6 @@ export default defineEventHandler(async (event) => {
     { onConflict: "endpoint" },
   );
 
-  if (error) throw createError({ statusCode: 500, statusMessage: error.message });
+  if (error) throw createError({ statusCode: 500, statusMessage: "Could not save push subscription." });
   return { ok: true as const };
 });

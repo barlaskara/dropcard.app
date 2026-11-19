@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from "vue";
 import {
-  Cloud,
   Flame,
   Loader2,
+  Mail,
   MapPin,
   MessagesSquare,
   Pencil,
   PenTool,
   QrCode,
   ScanLine,
-  Smartphone,
   Sparkles,
   Trash2,
 } from "lucide-vue-next";
@@ -259,7 +258,7 @@ const chatSections = computed(() => [
             class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
           >
             <Flame class="size-3.5" aria-hidden="true" />
-            <span>Drop a Spark</span>
+            <span>Drop a Note</span>
           </NuxtLink>
           <NuxtLink
             to="/scan"
@@ -466,21 +465,13 @@ const chatSections = computed(() => [
         </section>
       </div>
 
-      <div class="flex flex-col gap-2.5 pt-2">
+      <div v-if="!authed" class="pt-2">
         <NuxtLink
-          to="/pair"
-          class="surface-card theme-motion flex min-h-11 items-center justify-center gap-2 px-4 py-3 text-xs font-semibold text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
-        >
-          <Smartphone class="size-4 text-primary" aria-hidden="true" />
-          <span>Link another device to these chats</span>
-        </NuxtLink>
-        <NuxtLink
-          v-if="!authed"
           :to="{ path: '/auth', query: { next: '/chats' } }"
           class="surface-card theme-motion flex min-h-11 items-center justify-center gap-2 px-4 py-3 text-xs font-semibold text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
         >
-          <Cloud class="size-4 text-primary" aria-hidden="true" />
-          <span>Create an account to sync across devices</span>
+          <Mail class="size-4 text-primary" aria-hidden="true" />
+          <span>Sign in with email for multi-device access &amp; Radar</span>
         </NuxtLink>
       </div>
     </div>

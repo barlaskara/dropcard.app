@@ -1,26 +1,26 @@
 import { z } from "zod";
 
 const schema = z.object({
-  shortId: z.string().min(3).max(16),
-  anonToken: z.string().min(16).max(128).optional(),
+  shortId: safeShortIdSchema,
+  anonToken: safeAnonTokenSchema.optional(),
   lat: z.number().min(-90).max(90).nullable().optional(),
   lng: z.number().min(-180).max(180).nullable().optional(),
 });
 
 export default defineEventHandler(async (event) => {
-  const parsed = schema.safeParse(await readBody(event));
-  if (!parsed.success) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid claim request." });
-  }
-  const data = parsed.data;
+  enforceRateLimit(event, "sparks:claim", 25, 60_000);
+  const data = await readValidatedBodySafe(event, schema, {
+    fallbackMessage: "Invalid claim request.",
+  });
   const identity = await requireIdentity(event, data.anonToken);
   const anonToken = identity.anonToken;
 
   const cleanCode = data.shortId.trim();
+  const codeVariants = Array.from(new Set([cleanCode, cleanCode.toLowerCase(), cleanCode.toUpperCase()]));
   const { data: qr } = await supabaseAdmin
     .from("qr_codes")
     .select("*")
-    .ilike("short_id", cleanCode)
+    .in("short_id", codeVariants)
     .maybeSingle();
 
   if (!qr) throw createError({ statusCode: 404, statusMessage: "This note no longer exists or has expired." });
@@ -93,7 +93,7 @@ export default defineEventHandler(async (event) => {
         ...(bothSignedIn && !pending.bound_at ? { bound_at: new Date().toISOString() } : {}),
       })
       .eq("id", pending.id);
-    if (bindErr) throw createError({ statusCode: 500, statusMessage: bindErr.message });
+    if (bindErr) throw createError({ statusCode: 500, statusMessage: "Could not join chat." });
 
     await supabaseAdmin
       .from("qr_codes")
@@ -136,7 +136,7 @@ export default defineEventHandler(async (event) => {
     })
     .select("id")
     .single();
-  if (error || !chat) throw createError({ statusCode: 500, statusMessage: error?.message ?? "Could not open chat." });
+  if (error || !chat) throw createError({ statusCode: 500, statusMessage: "Could not open chat." });
 
   if (qr.message?.trim()) {
     await supabaseAdmin.from("messages").insert({

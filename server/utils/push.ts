@@ -41,7 +41,10 @@ export async function getVapidConfig(): Promise<VapidKeys> {
   const generated = webpush.generateVAPIDKeys();
   cachedKeys = { publicKey: generated.publicKey, privateKey: generated.privateKey, subject };
   try {
-    fs.writeFileSync(RUNTIME_VAPID_FILE, JSON.stringify(cachedKeys), "utf8");
+    fs.writeFileSync(RUNTIME_VAPID_FILE, JSON.stringify(cachedKeys), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
   } catch {
     // non-fatal if /tmp isn't writable
   }
@@ -64,8 +67,12 @@ export async function notifyDevicesPush({
   userIds?: (string | null | undefined)[];
   payload: PushPayload;
 }) {
-  const cleanDevices = Array.from(new Set((deviceIds ?? []).filter((x): x is string => Boolean(x))));
-  const cleanUsers = Array.from(new Set((userIds ?? []).filter((x): x is string => Boolean(x))));
+  const cleanDevices = Array.from(
+    new Set((deviceIds ?? []).filter((x): x is string => isSafePostgrestValue(x))),
+  );
+  const cleanUsers = Array.from(
+    new Set((userIds ?? []).filter((x): x is string => isSafePostgrestValue(x))),
+  );
   if (cleanDevices.length === 0 && cleanUsers.length === 0) return { sent: 0 };
 
   const orClauses = [

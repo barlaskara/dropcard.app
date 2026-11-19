@@ -78,7 +78,7 @@ function handleSubmitCode() {
         to="/"
         class="theme-motion flex min-h-11 items-center justify-center rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
       >
-        Drop a Spark
+        Drop a Note
       </NuxtLink>
     </div>
   </div>

@@ -3,7 +3,7 @@ import { z } from "zod";
 const schema = z.object({
   requestId: z.string().uuid(),
   accept: z.boolean(),
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
@@ -12,10 +12,14 @@ export default defineEventHandler(async (event) => {
 
   const { data: req } = await supabaseAdmin
     .from("contact_requests")
-    .select("id, from_device, from_user, to_device, status")
+    .select("id, from_device, from_user, to_device, to_user, status")
     .eq("id", data.requestId)
     .maybeSingle();
-  if (!req || req.to_device !== identity.deviceId) {
+  const isRecipient =
+    !!req &&
+    ((!!identity.deviceId && req.to_device === identity.deviceId) ||
+      (!!identity.userId && req.to_user === identity.userId));
+  if (!isRecipient) {
     throw createError({ statusCode: 404, statusMessage: "Request not found." });
   }
   if (req.status !== "pending") {

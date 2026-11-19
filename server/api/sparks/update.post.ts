@@ -1,21 +1,16 @@
 import { z } from "zod";
 
 const schema = z.object({
-  shortId: z.string().optional(),
-  chatId: z.string().optional(),
+  shortId: safeShortIdSchema.optional(),
+  chatId: z.string().uuid().optional(),
   message: z.string().trim().min(1, "Secret note cannot be empty.").max(280, "Secret note is too long (max 280 characters)."),
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
-  const parsed = schema.safeParse(await readBody(event));
-  if (!parsed.success) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: parsed.error.issues[0]?.message || "Invalid update request.",
-    });
-  }
-  const data = parsed.data;
+  const data = await readValidatedBodySafe(event, schema, {
+    fallbackMessage: "Invalid update request.",
+  });
   if (!data.shortId && !data.chatId) {
     throw createError({ statusCode: 400, statusMessage: "Must provide shortId or chatId." });
   }
@@ -27,10 +22,11 @@ export default defineEventHandler(async (event) => {
 
   if (data.shortId) {
     const clean = data.shortId.trim();
+    const variants = Array.from(new Set([clean, clean.toLowerCase(), clean.toUpperCase()]));
     const { data: qr } = await supabaseAdmin
       .from("qr_codes")
       .select("*")
-      .ilike("short_id", clean)
+      .in("short_id", variants)
       .maybeSingle();
     if (qr) {
       qrRow = qr;
@@ -79,7 +75,7 @@ export default defineEventHandler(async (event) => {
     .eq("id", qrRow.id);
 
   if (updateErr) {
-    throw createError({ statusCode: 500, statusMessage: updateErr.message });
+    throw createError({ statusCode: 500, statusMessage: "Could not update secret note." });
   }
 
   // If chats already exist for this qr_code, update the opener message in messages table

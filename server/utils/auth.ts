@@ -7,6 +7,7 @@ import { createMockSupabaseClient } from "../../shared/supabase/mock-db";
 export interface SupabaseAuthContext {
   supabase: SupabaseClient<Database>;
   userId: string;
+  email: string | null;
   claims: { sub: string };
 }
 
@@ -29,22 +30,45 @@ export async function requireSupabaseAuth(event: H3Event): Promise<SupabaseAuthC
 
   const authHeader = getHeader(event, "authorization");
   if (!authHeader) {
-    throw createError({ statusCode: 401, statusMessage: "Unauthorized: No authorization header provided" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "Sign in required to access this feature.",
+    });
   }
   if (!authHeader.startsWith("Bearer ")) {
-    throw createError({ statusCode: 401, statusMessage: "Unauthorized: Only Bearer tokens are supported" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "Unauthorized: Invalid authorization scheme.",
+    });
   }
-  const token = authHeader.replace("Bearer ", "").trim();
+  const token = authHeader.slice("Bearer ".length).trim();
   if (!token) {
-    throw createError({ statusCode: 401, statusMessage: "Unauthorized: No token provided" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "Sign in required to access this feature.",
+    });
   }
 
   if (!isConfigured) {
+    if (process.env.NODE_ENV === "production") {
+      throw createError({
+        statusCode: 503,
+        statusMessage: "Authentication service is not configured.",
+      });
+    }
     const mockClient = createMockSupabaseClient() as unknown as SupabaseClient<Database>;
-    const userId = token.length > 30 ? token.slice(0, 36) : "mock-authed-user";
+    // Only accept explicit mock-dev tokens minted by mock-db in local dev
+    if (!token.startsWith("mock-session-")) {
+      throw createError({
+        statusCode: 401,
+        statusMessage: "Sign in required to access this feature.",
+      });
+    }
+    const userId = token.slice("mock-session-".length, "mock-session-".length + 36) || "mock-authed-user";
     return {
       supabase: mockClient,
       userId,
+      email: null,
       claims: { sub: userId },
     };
   }
@@ -62,14 +86,44 @@ export async function requireSupabaseAuth(event: H3Event): Promise<SupabaseAuthC
     },
   });
 
-  const { data, error } = await supabase.auth.getClaims(token);
-  if (error || !data?.claims || !data.claims.sub) {
-    throw createError({ statusCode: 401, statusMessage: "Unauthorized: Invalid token" });
+  // Verify token server-side with Supabase Auth (catches revoked/expired sessions)
+  const { data: userData, error: userErr } = await supabase.auth.getUser(token);
+  if (!userErr && userData?.user?.id) {
+    return {
+      supabase,
+      userId: userData.user.id,
+      email: userData.user.email ?? null,
+      claims: { sub: userData.user.id },
+    };
+  }
+
+  // Fallback to JWT claim verification if getUser fails transiently
+  const { data: claimsData, error: claimsErr } = await supabase.auth.getClaims(token);
+  if (claimsErr || !claimsData?.claims || !claimsData.claims.sub) {
+    throw createError({
+      statusCode: 401,
+      statusMessage: "Unauthorized: Session expired or invalid. Please sign in again.",
+    });
   }
 
   return {
     supabase,
-    userId: data.claims.sub,
-    claims: data.claims as { sub: string },
+    userId: claimsData.claims.sub,
+    email: typeof claimsData.claims.email === "string" ? claimsData.claims.email : null,
+    claims: claimsData.claims as { sub: string },
   };
+}
+
+/**
+ * Verifies an optional Supabase Bearer token if present on the request.
+ * Returns null when the user is anonymous (no Authorization header) or token is invalid.
+ */
+export async function getOptionalSupabaseAuth(event: H3Event): Promise<SupabaseAuthContext | null> {
+  const authHeader = getHeader(event, "authorization");
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+  try {
+    return await requireSupabaseAuth(event);
+  } catch {
+    return null;
+  }
 }

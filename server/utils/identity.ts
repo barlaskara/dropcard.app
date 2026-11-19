@@ -1,5 +1,6 @@
 import type { H3Event } from "h3";
 import { getCookie } from "h3";
+import { getOptionalSupabaseAuth } from "./auth";
 import { DEVICE_COOKIE, verifyDeviceSession } from "./device-session";
 import { supabaseAdmin } from "./supabase";
 
@@ -13,10 +14,15 @@ export async function resolveIdentity(
   event: H3Event,
   legacyAnonToken?: string | null,
 ): Promise<Identity> {
-  const deviceId = await verifyDeviceSession(getCookie(event, DEVICE_COOKIE));
+  const [deviceId, auth] = await Promise.all([
+    verifyDeviceSession(getCookie(event, DEVICE_COOKIE)),
+    getOptionalSupabaseAuth(event),
+  ]);
+
+  const userId = auth?.userId ?? null;
 
   if (!deviceId) {
-    return { deviceId: null, userId: null, anonToken: legacyAnonToken ?? null };
+    return { deviceId: null, userId, anonToken: legacyAnonToken ?? null };
   }
 
   const { data: device } = await supabaseAdmin
@@ -26,7 +32,7 @@ export async function resolveIdentity(
     .maybeSingle();
 
   if (!device || device.revoked_at) {
-    return { deviceId: null, userId: null, anonToken: legacyAnonToken ?? null };
+    return { deviceId: null, userId, anonToken: legacyAnonToken ?? null };
   }
 
   void supabaseAdmin
@@ -36,7 +42,7 @@ export async function resolveIdentity(
 
   return {
     deviceId: device.id,
-    userId: device.user_id,
+    userId,
     anonToken: device.legacy_anon_token ?? legacyAnonToken ?? null,
   };
 }

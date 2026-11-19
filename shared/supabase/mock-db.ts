@@ -10,7 +10,6 @@ type RecordRow = Record<string, any>;
 export const memoryStore: Record<string, RecordRow[]> = {
   devices: [],
   device_challenges: [],
-  pairing_codes: [],
   qr_codes: [],
   chats: [],
   messages: [],

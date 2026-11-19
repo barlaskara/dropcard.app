@@ -93,13 +93,18 @@ export async function ensureOpenSpaceRow() {
 export async function findOwnedSpaceOrNull(
   event: H3Event,
   shortId: string,
+  userId: string,
   anonToken: string | undefined,
   forbiddenMessage: string,
 ) {
-  const identity = await resolveIdentity(event, anonToken);
+  if (shortId === "open") {
+    throw createError({ statusCode: 403, statusMessage: forbiddenMessage });
+  }
+  const baseIdentity = await resolveIdentity(event, anonToken);
+  const identity = { ...baseIdentity, userId };
   const { data: space } = await supabaseAdmin
     .from("spaces")
-    .select("id, host_id, host_device_id")
+    .select("id, short_id, host_id, host_device_id")
     .eq("short_id", shortId)
     .maybeSingle();
 

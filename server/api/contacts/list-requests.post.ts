@@ -1,16 +1,23 @@
 import { z } from "zod";
 
-const schema = z.object({ anonToken: z.string().min(16).max(128).optional() });
+const schema = z.object({ anonToken: safeAnonTokenSchema.optional() });
 
 export default defineEventHandler(async (event) => {
   const data = await readValidatedBodySafe(event, schema, { allowEmpty: true });
   const identity = await resolveIdentity(event, data.anonToken);
-  if (!identity.deviceId) return { requests: [] };
+  const targetFilters: string[] = [];
+  if (isSafePostgrestValue(identity.deviceId)) {
+    targetFilters.push(`to_device.eq.${identity.deviceId}`);
+  }
+  if (isSafePostgrestValue(identity.userId)) {
+    targetFilters.push(`to_user.eq.${identity.userId}`);
+  }
+  if (!targetFilters.length) return { requests: [] };
 
   const { data: rows } = await supabaseAdmin
     .from("contact_requests")
     .select("id, from_user, created_at")
-    .eq("to_device", identity.deviceId)
+    .or(targetFilters.join(","))
     .eq("status", "pending")
     .order("created_at", { ascending: false });
 

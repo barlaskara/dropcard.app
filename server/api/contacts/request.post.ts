@@ -1,11 +1,12 @@
 import { z } from "zod";
 
 const schema = z.object({
-  shortId: z.string().min(3).max(16),
-  anonToken: z.string().min(16).max(128).optional(),
+  shortId: safeShortIdSchema,
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
+  enforceRateLimit(event, "contacts:request", 20, 60_000);
   const data = await readValidatedBodySafe(event, schema);
   const identity = await requireIdentity(event, data.anonToken);
   if (!identity.deviceId) {
@@ -55,7 +56,7 @@ export default defineEventHandler(async (event) => {
     from_user: identity.userId,
     to_user: qr.owner_id,
   });
-  if (error) throw createError({ statusCode: 500, statusMessage: error.message });
+  if (error) throw createError({ statusCode: 500, statusMessage: "Could not send connect request." });
 
   void notifyDevicesPush({
     deviceIds: [qr.owner_device_id],

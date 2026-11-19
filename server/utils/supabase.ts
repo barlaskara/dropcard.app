@@ -59,7 +59,7 @@ function wrapQueryBuilder(
       if (prop === "then") {
         return (onfulfilled?: (v: any) => any, onrejected?: (r: any) => any) => {
           const exec = (async () => {
-            let result = await buildRealQuery(realClient, tableName, ops);
+            const result = await buildRealQuery(realClient, tableName, ops);
 
             if (result?.error && isMissingTableError(result.error)) {
               if (!warnedMissingTables.has(tableName)) {
@@ -79,7 +79,7 @@ function wrapQueryBuilder(
 
       if (prop === "catch" || prop === "finally") {
         const exec = (async () => {
-          let result = await buildRealQuery(realClient, tableName, ops);
+          const result = await buildRealQuery(realClient, tableName, ops);
           if (result?.error && isMissingTableError(result.error)) {
             return await replayMockQuery(mockClient, tableName, ops);
           }

@@ -12,10 +12,11 @@ const jwkSchema = z
 const schema = z.object({
   publicKeyJwk: jwkSchema,
   platform: z.string().max(64).optional(),
-  legacyAnonToken: z.string().min(16).max(128).optional(),
+  legacyAnonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
+  enforceRateLimit(event, "device:register", 15, 60_000);
   const data = await readValidatedBodySafe(event, schema);
   const anonToken = data.legacyAnonToken ?? `${crypto.randomUUID()}.${crypto.randomUUID()}`;
 
@@ -31,7 +32,7 @@ export default defineEventHandler(async (event) => {
   if (error || !device) {
     throw createError({
       statusCode: 500,
-      statusMessage: error?.message ?? "Could not register this device.",
+      statusMessage: "Could not register this device.",
     });
   }
 

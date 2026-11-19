@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { ArrowRight, Check, Copy, MapPin, MessageCircle, RotateCcw, Share2 } from "lucide-vue-next";
 import QRCodeView from "~/components/matchbox/QRCodeView.vue";
 import PrintableDropCard from "~/components/drawcode/PrintableDropCard.vue";
@@ -24,10 +24,12 @@ const emit = defineEmits<{
 }>();
 
 const { copied, copyText } = useCopyFeedback(1500);
+const origin = ref("");
+onMounted(() => {
+  origin.value = window.location.origin;
+});
 const shareUrl = computed(() =>
-  typeof window === "undefined"
-    ? `/n/${props.shortId}`
-    : `${window.location.origin}/n/${props.shortId}`,
+  origin.value ? `${origin.value}/n/${props.shortId}` : `/n/${props.shortId}`,
 );
 
 async function handleShare() {

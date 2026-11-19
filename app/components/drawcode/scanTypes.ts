@@ -6,7 +6,7 @@ export interface LocationGateInfo {
 }
 
 export interface MatchedCandidate {
-  codeId: string;
+  codeId?: string;
   title?: string;
   message?: string;
   score: number;

@@ -1,18 +1,36 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Flame, ScanLine, MessagesSquare, UserRound, Radar } from "lucide-vue-next";
+import { Flame, Lock, ScanLine, MessagesSquare, UserRound, Radar } from "lucide-vue-next";
+import { useAuthed } from "~/composables/useAuthed";
 import { usePendingRequestCount } from "~/composables/usePendingRequestCount";
 import { cn } from "~~/shared/utils";
 
 const route = useRoute();
 const pending = usePendingRequestCount();
+const { authed, ready: authReady } = useAuthed();
 
 const items = computed(() => [
-  { to: "/", label: "Drop", icon: Flame, exact: true, badge: 0, primary: false },
-  { to: "/radar", label: "Radar", icon: Radar, exact: false, badge: 0, primary: false },
-  { to: "/scan", label: "Scan", icon: ScanLine, exact: false, badge: 0, primary: true },
-  { to: "/chats", label: "Chats", icon: MessagesSquare, exact: false, badge: pending.value, primary: false },
-  { to: "/profile", label: "Profile", icon: UserRound, exact: false, badge: 0, primary: false },
+  { to: "/", label: "Drop", icon: Flame, exact: true, badge: 0, primary: false, locked: false },
+  {
+    to: "/radar",
+    label: "Radar",
+    icon: Radar,
+    exact: false,
+    badge: 0,
+    primary: false,
+    locked: authReady.value && !authed.value,
+  },
+  { to: "/scan", label: "Scan", icon: ScanLine, exact: false, badge: 0, primary: true, locked: false },
+  {
+    to: "/chats",
+    label: "Chats",
+    icon: MessagesSquare,
+    exact: false,
+    badge: pending.value,
+    primary: false,
+    locked: false,
+  },
+  { to: "/profile", label: "Profile", icon: UserRound, exact: false, badge: 0, primary: false, locked: false },
 ]);
 
 function isActive(to: string, exact: boolean) {
@@ -70,6 +88,11 @@ function isActive(to: string, exact: boolean) {
           <span
             v-if="item.badge"
             class="absolute top-1 right-2 size-2 rounded-full bg-destructive ring-2 ring-background"
+          />
+          <Lock
+            v-else-if="item.locked"
+            class="absolute top-1 right-2 size-2.5 text-muted-foreground/80"
+            aria-hidden="true"
           />
           <span class="whitespace-nowrap text-[10px] font-medium tracking-wide">
             {{ item.label }}

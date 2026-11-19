@@ -5,10 +5,11 @@ const props = defineProps<{
   expiresAt: string | null;
 }>();
 
-const now = ref(Date.now());
+const now = ref<number | null>(null);
 let timer: ReturnType<typeof setInterval> | null = null;
 
 onMounted(() => {
+  now.value = Date.now();
   timer = setInterval(() => {
     now.value = Date.now();
   }, 1000);
@@ -19,12 +20,13 @@ onUnmounted(() => {
 });
 
 const diff = computed(() => {
-  if (!props.expiresAt) return 0;
+  if (!props.expiresAt || now.value === null) return null;
   return Math.max(0, new Date(props.expiresAt).getTime() - now.value);
 });
 
-const expired = computed(() => diff.value <= 0);
+const expired = computed(() => diff.value !== null && diff.value <= 0);
 const label = computed(() => {
+  if (diff.value === null) return "--:--:--";
   if (expired.value) return "Expired";
   const h = Math.floor(diff.value / 3_600_000);
   const m = Math.floor((diff.value % 3_600_000) / 60_000);

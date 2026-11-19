@@ -15,15 +15,14 @@ const schema = z.object({
   orientationUncertain: z.boolean().optional(),
   lat: z.number().min(-90).max(90).nullable().optional(),
   lng: z.number().min(-180).max(180).nullable().optional(),
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
-  const parsed = schema.safeParse(await readBody(event));
-  if (!parsed.success) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid match request." });
-  }
-  const data = parsed.data;
+  enforceRateLimit(event, "sparks:match", 60, 60_000);
+  const data = await readValidatedBodySafe(event, schema, {
+    fallbackMessage: "Invalid match request.",
+  });
   void maybeRunScheduledCleanup().catch(() => {});
 
   const { data: rows } = await supabaseAdmin
@@ -56,15 +55,15 @@ export default defineEventHandler(async (event) => {
     return { matched: false as const, status: "no_match" as const };
   }
 
-  const title = row.label || `Spark #${row.short_id.toUpperCase()}`;
+  const title = row.label || `Note #${row.short_id.toUpperCase()}`;
   const isPinned = row.lat != null && row.lng != null && row.radius_m != null;
   if (isPinned) {
     if (data.lat == null || data.lng == null) {
+      // Do NOT leak the 6-digit shortId or title before GPS proximity is verified
       return {
         matched: true as const,
         status: "location_required" as const,
-        shortId: row.short_id,
-        title,
+        title: "Location-Pinned Note",
         score: result.bestMatch.score,
         rotation: result.bestMatch.rotation,
         radiusM: row.radius_m!,
@@ -73,11 +72,11 @@ export default defineEventHandler(async (event) => {
     }
     const distanceM = metresBetween(data.lat, data.lng, row.lat!, row.lng!);
     if (distanceM > row.radius_m! + 50) {
+      // Do NOT leak the 6-digit shortId or title while out of range
       return {
         matched: true as const,
         status: "out_of_range" as const,
-        shortId: row.short_id,
-        title,
+        title: "Location-Pinned Note",
         score: result.bestMatch.score,
         rotation: result.bestMatch.rotation,
         radiusM: row.radius_m!,

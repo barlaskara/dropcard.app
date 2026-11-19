@@ -2,14 +2,16 @@ import { z } from "zod";
 import { parseDevicePresence } from "../../utils/spaces";
 
 const schema = z.object({
-  shortId: z.string().trim().min(2).max(40),
-  anonToken: z.string().min(16).max(128).optional(),
+  shortId: safeSpaceSlugSchema,
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
+  const auth = await requireSupabaseAuth(event);
   const data = await readValidatedBodySafe(event, schema);
   void maybeRunScheduledCleanup().catch(() => {});
   const identity = await resolveIdentity(event, data.anonToken);
+  const userId = auth.userId;
 
   const { data: space } = await supabaseAdmin
     .from("spaces")
@@ -18,13 +20,7 @@ export default defineEventHandler(async (event) => {
     .maybeSingle();
   if (!space || !space.active) return { peers: [] };
 
-  const myVisitorKey = identity.deviceId
-    ? `device:${identity.deviceId}`
-    : identity.userId
-      ? `user:${identity.userId}`
-      : identity.anonToken
-        ? `anon:${identity.anonToken.slice(0, 24)}`
-        : null;
+  const myVisitorKey = identity.deviceId ? `device:${identity.deviceId}` : `user:${userId}`;
 
   const sinceIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
   const { data: rows } = await supabaseAdmin
@@ -35,8 +31,11 @@ export default defineEventHandler(async (event) => {
     .order("last_seen_at", { ascending: false })
     .limit(60);
 
+  // Only include signed-in peers (excluding caller's own device/account)
   const others = (rows ?? []).filter(
     (r) =>
+      Boolean(r.user_id) &&
+      r.user_id !== userId &&
       r.visitor_key !== myVisitorKey &&
       (!identity.deviceId || r.device_id !== identity.deviceId) &&
       Boolean(r.device_id),
@@ -73,7 +72,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const mutualChatByDevice = new Map<string, string>();
-  if (identity.deviceId) {
+  if (identity.deviceId && isSafePostgrestValue(identity.deviceId)) {
     const { data: myChats } = await supabaseAdmin
       .from("chats")
       .select("id, device_a, device_b, expires_at")
@@ -90,7 +89,9 @@ export default defineEventHandler(async (event) => {
     const targetId = row.device_id as string;
     const dev = devMap.get(targetId);
     const meta = parseDevicePresence(dev?.label);
-    const profileName = row.user_id ? nameMap.get(row.user_id) : undefined;
+    const anonymity = meta.anonymity ?? 0.2;
+    // Privacy: mask real first name when a peer sets high anonymity (>= 0.7)
+    const profileName = anonymity < 0.7 && row.user_id ? nameMap.get(row.user_id) : undefined;
     const theyHiMe = Boolean(identity.deviceId && (meta.hiTo ?? []).includes(identity.deviceId));
     const mutualChatId = mutualChatByDevice.get(targetId) ?? null;
     const idleMs = Date.now() - new Date(row.last_seen_at).getTime();
@@ -102,8 +103,8 @@ export default defineEventHandler(async (event) => {
       caption: meta.caption || "Checked into this space",
       pool: data.shortId,
       presence: (idleMs > 10 * 60 * 1000 ? "idle" : "active") as "active" | "idle",
-      anonymity: meta.anonymity ?? 0.2,
-      registered: Boolean(row.user_id),
+      anonymity,
+      registered: true,
       sentYouHi: theyHiMe,
       alreadySentByMe: myHiSet.has(targetId),
       mutualChatId,

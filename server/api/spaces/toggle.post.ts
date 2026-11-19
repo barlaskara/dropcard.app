@@ -2,16 +2,18 @@ import { z } from "zod";
 import { findOwnedSpaceOrNull } from "../../utils/spaces";
 
 const schema = z.object({
-  shortId: z.string().trim().min(2).max(40),
+  shortId: safeSpaceSlugSchema,
   active: z.boolean(),
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
+  const auth = await requireSupabaseAuth(event);
   const data = await readValidatedBodySafe(event, schema);
   const owned = await findOwnedSpaceOrNull(
     event,
     data.shortId,
+    auth.userId,
     data.anonToken,
     "Only the host of this pool can toggle its status.",
   );

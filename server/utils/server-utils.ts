@@ -54,29 +54,38 @@ export function slotFor(chat: ChatSlots, identity: Identity): "a" | "b" | null {
   return null;
 }
 
+const SAFE_POSTGREST_VALUE = /^[a-zA-Z0-9._:-]{1,128}$/;
+
+export function isSafePostgrestValue(val: string | null | undefined): val is string {
+  return typeof val === "string" && SAFE_POSTGREST_VALUE.test(val);
+}
+
 export function chatParticipantOrFilters(identity: Identity): string[] {
   const ors: string[] = [];
-  if (identity.deviceId) {
+  if (isSafePostgrestValue(identity.deviceId)) {
     ors.push(`device_a.eq.${identity.deviceId}`, `device_b.eq.${identity.deviceId}`);
   }
-  if (identity.userId) {
+  if (isSafePostgrestValue(identity.userId)) {
     ors.push(`participant_a_id.eq.${identity.userId}`, `participant_b_id.eq.${identity.userId}`);
   }
-  if (identity.anonToken) {
+  if (isSafePostgrestValue(identity.anonToken)) {
     ors.push(`anon_token_a.eq.${identity.anonToken}`, `anon_token_b.eq.${identity.anonToken}`);
   }
   return ors;
 }
 
 export function isSpaceHost(
-  space: { host_id: string | null; host_device_id: string | null },
+  space: { short_id?: string | null; host_id: string | null; host_device_id: string | null },
   identity: Identity,
 ): boolean {
-  return (
-    (space.host_id == null && space.host_device_id == null) ||
-    (identity.userId != null && space.host_id === identity.userId) ||
-    (identity.deviceId != null && space.host_device_id === identity.deviceId)
-  );
+  if (space.short_id === "open") return false;
+  if (space.host_id != null) {
+    return identity.userId != null && space.host_id === identity.userId;
+  }
+  if (space.host_device_id != null) {
+    return identity.deviceId != null && space.host_device_id === identity.deviceId;
+  }
+  return false;
 }
 
 export function qrRowToStoredDrawCode(

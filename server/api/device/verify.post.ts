@@ -1,4 +1,4 @@
-import { setCookie } from "h3";
+import { getRequestProtocol, setCookie } from "h3";
 import { z } from "zod";
 
 const schema = z.object({
@@ -8,6 +8,7 @@ const schema = z.object({
 });
 
 export default defineEventHandler(async (event) => {
+  enforceRateLimit(event, "device:verify", 20, 60_000);
   const data = await readValidatedBodySafe(event, schema);
 
   const { data: challenge } = await supabaseAdmin
@@ -28,10 +29,17 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "Challenge expired. Try again." });
   }
 
-  await supabaseAdmin
+  // Atomically mark nonce as consumed to prevent concurrent replay races
+  const { data: consumed } = await supabaseAdmin
     .from("device_challenges")
     .update({ used_at: new Date().toISOString() })
-    .eq("nonce", data.nonce);
+    .eq("nonce", data.nonce)
+    .is("used_at", null)
+    .select("nonce")
+    .maybeSingle();
+  if (!consumed) {
+    throw createError({ statusCode: 400, statusMessage: "Challenge already used. Try again." });
+  }
 
   const { data: device } = await supabaseAdmin
     .from("devices")
@@ -49,10 +57,14 @@ export default defineEventHandler(async (event) => {
   );
   if (!ok) throw createError({ statusCode: 403, statusMessage: "Device signature rejected." });
 
+  const isHttps =
+    getRequestProtocol(event, { xForwardedProto: true }) === "https" ||
+    process.env.NODE_ENV === "production";
+
   setCookie(event, DEVICE_COOKIE, await mintDeviceSession(device.id), {
     httpOnly: true,
-    sameSite: "none",
-    secure: true,
+    sameSite: isHttps ? "none" : "lax",
+    secure: isHttps,
     path: "/",
     maxAge: DEVICE_SESSION_MAX_AGE,
   });

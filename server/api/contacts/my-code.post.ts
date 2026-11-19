@@ -1,12 +1,22 @@
 import { z } from "zod";
 
-const schema = z.object({ anonToken: z.string().min(16).max(128).optional() });
+const schema = z.object({ anonToken: safeAnonTokenSchema.optional() });
 
 export default defineEventHandler(async (event) => {
   const data = await readValidatedBodySafe(event, schema, { allowEmpty: true });
   const identity = await requireIdentity(event, data.anonToken);
   if (!identity.deviceId) {
     throw createError({ statusCode: 400, statusMessage: "This device isn't set up yet." });
+  }
+
+  if (identity.userId) {
+    const { data: userCode } = await supabaseAdmin
+      .from("qr_codes")
+      .select("id, short_id")
+      .eq("kind", "contact")
+      .eq("owner_id", identity.userId)
+      .maybeSingle();
+    if (userCode) return { shortId: userCode.short_id };
   }
 
   const { data: existing } = await supabaseAdmin
@@ -43,7 +53,7 @@ export default defineEventHandler(async (event) => {
     .select("short_id")
     .single();
   if (error || !row) {
-    throw createError({ statusCode: 500, statusMessage: error?.message ?? "Could not create your code." });
+    throw createError({ statusCode: 500, statusMessage: "Could not create your code." });
   }
   return { shortId: row.short_id };
 });

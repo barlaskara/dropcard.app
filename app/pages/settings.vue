@@ -22,8 +22,8 @@ const NOTES: { title: string; body: string }[] = [
     body: "Your identity is generated on this device. Where the browser supports Ed25519 and X25519 through Web Crypto, real non-extractable keys are used without transmitting private material.",
   },
   {
-    title: "Zero-Account architecture",
-    body: "All features (Radar, Spaces, Host Mode, Hand-Drawn Sparks, ephemeral messaging) are 100% accessible without registering or signing in. Email is only used optionally for multi-device recovery.",
+    title: "Anonymous by default, email when you want more",
+    body: "Dropping & scanning notes and ephemeral chats work anonymously on this device with no sign-in required. Sign in with your email whenever you want multi-device access and Radar & Spaces.",
   },
   {
     title: "Ephemerality & 48-Hour auto-burn",

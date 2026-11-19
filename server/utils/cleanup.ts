@@ -4,7 +4,6 @@ import { memoryStore } from "../../shared/supabase/mock-db";
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
@@ -147,12 +146,6 @@ export function cleanupMockStoreExpired(nowMs = Date.now()) {
     ) {
       return false;
     }
-    return true;
-  });
-
-  memoryStore.pairing_codes = (memoryStore.pairing_codes ?? []).filter((p) => {
-    if (isExpiredIso(p.expires_at, nowMs)) return false;
-    if (p.claimed_at && isExpiredIso(p.claimed_at, nowMs - TWENTY_FOUR_HOURS_MS)) return false;
     return true;
   });
 

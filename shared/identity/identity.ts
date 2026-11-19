@@ -60,7 +60,6 @@ export async function createIdentity(): Promise<Identity> {
     algorithm: demoFallback ? "demo-csprng (Ed25519 fallback)" : "Ed25519 + X25519",
     demoFallback,
     createdAt: Date.now(),
-    registered: false,
     anonymity: 0.1,
   };
 }
@@ -75,7 +74,6 @@ export async function getOrCreateCryptoIdentity(): Promise<Identity> {
       algorithm: "Ed25519 + X25519",
       demoFallback: false,
       createdAt: Date.now(),
-      registered: false,
     };
   }
 
@@ -107,31 +105,4 @@ export function saveCryptoIdentity(identity: Identity): void {
   } catch {
     // Ignore
   }
-}
-
-const TRUSTED_EMAIL_DOMAINS = [
-  "gmail.com",
-  "icloud.com",
-  "me.com",
-  "outlook.com",
-  "hotmail.com",
-  "proton.me",
-  "protonmail.com",
-  "fastmail.com",
-  "yahoo.com",
-];
-
-export function checkRecoveryEmail(email: string): { ok: boolean; reason?: string } {
-  const value = email.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) {
-    return { ok: false, reason: "That doesn't look like an email address." };
-  }
-  const domain = value.split("@")[1]!;
-  if (!TRUSTED_EMAIL_DOMAINS.includes(domain)) {
-    return {
-      ok: false,
-      reason: "Recovery is limited to standard email providers to prevent throwaway accounts.",
-    };
-  }
-  return { ok: true };
 }

@@ -3,7 +3,7 @@ import { z } from "zod";
 const schema = z.object({
   firstName: z.string().trim().min(1).max(40),
   age: z.number().int().min(18).max(120).nullable().optional(),
-  photoUrl: z.string().url().nullable().optional(),
+  photoUrl: safeHttpUrlSchema.nullable().optional(),
   gender: z.enum(["woman", "man", "nonbinary", "other"]).nullable().optional(),
   bio: z.string().trim().max(300).nullable().optional(),
   avatarMode: z.enum(["photo", "cartoon"]).optional(),
@@ -31,6 +31,6 @@ export default defineEventHandler(async (event) => {
   if (data.interests !== undefined) patch.interests = data.interests;
 
   const { error } = await auth.supabase.from("profiles").update(patch).eq("id", auth.userId);
-  if (error) throw createError({ statusCode: 500, statusMessage: error.message });
+  if (error) throw createError({ statusCode: 500, statusMessage: "Could not save profile." });
   return { ok: true };
 });

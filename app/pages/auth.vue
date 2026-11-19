@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
 import { z } from "zod";
-import { Mail, Lock, CheckCircle2 } from "lucide-vue-next";
+import { Mail, Lock, KeyRound, ArrowLeft, RefreshCw, ShieldCheck } from "lucide-vue-next";
 import { getSupabaseClient } from "~/utils/supabase";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
@@ -15,84 +15,256 @@ useSeoMeta({
   robots: "noindex",
 });
 
-type Mode = "signin" | "signup";
+type AuthTab = "code" | "password";
+type PasswordMode = "signin" | "signup";
+type OtpPurpose = "email" | "signup";
 
 const route = useRoute();
-const next = computed(() => (typeof route.query.next === "string" ? route.query.next : "/profile"));
 
-const mode = ref<Mode>("signin");
+/**
+ * Prevents open-redirect attacks via `?next=https://evil.com` or `?next=//evil.com`.
+ */
+function sanitizeNextPath(raw: unknown): string {
+  if (typeof raw !== "string") return "/profile";
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+    return "/profile";
+  }
+  return trimmed;
+}
+
+const safeNext = computed(() => sanitizeNextPath(route.query.next));
+
+const tab = ref<AuthTab>("code");
+const passwordMode = ref<PasswordMode>("signin");
 const email = ref("");
 const password = ref("");
 const busy = ref(false);
 const err = ref<string | null>(null);
 const info = ref<string | null>(null);
-const emailSent = ref(false);
+
+// 6-digit confirmation code step
+const otpStep = ref(false);
+const otpPurpose = ref<OtpPurpose>("email");
+const otpDigits = ref<string[]>(["", "", "", "", "", ""]);
+const otpInputRefs = ref<(HTMLInputElement | null)[]>([]);
+const resendCooldown = ref(0);
+
+const otpCode = computed(() => otpDigits.value.join(""));
 
 let authSub: { unsubscribe: () => void } | null = null;
+let cooldownTimer: ReturnType<typeof setInterval> | null = null;
+let finishingSignIn = false;
+
+function startCooldown(seconds = 45) {
+  resendCooldown.value = seconds;
+  if (cooldownTimer) clearInterval(cooldownTimer);
+  cooldownTimer = setInterval(() => {
+    if (resendCooldown.value <= 1) {
+      resendCooldown.value = 0;
+      if (cooldownTimer) {
+        clearInterval(cooldownTimer);
+        cooldownTimer = null;
+      }
+    } else {
+      resendCooldown.value -= 1;
+    }
+  }, 1000);
+}
+
+async function finishSignedIn() {
+  if (finishingSignIn) return;
+  finishingSignIn = true;
+  try {
+    await apiPost("/api/chats/bind", { anonToken: getAnonToken() || undefined });
+  } catch {
+    /* non-fatal */
+  }
+  await navigateTo(safeNext.value);
+}
 
 onMounted(() => {
   const supabase = getSupabaseClient();
   const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
     if (event === "SIGNED_IN" && session) {
-      try {
-        await apiPost("/api/chats/bind", { anonToken: getAnonToken() });
-      } catch {
-        /* non-fatal */
-      }
-      void navigateTo(next.value);
+      await finishSignedIn();
     }
   });
   authSub = data.subscription;
 
-  supabase.auth.getSession().then(({ data: sessionData }) => {
+  void supabase.auth.getSession().then(({ data: sessionData }) => {
     if (sessionData.session) {
-      apiPost("/api/chats/bind", { anonToken: getAnonToken() })
-        .catch(() => {})
-        .finally(() => void navigateTo(next.value));
+      void finishSignedIn();
     }
   });
 });
 
 onUnmounted(() => {
   authSub?.unsubscribe();
+  if (cooldownTimer) clearInterval(cooldownTimer);
 });
 
-function validate() {
-  const e = z.string().email().safeParse(email.value.trim());
-  if (!e.success) return "That doesn't look like an email.";
-  if (password.value.length < 8) return "Password must be at least 8 characters.";
-  return null;
+function setOtpRef(idx: number, el: unknown) {
+  otpInputRefs.value[idx] = el instanceof HTMLInputElement ? el : null;
 }
 
-async function submit() {
+function focusOtpIndex(idx: number) {
+  const clamped = Math.max(0, Math.min(5, idx));
+  otpInputRefs.value[clamped]?.focus();
+  otpInputRefs.value[clamped]?.select();
+}
+
+function resetOtpDigits() {
+  otpDigits.value = ["", "", "", "", "", ""];
+}
+
+function handleOtpInput(idx: number, e: Event) {
+  const target = e.target as HTMLInputElement;
+  const digits = target.value.replace(/\D/g, "");
+  err.value = null;
+
+  if (digits.length > 1) {
+    // Handle paste or OS autofill into a single box
+    const chars = digits.slice(0, 6).split("");
+    const next = [...otpDigits.value];
+    for (let i = 0; i < 6; i++) {
+      next[i] = chars[i] ?? "";
+    }
+    otpDigits.value = next;
+    focusOtpIndex(Math.min(5, chars.length));
+    if (next.every((d) => d.length === 1)) {
+      void verifySixDigitCode();
+    }
+    return;
+  }
+
+  const next = [...otpDigits.value];
+  next[idx] = digits;
+  otpDigits.value = next;
+
+  if (digits && idx < 5) {
+    focusOtpIndex(idx + 1);
+  }
+  if (next.every((d) => d.length === 1)) {
+    void verifySixDigitCode();
+  }
+}
+
+function handleOtpKeydown(idx: number, e: KeyboardEvent) {
+  if (e.key === "Backspace") {
+    if (otpDigits.value[idx]) {
+      const next = [...otpDigits.value];
+      next[idx] = "";
+      otpDigits.value = next;
+      e.preventDefault();
+    } else if (idx > 0) {
+      const next = [...otpDigits.value];
+      next[idx - 1] = "";
+      otpDigits.value = next;
+      focusOtpIndex(idx - 1);
+      e.preventDefault();
+    }
+  } else if (e.key === "ArrowLeft" && idx > 0) {
+    focusOtpIndex(idx - 1);
+    e.preventDefault();
+  } else if (e.key === "ArrowRight" && idx < 5) {
+    focusOtpIndex(idx + 1);
+    e.preventDefault();
+  } else if (e.key === "Enter" && otpCode.value.length === 6) {
+    void verifySixDigitCode();
+  }
+}
+
+function handleOtpPaste(e: ClipboardEvent) {
+  const pasted = e.clipboardData?.getData("text") ?? "";
+  const digits = pasted.replace(/\D/g, "").slice(0, 6);
+  if (!digits) return;
+  e.preventDefault();
+  const next = ["", "", "", "", "", ""];
+  for (let i = 0; i < digits.length; i++) {
+    next[i] = digits[i]!;
+  }
+  otpDigits.value = next;
+  focusOtpIndex(Math.min(5, digits.length));
+  if (digits.length === 6) {
+    void verifySixDigitCode();
+  }
+}
+
+async function sendEmailCode() {
   if (busy.value) return;
   err.value = null;
   info.value = null;
-  const v = validate();
-  if (v) {
-    err.value = v;
+
+  const cleanEmail = email.value.trim();
+  const parsedEmail = z.string().email().safeParse(cleanEmail);
+  if (!parsedEmail.success) {
+    err.value = "Please enter a valid email address.";
     return;
   }
+
   busy.value = true;
   try {
     const supabase = getSupabaseClient();
-    if (mode.value === "signup") {
-      const redirectTo =
-        typeof window !== "undefined"
-          ? `${window.location.origin}/auth${route.query.next ? `?next=${encodeURIComponent(String(route.query.next))}` : ""}`
-          : undefined;
+    const { error } = await supabase.auth.signInWithOtp({
+      email: cleanEmail,
+      options: {
+        shouldCreateUser: true,
+      },
+    });
+    if (error) throw error;
+
+    otpPurpose.value = "email";
+    resetOtpDigits();
+    otpStep.value = true;
+    startCooldown(45);
+    info.value = "6-digit confirmation code sent. Check your inbox.";
+    await nextTick();
+    focusOtpIndex(0);
+  } catch (e) {
+    err.value = e instanceof Error ? e.message : "Could not send confirmation code.";
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function submitPasswordAuth() {
+  if (busy.value) return;
+  err.value = null;
+  info.value = null;
+
+  const cleanEmail = email.value.trim();
+  const parsedEmail = z.string().email().safeParse(cleanEmail);
+  if (!parsedEmail.success) {
+    err.value = "Please enter a valid email address.";
+    return;
+  }
+  if (password.value.length < 8) {
+    err.value = "Password must be at least 8 characters.";
+    return;
+  }
+
+  busy.value = true;
+  try {
+    const supabase = getSupabaseClient();
+    if (passwordMode.value === "signup") {
       const { data, error } = await supabase.auth.signUp({
-        email: email.value.trim(),
+        email: cleanEmail,
         password: password.value,
-        options: { emailRedirectTo: redirectTo },
       });
       if (error) throw error;
       if (!data.session) {
-        emailSent.value = true;
+        otpPurpose.value = "signup";
+        resetOtpDigits();
+        otpStep.value = true;
+        startCooldown(45);
+        info.value = "Enter the 6-digit confirmation code sent to your email.";
+        await nextTick();
+        focusOtpIndex(0);
       }
     } else {
       const { error } = await supabase.auth.signInWithPassword({
-        email: email.value.trim(),
+        email: cleanEmail,
         password: password.value,
       });
       if (error) throw error;
@@ -104,165 +276,356 @@ async function submit() {
   }
 }
 
-async function resendConfirmation() {
+async function verifySixDigitCode() {
+  if (busy.value) return;
+  const code = otpCode.value;
+  if (!/^\d{6}$/.test(code)) {
+    err.value = "Enter all 6 digits from your email.";
+    return;
+  }
+
+  busy.value = true;
+  err.value = null;
+  info.value = null;
+
+  try {
+    const supabase = getSupabaseClient();
+    const cleanEmail = email.value.trim();
+    const primaryType = otpPurpose.value;
+    const fallbackType: OtpPurpose = primaryType === "email" ? "signup" : "email";
+
+    let res = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: code,
+      type: primaryType,
+    });
+
+    if (res.error) {
+      const retry = await supabase.auth.verifyOtp({
+        email: cleanEmail,
+        token: code,
+        type: fallbackType,
+      });
+      if (!retry.error) {
+        res = retry;
+      }
+    }
+
+    if (res.error) throw res.error;
+    if (res.data?.session) {
+      await finishSignedIn();
+    } else {
+      info.value = "Email verified! Signing you in…";
+    }
+  } catch (e) {
+    err.value =
+      e instanceof Error ? e.message : "That 6-digit code is invalid or expired. Try again.";
+    resetOtpDigits();
+    await nextTick();
+    focusOtpIndex(0);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function resendCode() {
+  if (busy.value || resendCooldown.value > 0) return;
   err.value = null;
   info.value = null;
   busy.value = true;
   try {
     const supabase = getSupabaseClient();
-    const redirectTo =
-      typeof window !== "undefined"
-        ? `${window.location.origin}/auth${route.query.next ? `?next=${encodeURIComponent(String(route.query.next))}` : ""}`
-        : undefined;
-    const { error } = await supabase.auth.resend({
-      type: "signup",
-      email: email.value.trim(),
-      options: { emailRedirectTo: redirectTo },
-    });
-    if (error) throw error;
-    info.value = "Confirmation email resent.";
+    const cleanEmail = email.value.trim();
+    if (otpPurpose.value === "signup") {
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email: cleanEmail,
+      });
+      if (error) throw error;
+    } else {
+      const { error } = await supabase.auth.signInWithOtp({
+        email: cleanEmail,
+        options: { shouldCreateUser: true },
+      });
+      if (error) throw error;
+    }
+    startCooldown(45);
+    info.value = "A fresh 6-digit confirmation code was sent.";
   } catch (e) {
-    err.value = e instanceof Error ? e.message : "Could not resend.";
+    err.value = e instanceof Error ? e.message : "Could not resend code.";
   } finally {
     busy.value = false;
   }
 }
+
+function goBackToEmail() {
+  otpStep.value = false;
+  err.value = null;
+  info.value = null;
+  resetOtpDigits();
+}
 </script>
 
 <template>
-  <section v-if="emailSent" class="px-6 pt-20 pb-12 max-w-md mx-auto">
-    <header class="mb-10">
-      <p class="text-flare font-display text-xs uppercase tracking-[0.25em] mb-3">
-        Confirm your email
+  <!-- Step 2: 6-Digit Supabase Confirmation Code Verification -->
+  <section v-if="otpStep" class="mx-auto max-w-md px-6 pt-16 pb-12">
+    <button
+      type="button"
+      class="mb-6 inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+      @click="goBackToEmail"
+    >
+      <ArrowLeft class="size-3.5" aria-hidden="true" />
+      <span>Change email</span>
+    </button>
+
+    <header class="mb-8">
+      <p class="mb-2 font-display text-xs font-semibold uppercase tracking-[0.22em] text-primary">
+        6-Digit Confirmation Code
       </p>
-      <h1 class="font-display text-3xl text-ink mb-3">Almost there.</h1>
-      <p class="text-ink-muted text-sm">
-        We sent a confirmation link to <span class="text-ink">{{ email }}</span>. Tap it on this
-        device to activate your account, then come back to sign in.
+      <h1 class="mb-2.5 font-display text-3xl font-bold text-foreground">Check your email.</h1>
+      <p class="text-sm text-muted-foreground">
+        Enter the 6-digit code we sent to
+        <span class="font-semibold text-foreground">{{ email.trim() }}</span
+        >.
       </p>
     </header>
-    <div class="bg-embers ring-1 ring-white/5 p-6 rounded-3xl space-y-4">
-      <div class="flex items-center gap-3 text-ink">
-        <CheckCircle2 class="size-5 text-flare" />
-        <span class="text-sm">Waiting for confirmation…</span>
+
+    <div class="surface-card space-y-5 p-6">
+      <div class="space-y-2">
+        <label class="block text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+          Verification code
+        </label>
+        <div
+          class="grid grid-cols-6 gap-2"
+          @paste="handleOtpPaste"
+        >
+          <input
+            v-for="idx in 6"
+            :key="idx"
+            :ref="(el) => setOtpRef(idx - 1, el)"
+            :value="otpDigits[idx - 1]"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            maxlength="6"
+            :autocomplete="idx === 1 ? 'one-time-code' : 'off'"
+            :aria-label="`Digit ${idx} of 6`"
+            class="h-13 w-full rounded-xl border border-border bg-background text-center font-mono text-xl font-bold text-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/25"
+            @input="handleOtpInput(idx - 1, $event)"
+            @keydown="handleOtpKeydown(idx - 1, $event)"
+          />
+        </div>
       </div>
-      <p v-if="info" class="text-flare text-xs ring-1 ring-flare/20 bg-flare/10 rounded-lg px-3 py-2">
+
+      <p
+        v-if="info"
+        class="rounded-xl border border-primary/25 bg-primary/10 px-3 py-2 text-xs text-primary"
+      >
         {{ info }}
       </p>
-      <p v-if="err" class="text-pulse text-xs ring-1 ring-pulse/20 bg-pulse/10 rounded-lg px-3 py-2">
+      <p
+        v-if="err"
+        class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+      >
         {{ err }}
       </p>
+
       <button
         type="button"
-        :disabled="busy"
-        class="w-full bg-flare text-night py-3 rounded-xl font-semibold disabled:opacity-60 font-display"
-        @click="resendConfirmation"
+        :disabled="busy || otpCode.length !== 6"
+        class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary font-display text-sm font-bold text-primary-foreground shadow-soft disabled:opacity-50"
+        @click="verifySixDigitCode"
       >
-        {{ busy ? "Resending…" : "Resend confirmation email" }}
+        <ShieldCheck class="size-4" aria-hidden="true" />
+        <span>{{ busy ? "Verifying…" : "Verify & Sign in" }}</span>
       </button>
+
       <button
         type="button"
-        class="w-full text-ink-muted text-xs uppercase tracking-widest py-2"
-        @click="
-          emailSent = false;
-          mode = 'signin';
-        "
+        :disabled="busy || resendCooldown > 0"
+        class="theme-motion flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary text-xs font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50"
+        @click="resendCode"
       >
-        Back to sign in
+        <RefreshCw class="size-3.5" aria-hidden="true" />
+        <span>
+          {{
+            resendCooldown > 0
+              ? `Resend code in ${resendCooldown}s`
+              : "Resend 6-digit code"
+          }}
+        </span>
       </button>
     </div>
   </section>
 
-  <section v-else class="px-6 pt-20 pb-12 max-w-md mx-auto">
-    <header class="mb-8">
-      <p class="text-flare font-display text-xs uppercase tracking-[0.25em] mb-3">
-        {{ mode === "signin" ? "Welcome back" : "Create account" }}
+  <!-- Step 1: Email Entry -->
+  <section v-else class="mx-auto max-w-md px-6 pt-16 pb-12">
+    <header class="mb-7">
+      <p class="mb-2 font-display text-xs font-semibold uppercase tracking-[0.22em] text-primary">
+        Matchbox Account
       </p>
-      <h1 class="font-display text-3xl text-ink mb-3">
-        {{ mode === "signin" ? "Sign in to Matchbox." : "Keep your sparks." }}
+      <h1 class="mb-2.5 font-display text-3xl font-bold text-foreground">
+        {{ tab === "code" ? "Sign in with a code." : passwordMode === "signin" ? "Welcome back." : "Create account." }}
       </h1>
-      <p class="text-ink-muted text-sm">
+      <p class="text-sm text-muted-foreground">
         {{
-          mode === "signin"
-            ? "Use your email and password."
-            : "Email + password. We'll send one confirmation email to verify it's you."
+          tab === "code"
+            ? "We'll email you a 6-digit code to back up your anonymous device identity for multi-device access and unlock Radar & Spaces."
+            : passwordMode === "signin"
+              ? "Sign in with your email and password."
+              : "Sign up with a password — we'll send a 6-digit code to confirm your email."
         }}
       </p>
     </header>
 
-    <div class="flex gap-1 mb-6 bg-embers ring-1 ring-white/5 rounded-xl p-1">
+    <!-- Auth method tabs -->
+    <div class="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-border bg-secondary p-1">
       <button
-        v-for="m in (['signin', 'signup'] as const)"
-        :key="m"
         type="button"
         :class="[
-          'flex-1 py-2 rounded-lg text-xs uppercase tracking-widest font-semibold transition-colors',
-          mode === m ? 'bg-flare text-night' : 'text-ink-muted',
+          'flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors',
+          tab === 'code'
+            ? 'bg-primary text-primary-foreground shadow-sm'
+            : 'text-muted-foreground hover:text-foreground',
         ]"
         @click="
-          mode = m;
+          tab = 'code';
           err = null;
           info = null;
         "
       >
-        {{ m === "signin" ? "Sign in" : "Sign up" }}
+        <KeyRound class="size-3.5" aria-hidden="true" />
+        <span>6-Digit Code</span>
+      </button>
+      <button
+        type="button"
+        :class="[
+          'flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors',
+          tab === 'password'
+            ? 'bg-primary text-primary-foreground shadow-sm'
+            : 'text-muted-foreground hover:text-foreground',
+        ]"
+        @click="
+          tab = 'password';
+          err = null;
+          info = null;
+        "
+      >
+        <Lock class="size-3.5" aria-hidden="true" />
+        <span>Password</span>
       </button>
     </div>
 
-    <div class="bg-embers ring-1 ring-white/5 p-6 rounded-3xl">
-      <label class="block text-xs font-medium uppercase tracking-widest text-ink-muted mb-3">
-        Email
-      </label>
-      <div class="relative mb-4">
-        <Mail class="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-dim" />
-        <input
-          v-model="email"
-          type="email"
-          autocomplete="email"
-          inputmode="email"
-          placeholder="you@somewhere.com"
-          class="w-full bg-night/50 border-0 ring-1 ring-white/10 rounded-xl pl-10 pr-4 py-3 text-ink placeholder:text-ink-dim focus:ring-flare/60 focus:outline-none"
-        />
+    <form
+      class="surface-card space-y-4 p-6"
+      @submit.prevent="tab === 'code' ? sendEmailCode() : submitPasswordAuth()"
+    >
+      <div v-if="tab === 'password'" class="grid grid-cols-2 gap-1 rounded-lg bg-secondary/70 p-0.5">
+        <button
+          v-for="m in (['signin', 'signup'] as const)"
+          :key="m"
+          type="button"
+          :class="[
+            'rounded-md py-1.5 text-[11px] font-semibold uppercase tracking-wider transition-colors',
+            passwordMode === m
+              ? 'bg-card text-foreground shadow-sm'
+              : 'text-muted-foreground hover:text-foreground',
+          ]"
+          @click="
+            passwordMode = m;
+            err = null;
+            info = null;
+          "
+        >
+          {{ m === "signin" ? "Sign in" : "Sign up" }}
+        </button>
       </div>
 
-      <label class="block text-xs font-medium uppercase tracking-widest text-ink-muted mb-3">
-        Password
-      </label>
-      <div class="relative mb-5">
-        <Lock class="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-dim" />
-        <input
-          v-model="password"
-          type="password"
-          :autocomplete="mode === 'signin' ? 'current-password' : 'new-password'"
-          placeholder="At least 8 characters"
-          class="w-full bg-night/50 border-0 ring-1 ring-white/10 rounded-xl pl-10 pr-4 py-3 text-ink placeholder:text-ink-dim focus:ring-flare/60 focus:outline-none"
-          @keydown.enter="submit"
-        />
+      <div class="space-y-2">
+        <label
+          for="auth-email"
+          class="block text-xs font-semibold uppercase tracking-widest text-muted-foreground"
+        >
+          Email
+        </label>
+        <div class="relative">
+          <Mail
+            class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            id="auth-email"
+            v-model="email"
+            type="email"
+            autocomplete="email"
+            inputmode="email"
+            required
+            placeholder="you@example.com"
+            class="min-h-12 w-full rounded-xl border border-border bg-background pr-4 pl-10 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary"
+          />
+        </div>
       </div>
 
-      <p v-if="err" class="text-pulse text-xs mb-4 ring-1 ring-pulse/20 bg-pulse/10 rounded-lg px-3 py-2">
+      <div v-if="tab === 'password'" class="space-y-2">
+        <label
+          for="auth-password"
+          class="block text-xs font-semibold uppercase tracking-widest text-muted-foreground"
+        >
+          Password
+        </label>
+        <div class="relative">
+          <Lock
+            class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            id="auth-password"
+            v-model="password"
+            type="password"
+            :autocomplete="passwordMode === 'signin' ? 'current-password' : 'new-password'"
+            required
+            minlength="8"
+            placeholder="At least 8 characters"
+            class="min-h-12 w-full rounded-xl border border-border bg-background pr-4 pl-10 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary"
+          />
+        </div>
+      </div>
+
+      <p
+        v-if="err"
+        class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+      >
         {{ err }}
       </p>
-      <p v-if="info" class="text-flare text-xs mb-4 ring-1 ring-flare/20 bg-flare/10 rounded-lg px-3 py-2">
+      <p
+        v-if="info"
+        class="rounded-xl border border-primary/25 bg-primary/10 px-3 py-2 text-xs text-primary"
+      >
         {{ info }}
       </p>
 
       <button
-        type="button"
+        type="submit"
         :disabled="busy"
-        class="w-full bg-flare text-night py-3 rounded-xl font-semibold disabled:opacity-60 font-display"
-        @click="submit"
+        class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary font-display text-sm font-bold text-primary-foreground shadow-soft disabled:opacity-60"
       >
-        {{ busy ? "Working…" : mode === "signin" ? "Sign in" : "Create account" }}
+        <span>
+          {{
+            busy
+              ? "Sending…"
+              : tab === "code"
+                ? "Send 6-digit code"
+                : passwordMode === "signin"
+                  ? "Sign in"
+                  : "Create account & get 6-digit code"
+          }}
+        </span>
       </button>
-    </div>
+    </form>
 
-    <p class="text-center text-[11px] text-ink-dim mt-6 leading-relaxed">
-      {{
-        mode === "signup"
-          ? "Registering binds your anonymous chats to your account so they don't burn out."
-          : "Forgot your password? Email reset is coming soon — for now create a new account."
-      }}
+    <p class="mt-6 text-center text-[11px] leading-relaxed text-muted-foreground">
+      Signing in backs up your anonymous identity on this device to your email for multi-device
+      access and unlocks Radar &amp; Spaces.
     </p>
   </section>
 </template>

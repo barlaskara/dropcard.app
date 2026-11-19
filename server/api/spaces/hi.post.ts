@@ -3,10 +3,12 @@ import { parseDevicePresence, serializeDevicePresence } from "../../utils/spaces
 
 const schema = z.object({
   toDeviceId: z.string().uuid(),
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
+  const auth = await requireSupabaseAuth(event);
+  enforceRateLimit(event, "spaces:hi", 30, 60_000);
   const data = await readValidatedBodySafe(event, schema);
   const identity = await requireIdentity(event, data.anonToken);
   if (!identity.deviceId) {
@@ -26,15 +28,18 @@ export default defineEventHandler(async (event) => {
 
   const me = devs?.find((d) => d.id === identity.deviceId);
   const peer = devs?.find((d) => d.id === data.toDeviceId);
-  if (!me || !peer) {
+  if (!me || !peer || !peer.user_id) {
     throw createError({ statusCode: 404, statusMessage: "That visitor is no longer in range." });
+  }
+  if (peer.user_id === auth.userId) {
+    throw createError({ statusCode: 400, statusMessage: "That's your own account." });
   }
 
   const myMeta = parseDevicePresence(me.label);
   const nextHiTo = Array.from(new Set([...(myMeta.hiTo ?? []), data.toDeviceId]));
   await supabaseAdmin
     .from("devices")
-    .update({ label: serializeDevicePresence({ ...myMeta, hiTo: nextHiTo }) })
+    .update({ label: serializeDevicePresence({ ...myMeta, hiTo: nextHiTo }), user_id: auth.userId })
     .eq("id", me.id);
 
   const peerMeta = parseDevicePresence(peer.label);
@@ -64,11 +69,11 @@ export default defineEventHandler(async (event) => {
       kind: "note",
       device_a: me.id,
       device_b: peer.id,
-      participant_a_id: me.user_id ?? null,
-      participant_b_id: peer.user_id ?? null,
+      participant_a_id: auth.userId,
+      participant_b_id: peer.user_id,
       anon_token_a: me.legacy_anon_token ?? identity.anonToken,
       anon_token_b: peer.legacy_anon_token ?? `device:${peer.id}`,
-      bound_at: me.user_id && peer.user_id ? new Date().toISOString() : null,
+      bound_at: new Date().toISOString(),
     })
     .select("id")
     .single();
@@ -76,7 +81,7 @@ export default defineEventHandler(async (event) => {
   if (error || !createdChat) {
     throw createError({
       statusCode: 500,
-      statusMessage: error?.message ?? "Could not open mutual chat.",
+      statusMessage: "Could not open mutual chat.",
     });
   }
 

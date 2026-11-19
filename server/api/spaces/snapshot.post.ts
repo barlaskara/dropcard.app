@@ -1,11 +1,13 @@
 import { z } from "zod";
 
-const schema = z.object({ anonToken: z.string().min(16).max(128).optional() });
+const schema = z.object({ anonToken: safeAnonTokenSchema.optional() });
 
 export default defineEventHandler(async (event) => {
+  const auth = await requireSupabaseAuth(event);
   const data = await readValidatedBodySafe(event, schema, { allowEmpty: true });
   void maybeRunScheduledCleanup().catch(() => {});
   const identity = await resolveIdentity(event, data.anonToken);
+  const userId = auth.userId;
 
   const { data: spacesRows } = await supabaseAdmin
     .from("spaces")
@@ -40,8 +42,9 @@ export default defineEventHandler(async (event) => {
   const pools = spaces
     .filter((s) => {
       const isHost =
-        (identity.userId != null && s.host_id === identity.userId) ||
-        (identity.deviceId != null && s.host_device_id === identity.deviceId);
+        s.short_id !== "open" &&
+        (s.host_id === userId ||
+          (s.host_id == null && identity.deviceId != null && s.host_device_id === identity.deviceId));
       const notExpired = !s.ends_at || new Date(s.ends_at).getTime() > Date.now();
       return isHost || (s.active && notExpired);
     })
@@ -49,8 +52,8 @@ export default defineEventHandler(async (event) => {
       const offer = offersBySpace.get(s.id);
       const hostedByMe =
         s.short_id !== "open" &&
-        ((identity.userId != null && s.host_id === identity.userId) ||
-          (identity.deviceId != null && s.host_device_id === identity.deviceId));
+        (s.host_id === userId ||
+          (s.host_id == null && identity.deviceId != null && s.host_device_id === identity.deviceId));
       return {
         id: s.short_id,
         dbId: s.id,
@@ -61,16 +64,17 @@ export default defineEventHandler(async (event) => {
         active: Boolean(s.active),
         createdAt: new Date(s.created_at).getTime(),
         liveVisitors: liveCounts.get(s.id) ?? 0,
-        offer: offer
-          ? {
-              title: offer.title,
-              discountLabel: offer.discount_label,
-              code: offer.code,
-              terms: offer.terms,
-              active: Boolean(offer.active),
-              redemptions: offer.redemptions_count ?? 0,
-            }
-          : undefined,
+        offer:
+          offer && (offer.active || hostedByMe)
+            ? {
+                title: offer.title,
+                discountLabel: offer.discount_label,
+                code: offer.code,
+                terms: offer.terms,
+                active: Boolean(offer.active),
+                redemptions: offer.redemptions_count ?? 0,
+              }
+            : undefined,
       };
     });
 

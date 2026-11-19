@@ -2,16 +2,15 @@ import { z } from "zod";
 
 const schema = z.object({
   chatId: z.string().uuid(),
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
   body: z.string().trim().min(1).max(500),
 });
 
 export default defineEventHandler(async (event) => {
-  const parsed = schema.safeParse(await readBody(event));
-  if (!parsed.success) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid message." });
-  }
-  const data = parsed.data;
+  enforceRateLimit(event, "chats:send", 40, 60_000);
+  const data = await readValidatedBodySafe(event, schema, {
+    fallbackMessage: "Invalid message.",
+  });
   const identity = await requireIdentity(event, data.anonToken);
 
   const { data: chat } = await supabaseAdmin
@@ -37,7 +36,7 @@ export default defineEventHandler(async (event) => {
     .select("id, sender_slot, body, created_at")
     .single();
   if (error || !inserted) {
-    throw createError({ statusCode: 500, statusMessage: error?.message ?? "Could not send message." });
+    throw createError({ statusCode: 500, statusMessage: "Could not send message." });
   }
 
   await supabaseAdmin
@@ -53,7 +52,7 @@ export default defineEventHandler(async (event) => {
       userIds: [targetUserId],
       payload: {
         title: "New message on Matchbox",
-        body: data.body,
+        body: "You received a new private message — tap to open.",
         url: `/chat/${chat.id}`,
         tag: `chat-${chat.id}`,
       },

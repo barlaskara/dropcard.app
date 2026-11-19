@@ -6,12 +6,11 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  Cloud,
   Copy,
   KeyRound,
   Loader2,
   LogOut,
-  MessageCircle,
+  Mail,
   QrCode,
   ShieldCheck,
   X,
@@ -22,7 +21,6 @@ import AvatarEditorSheet from "~/components/matchbox/AvatarEditorSheet.vue";
 import MyContactCode from "~/components/matchbox/MyContactCode.vue";
 import PWAInstallButton from "~/components/matchbox/PWAInstallButton.vue";
 import PushNotificationsCard from "~/components/matchbox/PushNotificationsCard.vue";
-import RecoverySetup from "~/components/matchbox/RecoverySetup.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
@@ -36,9 +34,9 @@ import { HI_ALLOWANCE, MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/use
 useSeoMeta({
   title: "Profile & Identity — Matchbox",
   description:
-    "Your anonymous on-device identity, customizable avatar, personal add-me QR, Hi balance, device pairing, and optional cloud sync.",
+    "Your anonymous on-device identity, customizable avatar, personal add-me QR, Hi balance, and optional email sign-in for multi-device access and Radar.",
   ogTitle: "Profile & Identity — Matchbox",
-  ogDescription: "Avatar, personal QR, Hi balance, and device controls.",
+  ogDescription: "Anonymous on-device identity, personal QR, and optional email account.",
 });
 
 const { state, hiBalance, activeMatches, setIdentity, setPresence } = useMatchbox();
@@ -50,8 +48,7 @@ const { deviceId } = useDeviceIdentity();
 const avatarEditorOpen = ref(false);
 const qrOpen = ref(false);
 const showKeyDetails = ref(false);
-const showCloudProfile = ref(false);
-const showRecovery = ref(false);
+const showAccountProfile = ref(false);
 
 const email = ref("");
 const firstName = ref("");
@@ -105,7 +102,7 @@ function copyHandle() {
   void copyText(identity.value.id, "Identity handle copied");
 }
 
-async function handleSaveCloudProfile() {
+async function handleSaveAccountProfile() {
   savingCloud.value = true;
   try {
     await apiPost("/api/profile/update", {
@@ -117,7 +114,7 @@ async function handleSaveCloudProfile() {
       avatarMode: avatarMode.value,
       interests: interests.value,
     });
-    toast.success("Cloud profile saved");
+    toast.success("Profile saved");
   } catch (e) {
     toast.error(e instanceof Error ? e.message : "Could not save profile.");
   } finally {
@@ -148,7 +145,7 @@ async function handlePhotoUpload(file: File) {
       age: age.value,
       photoUrl: newUrl,
     });
-    toast.success("Cloud photo updated");
+    toast.success("Photo updated");
   } catch (e) {
     toast.error(e instanceof Error ? e.message : "Could not upload photo.");
   } finally {
@@ -172,17 +169,10 @@ function addInterest() {
 async function handleSignOut() {
   const supabase = getSupabaseClient();
   await supabase.auth.signOut();
-  toast.success("Signed out of cloud sync");
+  email.value = "";
+  showAccountProfile.value = false;
+  toast.success("Signed out — now using anonymous device mode");
   await navigateTo("/");
-}
-
-function handleRecoverySave(recoveryEmail: string) {
-  if (!identity.value) return;
-  const updated = { ...identity.value, recoveryEmail, registered: true };
-  setIdentity(updated);
-  saveCryptoIdentity(updated);
-  toast.success("Recovery email linked");
-  showRecovery.value = false;
 }
 
 function handleAvatarSave(patch: {
@@ -211,7 +201,7 @@ function handleAvatarSave(patch: {
 <template>
   <AppShell
     title="Profile"
-    :subtitle="authed && email ? `Synced · ${email}` : 'On-device anonymous identity'"
+    :subtitle="authed && email ? `Signed in · ${email}` : 'Anonymous · On this device'"
   >
     <div class="space-y-4">
       <!-- 1. Identity & Avatar Hero -->
@@ -255,13 +245,15 @@ function handleAvatarSave(patch: {
                 <KeyRound class="size-3" aria-hidden="true" />
                 {{ identity.demoFallback ? "CSPRNG Keys" : identity.algorithm }}
               </span>
-              <template v-if="identity.registered">
-                <span aria-hidden="true">·</span>
-                <span class="inline-flex items-center gap-1 text-emerald-500 font-medium">
-                  <ShieldCheck class="size-3" aria-hidden="true" />
-                  Backup linked
-                </span>
-              </template>
+              <span aria-hidden="true">·</span>
+              <span
+                v-if="authed"
+                class="inline-flex items-center gap-1 font-medium text-emerald-500"
+              >
+                <ShieldCheck class="size-3" aria-hidden="true" />
+                Signed in
+              </span>
+              <span v-else class="text-muted-foreground">Anonymous</span>
             </p>
           </div>
         </div>
@@ -311,8 +303,10 @@ function handleAvatarSave(patch: {
               <dd class="text-foreground">{{ identity.algorithm }}</dd>
             </div>
             <div class="flex items-center justify-between gap-3">
-              <dt class="text-muted-foreground">Privacy</dt>
-              <dd class="text-foreground">On-device · Zero account</dd>
+              <dt class="text-muted-foreground">Account</dt>
+              <dd class="text-foreground">
+                {{ authed ? "Email-backed · Multi-device" : "Anonymous · This device only" }}
+              </dd>
             </div>
           </dl>
         </div>
@@ -345,92 +339,55 @@ function handleAvatarSave(patch: {
         </div>
       </section>
 
-      <!-- 3. Streamlined Quick Navigation -->
-      <nav aria-label="Profile shortcuts" class="surface-card divide-y divide-border overflow-hidden">
-        <NuxtLink
-          to="/pair"
-          class="theme-motion flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-surface-2"
-        >
-          <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-500/12 text-emerald-500">
-            <MessageCircle class="size-4" aria-hidden="true" />
-          </span>
-          <span class="min-w-0 flex-1">
-            <span class="block text-sm font-semibold">Link Another Device</span>
-            <span class="block text-xs text-muted-foreground">
-              Sync your chats, pending requests &amp; contacts across devices
-            </span>
-          </span>
-          <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        </NuxtLink>
-
-        <NuxtLink
-          to="/settings"
-          class="theme-motion flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-surface-2"
-        >
-          <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted-foreground">
-            <ShieldCheck class="size-4" aria-hidden="true" />
-          </span>
-          <span class="min-w-0 flex-1">
-            <span class="block text-sm font-semibold">Settings &amp; Safety</span>
-            <span class="block text-xs text-muted-foreground">
-              Blocked contacts, themes &amp; privacy architecture
-            </span>
-          </span>
-          <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        </NuxtLink>
-      </nav>
-
-      <div class="space-y-3">
-        <PWAInstallButton variant="card" />
-        <PushNotificationsCard variant="card" />
-      </div>
-
-      <!-- 4. Optional Cloud Sync & Account Profile -->
+      <!-- 3. Account: Anonymous vs Signed-In -->
       <section
         v-if="authReady && !authed"
-        class="surface-card p-4 flex items-center justify-between gap-3"
+        class="surface-card p-5 space-y-3"
       >
-        <div class="min-w-0">
-          <p class="text-sm font-semibold text-foreground">Cloud Sync (Optional)</p>
-          <p class="text-xs text-muted-foreground">
-            Sign in only if you want to back up chats &amp; profile across devices.
-          </p>
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0 space-y-1">
+            <p class="text-sm font-semibold text-foreground">Sign in with Email</p>
+            <p class="text-xs leading-relaxed text-muted-foreground">
+              Right now you're anonymous on this device. Sign in with a 6-digit email code to back
+              up your identity across devices and unlock Radar &amp; Spaces.
+            </p>
+          </div>
+          <NuxtLink
+            :to="{ path: '/auth', query: { next: '/profile' } }"
+            class="theme-motion shrink-0 inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
+          >
+            <Mail class="size-3.5" aria-hidden="true" />
+            <span>Sign in</span>
+          </NuxtLink>
         </div>
-        <NuxtLink
-          :to="{ path: '/auth', query: { next: '/profile' } }"
-          class="theme-motion shrink-0 inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-surface-2 border border-border px-3.5 text-xs font-semibold text-foreground hover:bg-surface-2/80"
-        >
-          <Cloud class="size-3.5 text-primary" aria-hidden="true" />
-          <span>Sign in</span>
-        </NuxtLink>
       </section>
 
       <section v-if="authed" class="surface-card overflow-hidden">
         <button
           type="button"
           class="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2"
-          @click="showCloudProfile = !showCloudProfile"
+          @click="showAccountProfile = !showAccountProfile"
         >
           <div class="min-w-0">
             <div class="flex items-center gap-2">
               <ShieldCheck class="size-4 text-emerald-500 shrink-0" aria-hidden="true" />
-              <span class="text-sm font-semibold text-foreground">Cloud-Synced Profile</span>
+              <span class="text-sm font-semibold text-foreground">Signed-in Account</span>
             </div>
             <p class="truncate text-xs text-muted-foreground">
-              {{ email || "Account linked" }} · {{ firstName || "Set display name & interests" }}
+              {{ email || "Email verified" }} · Multi-device &amp; Radar active
             </p>
           </div>
-          <ChevronUp v-if="showCloudProfile" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <ChevronUp v-if="showAccountProfile" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <ChevronDown v-else class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </button>
 
-        <div v-if="showCloudProfile" class="border-t border-border p-4 space-y-4">
+        <div v-if="showAccountProfile" class="border-t border-border p-4 space-y-4">
           <div class="flex items-center gap-4">
             <div class="relative shrink-0">
               <img
                 v-if="avatarMode === 'cartoon' ? cartoonUrl : photoUrl"
                 :src="(avatarMode === 'cartoon' ? cartoonUrl : photoUrl) || ''"
-                alt="Synced profile avatar"
+                alt="Account profile avatar"
                 class="size-18 rounded-2xl object-cover border border-border"
               />
               <CartoonAvatar
@@ -444,7 +401,7 @@ function handleAvatarSave(patch: {
                 type="button"
                 :disabled="uploadingPhoto"
                 class="absolute -bottom-1 -right-1 size-7 rounded-full bg-primary text-primary-foreground grid place-items-center border-2 border-surface shadow-sm"
-                aria-label="Upload cloud photo"
+                aria-label="Upload profile photo"
                 @click="fileRef?.click()"
               >
                 <Loader2 v-if="uploadingPhoto" class="size-3.5 animate-spin" />
@@ -453,7 +410,8 @@ function handleAvatarSave(patch: {
               <input ref="fileRef" type="file" accept="image/*" hidden @change="onFileChange" />
             </div>
             <p class="text-xs text-muted-foreground leading-relaxed">
-              Optional details stored with your signed-in account for cross-device sync.
+              Your anonymous device identity is backed by your email for multi-device access and
+              Radar. Optional profile details below are saved to your account.
             </p>
           </div>
 
@@ -586,9 +544,9 @@ function handleAvatarSave(patch: {
               type="button"
               :disabled="savingCloud"
               class="flex-1 min-h-11 rounded-xl bg-primary font-display text-sm font-semibold text-primary-foreground disabled:opacity-60"
-              @click="handleSaveCloudProfile"
+              @click="handleSaveAccountProfile"
             >
-              {{ savingCloud ? "Saving…" : "Save cloud profile" }}
+              {{ savingCloud ? "Saving…" : "Save profile" }}
             </button>
             <button
               type="button"
@@ -602,38 +560,29 @@ function handleAvatarSave(patch: {
         </div>
       </section>
 
-      <!-- 5. Optional Multi-Device Backup -->
-      <section class="surface-card overflow-hidden">
-        <button
-          type="button"
-          class="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2"
-          @click="showRecovery = !showRecovery"
+      <!-- 4. Settings & App Controls -->
+      <nav aria-label="Profile shortcuts" class="surface-card overflow-hidden">
+        <NuxtLink
+          to="/settings"
+          class="theme-motion flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-surface-2"
         >
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-semibold">Multi-Device Recovery</span>
-              <span class="text-[11px] font-semibold uppercase text-emerald-500">Optional</span>
-            </div>
-            <p class="truncate text-xs text-muted-foreground">
-              {{
-                identity?.recoveryEmail
-                  ? `Linked to ${identity.recoveryEmail}`
-                  : "No email linked · stored on this device only"
-              }}
-            </p>
-          </div>
-          <ChevronUp v-if="showRecovery" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <ChevronDown v-else class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        </button>
+          <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted-foreground">
+            <ShieldCheck class="size-4" aria-hidden="true" />
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block text-sm font-semibold">Settings &amp; Safety</span>
+            <span class="block text-xs text-muted-foreground">
+              Blocked contacts, themes &amp; privacy architecture
+            </span>
+          </span>
+          <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </NuxtLink>
+      </nav>
 
-        <div v-if="showRecovery" class="border-t border-border p-4 space-y-3">
-          <p class="text-xs text-muted-foreground leading-relaxed">
-            Optional email backup enables verified media unlocking and cross-device recovery. It is
-            never shown to other users.
-          </p>
-          <RecoverySetup :email="identity?.recoveryEmail" @save="handleRecoverySave" />
-        </div>
-      </section>
+      <div class="space-y-3">
+        <PWAInstallButton variant="card" />
+        <PushNotificationsCard variant="card" />
+      </div>
     </div>
 
     <!-- Avatar Studio Sheet -->

@@ -40,9 +40,9 @@ import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
-  title: "Drop a Spark — Matchbox",
+  title: "Drop a Note — Matchbox",
   description:
-    "Hand-draw a Paper Slip (default) or create a Quick QR Spark to open an anonymous 48h chat request.",
+    "Hand-draw a Paper Slip (default) or create a Quick QR Note to open an anonymous 48h chat request.",
 });
 
 type CreationMode = "paper" | "quick";
@@ -651,7 +651,7 @@ const progressPct = computed(() =>
 </script>
 
 <template>
-  <AppShell title="Drop a Spark" :subtitle="pageSubtitle">
+  <AppShell title="Drop a Note" :subtitle="pageSubtitle">
     <template
       v-if="creationMode === 'paper' && stage === 'capture' && !showGuideBanner"
       #right

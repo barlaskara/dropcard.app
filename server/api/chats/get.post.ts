@@ -3,17 +3,14 @@ import { z } from "zod";
 const ANON_PREVIEW_LIMIT = 4;
 const schema = z.object({
   chatId: z.string().uuid(),
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
-  const parsed = schema.safeParse(await readBody(event));
-  if (!parsed.success) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid chat ID." });
-  }
-  const data = parsed.data;
+  const data = await readValidatedBodySafe(event, schema, {
+    fallbackMessage: "Invalid chat ID.",
+  });
   const identity = await requireIdentity(event, data.anonToken);
-  const anonToken = identity.anonToken;
 
   const { data: chat } = await supabaseAdmin
     .from("chats")
@@ -33,18 +30,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 410, statusMessage: "Chat expired." });
   }
 
-  let role = slotFor(chat, identity);
-  if (!role && chat.anon_token_b == null) {
-    const { error } = await supabaseAdmin
-      .from("chats")
-      .update({
-        anon_token_b: anonToken,
-        device_b: identity.deviceId,
-        participant_b_id: identity.userId,
-      })
-      .eq("id", chat.id);
-    if (!error) role = "b";
-  }
+  const role = slotFor(chat, identity);
   if (!role) throw createError({ statusCode: 403, statusMessage: "You don't have access to this chat." });
 
   const { data: messages } = await supabaseAdmin

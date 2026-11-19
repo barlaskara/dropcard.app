@@ -15,6 +15,7 @@ import {
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import RadarCard, { type RadarPeerView } from "~/components/matchbox/RadarCard.vue";
 import RadarGridCard from "~/components/matchbox/RadarGridCard.vue";
 import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
@@ -22,6 +23,7 @@ import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
 import { playMatchSound } from "~~/shared/drawcode";
+import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import type { RadarView } from "~~/shared/matchbox/types";
@@ -37,6 +39,7 @@ useSeoMeta({
 
 const CAPTION_IDEAS = ["Waiting for a friend.", "Reading / coffee break.", "Down to chat."];
 
+const { authed, ready: authReady } = useAuthed();
 const { ready: deviceReady } = useDeviceIdentity();
 const { state, setPresence, pendingMatches } = useMatchbox();
 
@@ -68,6 +71,11 @@ watch(
 const pool = computed(() => state.value.presence.pool);
 
 async function refreshRadar() {
+  if (!authed.value) {
+    livePeers.value = [];
+    loadingPeers.value = false;
+    return;
+  }
   const anonToken = getAnonToken() || undefined;
   try {
     await apiPost("/api/spaces/checkin", {
@@ -100,13 +108,18 @@ async function refreshRadar() {
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 watch(
-  [deviceReady, pool],
-  ([ready]) => {
+  [authReady, authed, deviceReady, pool],
+  ([isAuthReady, isAuthed, isDeviceReady]) => {
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
     }
-    if (!ready) return;
+    if (!isAuthReady || !isAuthed) {
+      livePeers.value = [];
+      loadingPeers.value = false;
+      return;
+    }
+    if (!isDeviceReady) return;
     loadingPeers.value = true;
     void refreshRadar();
     pollTimer = setInterval(() => void refreshRadar(), 12_000);
@@ -196,9 +209,13 @@ function handlePassCurrent() {
 <template>
   <AppShell
     title="Radar"
-    :subtitle="`${peers.length} ${peers.length === 1 ? 'person' : 'people'} live · ${poolMeta.name}`"
+    :subtitle="
+      authed
+        ? `${peers.length} ${peers.length === 1 ? 'person' : 'people'} live · ${poolMeta.name}`
+        : 'Sign in required for nearby presence & spaces'
+    "
   >
-    <template #right>
+    <template v-if="authed" #right>
       <button
         type="button"
         aria-label="Refresh Radar"
@@ -210,7 +227,17 @@ function handlePassCurrent() {
       </button>
     </template>
 
-    <div class="space-y-4">
+    <div
+      v-if="!authReady"
+      class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
+    >
+      <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
+      <span>Checking session…</span>
+    </div>
+
+    <RadarAuthGate v-else-if="!authed" next-path="/radar" />
+
+    <div v-else class="space-y-4">
       <!-- Pool Switcher + View Switcher -->
       <div class="flex flex-wrap items-center gap-2">
         <NuxtLink

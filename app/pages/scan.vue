@@ -155,9 +155,6 @@ function routeToQrTarget(target: ScannedQrTarget) {
   } else if (target.kind === "note") {
     toast.success("Matchbox QR detected");
     void navigateTo(`/n/${target.shortId}`);
-  } else if (target.kind === "pair") {
-    toast.success("Device pairing QR detected");
-    void navigateTo(`/pair/${target.code}`);
   }
 }
 
@@ -186,7 +183,8 @@ async function tryRemoteMatch(
     });
 
     if (!mounted || scanStatus.value !== "scanning") return false;
-    if (!res.matched || !res.shortId) return false;
+    if (!res.matched) return false;
+    if (res.status === "unlocked" && !res.shortId) return false;
 
     try {
       triggerHaptic(HAPTIC_PATTERNS.MATCH_SUCCESS);
@@ -218,8 +216,7 @@ async function tryRemoteMatch(
 
     const dist = res.distanceM ?? null;
     matchedCandidate.value = {
-      codeId: res.shortId,
-      title: res.title,
+      title: res.title || "Location-Pinned Note",
       score: res.score ?? 1,
       rotation: res.rotation ?? 0,
       bitmap: queryBitmap,
@@ -407,9 +404,11 @@ async function handleVerifyLocation() {
       scanStatus.value = "no_match";
       return;
     }
-    if (res.status === "unlocked") {
+    if (res.status === "unlocked" && res.shortId) {
       matchedCandidate.value = {
         ...matchedCandidate.value,
+        codeId: res.shortId,
+        title: res.title ?? matchedCandidate.value.title,
         message: res.message,
         location: res.radiusM
           ? {
@@ -478,7 +477,7 @@ async function handleUploadFile(e: Event) {
 }
 
 async function handleOpenAnonymousThread() {
-  if (!matchedCandidate.value || claimingThread.value) return;
+  if (!matchedCandidate.value?.codeId || claimingThread.value) return;
   claimError.value = null;
   claimingThread.value = true;
 

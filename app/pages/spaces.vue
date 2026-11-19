@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
-import { ScanLine, Store, TicketPercent, Users } from "lucide-vue-next";
+import { Loader2, ScanLine, Store, TicketPercent, Users } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import HostModeDashboard from "~/components/matchbox/HostModeDashboard.vue";
 import PoolCategoryIcon from "~/components/matchbox/PoolCategoryIcon.vue";
 import { parsePoolJoinInput } from "~~/shared/matchbox/pools";
+import { useAuthed } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { POOL_CATEGORY_LABELS, type MatchPool } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
@@ -19,6 +21,7 @@ useSeoMeta({
 });
 
 const route = useRoute();
+const { authed, ready: authReady } = useAuthed();
 const { state, setPresence, poolLiveCount, joinSpacePool } = useMatchbox();
 
 const tab = ref<"join" | "host">(route.query.mode === "host" ? "host" : "join");
@@ -88,7 +91,21 @@ function handleJoinByCode() {
 
 <template>
   <AppShell title="Spaces" subtitle="Join a local pool or host one" :back="{ to: '/radar' }">
-    <div class="space-y-4">
+    <div
+      v-if="!authReady"
+      class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
+    >
+      <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
+      <span>Checking session…</span>
+    </div>
+
+    <RadarAuthGate
+      v-else-if="!authed"
+      title="Sign in to join or host Spaces"
+      description="Venue pools, printed QR spaces, and Radar check-ins require a signed-in account."
+    />
+
+    <div v-else class="space-y-4">
       <!-- Top Mode Switcher -->
       <div
         role="tablist"

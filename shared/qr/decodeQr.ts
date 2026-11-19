@@ -61,12 +61,11 @@ export type ScannedQrTarget =
         code?: string;
       };
     }
-  | { kind: "note"; shortId: string }
-  | { kind: "pair"; code: string };
+  | { kind: "note"; shortId: string };
 
 /**
  * Parses any Matchbox QR payload (full URL or path) into a clean in-app target.
- * Supports `/join/<poolId>`, `/s/<shortId>`, `/n/<shortId>`, and `/pair/<code>`.
+ * Supports `/join/<poolId>`, `/s/<shortId>`, and `/n/<shortId>`.
  */
 export function parseScannedQrPayload(raw: string): ScannedQrTarget | null {
   const trimmed = raw.trim();
@@ -109,13 +108,6 @@ export function parseScannedQrPayload(raw: string): ScannedQrTarget | null {
   if (noteMatch?.[1]) {
     const shortId = decodeURIComponent(noteMatch[1]).trim();
     if (shortId) return { kind: "note", shortId };
-  }
-
-  // /pair/<code>
-  const pairMatch = pathname.match(/^\/pair\/([^/]+)$/);
-  if (pairMatch?.[1]) {
-    const code = decodeURIComponent(pairMatch[1]).trim();
-    if (code) return { kind: "pair", code };
   }
 
   return null;

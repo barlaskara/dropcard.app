@@ -3,6 +3,7 @@ import { z } from "zod";
 const schema = z.object({ deviceId: z.string().uuid() });
 
 export default defineEventHandler(async (event) => {
+  enforceRateLimit(event, "device:challenge", 20, 60_000);
   const data = await readValidatedBodySafe(event, schema);
   void maybeRunScheduledCleanup().catch(() => {});
 

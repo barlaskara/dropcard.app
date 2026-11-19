@@ -1,12 +1,13 @@
 import { z } from "zod";
 
 const schema = z.object({
-  shortId: z.string().trim().min(2).max(40),
+  shortId: safeSpaceSlugSchema,
   contextKey: z.string().trim().min(1).max(80),
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
+  const auth = await requireSupabaseAuth(event);
   const data = await readValidatedBodySafe(event, schema);
   const identity = await resolveIdentity(event, data.anonToken);
 
@@ -44,7 +45,7 @@ export default defineEventHandler(async (event) => {
     space_id: space.id,
     context_key: data.contextKey,
     redeemed_by_device: identity.deviceId ?? null,
-    redeemed_by_user: identity.userId ?? null,
+    redeemed_by_user: auth.userId,
   });
 
   if (insertErr) {

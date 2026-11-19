@@ -2,25 +2,29 @@ import { z } from "zod";
 import { PoolOfferInputSchema, spaceSlug } from "../../utils/spaces";
 
 const schema = z.object({
-  shortId: z.string().trim().min(2).max(40).optional(),
+  shortId: safeSpaceSlugSchema.optional(),
   name: z.string().trim().min(2).max(60),
   category: z.string().trim().max(24).optional(),
   blurb: z.string().trim().max(240).optional(),
   lat: z.number().min(-90).max(90).nullable().optional(),
   lng: z.number().min(-180).max(180).nullable().optional(),
   radiusM: z.number().int().min(25).max(5000).optional(),
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
   offer: PoolOfferInputSchema.nullable().optional(),
 });
 
 export default defineEventHandler(async (event) => {
-  const parsed = schema.safeParse(await readBody(event));
-  if (!parsed.success) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid space data." });
-  }
-  const data = parsed.data;
+  const auth = await requireSupabaseAuth(event);
+  enforceRateLimit(event, "spaces:create", 15, 60_000);
+  const data = await readValidatedBodySafe(event, schema, {
+    fallbackMessage: "Invalid space data.",
+  });
   const identity = await resolveIdentity(event, data.anonToken);
   const chosenSlug = data.shortId?.trim() || spaceSlug(data.name, makeShortId(4));
+
+  if (chosenSlug.toLowerCase() === "open") {
+    throw createError({ statusCode: 400, statusMessage: "That space code is reserved." });
+  }
 
   const { data: spaceRow, error } = await supabaseAdmin
     .from("spaces")
@@ -31,7 +35,7 @@ export default defineEventHandler(async (event) => {
       description:
         data.blurb?.trim() ||
         "Hosted space · scan the printed table QR or enter the space code to check in.",
-      host_id: identity.userId ?? null,
+      host_id: auth.userId,
       host_device_id: identity.deviceId ?? null,
       lat: data.lat ?? null,
       lng: data.lng ?? null,
@@ -44,7 +48,7 @@ export default defineEventHandler(async (event) => {
   if (error || !spaceRow) {
     throw createError({
       statusCode: 500,
-      statusMessage: error?.message ?? "Could not create hosted pool.",
+      statusMessage: "Could not create hosted space.",
     });
   }
 

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const schema = z.object({
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {

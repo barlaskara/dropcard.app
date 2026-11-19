@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Check, ShieldCheck, TicketPercent, Users } from "lucide-vue-next";
+import { Check, Loader2, ShieldCheck, TicketPercent, Users } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import PoolCategoryIcon from "~/components/matchbox/PoolCategoryIcon.vue";
 import { formatPoolFallbackName, isValidPoolCategory } from "~~/shared/matchbox/pools";
+import { useAuthed } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { POOL_CATEGORY_LABELS, type PoolCategory, type PoolOffer } from "~~/shared/matchbox/types";
 
 useSeoMeta({
   title: "Join Match Pool — Matchbox",
   description:
-    "Check in to a local Matchbox venue, festival, party, or campus pool using your anonymous device identity.",
+    "Check in to a local Matchbox venue, festival, party, or campus pool with your signed-in account.",
 });
 
 const route = useRoute();
+const { authed, ready: authReady } = useAuthed();
 const { state, poolLiveCount, joinSpacePool } = useMatchbox();
 
 const poolId = computed(() => String(route.params.poolId ?? ""));
@@ -69,7 +72,21 @@ function handleJoin() {
 
 <template>
   <AppShell title="Join Space" subtitle="QR / code check-in" :back="{ to: '/spaces' }">
-    <div class="space-y-4">
+    <div
+      v-if="!authReady"
+      class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
+    >
+      <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
+      <span>Checking session…</span>
+    </div>
+
+    <RadarAuthGate
+      v-else-if="!authed"
+      :title="`Sign in to join ${displayName}`"
+      description="Verify your email with a 6-digit code to check into this Radar space and meet people here."
+    />
+
+    <div v-else class="space-y-4">
       <section class="surface-card space-y-5 p-6 text-center">
         <div class="mx-auto grid size-14 place-items-center rounded-2xl bg-primary/15 text-primary">
           <PoolCategoryIcon :category="displayCategory" class="size-6" />
@@ -121,7 +138,7 @@ function handleJoin() {
         <div class="space-y-1 rounded-xl bg-secondary/70 p-3.5 text-left text-xs text-muted-foreground">
           <p class="flex items-center gap-1.5 font-semibold text-foreground">
             <ShieldCheck class="size-4 text-emerald-400" aria-hidden="true" />
-            Zero account · Ephemeral presence
+            Verified members · Ephemeral presence
           </p>
           <p>
             Only your current pool sees your blurred avatar &amp; short caption. Leave the pool any

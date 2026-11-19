@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { Check, Copy, ExternalLink, Printer, TicketPercent } from "lucide-vue-next";
 import QRCodeView from "~/components/matchbox/QRCodeView.vue";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
@@ -15,7 +15,10 @@ const props = defineProps<{
 
 const { copied, copyText } = useCopyFeedback();
 
-const origin = computed(() => (typeof window !== "undefined" ? window.location.origin : ""));
+const origin = ref("");
+onMounted(() => {
+  origin.value = window.location.origin;
+});
 const joinUrl = computed(() => buildPoolJoinUrl(props.pool, origin.value));
 const categoryLabel = computed(() =>
   props.pool.category ? POOL_CATEGORY_LABELS[props.pool.category] : "Shared Space",

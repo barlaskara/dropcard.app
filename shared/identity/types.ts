@@ -21,9 +21,6 @@ export interface Identity {
   demoFallback: boolean;
   /** Timestamp when identity was minted */
   createdAt: number;
-  /** Whether this identity has registered recovery email */
-  registered: boolean;
-  recoveryEmail?: string;
   avatarSeed?: string;
   avatarConfig?: AvatarCustomConfig;
   avatarDataUrl?: string;

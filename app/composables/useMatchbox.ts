@@ -1,6 +1,7 @@
 import { computed, watch } from "vue";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
+import { useAuthed } from "~/composables/useAuthed";
 import { LEGACY_SAMPLE_POOL_IDS, OPEN_POOL, createInitialState } from "~~/shared/matchbox/seed";
 import {
   HI_ALLOWANCE,
@@ -63,8 +64,10 @@ function reconcile(state: AppState, now = Date.now()): AppState {
 export function useMatchbox() {
   const state = useState<AppState>("matchbox-state", () => createInitialState());
   const loaded = useState<boolean>("matchbox-loaded", () => false);
+  const { authed } = useAuthed();
 
   const syncPools = async () => {
+    if (!authed.value) return;
     try {
       const res = await apiPost<{
         pools: Array<{
@@ -191,8 +194,19 @@ export function useMatchbox() {
       { deep: true },
     );
 
-    void syncPools();
-    setInterval(() => void syncPools(), 30000);
+    watch(
+      authed,
+      (isAuthed) => {
+        if (isAuthed) {
+          void syncPools();
+        }
+      },
+      { immediate: true },
+    );
+
+    setInterval(() => {
+      if (authed.value) void syncPools();
+    }, 30000);
     setInterval(() => {
       state.value = reconcile(state.value);
     }, 15000);
@@ -225,10 +239,11 @@ export function useMatchbox() {
     const merged = { ...state.value.presence, ...patch };
     state.value = { ...state.value, presence: merged };
     if (
-      patch.pool !== undefined ||
-      patch.caption !== undefined ||
-      patch.anonymity !== undefined ||
-      patch.checkedInAt !== undefined
+      authed.value &&
+      (patch.pool !== undefined ||
+        patch.caption !== undefined ||
+        patch.anonymity !== undefined ||
+        patch.checkedInAt !== undefined)
     ) {
       void apiPost<{ ok: boolean; liveVisitors: number }>("/api/spaces/checkin", {
         shortId: merged.pool,
@@ -396,14 +411,16 @@ export function useMatchbox() {
       ...(input.offer ? { offer: { ...input.offer, redemptions: 0 } } : {}),
     };
     state.value = { ...state.value, pools: [pool, ...state.value.pools] };
-    void apiPost("/api/spaces/create", {
-      shortId: id,
-      name: cleanName,
-      category: input.category,
-      blurb: pool.blurb,
-      anonToken: getAnonToken() || undefined,
-      offer: input.offer ?? null,
-    }).catch(() => {});
+    if (authed.value) {
+      void apiPost("/api/spaces/create", {
+        shortId: id,
+        name: cleanName,
+        category: input.category,
+        blurb: pool.blurb,
+        anonToken: getAnonToken() || undefined,
+        offer: input.offer ?? null,
+      }).catch(() => {});
+    }
     return pool;
   };
 
@@ -412,19 +429,21 @@ export function useMatchbox() {
       ...state.value,
       pools: state.value.pools.map((p) => (p.id === poolId ? { ...p, offer } : p)),
     };
-    void apiPost("/api/spaces/offer", {
-      shortId: poolId,
-      offer: offer
-        ? {
-            title: offer.title,
-            discountLabel: offer.discountLabel,
-            code: offer.code,
-            terms: offer.terms,
-            active: offer.active,
-          }
-        : null,
-      anonToken: getAnonToken() || undefined,
-    }).catch(() => {});
+    if (authed.value) {
+      void apiPost("/api/spaces/offer", {
+        shortId: poolId,
+        offer: offer
+          ? {
+              title: offer.title,
+              discountLabel: offer.discountLabel,
+              code: offer.code,
+              terms: offer.terms,
+              active: offer.active,
+            }
+          : null,
+        anonToken: getAnonToken() || undefined,
+      }).catch(() => {});
+    }
   };
 
   const redeemMatchOffer = (poolId: string, contextId: string): boolean => {
@@ -445,30 +464,32 @@ export function useMatchbox() {
       ),
     };
 
-    void apiPost<{ ok: boolean; redemptions: number }>("/api/spaces/redeem", {
-      shortId: poolId,
-      contextKey: contextId,
-      anonToken: getAnonToken() || undefined,
-    })
-      .then((res) => {
-        if (res?.ok && res.redemptions > 0) {
-          state.value = {
-            ...state.value,
-            pools: state.value.pools.map((p) =>
-              p.id === poolId && p.offer
-                ? {
-                    ...p,
-                    offer: {
-                      ...p.offer,
-                      redemptions: Math.max(p.offer.redemptions, res.redemptions),
-                    },
-                  }
-                : p,
-            ),
-          };
-        }
+    if (authed.value) {
+      void apiPost<{ ok: boolean; redemptions: number }>("/api/spaces/redeem", {
+        shortId: poolId,
+        contextKey: contextId,
+        anonToken: getAnonToken() || undefined,
       })
-      .catch(() => {});
+        .then((res) => {
+          if (res?.ok && res.redemptions > 0) {
+            state.value = {
+              ...state.value,
+              pools: state.value.pools.map((p) =>
+                p.id === poolId && p.offer
+                  ? {
+                      ...p,
+                      offer: {
+                        ...p.offer,
+                        redemptions: Math.max(p.offer.redemptions, res.redemptions),
+                      },
+                    }
+                  : p,
+              ),
+            };
+          }
+        })
+        .catch(() => {});
+    }
 
     return true;
   };
@@ -484,11 +505,13 @@ export function useMatchbox() {
         return { ...p, active: nextActive };
       }),
     };
-    void apiPost("/api/spaces/toggle", {
-      shortId: poolId,
-      active: nextActive,
-      anonToken: getAnonToken() || undefined,
-    }).catch(() => {});
+    if (authed.value) {
+      void apiPost("/api/spaces/toggle", {
+        shortId: poolId,
+        active: nextActive,
+        anonToken: getAnonToken() || undefined,
+      }).catch(() => {});
+    }
   };
 
   const deletePool = (poolId: string) => {
@@ -501,10 +524,12 @@ export function useMatchbox() {
           ? { ...state.value.presence, pool: "open", checkedInAt: Date.now() }
           : state.value.presence,
     };
-    void apiPost("/api/spaces/delete", {
-      shortId: poolId,
-      anonToken: getAnonToken() || undefined,
-    }).catch(() => {});
+    if (authed.value) {
+      void apiPost("/api/spaces/delete", {
+        shortId: poolId,
+        anonToken: getAnonToken() || undefined,
+      }).catch(() => {});
+    }
   };
 
   const joinSpacePool = (
@@ -550,25 +575,27 @@ export function useMatchbox() {
       };
     }
 
-    void apiPost<{ ok: boolean; liveVisitors: number }>("/api/spaces/checkin", {
-      shortId: cleanId,
-      anonToken: getAnonToken() || undefined,
-      caption: state.value.presence.caption,
-      anonymity: state.value.presence.anonymity,
-      avatarSeed: state.value.identity?.avatarSeed || state.value.identity?.publicKeyHex,
-      displayHint: state.value.identity?.id,
-    })
-      .then((res) => {
-        if (res?.ok) {
-          state.value = {
-            ...state.value,
-            pools: state.value.pools.map((p) =>
-              p.id === cleanId ? { ...p, remoteVisitors: res.liveVisitors } : p,
-            ),
-          };
-        }
+    if (authed.value) {
+      void apiPost<{ ok: boolean; liveVisitors: number }>("/api/spaces/checkin", {
+        shortId: cleanId,
+        anonToken: getAnonToken() || undefined,
+        caption: state.value.presence.caption,
+        anonymity: state.value.presence.anonymity,
+        avatarSeed: state.value.identity?.avatarSeed || state.value.identity?.publicKeyHex,
+        displayHint: state.value.identity?.id,
       })
-      .catch(() => {});
+        .then((res) => {
+          if (res?.ok) {
+            state.value = {
+              ...state.value,
+              pools: state.value.pools.map((p) =>
+                p.id === cleanId ? { ...p, remoteVisitors: res.liveVisitors } : p,
+              ),
+            };
+          }
+        })
+        .catch(() => {});
+    }
 
     return joined;
   };

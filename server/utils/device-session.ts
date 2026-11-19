@@ -18,15 +18,38 @@ function fromB64url(input: string) {
   return out;
 }
 
-async function hmacKey() {
-  const secret = process.env.DEVICE_SESSION_SECRET || "matchbox-dev-device-secret-key-salt-seed";
-  return crypto.subtle.importKey(
+let cachedHmacKey: CryptoKey | null = null;
+
+async function hmacKey(): Promise<CryptoKey> {
+  if (cachedHmacKey) return cachedHmacKey;
+
+  let rawBytes: Uint8Array;
+  const configuredSecret = process.env.DEVICE_SESSION_SECRET?.trim();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+  if (configuredSecret) {
+    rawBytes = new TextEncoder().encode(configuredSecret);
+  } else if (serviceKey && !serviceKey.includes("placeholder")) {
+    // Derive a dedicated subkey from the server-only service role key
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`matchbox:device-session:v1:${serviceKey}`),
+    );
+    rawBytes = new Uint8Array(digest);
+  } else {
+    // Never fall back to a hardcoded source-code secret: generate an ephemeral CSPRNG key
+    rawBytes = new Uint8Array(32);
+    crypto.getRandomValues(rawBytes);
+  }
+
+  cachedHmacKey = await crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(secret),
+    rawBytes,
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign", "verify"],
   );
+  return cachedHmacKey;
 }
 
 export type DeviceSessionPayload = { did: string; exp: number };
@@ -43,7 +66,9 @@ export async function mintDeviceSession(deviceId: string): Promise<string> {
 
 export async function verifyDeviceSession(token: string | undefined): Promise<string | null> {
   if (!token) return null;
-  const [body, sig] = token.split(".");
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
   if (!body || !sig) return null;
   try {
     const ok = await crypto.subtle.verify(
@@ -54,7 +79,9 @@ export async function verifyDeviceSession(token: string | undefined): Promise<st
     );
     if (!ok) return null;
     const payload = JSON.parse(new TextDecoder().decode(fromB64url(body))) as DeviceSessionPayload;
-    if (!payload.did || payload.exp * 1000 < Date.now()) return null;
+    if (!payload.did || typeof payload.did !== "string" || payload.exp * 1000 < Date.now()) {
+      return null;
+    }
     return payload.did;
   } catch {
     return null;

@@ -85,7 +85,7 @@ const dismissedSync = ref(false);
 const realtimeActive = ref(false);
 const safetyOpen = ref(false);
 const slipModalOpen = ref(false);
-const nowMs = ref(Date.now());
+const nowMs = ref(0);
 const isEditingNote = ref(false);
 const editNoteDraft = ref("");
 const savingNote = ref(false);
@@ -140,6 +140,7 @@ const doodleBitmap = computed(() => {
 watch(
   () => state.value?.chat.expires_at,
   (exp) => {
+    if (!import.meta.client) return;
     if (clockTimer) {
       clearInterval(clockTimer);
       clockTimer = null;
@@ -582,7 +583,9 @@ function isSecretNoteMessage(m: Msg, idx: number) {
         v-if="state.suggestSync && !state.chat.bound && !dismissedSync"
         class="surface-card flex items-center justify-between gap-3 px-4 py-3"
       >
-        <span class="text-xs text-muted-foreground">Sync across devices?</span>
+        <span class="text-xs text-muted-foreground">
+          {{ authed ? "Link this chat to your email account?" : "Access this chat on other devices?" }}
+        </span>
         <div class="flex shrink-0 items-center gap-2">
           <button
             v-if="authed"
@@ -590,7 +593,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             class="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
             @click="handleBindAnon"
           >
-            Sync
+            Link
           </button>
           <button
             v-else
@@ -598,7 +601,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             class="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
             @click="navigateTo({ path: '/auth', query: { next: `/chat/${chatId}` } })"
           >
-            Save
+            Sign in
           </button>
           <button
             type="button"

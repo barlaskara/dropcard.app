@@ -11,10 +11,12 @@ import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
+import { getCurrentCoords } from "~/composables/useGeolocation";
 
 interface Resolved {
   kind: "note" | "contact";
   mine: boolean;
+  locationLocked?: boolean;
   displayName: string | null;
   message: string | null;
   label: string | null;
@@ -108,9 +110,15 @@ async function openChat() {
   busy.value = true;
   err.value = null;
   try {
+    let coords: { lat: number; lng: number } | null = null;
+    if (resolved.value?.locationLocked) {
+      coords = await getCurrentCoords({ maximumAge: 15000 });
+    }
     const res = await apiPost<{ chatId: string }>("/api/sparks/claim", {
       shortId: shortId.value,
       anonToken: getAnonToken(),
+      lat: coords?.lat ?? null,
+      lng: coords?.lng ?? null,
     });
     await navigateTo(`/chat/${res.chatId}`);
   } catch (e) {
@@ -162,9 +170,7 @@ function printPage() {
 }
 
 const isMyContactCode = computed(() => resolved.value?.kind === "contact" && resolved.value.mine);
-const expiresAt = computed(
-  () => resolved.value?.expiresAt ?? new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
-);
+const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
 </script>
 
 <template>
@@ -233,17 +239,6 @@ const expiresAt = computed(
         :message="resolved.message"
       />
 
-      <div v-if="resolved?.mine && resolved?.kind === 'note'" class="mt-3 text-center">
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-foreground hover:bg-secondary/80"
-          @click="openEditNoteModal"
-        >
-          <Pencil class="size-3.5 text-primary" aria-hidden="true" />
-          <span>Edit Secret Note</span>
-        </button>
-      </div>
-
       <template v-else>
         <div class="relative bg-ink text-night rounded-[32px] p-8 shadow-2xl flex flex-col items-center overflow-hidden">
           <div class="grain-overlay absolute inset-0" />
@@ -290,6 +285,17 @@ const expiresAt = computed(
           </button>
         </div>
       </template>
+
+      <div v-if="resolved?.mine && resolved?.kind === 'note'" class="mt-3 text-center">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-foreground hover:bg-secondary/80"
+          @click="openEditNoteModal"
+        >
+          <Pencil class="size-3.5 text-primary" aria-hidden="true" />
+          <span>Edit Secret Note</span>
+        </button>
+      </div>
 
       <p v-if="err" class="text-pulse text-xs mt-4 ring-1 ring-pulse/20 bg-pulse/10 rounded-lg px-3 py-2">
         {{ err }}

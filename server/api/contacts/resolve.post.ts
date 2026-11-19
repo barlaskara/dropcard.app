@@ -1,19 +1,23 @@
 import { z } from "zod";
 
 const schema = z.object({
-  shortId: z.string().min(3).max(16),
-  anonToken: z.string().min(16).max(128).optional(),
+  shortId: safeShortIdSchema,
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
+  enforceRateLimit(event, "contacts:resolve", 30, 60_000);
   const data = await readValidatedBodySafe(event, schema);
   const identity = await resolveIdentity(event, data.anonToken);
 
   const cleanId = data.shortId.trim();
+  const variants = Array.from(new Set([cleanId, cleanId.toLowerCase(), cleanId.toUpperCase()]));
   const { data: qr } = await supabaseAdmin
     .from("qr_codes")
-    .select("id, kind, message, label, doodle_hex, owner_device_id, owner_anon_token, owner_id, expires_at, locked, short_id")
-    .ilike("short_id", cleanId)
+    .select(
+      "id, kind, message, label, doodle_hex, owner_device_id, owner_anon_token, owner_id, expires_at, locked, short_id, lat, lng, radius_m",
+    )
+    .in("short_id", variants)
     .maybeSingle();
   if (!qr) throw createError({ statusCode: 404, statusMessage: "That code doesn't exist any more." });
 
@@ -27,13 +31,17 @@ export default defineEventHandler(async (event) => {
       (!!identity.deviceId && qr.owner_device_id === identity.deviceId) ||
       (!!identity.anonToken && qr.owner_anon_token === identity.anonToken) ||
       (!!identity.userId && qr.owner_id === identity.userId);
+    const isLocationPinned = qr.lat != null && qr.lng != null && qr.radius_m != null;
+
+    // Privacy: do not reveal the secret note body of a location-pinned note to non-owners before GPS verification
     return {
       kind,
-      message: qr.message,
+      message: mine || !isLocationPinned ? qr.message : null,
       label: qr.label ?? null,
-      doodleHex: qr.doodle_hex ?? null,
+      doodleHex: mine || !isLocationPinned ? (qr.doodle_hex ?? null) : null,
       expiresAt: qr.expires_at ?? null,
       mine,
+      locationLocked: !mine && isLocationPinned,
       displayName: null,
       shortId: qr.short_id,
     };
@@ -56,6 +64,7 @@ export default defineEventHandler(async (event) => {
     doodleHex: null,
     expiresAt: null,
     mine,
+    locationLocked: false,
     displayName,
   };
 });

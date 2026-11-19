@@ -3,7 +3,7 @@ import { z } from "zod";
 const schema = z.object({
   chatId: z.string().uuid(),
   keep: z.boolean(),
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export default defineEventHandler(async (event) => {
@@ -36,7 +36,7 @@ export default defineEventHandler(async (event) => {
         : {}),
     })
     .eq("id", chat.id);
-  if (error) throw createError({ statusCode: 500, statusMessage: error.message });
+  if (error) throw createError({ statusCode: 500, statusMessage: "Could not update chat." });
 
   return {
     my_keep: data.keep,

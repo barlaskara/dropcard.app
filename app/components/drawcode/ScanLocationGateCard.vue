@@ -39,13 +39,13 @@ const distText = computed(() =>
 
     <div class="space-y-1.5">
       <h2 class="font-display text-lg font-bold text-foreground">
-        {{ candidate.title || `Spark #${candidate.codeId}` }}
+        {{ candidate.title || "Location-Pinned Note" }}
       </h2>
       <p class="text-xs leading-relaxed text-muted-foreground">
         {{
           gate.reason === "out_of_range" && distText
             ? `This drawing matched, but you are about ${distText} away. Move within ${gate.radiusM} m${spotName} to reveal its secret note.`
-            : `Drawing matched! Verify your GPS location within ${gate.radiusM} m${spotName} to unlock this Spark's secret note.`
+            : `Drawing matched! Verify your GPS location within ${gate.radiusM} m${spotName} to unlock this secret note.`
         }}
       </p>
     </div>

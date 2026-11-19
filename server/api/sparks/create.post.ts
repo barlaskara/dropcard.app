@@ -13,7 +13,7 @@ const hexBitmapSchema = z
 const schema = z.object({
   message: z.string().trim().min(1).max(280),
   claimLimit: z.number().int().min(1).max(50),
-  anonToken: z.string().min(16).max(128).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
   label: z.string().trim().min(1).max(64).optional(),
   doodleHex: hexBitmapSchema.optional(),
   doodleVariantsHex: z.array(hexBitmapSchema).max(5).optional(),
@@ -24,15 +24,10 @@ const schema = z.object({
 });
 
 export default defineEventHandler(async (event) => {
-  const raw = await readBody(event);
-  const parsed = schema.safeParse(raw);
-  if (!parsed.success) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: parsed.error.issues[0]?.message || "Invalid spark payload.",
-    });
-  }
-  const data = parsed.data;
+  enforceRateLimit(event, "sparks:create", 20, 60_000);
+  const data = await readValidatedBodySafe(event, schema, {
+    fallbackMessage: "Invalid note payload.",
+  });
 
   void maybeRunScheduledCleanup().catch(() => {});
   const identity = await requireIdentity(event, data.anonToken);
@@ -80,11 +75,12 @@ export default defineEventHandler(async (event) => {
         : undefined,
     );
     if (dup.isDuplicate) {
+      // Never expose the existing code's 6-digit ID, title, or location to the caller
       throw createError({
         statusCode: 409,
-        statusMessage:
-          dup.message ??
-          "This hand-drawn spark looks too similar to an active one nearby. Add a little extra detail!",
+        statusMessage: hasPin
+          ? "This hand-drawn code is too similar to an active note in this area. Add a little extra unique detail and try again."
+          : "This hand-drawn code is too similar to an existing active note. Add a little extra unique detail or tag your location to allow local reuse.",
       });
     }
   }
@@ -123,7 +119,7 @@ export default defineEventHandler(async (event) => {
     .single();
 
   if (error || !row) {
-    throw createError({ statusCode: 500, statusMessage: error?.message ?? "Failed to create note" });
+    throw createError({ statusCode: 500, statusMessage: "Failed to create note." });
   }
   if (data.doodleHex && row.doodle_hex !== data.doodleHex) {
     throw createError({
