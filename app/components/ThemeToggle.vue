@@ -10,6 +10,7 @@ import {
   normalizeThemeId,
 } from "~/utils/theme";
 
+const nuxtApp = useNuxtApp();
 const { setTheme: setStoreTheme } = useMatchbox();
 const theme = ref<ThemeName>("night");
 const open = ref(false);
@@ -18,7 +19,13 @@ onMounted(() => {
   const saved = normalizeThemeId(localStorage.getItem(THEME_STORAGE_KEY));
   theme.value = saved;
   applyDocumentTheme(saved);
-  setStoreTheme(saved);
+  if (nuxtApp.isHydrating) {
+    nuxtApp.hooks.hookOnce("app:suspense:resolve", () => {
+      setStoreTheme(saved);
+    });
+  } else {
+    setStoreTheme(saved);
+  }
 });
 
 function pick(id: ThemeName) {

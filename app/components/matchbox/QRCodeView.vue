@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { onMounted, ref, watch } from "vue";
 import QRCode from "qrcode";
 
 const props = withDefaults(
@@ -14,10 +14,16 @@ const props = withDefaults(
 );
 
 const src = ref<string | null>(null);
+const mounted = ref(false);
+
+onMounted(() => {
+  mounted.value = true;
+});
 
 watch(
-  () => [props.value, props.size] as const,
-  ([val, sz], _prev, onCleanup) => {
+  [mounted, () => props.value, () => props.size] as const,
+  ([isMounted, val, sz], _prev, onCleanup) => {
+    if (!isMounted || !import.meta.client) return;
     let cancelled = false;
     onCleanup(() => {
       cancelled = true;
@@ -34,7 +40,6 @@ watch(
         if (!cancelled) src.value = null;
       });
   },
-  { immediate: true },
 );
 </script>
 

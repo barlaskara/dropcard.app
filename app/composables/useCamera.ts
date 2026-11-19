@@ -521,6 +521,10 @@ export function useCamera() {
     releaseHardware();
   });
 
+  function setIsAutoZoomEnabled(enabled: boolean) {
+    isAutoZoomEnabled.value = enabled;
+  }
+
   return {
     videoRef,
     attachVideoRef,
@@ -538,6 +542,7 @@ export function useCamera() {
     zoomCapabilities,
     currentZoom,
     isAutoZoomEnabled,
+    setIsAutoZoomEnabled,
     setZoom,
     adjustAutoZoom,
     startCamera,

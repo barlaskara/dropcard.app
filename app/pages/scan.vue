@@ -108,6 +108,11 @@ let mounted = true;
 onMounted(() => {
   mounted = true;
   initWorker();
+  if (scanStatus.value === "scanning") {
+    handledQr = false;
+    void startCamera();
+    void requestLock();
+  }
 });
 
 onUnmounted(() => {
@@ -120,22 +125,18 @@ onUnmounted(() => {
   void releaseLock();
 });
 
-watch(
-  scanStatus,
-  (st) => {
-    if (st === "scanning") {
-      handledQr = false;
-      void startCamera();
-      void requestLock();
-    } else {
-      stopCamera();
-      void releaseLock();
-      wasLocked = false;
-      isBurstActive.value = false;
-    }
-  },
-  { immediate: true },
-);
+watch(scanStatus, (st) => {
+  if (st === "scanning") {
+    handledQr = false;
+    void startCamera();
+    void requestLock();
+  } else {
+    stopCamera();
+    void releaseLock();
+    wasLocked = false;
+    isBurstActive.value = false;
+  }
+});
 
 function routeToQrTarget(target: ScannedQrTarget) {
   if (handledQr) return;
