@@ -20,10 +20,10 @@ for (let i = 0; i < 256; i++) {
  */
 export function popcnt32(v: number): number {
   return (
-    POPCNT_LUT[v & 0xff] +
-    POPCNT_LUT[(v >>> 8) & 0xff] +
-    POPCNT_LUT[(v >>> 16) & 0xff] +
-    POPCNT_LUT[(v >>> 24) & 0xff]
+    POPCNT_LUT[v & 0xff]! +
+    POPCNT_LUT[(v >>> 8) & 0xff]! +
+    POPCNT_LUT[(v >>> 16) & 0xff]! +
+    POPCNT_LUT[(v >>> 24) & 0xff]!
   );
 }
 
@@ -34,7 +34,7 @@ export function popcntBitRows(bitRows: Uint32Array): number {
   let count = 0;
   const len = bitRows.length;
   for (let i = 0; i < len; i++) {
-    count += popcnt32(bitRows[i]);
+    count += popcnt32(bitRows[i] ?? 0);
   }
   return count;
 }
@@ -69,10 +69,10 @@ export function shiftBitRows(
       const shiftLeftAmount = 32 - dx;
 
       for (let w = wordsPerRow - 1; w >= 0; w--) {
-        const currentWord = src[srcOffset + w];
+        const currentWord = src[srcOffset + w] ?? 0;
         let shifted = (currentWord >>> dx) >>> 0;
         if (w > 0) {
-          const prevWord = src[srcOffset + w - 1];
+          const prevWord = src[srcOffset + w - 1] ?? 0;
           const carry = ((prevWord & mask) << shiftLeftAmount) >>> 0;
           shifted = (shifted | carry) >>> 0;
         }
@@ -84,10 +84,10 @@ export function shiftBitRows(
       const shiftRightAmount = 32 - adx;
 
       for (let w = 0; w < wordsPerRow; w++) {
-        const currentWord = src[srcOffset + w];
+        const currentWord = src[srcOffset + w] ?? 0;
         let shifted = (currentWord << adx) >>> 0;
         if (w < wordsPerRow - 1) {
-          const nextWord = src[srcOffset + w + 1];
+          const nextWord = src[srcOffset + w + 1] ?? 0;
           const carry = (nextWord >>> shiftRightAmount) >>> 0;
           shifted = (shifted | carry) >>> 0;
         }
@@ -115,15 +115,15 @@ export function dilateBitRows(src: Uint32Array, gridSize?: GridSize): Uint32Arra
     const offset = r * wordsPerRow;
 
     for (let w = 0; w < wordsPerRow; w++) {
-      const cur = src[offset + w];
+      const cur = src[offset + w] ?? 0;
       let r_cur = (cur >>> 1) >>> 0;
       if (w > 0) {
-        r_cur = (r_cur | ((src[offset + w - 1] & 1) << 31)) >>> 0;
+        r_cur = (r_cur | (((src[offset + w - 1] ?? 0) & 1) << 31)) >>> 0;
       }
 
       let l_cur = (cur << 1) >>> 0;
       if (w < wordsPerRow - 1) {
-        l_cur = (l_cur | (src[offset + w + 1] >>> 31)) >>> 0;
+        l_cur = (l_cur | ((src[offset + w + 1] ?? 0) >>> 31)) >>> 0;
       }
 
       horiz[offset + w] = (cur | r_cur | l_cur) >>> 0;
@@ -137,12 +137,12 @@ export function dilateBitRows(src: Uint32Array, gridSize?: GridSize): Uint32Arra
     const offset = r * wordsPerRow;
 
     for (let w = 0; w < wordsPerRow; w++) {
-      let combined = horiz[offset + w];
+      let combined = horiz[offset + w] ?? 0;
       if (r > 0) {
-        combined |= horiz[(r - 1) * wordsPerRow + w];
+        combined |= (horiz[(r - 1) * wordsPerRow + w] ?? 0);
       }
       if (r < N - 1) {
-        combined |= horiz[(r + 1) * wordsPerRow + w];
+        combined |= (horiz[(r + 1) * wordsPerRow + w] ?? 0);
       }
       dst[offset + w] = combined >>> 0;
     }
@@ -233,11 +233,11 @@ export function computeMaxShiftSimilarity(
     let dilOverlap2 = 0;  // candidate into query's dilated zone
 
     for (let i = 0; i < totalWords; i++) {
-      const qs = qShifted[i];
-      const cb = candBitRows[i];
+      const qs = qShifted[i] ?? 0;
+      const cb = candBitRows[i] ?? 0;
       exactOverlap += popcnt32(qs & cb);
-      dilOverlap1  += popcnt32(qs & candDilated[i]);
-      dilOverlap2  += popcnt32(cb & qShiftedDil[i]);
+      dilOverlap1  += popcnt32(qs & (candDilated[i] ?? 0));
+      dilOverlap2  += popcnt32(cb & (qShiftedDil[i] ?? 0));
     }
 
     const exactScore   = (exactOverlap * 2) / denominator;        // Dice: punishes different drawings
@@ -249,6 +249,7 @@ export function computeMaxShiftSimilarity(
   if (query.shifts) {
     for (let s = 0; s < query.shifts.length; s++) {
       const item = query.shifts[s];
+      if (!item) continue;
       const score = evalShift(item.shifted, item.shiftedDilated);
       if (score > maxScore) {
         maxScore = score;

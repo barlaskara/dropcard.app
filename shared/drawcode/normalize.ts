@@ -92,7 +92,7 @@ export function normalize(
     substrateSamples.sort((a, b) => a - b);
     const substrateP75 =
       substrateSamples.length > 0
-        ? substrateSamples[Math.floor(substrateSamples.length * 0.75)]
+        ? (substrateSamples[Math.floor(substrateSamples.length * 0.75)] ?? 255)
         : 255;
     const isDarkBackground = substrateP75 < 105;
 
@@ -200,7 +200,7 @@ export function normalize(
     const thinnedData = zhangSuenThinning(cleanedData, cropSize, cropSize);
     const thinned255 = new Uint8Array(cropSize * cropSize);
     for (let i = 0; i < thinnedData.length; i++) {
-      if (thinnedData[i] > 0) thinned255[i] = 255;
+      if ((thinnedData[i] ?? 0) > 0) thinned255[i] = 255;
     }
     const thinnedMat = tracker.track(cv.matFromArray(cropSize, cropSize, cv.CV_8UC1, thinned255));
 
@@ -232,7 +232,7 @@ export function normalize(
     // 11. Ink-ratio check (5% to 60%)
     let inkCount = 0;
     for (let i = 0; i < rawBitmap.length; i++) {
-      if (rawBitmap[i] > 0) inkCount++;
+      if ((rawBitmap[i] ?? 0) > 0) inkCount++;
     }
     const inkRatio = inkCount / cfg.totalPixels;
 
@@ -354,7 +354,7 @@ export function normalizeBurstLuckyFrames(
   // Rank by sharpness (highest Laplacian variance first = least motion blur)
   luckyCandidates.sort((a, b) => b.sharpness - a.sharpness);
 
-  const best = luckyCandidates[0];
+  const best = luckyCandidates[0]!;
 
   return {
     success: true,

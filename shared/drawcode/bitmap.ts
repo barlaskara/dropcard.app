@@ -27,10 +27,10 @@ export function packBitmap(unpacked: Uint8Array, gridSize?: GridSize): Uint8Arra
   const total = cfg.totalPixels;
 
   for (let i = 0; i < total; i++) {
-    if (unpacked[i] > 0) {
+    if ((unpacked[i] ?? 0) > 0) {
       const byteIdx = i >> 3; // Math.floor(i / 8)
       const bitIdx = 7 - (i & 7);
-      packed[byteIdx] |= 1 << bitIdx;
+      packed[byteIdx]! |= 1 << bitIdx;
     }
   }
   return packed;
@@ -50,7 +50,7 @@ export function unpackBitmap(packed: Uint8Array, gridSize?: GridSize): Uint8Arra
   for (let i = 0; i < total; i++) {
     const byteIdx = i >> 3;
     const bitIdx = 7 - (i & 7);
-    unpacked[i] = (packed[byteIdx] & (1 << bitIdx)) !== 0 ? 1 : 0;
+    unpacked[i] = ((packed[byteIdx] ?? 0) & (1 << bitIdx)) !== 0 ? 1 : 0;
   }
   return unpacked;
 }
@@ -74,7 +74,7 @@ export function toBitRows(data: Uint8Array, gridSize?: GridSize): Uint32Array {
       let wordVal = 0 >>> 0;
       const colStart = w * 32;
       for (let c = 0; c < 32; c++) {
-        if (unpacked[rowOffset + colStart + c] > 0) {
+        if ((unpacked[rowOffset + colStart + c] ?? 0) > 0) {
           wordVal |= (1 << (31 - c)) >>> 0;
         }
       }
@@ -97,7 +97,7 @@ export function fromBitRows(bitRows: Uint32Array, gridSize?: GridSize): Uint8Arr
   for (let r = 0; r < cfg.gridSize; r++) {
     const rowOffset = r * cfg.gridSize;
     for (let w = 0; w < wordsPerRow; w++) {
-      const wordVal = bitRows[r * wordsPerRow + w];
+      const wordVal = bitRows[r * wordsPerRow + w] ?? 0;
       const colStart = w * 32;
       for (let c = 0; c < 32; c++) {
         if ((wordVal & (1 << (31 - c))) !== 0) {
@@ -127,7 +127,7 @@ export function rotateBitmap(
 
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
-      const srcVal = unpacked[y * N + x];
+      const srcVal = unpacked[y * N + x] ?? 0;
       if (srcVal === 0) continue;
 
       let nx = x;
@@ -157,7 +157,7 @@ export function bytesToHex(bytes?: Uint8Array | null): string {
   if (!bytes) return "";
   let s = "";
   for (let i = 0; i < bytes.length; i++) {
-    s += bytes[i].toString(16).padStart(2, "0");
+    s += (bytes[i] ?? 0).toString(16).padStart(2, "0");
   }
   return s;
 }
@@ -185,7 +185,8 @@ export function averageBitmaps(
     return new Uint8Array(getGridConfig(size).totalPixels);
   }
 
-  const size = gridSize || detectGridSize(bitmaps[0]);
+  const first = bitmaps[0];
+  const size = gridSize || (first ? detectGridSize(first) : 64);
   const cfg = getGridConfig(size);
 
   const unpackedList = bitmaps.map((b) =>
@@ -199,7 +200,7 @@ export function averageBitmaps(
   for (let i = 0; i < cfg.totalPixels; i++) {
     let sum = 0;
     for (let j = 0; j < count; j++) {
-      sum += unpackedList[j][i];
+      sum += unpackedList[j]![i] ?? 0;
     }
     averaged[i] = sum >= minVotes ? 1 : 0;
   }
@@ -225,7 +226,7 @@ export function checkComplexity(
 
   let inkCount = 0;
   for (let i = 0; i < unpacked.length; i++) {
-    if (unpacked[i] > 0) inkCount++;
+    if ((unpacked[i] ?? 0) > 0) inkCount++;
   }
 
   const inkRatio = inkCount / cfg.totalPixels;
@@ -265,7 +266,7 @@ export function upsampleBitmap64to128(data: Uint8Array): Uint8Array {
     const row128_0 = (y * 2) * 128;
     const row128_1 = (y * 2 + 1) * 128;
     for (let x = 0; x < 64; x++) {
-      const val = unpacked64[row64 + x];
+      const val = unpacked64[row64 + x] ?? 0;
       if (val > 0) {
         const x2 = x * 2;
         unpacked128[row128_0 + x2] = 1;
@@ -294,10 +295,10 @@ export function downsampleBitmap128to64(data: Uint8Array): Uint8Array {
     for (let x = 0; x < 64; x++) {
       const x2 = x * 2;
       const count =
-        unpacked128[row128_0 + x2] +
-        unpacked128[row128_0 + x2 + 1] +
-        unpacked128[row128_1 + x2] +
-        unpacked128[row128_1 + x2 + 1];
+        (unpacked128[row128_0 + x2] ?? 0) +
+        (unpacked128[row128_0 + x2 + 1] ?? 0) +
+        (unpacked128[row128_1 + x2] ?? 0) +
+        (unpacked128[row128_1 + x2 + 1] ?? 0);
       if (count >= 1) {
         unpacked64[row64 + x] = 1;
       }

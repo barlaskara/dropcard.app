@@ -10,10 +10,12 @@ Matchbox is a Progressive Web App (PWA) built with **Vue 3**, **Nuxt 4**, **Tail
 
 ### 1. Drop a Spark (`/` Drop & `/scan` Scan)
 Turn any physical napkin, sticky note, or quick digital QR into a secret **48-hour** pending chat:
-- **Paper Slip (Default)**: Draw 4 corner markers—a hollow **Donut (`○`)** or **Solid Square (`■`)** in the top-left corner and **3 solid circles (`●`)** in the remaining corners—plus any center doodle. Tap **Open Camera** (or upload a photo) for 3–5× multi-scan consensus (`>= 85%` consistency), attach your secret note, and optionally lock by GPS radius or OpenStreetMap address autocomplete.
+- **Paper Slip (Default)**: Draw 4 corner markers—a hollow **Donut (`○`)** or **Solid Square (`■`)** in the top-left corner and **3 solid circles (`●`)** in the remaining corners—plus any center doodle. Tap **Open Camera** (or upload a photo) for 3–5× multi-scan consensus (`>= 82%` consistency), attach your secret note, and optionally lock by GPS radius or OpenStreetMap address autocomplete.
+- **6-Digit Backup Code**: Every slip is assigned a human-readable 6-digit numeric code (`short_id`, e.g. `#481923`) displayed prominently on printable cards and confirmation screens. If scanning fails due to poor lighting or camera issues, entering this 6-digit code unlocks and claims the note instantly.
+- **Secret Note Editing**: Owners can edit their secret note message anytime from the chat view (`/chat/[chatId]`), pending chats list (`/chats`), or public note view (`/n/[shortId]`). Edits immediately update the opening message across all active conversations.
 - **Quick QR / Link (Secondary Tab)**: Create an instant digital QR note & shareable link right on `/` when no paper is handy.
 - **Unified Pending Chats (`/chats`)**: Every dropped Paper Slip or Quick QR immediately creates a **pending chat** (`waiting_for_join`) inside **Chats (`/chats`)** until someone scans and joins.
-- **Universal Scanner (`/scan`)**: One camera viewfinder & photo upload flow decodes **both** hand-drawn Paper DrawCodes (any `360°` angle) and standard Matchbox QR codes (`/join/...`, `/n/...`, `/pair/...`, `/scan/...`).
+- **Universal Scanner (`/scan`)**: One camera viewfinder & photo upload flow decodes **both** hand-drawn Paper DrawCodes (any `360°` angle) and standard Matchbox QR codes (`/join/...`, `/n/...`, `/pair/...`, `/scan/...`), with red corner guide markers and manual 6-digit fallback entry.
 
 ### 2. Local Radar & Shared Spaces (`/radar` & `/spaces`)
 Meet real checked-in people in the same physical room without endless global swiping:
@@ -35,6 +37,18 @@ Organizers can create ephemeral match pools with paired order discounts:
 
 ---
 
+## DrawCode Vision Engine & Geometry
+
+The DrawCode scanner runs off-thread in a dedicated Web Worker ([vision.worker.ts](file:///Users/barlas/Documents/OpenSourceSetups/remix-drawcode-matchbox/remix-match-drawcode-aquare/app/workers/vision.worker.ts)) using OpenCV.js:
+
+- **Corner Marker Detection**: Identifies 1 top-left orientation anchor (hollow donut or square) and 3 solid circle markers.
+- **Approximate Square Constraint**: Quad geometry is validated to ensure corner angles approximate 90°, opposite sides are parallel, diagonal ratios are balanced (`>= 0.58`), and trapezoidal taper is rejected.
+- **Corner Proximity Alignment**: The viewfinder displays persistent red corner guide targets ([DetectionOverlay.vue](file:///Users/barlas/Documents/OpenSourceSetups/remix-drawcode-matchbox/remix-match-drawcode-aquare/app/components/drawcode/DetectionOverlay.vue)), rewarding markers positioned near the frame corners and reducing rotational ambiguity.
+- **Balanced Matching Thresholds**: Uses an accept threshold of `0.78`, multi-frame consensus threshold of `0.82`, and a 30% exact / 70% dilated morphological score blend to accommodate variations in hand-drawn stroke width and lighting.
+- **Stable Framing**: Auto-zoom is disabled by default to maintain a steady reference frame while the user aligns their slip.
+
+---
+
 ## Project Structure
 
 ```text
@@ -42,22 +56,35 @@ app/
 ├── assets/css/main.css     # Tailwind CSS v4 tokens & 7 built-in themes
 ├── pages/                  # Nuxt 4 file-based routes (Drop, Scan, Chats, Chat, Radar, Spaces, Join, Note, Pair, Auth, Profile, Settings, Debug)
 ├── components/
-│   ├── drawcode/           # Vision UI: DrawCodeScannerView, DetectionOverlay, DropGuideBanner, DropConsensusStrip, DropVerifyForm, DropConfirmedView, MarkerGuide, PrintableDropCard, Scan cards
-│   └── matchbox/           # AppShell, OnboardingGate, AvatarEditorSheet, MyContactCode, HostModeDashboard, PoolCategoryIcon, MatchOfferBanner, PrintablePoolCard, PWAInstallButton, PushNotificationsCard, OfflineIndicator, QRCodeView, RadarCard/Grid, MatchCelebration, SafetySheet, RecoverySetup
-├── composables/            # useMatchbox, useCamera, useVisionWorker, useVisionLoop, useWakeLock, useGeolocation, useCopyFeedback, useDeviceIdentity, usePendingRequestCount, usePWAInstall, usePushNotifications, useOnlineStatus, useAuthed, useAnonToken
-├── utils/                  # anon, api, chat-cache, device-identity, previewAuthStorage, supabase, theme
+│   ├── drawcode/           # Vision UI: DrawCodeScannerView, DetectionOverlay, DropConsensusStrip, PrintableDropCard, ScanNoMatchCard, SparkCodeDisplay
+│   └── matchbox/           # AppShell, AvatarEditorSheet, MyContactCode, HostModeDashboard, MatchOfferBanner, PrintablePoolCard, RadarCard/Grid
+├── composables/            # useMatchbox, useCamera, useVisionWorker, useVisionLoop, useWakeLock, useGeolocation, useDeviceIdentity
+├── utils/                  # anon, api, chat-cache, device-identity, theme
 └── workers/
-    └── vision.worker.ts    # Off-thread OpenCV/vision normalization & burst selection worker
+    └── vision.worker.ts    # Off-thread OpenCV.js perspective normalization & bitmap extraction worker
+
 server/
-├── api/                    # Nuxt Nitro REST API endpoints (/api/sparks/*, /api/chats/*, /api/location/*, /api/spaces/*, /api/contacts/*, /api/device/*, /api/pairing/*, /api/profile/*, /api/push/*)
-└── utils/                  # Supabase server client, device session cookies, auth helpers, cleanup, Web Push
+├── api/                    # Nuxt Nitro REST API endpoints (/api/sparks/*, /api/chats/*, /api/contacts/*, /api/spaces/*, /api/device/*, etc.)
+└── utils/                  # Supabase admin client, identity verification, server utilities (make6DigitCode)
+
 shared/
-├── drawcode/               # 4-corner marker detector, perspective normalization, consensus averaging, matching, geo helpers
-├── qr/                     # Universal QR decoder & Matchbox URL/path parser (jsqr)
+├── drawcode/               # Marker detector, perspective normalization, square geometry validator, similarity scoring, geo checks
+├── qr/                     # Universal QR decoder & payload router (jsqr)
 ├── identity/               # Canonical WebCrypto identity keys, fingerprint handles, SVG avatar generator
 ├── matchbox/               # Shared types, pool helpers, seed data, time formatting
-└── supabase/               # Database types & local in-memory fallback adapter
+└── supabase/               # Database types & local in-memory mock database adapter
+
+docs/
+├── ARCHITECTURE.md         # Full system architecture, state lifecycle, and UX wayfinding
+└── SKILL.md                # AI Agent skill, domain invariants, guidelines, and runbook
 ```
+
+---
+
+## Documentation & AI Agent Skills
+
+- **[docs/SKILL.md](file:///Users/barlas/Documents/OpenSourceSetups/remix-drawcode-matchbox/remix-match-drawcode-aquare/docs/SKILL.md)**: AI Agent runbook and operational skill. Explains invariant rules, 6-digit `short_id` handling, secret note editing, geometric shape constraints, scoring thresholds, and troubleshooting procedures.
+- **[docs/ARCHITECTURE.md](file:///Users/barlas/Documents/OpenSourceSetups/remix-drawcode-matchbox/remix-match-drawcode-aquare/docs/ARCHITECTURE.md)**: System architecture, lifecycle state transitions, cryptographic identity boot, and design conventions.
 
 ---
 

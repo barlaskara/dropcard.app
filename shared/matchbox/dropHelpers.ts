@@ -33,7 +33,7 @@ export function dropsToStoredDrawCodes(
         ...(variants ? { variants } : {}),
         payload: drop.message || "Secret Spark Note",
         kind: "text",
-        scan_count: drop.claims,
+        scan_count: drop.claims ?? 0,
         created_at: new Date(drop.createdAt || Date.now()).toISOString(),
         updated_at: new Date().toISOString(),
         location:

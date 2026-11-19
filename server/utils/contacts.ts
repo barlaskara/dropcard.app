@@ -84,14 +84,13 @@ export async function acceptRequest(requestId: string): Promise<string> {
     const nowIso = new Date().toISOString();
     await supabaseAdmin.from("messages").insert({
       chat_id: chatId,
-      sender_id: req.from_user,
-      sender_device: req.from_device,
+      sender_slot: "a",
       body: openingNote,
       created_at: nowIso,
     });
     await supabaseAdmin
       .from("chats")
-      .update({ last_message_at: nowIso })
+      .update({ last_activity_at: nowIso })
       .eq("id", chatId);
   }
 

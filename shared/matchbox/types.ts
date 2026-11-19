@@ -33,6 +33,21 @@ export interface RadarLocation {
   label: string;
 }
 
+export interface DropSlot {
+  slotId: string;
+  status: "active" | "inactive" | "expired" | string;
+  label?: string;
+  message?: string;
+  doodleHex?: string | null;
+  doodleVariantsHex?: string[];
+  claims?: number;
+  createdAt?: number;
+  lat?: number | null;
+  lng?: number | null;
+  radiusM?: number | null;
+  locationLabel?: string;
+}
+
 export interface RadarFilters {
   genders: GenderOption[];
   minAge: number;

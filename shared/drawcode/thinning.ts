@@ -65,7 +65,7 @@ export function zhangSuenThinning(
     const rowOffset = y * width;
     for (let x = 0; x < width; x++) {
       const idx = rowOffset + x;
-      if (data[idx] > 0) {
+      if ((data[idx] ?? 0) > 0) {
         img[idx] = 1;
         hasInk = true;
         if (x < minX) minX = x;
@@ -102,14 +102,14 @@ export function zhangSuenThinning(
         if (img[idx] === 0) continue;
 
         const mask =
-          img[upOffset + x] |
-          (img[upOffset + x + 1] << 1) |
-          (img[idx + 1] << 2) |
-          (img[downOffset + x + 1] << 3) |
-          (img[downOffset + x] << 4) |
-          (img[downOffset + x - 1] << 5) |
-          (img[idx - 1] << 6) |
-          (img[upOffset + x - 1] << 7);
+          (img[upOffset + x] ?? 0) |
+          ((img[upOffset + x + 1] ?? 0) << 1) |
+          ((img[idx + 1] ?? 0) << 2) |
+          ((img[downOffset + x + 1] ?? 0) << 3) |
+          ((img[downOffset + x] ?? 0) << 4) |
+          ((img[downOffset + x - 1] ?? 0) << 5) |
+          ((img[idx - 1] ?? 0) << 6) |
+          ((img[upOffset + x - 1] ?? 0) << 7);
 
         if (LUT_STEP1[mask]) {
           toRemove[removeCount++] = idx;
@@ -120,7 +120,10 @@ export function zhangSuenThinning(
     if (removeCount > 0) {
       changed = true;
       for (let i = 0; i < removeCount; i++) {
-        img[toRemove[i]] = 0;
+        const rmIdx = toRemove[i];
+        if (rmIdx !== undefined) {
+          img[rmIdx] = 0;
+        }
       }
     }
 
@@ -135,14 +138,14 @@ export function zhangSuenThinning(
         if (img[idx] === 0) continue;
 
         const mask =
-          img[upOffset + x] |
-          (img[upOffset + x + 1] << 1) |
-          (img[idx + 1] << 2) |
-          (img[downOffset + x + 1] << 3) |
-          (img[downOffset + x] << 4) |
-          (img[downOffset + x - 1] << 5) |
-          (img[idx - 1] << 6) |
-          (img[upOffset + x - 1] << 7);
+          (img[upOffset + x] ?? 0) |
+          ((img[upOffset + x + 1] ?? 0) << 1) |
+          ((img[idx + 1] ?? 0) << 2) |
+          ((img[downOffset + x + 1] ?? 0) << 3) |
+          ((img[downOffset + x] ?? 0) << 4) |
+          ((img[downOffset + x - 1] ?? 0) << 5) |
+          ((img[idx - 1] ?? 0) << 6) |
+          ((img[upOffset + x - 1] ?? 0) << 7);
 
         if (LUT_STEP2[mask]) {
           toRemove[removeCount++] = idx;
@@ -153,7 +156,10 @@ export function zhangSuenThinning(
     if (removeCount > 0) {
       changed = true;
       for (let i = 0; i < removeCount; i++) {
-        img[toRemove[i]] = 0;
+        const rmIdx = toRemove[i];
+        if (rmIdx !== undefined) {
+          img[rmIdx] = 0;
+        }
       }
     }
   }

@@ -9,7 +9,8 @@
     "start": "HOST=0.0.0.0 PORT=3000 node .output/server/index.mjs",
     "preview": "nuxt preview",
     "lint": "eslint app server shared",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.107.0",
@@ -38,6 +39,7 @@
     "prettier": "^3.7.3",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
-    "vue-eslint-parser": "^10.4.2"
+    "vue-eslint-parser": "^10.4.2",
+    "vue-tsc": "^3.3.14"
   }
 }

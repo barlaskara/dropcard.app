@@ -290,7 +290,7 @@ function detectCornerMarkers(
       for (let px = startX; px <= endX; px++) {
         const dx = px - cx;
         if (dx * dx + dy * dy <= rCoreSq) {
-          coreSum += normData[rowOff + px];
+          coreSum += normData[rowOff + px] ?? 0;
           coreCount++;
         }
       }
@@ -388,14 +388,17 @@ function detectCornerMarkers(
   let bestConfidence = 0;
   let quadsChecked = 0;
 
-  const ord: InternalCandidate[] = [pool[0], pool[0], pool[0], pool[0]];
+  const firstCand = pool[0]!;
+  const ord: InternalCandidate[] = [firstCand, firstCand, firstCand, firstCand];
   const ang = new Float64Array(4);
 
   // STAGE 3: Combinatorial 4-tuple search with geometric validation
   for (let i = 0; i < poolLen - 3; i++) {
     const ci = pool[i];
+    if (!ci) continue;
     for (let j = i + 1; j < poolLen - 2; j++) {
       const cj = pool[j];
+      if (!cj) continue;
       const minA2 = ci.area < cj.area ? ci.area : cj.area;
       const maxA2 = ci.area > cj.area ? ci.area : cj.area;
       if (minA2 < maxA2 * 0.08) continue;
@@ -407,6 +410,7 @@ function detectCornerMarkers(
 
       for (let k = j + 1; k < poolLen - 1; k++) {
         const ck = pool[k];
+        if (!ck) continue;
         const minA3 = ck.area < minA2 ? ck.area : minA2;
         const maxA3 = ck.area > maxA2 ? ck.area : maxA2;
         if (minA3 < maxA3 * 0.08) continue;
@@ -423,6 +427,7 @@ function detectCornerMarkers(
 
         for (let l = k + 1; l < poolLen; l++) {
           const cl = pool[l];
+          if (!cl) continue;
           const minA = cl.area < minA3 ? cl.area : minA3;
           const maxA = cl.area > maxA3 ? cl.area : maxA3;
           if (minA < maxA * 0.08) continue;
@@ -450,22 +455,22 @@ function detectCornerMarkers(
 
           // Fast insertion sort clockwise
           for (let a = 1; a < 4; a++) {
-            const keyAng = ang[a];
-            const keyCand = ord[a];
+            const keyAng = ang[a]!;
+            const keyCand = ord[a]!;
             let b = a - 1;
-            while (b >= 0 && ang[b] > keyAng) {
-              ang[b + 1] = ang[b];
-              ord[b + 1] = ord[b];
+            while (b >= 0 && (ang[b] ?? 0) > keyAng) {
+              ang[b + 1] = ang[b]!;
+              ord[b + 1] = ord[b]!;
               b--;
             }
             ang[b + 1] = keyAng;
             ord[b + 1] = keyCand;
           }
 
-          const p0 = ord[0].center;
-          const p1 = ord[1].center;
-          const p2 = ord[2].center;
-          const p3 = ord[3].center;
+          const p0 = ord[0]!.center;
+          const p1 = ord[1]!.center;
+          const p2 = ord[2]!.center;
+          const p3 = ord[3]!.center;
 
           const trapCheck = validateTrapezoidalQuadFast(p0, p1, p2, p3);
           if (!trapCheck.valid) continue;
@@ -502,7 +507,7 @@ function detectCornerMarkers(
             isDonutTL = true;
             uncertain = false;
             for (let idx = 0; idx < 4; idx++) {
-              if (ord[idx].isDonut) {
+              if (ord[idx]?.isDonut) {
                 tlIdx = idx;
                 break;
               }
@@ -511,7 +516,8 @@ function detectCornerMarkers(
             isDonutTL = false;
             uncertain = false;
             for (let idx = 0; idx < 4; idx++) {
-              if (ord[idx].isSquare && !ord[idx].isCircle) {
+              const item = ord[idx];
+              if (item?.isSquare && !item.isCircle) {
                 tlIdx = idx;
                 break;
               }
@@ -522,15 +528,16 @@ function detectCornerMarkers(
             uncertain = true;
             let minCirc = 999;
             for (let idx = 0; idx < 4; idx++) {
-              if (ord[idx].circularity < minCirc) {
-                minCirc = ord[idx].circularity;
+              const item = ord[idx];
+              if (item && item.circularity < minCirc) {
+                minCirc = item.circularity;
                 tlIdx = idx;
               }
             }
           }
 
           const areaConsistency = minA / maxA;
-          const avgSolidity = (ord[0].solidity + ord[1].solidity + ord[2].solidity + ord[3].solidity) * 0.25;
+          const avgSolidity = (ord[0]!.solidity + ord[1]!.solidity + ord[2]!.solidity + ord[3]!.solidity) * 0.25;
           const sizeScore = Math.min(1, quadAreaRatio / 0.15);
           const angleScore = Math.max(0, 1 - trapCheck.maxCosDev / 0.6);
           const orientationBonus = isDonutTL && !uncertain ? 0.18 : (!uncertain ? 0.12 : 0.04);
@@ -572,10 +579,10 @@ function detectCornerMarkers(
   diag.stage = 'complete';
 
   const ordered: [Point, Point, Point, Point] = [
-    bestQuad[bestTLIndex],
-    bestQuad[(bestTLIndex + 1) % 4],
-    bestQuad[(bestTLIndex + 2) % 4],
-    bestQuad[(bestTLIndex + 3) % 4],
+    bestQuad[bestTLIndex]!,
+    bestQuad[(bestTLIndex + 1) % 4]!,
+    bestQuad[(bestTLIndex + 2) % 4]!,
+    bestQuad[(bestTLIndex + 3) % 4]!,
   ];
 
   return {
@@ -636,13 +643,13 @@ export function detectMarkers(
     for (let y = cyStart; y <= cyEnd; y += stepY) {
       const rowOff = y * cols;
       for (let x = cxStart; x <= cxEnd; x += stepX) {
-        centerSamples.push(grayData[rowOff + x]);
+        centerSamples.push(grayData[rowOff + x] ?? 0);
       }
     }
     centerSamples.sort((a, b) => a - b);
     const centerP75 =
       centerSamples.length > 0
-        ? centerSamples[Math.floor(centerSamples.length * 0.75)]
+        ? (centerSamples[Math.floor(centerSamples.length * 0.75)] ?? 255)
         : 255;
     const isDarkBackground = centerP75 < 105;
 

@@ -44,7 +44,7 @@ async function hmacKey(): Promise<CryptoKey> {
 
   cachedHmacKey = await crypto.subtle.importKey(
     "raw",
-    rawBytes,
+    rawBytes as unknown as BufferSource,
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign", "verify"],

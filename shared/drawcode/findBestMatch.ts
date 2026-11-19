@@ -80,7 +80,7 @@ export function findBestMatch(
   function insertCandidate(score: MatchScore) {
     let insertIdx = topCandidates.length;
     for (let i = 0; i < topCandidates.length; i++) {
-      if (score.score > topCandidates[i].score) {
+      if (score.score > topCandidates[i]!.score) {
         insertIdx = i;
         break;
       }
@@ -101,6 +101,7 @@ export function findBestMatch(
 
   for (let c = 0; c < storedCodes.length; c++) {
     const code = storedCodes[c];
+    if (!code) continue;
 
     // Location filtering: Shrink search space and discard out-of-region candidates
     let distanceMeters: number | undefined;
@@ -118,9 +119,10 @@ export function findBestMatch(
       }
     }
 
+    const variants = code.variants;
     const bitmapsToTest =
-      code.variants && code.variants.length > 0 && code.variants[0] !== code.bitmap
-        ? [code.bitmap, ...code.variants]
+      variants && variants.length > 0 && variants[0] !== code.bitmap
+        ? [code.bitmap, ...variants]
         : [code.bitmap];
 
     let codeBestScore = 0;
@@ -130,6 +132,7 @@ export function findBestMatch(
 
     for (let b = 0; b < bitmapsToTest.length; b++) {
       const rawTarget = bitmapsToTest[b];
+      if (!rawTarget) continue;
       // Auto-resample target if stored resolution differs from query
       const prepTarget = getPreparedTarget(rawTarget, querySize);
       if (prepTarget.popcnt === 0) continue;
@@ -138,11 +141,14 @@ export function findBestMatch(
       let screenRatio = 0;
       const tDilated = prepTarget.dilated;
       for (let o = 0; o < queryOrientations.length; o++) {
-        const queryPrep = queryOrientations[o].prep;
+        const item = queryOrientations[o];
+        if (!item) continue;
+        const queryPrep = item.prep;
         if (queryPrep.popcnt === 0) continue;
         let overlap = 0;
-        for (const idx of nonZeroQueryIndices[o]) {
-          overlap += popcnt32(queryPrep.bitRows[idx] & tDilated[idx]);
+        const indices = nonZeroQueryIndices[o] ?? [];
+        for (const idx of indices) {
+          overlap += popcnt32((queryPrep.bitRows[idx] ?? 0) & (tDilated[idx] ?? 0));
         }
         screenRatio = Math.max(screenRatio, overlap / queryPrep.popcnt);
       }
@@ -160,7 +166,9 @@ export function findBestMatch(
 
       // Candidate passed screening — evaluate across orientations and shifts
       for (let o = 0; o < queryOrientations.length; o++) {
-        const { rotation, prep: queryPrep } = queryOrientations[o];
+        const item = queryOrientations[o];
+        if (!item) continue;
+        const { rotation, prep: queryPrep } = item;
         const res = computeMaxShiftSimilarity(queryPrep, prepTarget);
 
         if (res.score > codeBestScore) {
@@ -188,8 +196,8 @@ export function findBestMatch(
     }
   }
 
-  const bestMatch = topCandidates.length > 0 ? topCandidates[0] : null;
-  const runnerUp = topCandidates.length > 1 ? topCandidates[1] : null;
+  const bestMatch = topCandidates.length > 0 ? (topCandidates[0] ?? null) : null;
+  const runnerUp = topCandidates.length > 1 ? (topCandidates[1] ?? null) : null;
   const margin =
     bestMatch && runnerUp ? bestMatch.score - runnerUp.score : bestMatch ? bestMatch.score : 0;
 

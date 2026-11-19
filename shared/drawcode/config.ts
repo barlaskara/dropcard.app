@@ -107,7 +107,7 @@ export interface DetectionBox {
 export function getSquaredDetectionBox(
   frameWidth: number,
   frameHeight: number,
-  ratio = CONFIG.DETECTION_BOX_RATIO
+  ratio: number = CONFIG.DETECTION_BOX_RATIO
 ): DetectionBox {
   const minDim = Math.min(frameWidth, frameHeight);
   const size = Math.round(minDim * ratio);
@@ -124,8 +124,10 @@ export function polygonArea(points: { x: number; y: number }[]): number {
   const n = points.length;
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
-    area += points[i].x * points[j].y;
-    area -= points[j].x * points[i].y;
+    const pi = points[i]!;
+    const pj = points[j]!;
+    area += pi.x * pj.y;
+    area -= pj.x * pi.y;
   }
   return Math.abs(area) / 2;
 }

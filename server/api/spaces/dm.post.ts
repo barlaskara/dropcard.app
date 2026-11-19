@@ -82,12 +82,11 @@ export default defineEventHandler(async (event) => {
     const nowIso = new Date().toISOString();
     await supabaseAdmin.from("messages").insert({
       chat_id: chatId,
-      sender_id: auth.userId,
-      sender_device: me.id,
+      sender_slot: "b",
       body: data.note,
       created_at: nowIso,
     });
-    await supabaseAdmin.from("chats").update({ last_message_at: nowIso }).eq("id", chatId);
+    await supabaseAdmin.from("chats").update({ last_activity_at: nowIso }).eq("id", chatId);
     const account = await computeAccountBalances(auth.userId);
     return {
       status: "connected" as const,
