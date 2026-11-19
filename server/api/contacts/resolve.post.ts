@@ -12,8 +12,8 @@ export default defineEventHandler(async (event) => {
   const cleanId = data.shortId.trim();
   const { data: qr } = await supabaseAdmin
     .from("qr_codes")
-    .select("id, kind, message, label, doodle_hex, owner_device_id, owner_anon_token, owner_id, expires_at, locked, short_id, code, approval_code")
-    .or(`short_id.ilike.${cleanId},code.eq.${cleanId},approval_code.eq.${cleanId}`)
+    .select("id, kind, message, label, doodle_hex, owner_device_id, owner_anon_token, owner_id, expires_at, locked, short_id")
+    .ilike("short_id", cleanId)
     .maybeSingle();
   if (!qr) throw createError({ statusCode: 404, statusMessage: "That code doesn't exist any more." });
 
@@ -36,7 +36,6 @@ export default defineEventHandler(async (event) => {
       mine,
       displayName: null,
       shortId: qr.short_id,
-      approvalCode: qr.approval_code || qr.code || qr.short_id,
     };
   }
 

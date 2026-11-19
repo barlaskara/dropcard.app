@@ -94,7 +94,7 @@ export default defineEventHandler(async (event) => {
     const { data: existing } = await supabaseAdmin
       .from("qr_codes")
       .select("id")
-      .or(`short_id.eq.${shortId},code.eq.${shortId},approval_code.eq.${shortId}`)
+      .eq("short_id", shortId)
       .maybeSingle();
     if (!existing) break;
     shortId = make6DigitCode();
@@ -104,8 +104,6 @@ export default defineEventHandler(async (event) => {
     .from("qr_codes")
     .insert({
       short_id: shortId,
-      code: shortId,
-      approval_code: shortId,
       label: data.label ?? `Spark Slip #${shortId}`,
       message: data.message,
       claim_limit: data.claimLimit,
@@ -120,7 +118,7 @@ export default defineEventHandler(async (event) => {
       location_label: data.locationLabel ?? null,
     })
     .select(
-      "id, short_id, code, approval_code, label, message, claim_limit, claims_used, locked, expires_at, doodle_hex, doodle_variants_hex, lat, lng, radius_m, location_label",
+      "id, short_id, label, message, claim_limit, claims_used, locked, expires_at, doodle_hex, doodle_variants_hex, lat, lng, radius_m, location_label",
     )
     .single();
 

@@ -30,7 +30,7 @@ export default defineEventHandler(async (event) => {
     const { data: qr } = await supabaseAdmin
       .from("qr_codes")
       .select("*")
-      .or(`short_id.ilike.${clean},code.eq.${clean},approval_code.eq.${clean}`)
+      .ilike("short_id", clean)
       .maybeSingle();
     if (qr) {
       qrRow = qr;
@@ -111,6 +111,5 @@ export default defineEventHandler(async (event) => {
     success: true,
     message: data.message,
     shortId: qrRow.short_id,
-    approvalCode: qrRow.approval_code || qrRow.code || qrRow.short_id,
   };
 });

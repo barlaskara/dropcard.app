@@ -353,8 +353,6 @@ export type Database = {
           owner_id: string | null
           radius_m: number | null
           short_id: string
-          code: string | null
-          approval_code: string | null
         }
         Insert: {
           claim_limit?: number
@@ -376,8 +374,6 @@ export type Database = {
           owner_id?: string | null
           radius_m?: number | null
           short_id: string
-          code?: string | null
-          approval_code?: string | null
         }
         Update: {
           claim_limit?: number
@@ -399,8 +395,6 @@ export type Database = {
           owner_id?: string | null
           radius_m?: number | null
           short_id?: string
-          code?: string | null
-          approval_code?: string | null
         }
         Relationships: [
           {
