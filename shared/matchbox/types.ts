@@ -219,6 +219,13 @@ export interface ReportRecord {
   blocked: boolean;
 }
 
+export interface RemovedSpaceNotice {
+  id: PoolId;
+  name: string;
+  removedAt: number;
+  reason: "deleted" | "expired";
+}
+
 export interface AppState {
   version: number;
   /** Peer ids and chat ids you blocked. */
@@ -229,6 +236,8 @@ export interface AppState {
   identity: Identity | null;
   presence: PresenceSetup;
   pools: MatchPool[];
+  /** Spaces closed/removed by their host that checked out this member, awaiting UI dismissal */
+  removedSpaces?: RemovedSpaceNotice[] | undefined;
   peers: Peer[];
   his: HiRecord[];
   matches: MatchRecord[];

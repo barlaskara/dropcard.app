@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { Check, Loader2, ShieldCheck, TicketPercent, Users } from "lucide-vue-next";
+import { ref, computed, watch } from "vue";
+import {
+  AlertCircle,
+  Check,
+  Loader2,
+  PauseCircle,
+  ShieldCheck,
+  TicketPercent,
+  Users,
+} from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
@@ -18,7 +26,7 @@ useSeoMeta({
 
 const route = useRoute();
 const { authed, ready: authReady } = useAuthed();
-const { state, poolLiveCount, joinSpacePool, isSpaceActive } = useMatchbox();
+const { state, poolLiveCount, joinSpacePool, lookupSpace, isSpaceActive } = useMatchbox();
 
 const poolId = computed(() => String(route.params.poolId ?? ""));
 const qName = computed(() => (typeof route.query.name === "string" ? route.query.name : undefined));
@@ -29,16 +37,67 @@ const qOffer = computed(() => (typeof route.query.offer === "string" ? route.que
 const qDisc = computed(() => (typeof route.query.disc === "string" ? route.query.disc : undefined));
 const qCode = computed(() => (typeof route.query.code === "string" ? route.query.code : undefined));
 
+interface RemotePoolInfo {
+  id: string;
+  name: string;
+  category: PoolCategory;
+  blurb: string;
+  hostedByMe: boolean;
+  active: boolean;
+  liveVisitors: number;
+  offer?: PoolOffer;
+}
+
+const lookupState = ref<"idle" | "loading" | "found" | "not_found" | "expired" | "error">("idle");
+const remotePool = ref<RemotePoolInfo | null>(null);
+
+async function verifySpace() {
+  if (!authed.value || !poolId.value || poolId.value === "open") {
+    lookupState.value = poolId.value === "open" ? "found" : "idle";
+    return;
+  }
+  lookupState.value = "loading";
+  try {
+    const res = await lookupSpace(poolId.value);
+    if (!res.found) {
+      remotePool.value = null;
+      lookupState.value = res.reason === "expired" ? "expired" : "not_found";
+      return;
+    }
+    remotePool.value = res.pool;
+    lookupState.value = "found";
+  } catch {
+    lookupState.value = "error";
+  }
+}
+
+watch(
+  [authReady, authed, poolId],
+  ([ready, isAuthed]) => {
+    if (ready && isAuthed) {
+      void verifySpace();
+    }
+  },
+  { immediate: true },
+);
+
 const existingPool = computed(() => state.value.pools.find((p) => p.id === poolId.value));
 const displayName = computed(
-  () => existingPool.value?.name ?? formatPoolFallbackName(poolId.value, qName.value),
+  () =>
+    remotePool.value?.name ??
+    existingPool.value?.name ??
+    formatPoolFallbackName(poolId.value, qName.value),
 );
 const displayCategory = computed<PoolCategory>(
-  () => existingPool.value?.category ?? qCat.value ?? "other",
+  () => remotePool.value?.category ?? existingPool.value?.category ?? qCat.value ?? "other",
 );
 const categoryLabel = computed(() => POOL_CATEGORY_LABELS[displayCategory.value]);
+const isHostPaused = computed(
+  () => poolId.value !== "open" && remotePool.value !== null && !remotePool.value.active,
+);
 
 const previewOffer = computed<Omit<PoolOffer, "redemptions"> | undefined>(() => {
+  if (remotePool.value?.offer?.active) return remotePool.value.offer;
   if (existingPool.value?.offer?.active) return existingPool.value.offer;
   if (qOffer.value && qDisc.value && qCode.value) {
     return {
@@ -52,14 +111,32 @@ const previewOffer = computed<Omit<PoolOffer, "redemptions"> | undefined>(() => 
   return undefined;
 });
 
-const presentCount = computed(() => poolLiveCount(poolId.value));
+const presentCount = computed(() =>
+  remotePool.value ? remotePool.value.liveVisitors : poolLiveCount(poolId.value),
+);
 const alreadyJoined = computed(() => isSpaceActive(poolId.value));
 
 function handleJoin() {
-  const pool = joinSpacePool(poolId.value, {
+  if (poolId.value === "open") {
+    void navigateTo("/radar");
+    return;
+  }
+  if (lookupState.value === "not_found" || lookupState.value === "expired") {
+    toast.error("This space has been removed or has ended.");
+    return;
+  }
+  if (isHostPaused.value) {
+    toast.error(`${displayName.value} is currently paused by its host.`);
+    return;
+  }
+  const pool = joinSpacePool(remotePool.value?.id ?? poolId.value, {
     name: displayName.value,
     category: displayCategory.value,
-    offer: previewOffer.value,
+    blurb: remotePool.value?.blurb,
+    hostedByMe: remotePool.value?.hostedByMe,
+    active: true,
+    liveVisitors: remotePool.value?.liveVisitors,
+    offer: remotePool.value?.offer ?? previewOffer.value,
   });
   toast.success(`Checked into ${pool.name}`, {
     description: previewOffer.value
@@ -71,13 +148,13 @@ function handleJoin() {
 </script>
 
 <template>
-  <AppShell title="Join Space" subtitle="QR / code check-in" :back="{ to: '/spaces' }">
+  <AppShell title="Join Space" subtitle="QR / code check-in" :back="{ to: '/radar?tab=spaces' }">
     <div
-      v-if="!authReady"
+      v-if="!authReady || (authed && lookupState === 'loading')"
       class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
     >
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
-      <span>Checking session…</span>
+      <span>{{ !authReady ? "Checking session…" : "Verifying space…" }}</span>
     </div>
 
     <RadarAuthGate
@@ -86,10 +163,42 @@ function handleJoin() {
       description="Verify your email with a 6-digit code to check into this Radar space and meet people here."
     />
 
+    <!-- Space Not Found / Removed / Expired -->
+    <section
+      v-else-if="lookupState === 'not_found' || lookupState === 'expired'"
+      class="surface-card space-y-4 p-6 text-center"
+    >
+      <div class="mx-auto grid size-14 place-items-center rounded-2xl bg-amber-500/15 text-amber-500">
+        <AlertCircle class="size-6" aria-hidden="true" />
+      </div>
+      <div class="space-y-1.5">
+        <h2 class="font-display text-xl font-bold">
+          {{ lookupState === "expired" ? "This space has ended" : "Space closed or not found" }}
+        </h2>
+        <p class="mx-auto max-w-xs text-sm text-muted-foreground">
+          The host may have removed this space or the invite code
+          <code class="font-mono text-foreground">{{ poolId }}</code> is no longer active.
+        </p>
+      </div>
+      <NuxtLink
+        to="/radar?tab=spaces"
+        class="theme-motion inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-soft"
+      >
+        Back to Radar &amp; Spaces
+      </NuxtLink>
+    </section>
+
     <div v-else class="space-y-4">
       <section class="surface-card space-y-5 p-6 text-center">
-        <div class="mx-auto grid size-14 place-items-center rounded-2xl bg-primary/15 text-primary">
-          <PoolCategoryIcon :category="displayCategory" class="size-6" />
+        <div
+          :class="
+            isHostPaused
+              ? 'mx-auto grid size-14 place-items-center rounded-2xl bg-amber-500/15 text-amber-500'
+              : 'mx-auto grid size-14 place-items-center rounded-2xl bg-primary/15 text-primary'
+          "
+        >
+          <PauseCircle v-if="isHostPaused" class="size-6" aria-hidden="true" />
+          <PoolCategoryIcon v-else :category="displayCategory" class="size-6" />
         </div>
 
         <div class="space-y-1.5">
@@ -99,14 +208,26 @@ function handleJoin() {
           <h2 class="font-display text-2xl font-bold">{{ displayName }}</h2>
           <p class="mx-auto max-w-xs text-sm text-muted-foreground">
             {{
-              existingPool?.blurb ??
-              "You scanned a table, tent, or event poster. Check in to see who else is here right now."
+              isHostPaused
+                ? "This space is currently paused by its host. Check back once the host reopens check-ins."
+                : (remotePool?.blurb ??
+                  existingPool?.blurb ??
+                  "You scanned a table, tent, or event poster. Check in to see who else is here right now.")
             }}
           </p>
         </div>
 
         <div class="flex flex-wrap items-center justify-center gap-2 text-xs">
-          <span class="inline-flex items-center gap-1.5 rounded-xl bg-secondary px-3 py-1 font-medium text-secondary-foreground tabular-nums">
+          <span
+            v-if="isHostPaused"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-1 font-semibold text-amber-500"
+          >
+            Paused by host
+          </span>
+          <span
+            v-else
+            class="inline-flex items-center gap-1.5 rounded-xl bg-secondary px-3 py-1 font-medium text-secondary-foreground tabular-nums"
+          >
             <Users class="size-3.5 text-primary" aria-hidden="true" />
             {{
               presentCount === 0
@@ -120,7 +241,7 @@ function handleJoin() {
         </div>
 
         <div
-          v-if="previewOffer"
+          v-if="!isHostPaused && previewOffer"
           class="rounded-xl border border-primary/35 bg-primary/10 p-3.5 text-left"
         >
           <p class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-primary">
@@ -149,18 +270,27 @@ function handleJoin() {
         <div class="space-y-2 pt-1">
           <button
             type="button"
-            class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-soft"
+            :disabled="isHostPaused"
+            class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-soft disabled:opacity-50"
             @click="handleJoin"
           >
             <Check class="size-4" aria-hidden="true" />
-            <span>{{ alreadyJoined ? "Already live · Open Radar" : `Check into ${displayName}` }}</span>
+            <span>
+              {{
+                isHostPaused
+                  ? "Check-ins paused by host"
+                  : alreadyJoined
+                    ? "Already live · Open Radar"
+                    : `Check into ${displayName}`
+              }}
+            </span>
           </button>
 
           <NuxtLink
-            to="/spaces"
+            to="/radar?tab=spaces"
             class="theme-motion flex min-h-11 w-full items-center justify-center rounded-xl border border-border bg-secondary text-xs font-medium text-secondary-foreground hover:bg-secondary/80"
           >
-            Browse all spaces
+            Manage my spaces
           </NuxtLink>
         </div>
       </section>

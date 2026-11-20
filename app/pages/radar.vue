@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from "vue";
 import {
+  AlertCircle,
   Check,
   ChevronDown,
   ChevronUp,
@@ -15,6 +16,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   TicketPercent,
+  Trash2,
   UserRoundPen,
   Users,
 } from "lucide-vue-next";
@@ -66,6 +68,10 @@ const {
   state,
   joinedSpaceIds,
   activeSpaceIds,
+  removedSpaces,
+  dismissRemovedSpace,
+  markSpacesRemoved,
+  markSpacesHostPaused,
   remotePhotoUrl,
   remoteAvatarMode,
   setRemoteBalance,
@@ -120,7 +126,7 @@ const activeSpacePools = computed(() => {
   const byId = new Map(state.value.pools.map((p) => [p.id, p]));
   return activeSpaceIds.value
     .map((id) => byId.get(id))
-    .filter((p): p is MatchPool => Boolean(p));
+    .filter((p): p is MatchPool => p !== undefined && (p.id === "open" || p.active));
 });
 
 const hasOpenActive = computed(() => activeSpaceIds.value.includes("open"));
@@ -188,7 +194,11 @@ async function refreshRadar() {
   }
 
   try {
-    const checkinRes = await apiPost<{ ok: boolean; balance?: RadarBalance }>("/api/spaces/checkin", {
+    const checkinRes = await apiPost<{
+      ok: boolean;
+      balance?: RadarBalance;
+      missingShortIds?: string[];
+    }>("/api/spaces/checkin", {
       shortIds: activeIds,
       joinedSpaceIds: joinedSpaceIds.value,
       activeSpaceIds: activeIds,
@@ -211,6 +221,9 @@ async function refreshRadar() {
       filterMaxAge: filters.maxAge,
     });
     if (checkinRes?.balance) setRemoteBalance(checkinRes.balance);
+    if (checkinRes?.missingShortIds?.length) {
+      markSpacesRemoved(checkinRes.missingShortIds, true);
+    }
   } catch {
     // keep reading peers even if heartbeat skipped
   }
@@ -225,8 +238,10 @@ async function refreshRadar() {
       needsLocation?: boolean;
       openNeedsLocation?: boolean;
       allPaused?: boolean;
+      missingShortIds?: string[];
+      pausedByHostShortIds?: string[];
     }>("/api/spaces/peers", {
-      shortIds: activeIds,
+      shortIds: activeSpaceIds.value,
       anonToken,
       ...(loc ? { lat: roundCoarseCoord(loc.lat), lng: roundCoarseCoord(loc.lng) } : {}),
       radiusKm: currentRadiusKm.value,
@@ -236,6 +251,12 @@ async function refreshRadar() {
     });
     if (res?.balance) {
       setRemoteBalance(res.balance);
+    }
+    if (res?.missingShortIds?.length) {
+      markSpacesRemoved(res.missingShortIds, true);
+    }
+    if (res?.pausedByHostShortIds?.length) {
+      markSpacesHostPaused(res.pausedByHostShortIds);
     }
     if (res?.myLocation && !state.value.presence.location) {
       setPresence({
@@ -542,13 +563,38 @@ function handleOpenRadarFromSpaces(pool?: MatchPool) {
               )
             "
           >
-            ({{ activeSpaceIds.length }})
+            ({{ activeSpacePools.length }})
           </span>
         </button>
       </div>
 
       <!-- TAB 1: RADAR FEED -->
       <div v-if="topTab === 'radar'" class="space-y-4">
+        <!-- Notice when a space you were in was deleted by its host -->
+        <div
+          v-for="item in removedSpaces"
+          :key="item.id"
+          class="surface-card flex items-start gap-3 border-amber-500/35 bg-amber-500/5 p-3.5"
+        >
+          <AlertCircle class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+          <div class="min-w-0 flex-1">
+            <p class="text-xs font-semibold text-foreground">
+              {{ item.name }} was closed by the host
+            </p>
+            <p class="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+              You were automatically checked out of this space.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="theme-motion inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl border border-border bg-background px-2.5 text-xs font-semibold text-foreground hover:border-destructive/40 hover:text-destructive"
+            @click="dismissRemovedSpace(item.id)"
+          >
+            <Trash2 class="size-3.5" aria-hidden="true" />
+            <span>Remove</span>
+          </button>
+        </div>
+
         <!-- Controls Row: Location & Filters + View Toggle -->
         <div class="flex flex-wrap items-center gap-2">
           <button

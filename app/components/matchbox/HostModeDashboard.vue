@@ -75,10 +75,16 @@ function handleCreatePool(input: {
   });
 }
 
-function handleDelete(poolId: string) {
-  deletePool(poolId);
+async function handleDelete(poolId: string) {
+  const targetName = hostedPools.value.find((p) => p.id === poolId)?.name ?? "Space";
+  const { checkedOutCount } = await deletePool(poolId);
   if (expandedQrPoolId.value === poolId) expandedQrPoolId.value = null;
-  toast("Pool removed");
+  toast(`Removed "${targetName}"`, {
+    description:
+      checkedOutCount > 0
+        ? `All ${checkedOutCount} checked-in ${checkedOutCount === 1 ? "member was" : "members were"} automatically checked out.`
+        : "Space and QR check-ins have been cleaned up.",
+  });
 }
 </script>
 

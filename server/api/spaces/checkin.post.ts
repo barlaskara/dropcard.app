@@ -102,31 +102,69 @@ export default defineEventHandler(async (event) => {
   const hasLocation = typeof effectiveLat === "number" && typeof effectiveLng === "number";
   const visitorKey = identity.deviceId ? `device:${identity.deviceId}` : `user:${userId}`;
 
-  // Resolve active spaces to check into
-  const spaceByShortId = new Map<string, { id: string; active: boolean }>();
+  // Resolve active & joined spaces to check into (and detect deleted/expired spaces)
+  const spaceByShortId = new Map<string, { id: string; active: boolean; expired: boolean }>();
   if (requestedShortIds.includes("open")) {
     const openRow = await ensureOpenSpaceRow();
-    if (openRow) spaceByShortId.set("open", openRow);
+    if (openRow) spaceByShortId.set("open", { ...openRow, expired: false });
   }
-  const nonOpenShortIds = requestedShortIds.filter((s) => s !== "open");
-  if (nonOpenShortIds.length > 0) {
+  const allNonOpenShortIds = Array.from(
+    new Set([
+      ...requestedShortIds.filter((s) => s !== "open"),
+      ...(data.joinedSpaceIds ?? []).filter((s) => s !== "open"),
+    ]),
+  );
+  const nowMs = Date.now();
+  if (allNonOpenShortIds.length > 0) {
     const { data: foundSpaces } = await supabaseAdmin
       .from("spaces")
-      .select("id, short_id, active")
-      .in("short_id", nonOpenShortIds);
+      .select("id, short_id, active, ends_at")
+      .in("short_id", allNonOpenShortIds);
     for (const sp of foundSpaces ?? []) {
-      spaceByShortId.set(sp.short_id, { id: sp.id, active: Boolean(sp.active) });
+      const expired = Boolean(sp.ends_at && new Date(sp.ends_at).getTime() <= nowMs);
+      spaceByShortId.set(sp.short_id, { id: sp.id, active: Boolean(sp.active), expired });
+    }
+  }
+
+  const missingShortIds = allNonOpenShortIds.filter((s) => {
+    const sp = spaceByShortId.get(s);
+    return !sp || sp.expired;
+  });
+
+  // Clean any deleted/expired spaces out of device metadata immediately
+  if (missingShortIds.length > 0 && identity.deviceId) {
+    const missingSet = new Set(missingShortIds);
+    const { data: dev } = await supabaseAdmin
+      .from("devices")
+      .select("label, user_id")
+      .eq("id", identity.deviceId)
+      .maybeSingle();
+    if (dev && (!dev.user_id || dev.user_id === userId)) {
+      const cur = parseDevicePresence(dev.label);
+      const nextJoined = (cur.joinedSpaceIds ?? ["open"]).filter((id) => !missingSet.has(id));
+      if (!nextJoined.includes("open")) nextJoined.unshift("open");
+      const nextActive = (cur.activeSpaceIds ?? []).filter((id) => !missingSet.has(id));
+      await supabaseAdmin
+        .from("devices")
+        .update({
+          label: serializeDevicePresence({
+            ...cur,
+            joinedSpaceIds: nextJoined,
+            activeSpaceIds: nextActive,
+          }),
+        })
+        .eq("id", identity.deviceId);
     }
   }
 
   const nowIso = new Date().toISOString();
   const checkedInSpaceDbIds = new Set<string>();
   const liveVisitorsBySpace: Record<string, number> = {};
-  const sinceIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  const sinceIso = new Date(nowMs - 30 * 60 * 1000).toISOString();
 
   for (const shortId of requestedShortIds) {
     const sp = spaceByShortId.get(shortId);
-    if (!sp || !sp.active) continue;
+    if (!sp || !sp.active || sp.expired) continue;
 
     // Symmetric anti-abuse rule: Open Nearby requires GPS detection before appearing in pool_checkins
     if (shortId === "open" && !hasLocation) {
@@ -184,6 +222,7 @@ export default defineEventHandler(async (event) => {
     ok: true as const,
     liveVisitors: primaryVisitors,
     liveVisitorsBySpace,
+    missingShortIds,
     balance,
   };
 });

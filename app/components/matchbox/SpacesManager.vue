@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
 import {
+  AlertCircle,
   Eye,
   EyeOff,
+  Loader2,
   LogOut,
   MapPin,
-  Plus,
+  PauseCircle,
   Radio,
   Store,
   TicketPercent,
+  Trash2,
   Users,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
@@ -37,15 +40,18 @@ const {
   state,
   joinedSpaceIds,
   activeSpaceIds,
+  removedSpaces,
+  dismissRemovedSpace,
   isSpaceActive,
   setSpaceActive,
   leaveSpace,
   poolLiveCount,
-  joinSpacePool,
+  lookupAndJoinSpace,
 } = useMatchbox();
 
 const subTab = ref<"spaces" | "host">(props.initialSubTab);
 const joinInput = ref("");
+const joiningByCode = ref(false);
 const busyId = ref<string | null>(null);
 
 watch(
@@ -58,32 +64,27 @@ watch(
 );
 
 const joinedPools = computed(() => {
-  const joinedSet = new Set(joinedSpaceIds.value);
   const poolsById = new Map(state.value.pools.map((p) => [p.id, p]));
   const result: MatchPool[] = [];
-
   for (const id of joinedSpaceIds.value) {
     const found = poolsById.get(id);
     if (found) result.push(found);
   }
-  // Ensure any hosted space that is live is easy to find too
-  for (const p of state.value.pools) {
-    if (p.hostedByMe && !joinedSet.has(p.id) && p.active) {
-      // Leave in discoverable section unless joined
-    }
-  }
   return result;
 });
 
-const discoverablePools = computed(() => {
-  const joinedSet = new Set(joinedSpaceIds.value);
-  return state.value.pools.filter((p) => p.id !== "open" && p.active && !joinedSet.has(p.id));
-});
+const visibleLiveCount = computed(() =>
+  joinedPools.value.filter((p) => p.active && isSpaceActive(p.id)).length,
+);
 
 const hasGpsLocation = computed(() => Boolean(state.value.presence.location));
 
 async function handleToggleVisibility(pool: MatchPool) {
   if (busyId.value) return;
+  if (!pool.active && pool.id !== "open") {
+    toast.error(`${pool.name} is currently paused by its host.`);
+    return;
+  }
   const nextActive = !isSpaceActive(pool.id);
   busyId.value = pool.id;
   try {
@@ -113,56 +114,54 @@ async function handleCheckOut(pool: MatchPool) {
     await leaveSpace(pool.id);
     emit("presenceChanged");
     toast("Checked out", {
-      description: `Removed ${pool.name} from your active spaces.`,
+      description: `Removed ${pool.name} from your spaces.`,
     });
   } finally {
     busyId.value = null;
   }
 }
 
-function handleQuickCheckIn(pool: MatchPool) {
-  joinSpacePool(pool.id, {
-    name: pool.name,
-    category: pool.category,
-    offer: pool.offer,
-  });
-  emit("presenceChanged");
-  toast.success(`Checked into ${pool.name}`, {
-    description: "Now active alongside your other spaces in Radar.",
-  });
-}
-
-function handleJoinByCode() {
+async function handleJoinByCode() {
+  if (joiningByCode.value) return;
   const parsed = parsePoolJoinInput(joinInput.value);
   if (!parsed) {
-    toast.error("Enter a space join code or link");
+    toast.error("Enter a valid space code or /join/ link");
     return;
   }
 
-  const existing = state.value.pools.find(
-    (p) =>
-      p.id.toLowerCase() === parsed.poolId.toLowerCase() ||
-      p.name.toLowerCase() === joinInput.value.trim().toLowerCase(),
-  );
+  joiningByCode.value = true;
+  try {
+    const res = await lookupAndJoinSpace(parsed.poolId);
+    if (!res.ok) {
+      if (res.reason === "paused") {
+        toast.error(`${res.poolName ?? "This space"} is currently paused by its host.`);
+      } else if (res.reason === "expired") {
+        toast.error("This space has already ended.");
+      } else if (res.reason === "reserved") {
+        toast.error("Open Nearby is already in your spaces.");
+      } else if (res.reason === "not_found") {
+        toast.error("Space not found or has been removed by its host.");
+      } else {
+        toast.error("Could not verify space code. Please try again.");
+      }
+      return;
+    }
 
-  if (existing && !existing.active) {
-    toast.error(`${existing.name} is currently paused by the host.`);
-    return;
+    joinInput.value = "";
+    emit("presenceChanged");
+    toast.success(`Checked into ${res.pool.name}`, {
+      description: "Your presence is now live here — open Radar to browse.",
+    });
+  } finally {
+    joiningByCode.value = false;
   }
-
-  const joined = joinSpacePool(existing?.id ?? parsed.poolId, {
-    name: existing?.name ?? parsed.name,
-    category: existing?.category ?? parsed.cat,
-    offer: parsed.offer,
-  });
-  joinInput.value = "";
-  emit("presenceChanged");
-  toast.success(`Checked into ${joined.name}`, {
-    description: "Your presence is now live here — open Radar to browse.",
-  });
 }
 
 function handleHostOpenRadar(pool: MatchPool) {
+  if (!pool.active) {
+    toast.error(`${pool.name} is paused. Resume it first to open Radar.`);
+    return;
+  }
   if (!isSpaceActive(pool.id)) {
     void setSpaceActive(pool.id, true);
   }
@@ -196,7 +195,7 @@ function handleHostOpenRadar(pool: MatchPool) {
         <Users class="size-3.5 text-primary" aria-hidden="true" />
         <span>My Spaces</span>
         <span class="font-mono text-[11px] text-primary tabular-nums">
-          ({{ activeSpaceIds.length }})
+          ({{ visibleLiveCount }})
         </span>
       </button>
 
@@ -221,38 +220,69 @@ function handleHostOpenRadar(pool: MatchPool) {
 
     <!-- Sub-Tab 1: Manage Check-ins & Symmetric Visibility -->
     <div v-if="subTab === 'spaces'" class="space-y-4">
-      <!-- Join Space by Code / Link -->
+      <!-- Join Space by Code / Link (Server-Validated) -->
       <form class="surface-card space-y-2.5 p-4" @submit.prevent="handleJoinByCode">
         <label
           for="space-code"
           class="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
         >
-          Check in by code or link
+          Check in by QR code or invite link
         </label>
         <div class="flex gap-2">
           <input
             id="space-code"
             v-model="joinInput"
+            :disabled="joiningByCode"
             placeholder="Enter space code or /join/ link"
-            class="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm outline-none focus-visible:border-ring"
+            class="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm outline-none focus-visible:border-ring disabled:opacity-60"
           />
           <button
             type="submit"
-            class="theme-motion min-h-11 shrink-0 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
+            :disabled="joiningByCode || !joinInput.trim()"
+            class="theme-motion inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
           >
-            Check In
+            <Loader2 v-if="joiningByCode" class="size-3.5 animate-spin" aria-hidden="true" />
+            <span>{{ joiningByCode ? "Checking…" : "Check In" }}</span>
           </button>
         </div>
       </form>
 
-      <!-- Joined Spaces List (Multi-Space with Visible / Paused + Check Out) -->
+      <!-- Closed / Removed by Host Notices (Auto-Checked Out, User Can Remove from UI) -->
+      <div v-if="removedSpaces.length > 0" class="space-y-2">
+        <h2 class="px-1 text-xs font-semibold uppercase tracking-wide text-amber-500">
+          Closed by Host ({{ removedSpaces.length }})
+        </h2>
+        <div
+          v-for="item in removedSpaces"
+          :key="item.id"
+          class="surface-card flex items-start gap-3 border-amber-500/35 bg-amber-500/5 p-3.5"
+        >
+          <AlertCircle class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-sm font-semibold text-foreground">{{ item.name }}</p>
+            <p class="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+              This space was removed by its host. You have been automatically checked out.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="theme-motion inline-flex min-h-10 shrink-0 items-center gap-1 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground hover:border-destructive/40 hover:text-destructive"
+            @click="dismissRemovedSpace(item.id)"
+          >
+            <Trash2 class="size-3.5" aria-hidden="true" />
+            <span>Remove</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Joined Spaces List (Open Nearby + QR/Code Checked-In Spaces Only) -->
       <div class="space-y-2.5">
         <div class="flex items-center justify-between px-1">
           <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Checked-In Spaces ({{ joinedPools.length }})
           </h2>
           <span class="text-[11px] text-muted-foreground tabular-nums">
-            {{ activeSpaceIds.length }} visible in Radar
+            {{ visibleLiveCount }} visible in Radar
           </span>
         </div>
 
@@ -262,7 +292,11 @@ function handleHostOpenRadar(pool: MatchPool) {
           :class="
             cn(
               'surface-card space-y-3 p-4 transition-colors',
-              isSpaceActive(pool.id) ? 'border-primary/45' : 'opacity-85',
+              !pool.active && pool.id !== 'open'
+                ? 'border-amber-500/35 opacity-90'
+                : isSpaceActive(pool.id)
+                  ? 'border-primary/45'
+                  : 'opacity-85',
             )
           "
         >
@@ -271,9 +305,11 @@ function handleHostOpenRadar(pool: MatchPool) {
               :class="
                 cn(
                   'grid size-11 shrink-0 place-items-center rounded-xl',
-                  isSpaceActive(pool.id)
-                    ? 'bg-primary/15 text-primary'
-                    : 'bg-secondary text-muted-foreground',
+                  !pool.active && pool.id !== 'open'
+                    ? 'bg-amber-500/15 text-amber-500'
+                    : isSpaceActive(pool.id)
+                      ? 'bg-primary/15 text-primary'
+                      : 'bg-secondary text-muted-foreground',
                 )
               "
             >
@@ -286,6 +322,13 @@ function handleHostOpenRadar(pool: MatchPool) {
                   {{ pool.name }}
                 </h3>
                 <span
+                  v-if="!pool.active && pool.id !== 'open'"
+                  class="shrink-0 text-xs font-semibold text-amber-500"
+                >
+                  Paused by host
+                </span>
+                <span
+                  v-else
                   :class="
                     cn(
                       'shrink-0 text-xs font-semibold',
@@ -305,6 +348,9 @@ function handleHostOpenRadar(pool: MatchPool) {
                   </span>
                   <span v-else>GPS detection needed on Radar to browse nearby</span>
                 </template>
+                <template v-else-if="!pool.active">
+                  Host paused check-ins — hidden until reopened, or check out to remove.
+                </template>
                 <template v-else>
                   {{ pool.category ? POOL_CATEGORY_LABELS[pool.category] : "Venue Space" }}
                   {{ pool.hostedByMe ? " · Hosted by you" : " · QR checked in" }}
@@ -312,7 +358,7 @@ function handleHostOpenRadar(pool: MatchPool) {
               </p>
 
               <p
-                v-if="pool.offer?.active"
+                v-if="pool.active && pool.offer?.active"
                 class="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-primary"
               >
                 <TicketPercent class="size-3.5 shrink-0" aria-hidden="true" />
@@ -332,6 +378,7 @@ function handleHostOpenRadar(pool: MatchPool) {
           <!-- Symmetric Controls: Activate/Deactivate + View in Radar + Check Out -->
           <div class="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
             <button
+              v-if="pool.active || pool.id === 'open'"
               type="button"
               :disabled="busyId === pool.id"
               :class="
@@ -348,9 +395,16 @@ function handleHostOpenRadar(pool: MatchPool) {
               <Eye v-else class="size-3.5" aria-hidden="true" />
               <span>{{ isSpaceActive(pool.id) ? "Pause presence" : "Go visible" }}</span>
             </button>
+            <div
+              v-else
+              class="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 text-xs font-medium text-amber-500"
+            >
+              <PauseCircle class="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Paused by host</span>
+            </div>
 
             <button
-              v-if="isSpaceActive(pool.id)"
+              v-if="(pool.active || pool.id === 'open') && isSpaceActive(pool.id)"
               type="button"
               class="theme-motion inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3.5 text-xs font-semibold text-primary hover:bg-primary/15"
               @click="emit('openRadar', pool)"
@@ -363,7 +417,7 @@ function handleHostOpenRadar(pool: MatchPool) {
               v-if="pool.id !== 'open'"
               type="button"
               :disabled="busyId === pool.id"
-              aria-label="Check out of space"
+              aria-label="Check out and remove space"
               class="theme-motion inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-medium text-muted-foreground hover:border-destructive/40 hover:text-destructive disabled:opacity-60"
               @click="handleCheckOut(pool)"
             >
@@ -374,46 +428,13 @@ function handleHostOpenRadar(pool: MatchPool) {
         </article>
       </div>
 
-      <!-- Other Available Spaces (Not Yet Checked In) -->
-      <div v-if="discoverablePools.length > 0" class="space-y-2.5">
-        <h2 class="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Available Spaces ({{ discoverablePools.length }})
-        </h2>
-        <div class="space-y-2">
-          <div
-            v-for="pool in discoverablePools"
-            :key="pool.id"
-            class="surface-card flex items-center gap-3 p-3.5"
-          >
-            <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary text-primary">
-              <PoolCategoryIcon :kind="pool.kind" :category="pool.category" />
-            </span>
-            <div class="min-w-0 flex-1">
-              <p class="truncate font-display text-sm font-semibold text-foreground">
-                {{ pool.name }}
-              </p>
-              <p class="text-[11px] text-muted-foreground tabular-nums">
-                {{ poolLiveCount(pool.id) }} live · {{ pool.id }}
-              </p>
-            </div>
-            <button
-              type="button"
-              class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-soft"
-              @click="handleQuickCheckIn(pool)"
-            >
-              <Plus class="size-3.5" aria-hidden="true" />
-              <span>Check In</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
       <!-- Symmetric Presence Explainer -->
       <div class="surface-card space-y-1 p-4 text-xs text-muted-foreground">
-        <p class="font-semibold text-foreground">Symmetric presence across spaces</p>
+        <p class="font-semibold text-foreground">Symmetric presence &amp; clean check-out</p>
         <p class="leading-relaxed">
-          Stay visible in multiple spaces at once. Pausing a space hides you there and hides that
-          space's visitors from your Radar until you turn visibility back on.
+          Pausing hides you in that space and hides its visitors from your Radar until you resume.
+          Checking out of a venue space removes it completely from your list; scan its QR or enter
+          its code to rejoin anytime.
         </p>
       </div>
     </div>

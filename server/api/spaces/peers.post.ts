@@ -83,6 +83,8 @@ export default defineEventHandler(async (event) => {
       needsLocation: false,
       openNeedsLocation: false,
       allPaused: true,
+      missingShortIds: [] as string[],
+      pausedByHostShortIds: [] as string[],
     };
   }
 
@@ -102,15 +104,38 @@ export default defineEventHandler(async (event) => {
       needsLocation: openNeedsLocation,
       openNeedsLocation,
       allPaused: false,
+      missingShortIds: [] as string[],
+      pausedByHostShortIds: [] as string[],
     };
   }
 
   const { data: spaceRows } = await supabaseAdmin
     .from("spaces")
-    .select("id, short_id, name, active")
+    .select("id, short_id, name, active, ends_at")
     .in("short_id", queryShortIds);
 
-  const activeSpaceRows = (spaceRows ?? []).filter((s) => s.active);
+  const nowMs = Date.now();
+  const foundByShortId = new Map((spaceRows ?? []).map((s) => [s.short_id, s]));
+  const missingShortIds: string[] = [];
+  const pausedByHostShortIds: string[] = [];
+
+  for (const sid of nonOpenShortIds) {
+    const row = foundByShortId.get(sid);
+    const expired = Boolean(row?.ends_at && new Date(row.ends_at).getTime() <= nowMs);
+    if (!row || expired) {
+      missingShortIds.push(sid);
+    } else if (!row.active) {
+      pausedByHostShortIds.push(sid);
+    }
+  }
+
+  const activeSpaceRows = (spaceRows ?? []).filter((s) => {
+    const expired = Boolean(s.ends_at && new Date(s.ends_at).getTime() <= nowMs);
+    return Boolean(s.active) && !expired;
+  });
+
+  const liveNonOpenCount = activeSpaceRows.filter((s) => s.short_id !== "open").length;
+
   if (activeSpaceRows.length === 0) {
     return {
       peers: [] as Peer[],
@@ -118,9 +143,11 @@ export default defineEventHandler(async (event) => {
       myLocation,
       radiusKm,
       filters: { genders: filterGenders, minAge: filterMinAge, maxAge: filterMaxAge },
-      needsLocation: openNeedsLocation && nonOpenShortIds.length === 0,
+      needsLocation: openNeedsLocation && liveNonOpenCount === 0,
       openNeedsLocation,
       allPaused: false,
+      missingShortIds,
+      pausedByHostShortIds,
     };
   }
 
@@ -195,9 +222,11 @@ export default defineEventHandler(async (event) => {
       myLocation,
       radiusKm,
       filters: { genders: filterGenders, minAge: filterMinAge, maxAge: filterMaxAge },
-      needsLocation: openNeedsLocation && nonOpenShortIds.length === 0,
+      needsLocation: openNeedsLocation && liveNonOpenCount === 0,
       openNeedsLocation,
       allPaused: false,
+      missingShortIds,
+      pausedByHostShortIds,
     };
   }
 
@@ -387,8 +416,10 @@ export default defineEventHandler(async (event) => {
     myLocation,
     radiusKm,
     filters: { genders: filterGenders, minAge: filterMinAge, maxAge: filterMaxAge },
-    needsLocation: openNeedsLocation && nonOpenShortIds.length === 0,
+    needsLocation: openNeedsLocation && liveNonOpenCount === 0,
     openNeedsLocation,
     allPaused: false,
+    missingShortIds,
+    pausedByHostShortIds,
   };
 });

@@ -86,12 +86,85 @@ export async function cleanupQrNote(qrId: string) {
   await supabaseAdmin.from("qr_codes").delete().eq("id", qrId).eq("kind", "note");
 }
 
-export async function cleanupPoolArtifacts(spaceId: string) {
+export async function cleanupPoolArtifacts(
+  spaceId: string,
+  shortId?: string,
+): Promise<{ checkedOutCount: number }> {
+  let resolvedShortId = shortId;
+  if (!resolvedShortId) {
+    const { data: spaceRow } = await supabaseAdmin
+      .from("spaces")
+      .select("short_id")
+      .eq("id", spaceId)
+      .maybeSingle();
+    resolvedShortId = spaceRow?.short_id ?? undefined;
+  }
+
+  // Capture all members currently checked into this space before deleting check-ins
+  const { data: checkinRows } = await supabaseAdmin
+    .from("pool_checkins")
+    .select("device_id, user_id")
+    .eq("space_id", spaceId);
+
+  const affectedDeviceIds = new Set<string>();
+  const affectedUserIds = new Set<string>();
+  for (const row of checkinRows ?? []) {
+    if (row.device_id) affectedDeviceIds.add(row.device_id);
+    if (row.user_id) affectedUserIds.add(row.user_id);
+  }
+  const checkedOutCount = affectedUserIds.size || affectedDeviceIds.size;
+
   await supabaseAdmin.from("pool_checkins").delete().eq("space_id", spaceId);
   await supabaseAdmin.from("offer_redemptions").delete().eq("space_id", spaceId);
   await supabaseAdmin.from("space_offers").delete().eq("space_id", spaceId);
   const { error } = await supabaseAdmin.from("spaces").delete().eq("id", spaceId);
   if (error) throw new Error(error.message);
+
+  // Strip the deleted shortId from affected members' stored device presence metadata
+  if (resolvedShortId && resolvedShortId !== "open") {
+    const { parseDevicePresence, serializeDevicePresence } = await import("./spaces");
+    const targetDevices = new Map<string, string | null>();
+
+    if (affectedDeviceIds.size > 0) {
+      const { data: devsById } = await supabaseAdmin
+        .from("devices")
+        .select("id, label")
+        .in("id", Array.from(affectedDeviceIds));
+      for (const d of devsById ?? []) targetDevices.set(d.id, d.label);
+    }
+
+    if (affectedUserIds.size > 0) {
+      const { data: devsByUser } = await supabaseAdmin
+        .from("devices")
+        .select("id, label")
+        .in("user_id", Array.from(affectedUserIds));
+      for (const d of devsByUser ?? []) targetDevices.set(d.id, d.label);
+    }
+
+    for (const [deviceId, rawLabel] of targetDevices.entries()) {
+      const meta = parseDevicePresence(rawLabel);
+      const hadActive = meta.activeSpaceIds?.includes(resolvedShortId) ?? false;
+      const hadJoined = meta.joinedSpaceIds?.includes(resolvedShortId) ?? false;
+      if (!hadActive && !hadJoined) continue;
+
+      const nextActive = (meta.activeSpaceIds ?? []).filter((id) => id !== resolvedShortId);
+      const nextJoined = (meta.joinedSpaceIds ?? ["open"]).filter((id) => id !== resolvedShortId);
+      if (!nextJoined.includes("open")) nextJoined.unshift("open");
+
+      await supabaseAdmin
+        .from("devices")
+        .update({
+          label: serializeDevicePresence({
+            ...meta,
+            activeSpaceIds: nextActive,
+            joinedSpaceIds: nextJoined,
+          }),
+        })
+        .eq("id", deviceId);
+    }
+  }
+
+  return { checkedOutCount };
 }
 
 export function cleanupMockStoreExpired(nowMs = Date.now()) {

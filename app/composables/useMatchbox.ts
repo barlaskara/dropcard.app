@@ -1,4 +1,5 @@
 import { computed, watch } from "vue";
+import { toast } from "vue-sonner";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
 import { useAuthed } from "~/composables/useAuthed";
@@ -24,6 +25,7 @@ import {
   type RadarBalance,
   type RadarFilters,
   type RadarLocation,
+  type RemovedSpaceNotice,
   type ReportReason,
   type ReportRecord,
   type ReportTargetKind,
@@ -103,9 +105,103 @@ export function useMatchbox() {
 
   const joinedSpaceIds = computed(() => normalizeSpaceLists(state.value.presence).joinedSpaceIds);
   const activeSpaceIds = computed(() => normalizeSpaceLists(state.value.presence).activeSpaceIds);
+  const removedSpaces = computed<RemovedSpaceNotice[]>(() => state.value.removedSpaces ?? []);
 
   const isSpaceJoined = (poolId: string) => joinedSpaceIds.value.includes(poolId);
   const isSpaceActive = (poolId: string) => activeSpaceIds.value.includes(poolId);
+
+  const dismissRemovedSpace = (poolId: string) => {
+    state.value = {
+      ...state.value,
+      removedSpaces: (state.value.removedSpaces ?? []).filter((r) => r.id !== poolId),
+    };
+  };
+
+  const formatFallbackSpaceName = (id: string) =>
+    id
+      .replace(/-[a-z0-9]{4}$/i, "")
+      .replace(/-/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase()) || "Hosted Space";
+
+  /**
+   * Called when server reports joined spaces that were deleted or expired by their host.
+   * Immediately checks the member out and records a dismissible UI notice.
+   */
+  const markSpacesRemoved = (missingIds: string[], notifyToast = true): RemovedSpaceNotice[] => {
+    const cleanIds = Array.from(
+      new Set(missingIds.filter((id) => typeof id === "string" && id.length > 0 && id !== "open")),
+    );
+    if (cleanIds.length === 0) return [];
+
+    const missingSet = new Set(cleanIds);
+    const s = state.value;
+    const poolsById = new Map(s.pools.map((p) => [p.id, p]));
+    const existingNotices = new Map((s.removedSpaces ?? []).map((n) => [n.id, n]));
+    const newlyAdded: RemovedSpaceNotice[] = [];
+    const now = Date.now();
+
+    for (const id of cleanIds) {
+      const pool = poolsById.get(id);
+      // Only show member closure notice if user was actually joined (not a host who just clicked delete locally)
+      const wasJoined = (s.presence.joinedSpaceIds ?? []).includes(id) || s.presence.pool === id;
+      if (wasJoined && !existingNotices.has(id)) {
+        const notice: RemovedSpaceNotice = {
+          id,
+          name: pool?.name ?? formatFallbackSpaceName(id),
+          removedAt: now,
+          reason: "deleted",
+        };
+        existingNotices.set(id, notice);
+        newlyAdded.push(notice);
+      }
+    }
+
+    const norm = normalizeSpaceLists(s.presence);
+    const nextJoined = norm.joinedSpaceIds.filter((id) => !missingSet.has(id));
+    if (!nextJoined.includes("open")) nextJoined.unshift("open");
+    const nextActive = norm.activeSpaceIds.filter((id) => !missingSet.has(id));
+
+    state.value = {
+      ...s,
+      pools: s.pools.filter((p) => p.id === "open" || !missingSet.has(p.id)),
+      removedSpaces: Array.from(existingNotices.values()).slice(0, 12),
+      presence: {
+        ...s.presence,
+        joinedSpaceIds: nextJoined,
+        activeSpaceIds: nextActive,
+        pool: nextActive[0] ?? "open",
+      },
+    };
+
+    if (notifyToast && newlyAdded.length > 0 && import.meta.client) {
+      const names = newlyAdded.map((n) => n.name).join(", ");
+      toast.info(
+        newlyAdded.length === 1 ? `${names} was closed by the host` : "Spaces closed by host",
+        {
+          description:
+            "You were automatically checked out. You can remove the notice under Spaces.",
+        },
+      );
+    }
+
+    return newlyAdded;
+  };
+
+  const markSpacesHostPaused = (pausedIds: string[]) => {
+    if (!pausedIds.length) return;
+    const pausedSet = new Set(pausedIds);
+    let changed = false;
+    const nextPools = state.value.pools.map((p) => {
+      if (pausedSet.has(p.id) && p.active) {
+        changed = true;
+        return { ...p, active: false, remoteVisitors: 0 };
+      }
+      return p;
+    });
+    if (changed) {
+      state.value = { ...state.value, pools: nextPools };
+    }
+  };
 
   const setRemoteBalance = (next: RadarBalance | null) => {
     remoteBalance.value = next;
@@ -143,16 +239,16 @@ export function useMatchbox() {
 
         const curPresence = state.value.presence;
         const normalized = normalizeSpaceLists(curPresence);
-        const mergedJoined =
-          res.joinedSpaceIds && res.joinedSpaceIds.length > 0
-            ? Array.from(new Set(["open", ...normalized.joinedSpaceIds, ...res.joinedSpaceIds]))
+        // Only hydrate server space lists on a fresh device (never union stale server lists over a recent local check-out)
+        const isFreshLocal = !curPresence.checkedInAt || curPresence.checkedInAt === 0;
+        const nextJoined =
+          isFreshLocal && res.joinedSpaceIds && res.joinedSpaceIds.length > 0
+            ? Array.from(new Set(["open", ...res.joinedSpaceIds]))
             : normalized.joinedSpaceIds;
-        const mergedActive =
-          curPresence.activeSpaceIds !== undefined
-            ? normalized.activeSpaceIds
-            : (res.activeSpaceIds ?? normalized.activeSpaceIds).filter((id) =>
-                mergedJoined.includes(id),
-              );
+        const nextActive =
+          isFreshLocal && res.activeSpaceIds !== undefined
+            ? res.activeSpaceIds.filter((id) => nextJoined.includes(id))
+            : normalized.activeSpaceIds;
 
         const nextLocation =
           curPresence.location ??
@@ -166,9 +262,9 @@ export function useMatchbox() {
 
         const nextPresence: PresenceSetup = {
           ...curPresence,
-          joinedSpaceIds: mergedJoined,
-          activeSpaceIds: mergedActive,
-          pool: mergedActive[0] ?? curPresence.pool ?? "open",
+          joinedSpaceIds: nextJoined,
+          activeSpaceIds: nextActive,
+          pool: nextActive[0] ?? "open",
           ...(nextLocation ? { location: nextLocation } : {}),
           ...(res.radiusKm && !curPresence.radiusKm ? { radiusKm: res.radiusKm } : {}),
           ...(res.filters && !curPresence.filters ? { filters: res.filters } : {}),
@@ -194,6 +290,7 @@ export function useMatchbox() {
   const syncPools = async () => {
     if (!authed.value) return;
     try {
+      const currentJoinedNonOpen = joinedSpaceIds.value.filter((id) => id !== "open");
       const res = await apiPost<{
         pools: Array<{
           id: string;
@@ -206,25 +303,40 @@ export function useMatchbox() {
           liveVisitors: number;
           offer?: PoolOffer;
         }>;
-      }>("/api/spaces/snapshot", { anonToken: getAnonToken() || undefined });
-      if (!res?.pools?.length) return;
+        missingShortIds?: string[];
+      }>("/api/spaces/snapshot", {
+        anonToken: getAnonToken() || undefined,
+        joinedShortIds: currentJoinedNonOpen,
+      });
+      if (!res) return;
+
+      // Authoritatively replace non-open pools with only what the user hosts or has joined
       const s = state.value;
-      const byId = new Map(s.pools.map((p) => [p.id, p]));
-      for (const remote of res.pools) {
-        const existing = byId.get(remote.id);
-        if (remote.id === "open") {
-          if (existing) {
-            byId.set("open", { ...existing, remoteVisitors: remote.liveVisitors });
-          }
-          continue;
-        }
-        const merged: MatchPool = {
+      const existingById = new Map(s.pools.map((p) => [p.id, p]));
+      const nextPools: MatchPool[] = [];
+
+      const remoteOpen = (res.pools ?? []).find((p) => p.id === "open");
+      const existingOpen = existingById.get("open") ?? { ...OPEN_POOL };
+      nextPools.push({
+        ...existingOpen,
+        remoteVisitors: remoteOpen?.liveVisitors ?? existingOpen.remoteVisitors ?? 0,
+      });
+
+      const joinedSet = new Set(normalizeSpaceLists(s.presence).joinedSpaceIds);
+
+      for (const remote of res.pools ?? []) {
+        if (remote.id === "open") continue;
+        // Keep only spaces hosted by me OR spaces I am currently joined into
+        if (!remote.hostedByMe && !joinedSet.has(remote.id)) continue;
+
+        const existing = existingById.get(remote.id);
+        nextPools.push({
           id: remote.id,
           name: remote.name,
           kind: "space",
           category: (remote.category as PoolCategory) ?? existing?.category ?? "other",
           blurb: remote.blurb || existing?.blurb || "",
-          hostedByMe: existing?.hostedByMe ?? remote.hostedByMe,
+          hostedByMe: remote.hostedByMe,
           active: remote.active,
           createdAt: existing?.createdAt ?? remote.createdAt,
           remoteVisitors: remote.liveVisitors,
@@ -236,11 +348,15 @@ export function useMatchbox() {
                   existing?.offer?.redemptions ?? 0,
                 ),
               }
-            : existing?.offer,
-        };
-        byId.set(remote.id, merged);
+            : undefined,
+        });
       }
-      state.value = { ...s, pools: Array.from(byId.values()) };
+
+      state.value = { ...s, pools: nextPools };
+
+      if (res.missingShortIds && res.missingShortIds.length > 0) {
+        markSpacesRemoved(res.missingShortIds, true);
+      }
     } catch {
       /* ignore offline / mock errors */
     }
@@ -275,6 +391,7 @@ export function useMatchbox() {
             blocked: parsed.blocked ?? [],
             reports: parsed.reports ?? [],
             redeemedOfferKeys: parsed.redeemedOfferKeys ?? [],
+            removedSpaces: parsed.removedSpaces ?? [],
             presence: {
               ...rawPresence,
               ...norm,
@@ -405,6 +522,7 @@ export function useMatchbox() {
       ok: boolean;
       liveVisitors: number;
       liveVisitorsBySpace?: Record<string, number>;
+      missingShortIds?: string[];
       balance?: RadarBalance;
     }>("/api/spaces/checkin", {
       shortIds: norm.activeSpaceIds,
@@ -445,6 +563,9 @@ export function useMatchbox() {
               map[p.id] !== undefined ? { ...p, remoteVisitors: map[p.id] } : p,
             ),
           };
+        }
+        if (res?.missingShortIds && res.missingShortIds.length > 0) {
+          markSpacesRemoved(res.missingShortIds, true);
         }
       })
       .catch(() => {});
@@ -528,7 +649,7 @@ export function useMatchbox() {
     }
   };
 
-  /** Check Out (Leave) a hosted space: removes server check-in and removes from joinedSpaceIds */
+  /** Check Out (Leave) a hosted space: removes server check-in, removes from joinedSpaceIds, and drops non-hosted pool from local cache */
   const leaveSpace = async (poolId: string) => {
     if (poolId === "open") {
       await setSpaceActive("open", false);
@@ -543,8 +664,16 @@ export function useMatchbox() {
       joinedSpaceIds: nextJoined.length > 0 ? nextJoined : ["open"],
       activeSpaceIds: nextActive,
       pool: nextActive[0] ?? "open",
+      checkedInAt: Date.now(),
     };
-    state.value = { ...state.value, presence: merged };
+    // Remove non-hosted spaces from local pools immediately so they disappear cleanly after check-out;
+    // keep host-owned spaces in state.pools so they stay visible under Host Mode.
+    const nextPools = state.value.pools.filter((p) => p.id !== poolId || Boolean(p.hostedByMe));
+    state.value = {
+      ...state.value,
+      pools: nextPools,
+      presence: merged,
+    };
 
     if (!authed.value) return;
     try {
@@ -678,6 +807,13 @@ export function useMatchbox() {
   const poolLiveCount = (poolId: string) => {
     const peerCount = state.value.peers.filter((p) => p.pool === poolId && p.presence !== "left").length;
     const poolRecord = state.value.pools.find((p) => p.id === poolId);
+    if (poolId === "open") {
+      const hasGps = Boolean(state.value.presence.location);
+      const localSelf = isSpaceActive("open") && hasGps ? 1 : 0;
+      const remoteCount = poolRecord?.remoteVisitors ?? 0;
+      return peerCount + Math.max(localSelf, remoteCount);
+    }
+    if (poolRecord && !poolRecord.active) return 0;
     const localSelf = isSpaceActive(poolId) ? 1 : 0;
     const remoteCount = poolRecord?.remoteVisitors ?? 0;
     return peerCount + Math.max(localSelf, remoteCount);
@@ -819,7 +955,7 @@ export function useMatchbox() {
       pools: state.value.pools.map((p) => {
         if (p.id !== poolId) return p;
         nextActive = !p.active;
-        return { ...p, active: nextActive };
+        return { ...p, active: nextActive, ...(nextActive ? {} : { remoteVisitors: 0 }) };
       }),
     };
     if (authed.value) {
@@ -831,14 +967,15 @@ export function useMatchbox() {
     }
   };
 
-  const deletePool = (poolId: string) => {
-    if (poolId === "open") return;
+  const deletePool = async (poolId: string): Promise<{ checkedOutCount: number }> => {
+    if (poolId === "open") return { checkedOutCount: 0 };
     const norm = normalizeSpaceLists(state.value.presence);
     const nextJoined = norm.joinedSpaceIds.filter((id) => id !== poolId);
     const nextActive = norm.activeSpaceIds.filter((id) => id !== poolId);
     state.value = {
       ...state.value,
       pools: state.value.pools.filter((p) => p.id !== poolId),
+      removedSpaces: (state.value.removedSpaces ?? []).filter((r) => r.id !== poolId),
       presence: {
         ...state.value.presence,
         joinedSpaceIds: nextJoined.length > 0 ? nextJoined : ["open"],
@@ -848,11 +985,17 @@ export function useMatchbox() {
       },
     };
     if (authed.value) {
-      void apiPost("/api/spaces/delete", {
-        shortId: poolId,
-        anonToken: getAnonToken() || undefined,
-      }).catch(() => {});
+      try {
+        const res = await apiPost<{ ok: boolean; checkedOutCount?: number }>("/api/spaces/delete", {
+          shortId: poolId,
+          anonToken: getAnonToken() || undefined,
+        });
+        return { checkedOutCount: res?.checkedOutCount ?? 0 };
+      } catch {
+        /* ignore */
+      }
     }
+    return { checkedOutCount: 0 };
   };
 
   const joinSpacePool = (
@@ -860,55 +1003,69 @@ export function useMatchbox() {
     meta?: {
       name?: string;
       category?: PoolCategory;
-      offer?: Omit<PoolOffer, "redemptions">;
+      blurb?: string;
+      hostedByMe?: boolean;
+      active?: boolean;
+      liveVisitors?: number;
+      offer?: Omit<PoolOffer, "redemptions"> | PoolOffer;
     },
   ): MatchPool => {
     const cleanId = poolId.trim();
-    const fallbackName =
-      meta?.name?.trim() ||
-      cleanId
-        .replace(/-[a-z0-9]{4}$/i, "")
-        .replace(/-/g, " ")
-        .replace(/\b\w/g, (c) => c.toUpperCase()) ||
-      "Hosted Space";
-    let joined: MatchPool = {
-      id: cleanId,
-      name: fallbackName,
-      kind: "space",
-      category: meta?.category ?? "other",
-      blurb: "Hosted space · checked in via QR or invite code.",
-      hostedByMe: false,
-      active: true,
-      createdAt: Date.now(),
-      ...(meta?.offer ? { offer: { ...meta.offer, redemptions: 0 } } : {}),
-    };
+    const fallbackName = meta?.name?.trim() || formatFallbackSpaceName(cleanId);
+    const offerObj = meta?.offer
+      ? {
+          ...meta.offer,
+          redemptions: "redemptions" in meta.offer ? meta.offer.redemptions : 0,
+        }
+      : undefined;
 
     const existing = state.value.pools.find((p) => p.id === cleanId);
+    const joined: MatchPool = existing
+      ? {
+          ...existing,
+          ...(meta?.name ? { name: meta.name } : {}),
+          ...(meta?.category ? { category: meta.category } : {}),
+          ...(meta?.blurb ? { blurb: meta.blurb } : {}),
+          ...(meta?.hostedByMe !== undefined ? { hostedByMe: meta.hostedByMe } : {}),
+          ...(meta?.active !== undefined ? { active: meta.active } : {}),
+          ...(meta?.liveVisitors !== undefined ? { remoteVisitors: meta.liveVisitors } : {}),
+          ...(offerObj ? { offer: offerObj } : {}),
+        }
+      : {
+          id: cleanId,
+          name: fallbackName,
+          kind: "space",
+          category: meta?.category ?? "other",
+          blurb: meta?.blurb || "Hosted space · checked in via QR or invite code.",
+          hostedByMe: meta?.hostedByMe ?? false,
+          active: meta?.active ?? true,
+          createdAt: Date.now(),
+          ...(meta?.liveVisitors !== undefined ? { remoteVisitors: meta.liveVisitors } : {}),
+          ...(offerObj ? { offer: offerObj } : {}),
+        };
+
     const norm = normalizeSpaceLists(state.value.presence);
-    const nextJoined = Array.from(new Set([...norm.joinedSpaceIds, existing?.id ?? cleanId]));
-    const nextActive = Array.from(new Set([...norm.activeSpaceIds, existing?.id ?? cleanId]));
+    const nextJoined = Array.from(new Set([...norm.joinedSpaceIds, cleanId]));
+    const nextActive = Array.from(new Set([...norm.activeSpaceIds, cleanId]));
 
     const nextPresence: PresenceSetup = {
       ...state.value.presence,
       joinedSpaceIds: nextJoined,
       activeSpaceIds: nextActive,
-      pool: existing?.id ?? cleanId,
+      pool: cleanId,
       checkedInAt: Date.now(),
     };
 
-    if (existing) {
-      joined = existing;
-      state.value = {
-        ...state.value,
-        presence: nextPresence,
-      };
-    } else {
-      state.value = {
-        ...state.value,
-        pools: [joined, ...state.value.pools],
-        presence: nextPresence,
-      };
-    }
+    const nextPools = existing
+      ? state.value.pools.map((p) => (p.id === cleanId ? joined : p))
+      : [joined, ...state.value.pools];
+
+    state.value = {
+      ...state.value,
+      pools: nextPools,
+      removedSpaces: (state.value.removedSpaces ?? []).filter((r) => r.id !== cleanId),
+      presence: nextPresence,
+    };
 
     if (authed.value) {
       pushCheckinHeartbeat(nextPresence, false);
@@ -917,12 +1074,71 @@ export function useMatchbox() {
     return joined;
   };
 
+  /** Validate a space code against the server before checking in so fake/deleted/paused spaces are rejected cleanly. */
+  const lookupSpace = async (poolId: string) => {
+    const cleanId = poolId.trim();
+    if (!cleanId) return { found: false as const, reason: "not_found" as const };
+    return await apiPost<
+      | { found: false; reason: "not_found" | "expired" | "reserved" }
+      | {
+          found: true;
+          pool: {
+            id: string;
+            name: string;
+            category: PoolCategory;
+            blurb: string;
+            hostedByMe: boolean;
+            active: boolean;
+            createdAt: number;
+            liveVisitors: number;
+            offer?: PoolOffer;
+          };
+        }
+    >("/api/spaces/lookup", {
+      shortId: cleanId,
+      anonToken: getAnonToken() || undefined,
+    });
+  };
+
+  const lookupAndJoinSpace = async (
+    poolId: string,
+  ): Promise<
+    | { ok: true; pool: MatchPool }
+    | { ok: false; reason: "not_found" | "expired" | "paused" | "reserved" | "error"; poolName?: string }
+  > => {
+    try {
+      const res = await lookupSpace(poolId);
+      if (!res.found) {
+        return { ok: false, reason: res.reason };
+      }
+      if (!res.pool.active) {
+        return { ok: false, reason: "paused", poolName: res.pool.name };
+      }
+      const joined = joinSpacePool(res.pool.id, {
+        name: res.pool.name,
+        category: res.pool.category,
+        blurb: res.pool.blurb,
+        hostedByMe: res.pool.hostedByMe,
+        active: res.pool.active,
+        liveVisitors: res.pool.liveVisitors,
+        offer: res.pool.offer,
+      });
+      return { ok: true, pool: joined };
+    } catch {
+      return { ok: false, reason: "error" };
+    }
+  };
+
   return {
     state,
     loaded,
     hydrateAndStartSync,
     joinedSpaceIds,
     activeSpaceIds,
+    removedSpaces,
+    dismissRemovedSpace,
+    markSpacesRemoved,
+    markSpacesHostPaused,
     isSpaceJoined,
     isSpaceActive,
     setSpaceActive,
@@ -959,6 +1175,8 @@ export function useMatchbox() {
     togglePoolActive,
     deletePool,
     joinSpacePool,
+    lookupSpace,
+    lookupAndJoinSpace,
   };
 }
 
