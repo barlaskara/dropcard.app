@@ -108,10 +108,10 @@ const emit = defineEmits<{
       >
         <template v-if="claiming">
           <Loader2 class="size-4 animate-spin" aria-hidden="true" />
-          <span>Opening anonymous thread…</span>
+          <span>Opening Chat…</span>
         </template>
         <template v-else>
-          <span>Open Anonymous Thread (48h)</span>
+          <span>Open Chat to Reply (48h)</span>
           <ArrowRight class="size-4" aria-hidden="true" />
         </template>
       </button>
