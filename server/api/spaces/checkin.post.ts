@@ -11,10 +11,14 @@ import {
   DEFAULT_MAX_AGE,
   DEFAULT_MIN_AGE,
   MAX_RADAR_RADIUS_KM,
+  roundCoarseCoord,
 } from "~~/shared/matchbox/types";
 
 const schema = z.object({
-  shortId: safeSpaceSlugSchema,
+  shortId: safeSpaceSlugSchema.optional(),
+  shortIds: z.array(safeSpaceSlugSchema).max(30).optional(),
+  joinedSpaceIds: z.array(safeSpaceSlugSchema).max(30).optional(),
+  activeSpaceIds: z.array(safeSpaceSlugSchema).max(30).optional(),
   anonToken: safeAnonTokenSchema.optional(),
   caption: z.string().max(60).optional(),
   anonymity: z.number().min(0).max(1).optional(),
@@ -37,37 +41,18 @@ export default defineEventHandler(async (event) => {
   const identity = await resolveIdentity(event, data.anonToken);
   const userId = auth.userId;
 
-  let space: { id: string; active: boolean } | null = null;
-  if (data.shortId === "open") {
-    space = await ensureOpenSpaceRow();
-  } else {
-    const { data: found } = await supabaseAdmin
-      .from("spaces")
-      .select("id, active")
-      .eq("short_id", data.shortId)
-      .maybeSingle();
-    space = found ?? null;
-  }
+  const requestedShortIds = Array.from(
+    new Set([
+      ...(data.shortIds ?? []),
+      ...(data.shortId ? [data.shortId] : []),
+    ]),
+  );
 
-  if (!space || !space.active) {
-    return { ok: false as const, liveVisitors: 0 };
-  }
+  // Persist presence metadata (with strictly 2-decimal ~1.1 km rounded coordinates)
+  let effectiveLat: number | undefined;
+  let effectiveLng: number | undefined;
 
-  const hasPresenceUpdate =
-    data.caption !== undefined ||
-    data.anonymity !== undefined ||
-    data.avatarSeed !== undefined ||
-    data.avatarConfig !== undefined ||
-    data.displayHint !== undefined ||
-    (data.lat !== undefined && data.lng !== undefined) ||
-    data.locationLabel !== undefined ||
-    data.clearLocation === true ||
-    data.radiusKm !== undefined ||
-    data.filterGenders !== undefined ||
-    data.filterMinAge !== undefined ||
-    data.filterMaxAge !== undefined;
-
-  if (identity.deviceId && hasPresenceUpdate) {
+  if (identity.deviceId) {
     const { data: dev } = await supabaseAdmin
       .from("devices")
       .select("label, user_id")
@@ -84,13 +69,15 @@ export default defineEventHandler(async (event) => {
         ...(data.avatarConfig !== undefined ? { avatarConfig: data.avatarConfig } : {}),
         ...(data.displayHint !== undefined ? { displayHint: data.displayHint } : {}),
         ...(data.lat !== undefined && data.lng !== undefined
-          ? { lat: data.lat, lng: data.lng }
+          ? { lat: roundCoarseCoord(data.lat), lng: roundCoarseCoord(data.lng) }
           : {}),
         ...(data.locationLabel !== undefined ? { locationLabel: data.locationLabel } : {}),
         ...(data.radiusKm !== undefined ? { radiusKm: data.radiusKm } : {}),
         ...(data.filterGenders !== undefined ? { filterGenders: data.filterGenders } : {}),
         ...(data.filterMinAge !== undefined ? { filterMinAge: data.filterMinAge } : {}),
         ...(data.filterMaxAge !== undefined ? { filterMaxAge: data.filterMaxAge } : {}),
+        ...(data.joinedSpaceIds !== undefined ? { joinedSpaceIds: data.joinedSpaceIds } : {}),
+        ...(data.activeSpaceIds !== undefined ? { activeSpaceIds: data.activeSpaceIds } : {}),
       };
       if (data.clearLocation) {
         delete nextMeta.lat;
@@ -98,35 +85,105 @@ export default defineEventHandler(async (event) => {
         delete nextMeta.locationLabel;
       }
 
+      effectiveLat = nextMeta.lat;
+      effectiveLng = nextMeta.lng;
+
       const nextLabel = serializeDevicePresence(nextMeta);
       await supabaseAdmin
         .from("devices")
         .update({ label: nextLabel, user_id: userId, last_seen_at: new Date().toISOString() })
         .eq("id", identity.deviceId);
     }
+  } else if (data.lat !== undefined && data.lng !== undefined) {
+    effectiveLat = roundCoarseCoord(data.lat);
+    effectiveLng = roundCoarseCoord(data.lng);
   }
 
+  const hasLocation = typeof effectiveLat === "number" && typeof effectiveLng === "number";
   const visitorKey = identity.deviceId ? `device:${identity.deviceId}` : `user:${userId}`;
 
-  await supabaseAdmin.from("pool_checkins").upsert(
-    {
-      space_id: space.id,
-      visitor_key: visitorKey,
-      device_id: identity.deviceId ?? null,
-      user_id: userId,
-      last_seen_at: new Date().toISOString(),
-    },
-    { onConflict: "space_id,visitor_key" },
-  );
+  // Resolve active spaces to check into
+  const spaceByShortId = new Map<string, { id: string; active: boolean }>();
+  if (requestedShortIds.includes("open")) {
+    const openRow = await ensureOpenSpaceRow();
+    if (openRow) spaceByShortId.set("open", openRow);
+  }
+  const nonOpenShortIds = requestedShortIds.filter((s) => s !== "open");
+  if (nonOpenShortIds.length > 0) {
+    const { data: foundSpaces } = await supabaseAdmin
+      .from("spaces")
+      .select("id, short_id, active")
+      .in("short_id", nonOpenShortIds);
+    for (const sp of foundSpaces ?? []) {
+      spaceByShortId.set(sp.short_id, { id: sp.id, active: Boolean(sp.active) });
+    }
+  }
 
+  const nowIso = new Date().toISOString();
+  const checkedInSpaceDbIds = new Set<string>();
+  const liveVisitorsBySpace: Record<string, number> = {};
   const sinceIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
-  const { count } = await supabaseAdmin
-    .from("pool_checkins")
-    .select("visitor_key", { count: "exact", head: true })
-    .eq("space_id", space.id)
-    .gte("last_seen_at", sinceIso);
 
+  for (const shortId of requestedShortIds) {
+    const sp = spaceByShortId.get(shortId);
+    if (!sp || !sp.active) continue;
+
+    // Symmetric anti-abuse rule: Open Nearby requires GPS detection before appearing in pool_checkins
+    if (shortId === "open" && !hasLocation) {
+      await supabaseAdmin
+        .from("pool_checkins")
+        .delete()
+        .eq("space_id", sp.id)
+        .eq("user_id", userId);
+      continue;
+    }
+
+    await supabaseAdmin.from("pool_checkins").upsert(
+      {
+        space_id: sp.id,
+        visitor_key: visitorKey,
+        device_id: identity.deviceId ?? null,
+        user_id: userId,
+        last_seen_at: nowIso,
+      },
+      { onConflict: "space_id,visitor_key" },
+    );
+    checkedInSpaceDbIds.add(sp.id);
+
+    const { count } = await supabaseAdmin
+      .from("pool_checkins")
+      .select("visitor_key", { count: "exact", head: true })
+      .eq("space_id", sp.id)
+      .gte("last_seen_at", sinceIso);
+    liveVisitorsBySpace[shortId] = count ?? 1;
+  }
+
+  // When full activeSpaceIds list is provided, delete any stale checkins outside activeSpaceIds (symmetric visibility)
+  if (data.activeSpaceIds !== undefined) {
+    const { data: myCheckins } = await supabaseAdmin
+      .from("pool_checkins")
+      .select("space_id")
+      .eq("user_id", userId);
+    const staleSpaceIds = (myCheckins ?? [])
+      .map((r) => r.space_id)
+      .filter((id) => !checkedInSpaceDbIds.has(id));
+    if (staleSpaceIds.length > 0) {
+      await supabaseAdmin
+        .from("pool_checkins")
+        .delete()
+        .eq("user_id", userId)
+        .in("space_id", staleSpaceIds);
+    }
+  }
+
+  const primaryShortId = data.shortId ?? requestedShortIds[0];
+  const primaryVisitors = primaryShortId ? (liveVisitorsBySpace[primaryShortId] ?? 0) : 0;
   const { balance } = await computeAccountBalances(userId);
 
-  return { ok: true as const, liveVisitors: count ?? 1, balance };
+  return {
+    ok: true as const,
+    liveVisitors: primaryVisitors,
+    liveVisitorsBySpace,
+    balance,
+  };
 });

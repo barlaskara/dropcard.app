@@ -13,6 +13,7 @@ import {
   HI_REFUND_MS,
   MATCH_EXPIRY_MS,
   MAX_ACTIVE_MATCHES,
+  roundCoarseCoord,
   type AppState,
   type GenderOption,
   type Identity,
@@ -34,6 +35,28 @@ const LEGACY_STORAGE_KEY = "matchbox.state.v1";
 
 function uid(prefix: string) {
   return `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function normalizeSpaceLists(presence: PresenceSetup): {
+  joinedSpaceIds: string[];
+  activeSpaceIds: string[];
+  pool: string;
+} {
+  const baseJoined =
+    presence.joinedSpaceIds && presence.joinedSpaceIds.length > 0
+      ? presence.joinedSpaceIds
+      : Array.from(new Set(["open", presence.pool || "open"]));
+  const joinedSpaceIds = Array.from(new Set(["open", ...baseJoined.filter(Boolean)]));
+
+  const baseActive =
+    presence.activeSpaceIds !== undefined
+      ? presence.activeSpaceIds
+      : [presence.pool || "open"];
+  const activeSpaceIds = Array.from(
+    new Set(baseActive.filter((id) => joinedSpaceIds.includes(id))),
+  );
+  const pool = activeSpaceIds[0] ?? presence.pool ?? "open";
+  return { joinedSpaceIds, activeSpaceIds, pool };
 }
 
 function reconcile(state: AppState, now = Date.now()): AppState {
@@ -78,6 +101,12 @@ export function useMatchbox() {
   const remoteAvatarMode = useState<"photo" | "cartoon">("matchbox-remote-avatar-mode", () => "cartoon");
   const { authed } = useAuthed();
 
+  const joinedSpaceIds = computed(() => normalizeSpaceLists(state.value.presence).joinedSpaceIds);
+  const activeSpaceIds = computed(() => normalizeSpaceLists(state.value.presence).activeSpaceIds);
+
+  const isSpaceJoined = (poolId: string) => joinedSpaceIds.value.includes(poolId);
+  const isSpaceActive = (poolId: string) => activeSpaceIds.value.includes(poolId);
+
   const setRemoteBalance = (next: RadarBalance | null) => {
     remoteBalance.value = next;
   };
@@ -101,6 +130,8 @@ export function useMatchbox() {
         anonymity?: number;
         location?: RadarLocation | null;
         radiusKm?: number;
+        joinedSpaceIds?: string[];
+        activeSpaceIds?: string[];
         filters?: RadarFilters;
       }>("/api/profile/get", {});
       if (res?.balance) {
@@ -110,17 +141,40 @@ export function useMatchbox() {
         remoteAvatarMode.value = res.avatar_mode === "photo" && res.photo_url ? "photo" : "cartoon";
         remotePhotoUrl.value = res.photo_url ?? null;
 
-        // Hydrate synced presence location/radius/filters if local state doesn't have one yet
         const curPresence = state.value.presence;
+        const normalized = normalizeSpaceLists(curPresence);
+        const mergedJoined =
+          res.joinedSpaceIds && res.joinedSpaceIds.length > 0
+            ? Array.from(new Set(["open", ...normalized.joinedSpaceIds, ...res.joinedSpaceIds]))
+            : normalized.joinedSpaceIds;
+        const mergedActive =
+          curPresence.activeSpaceIds !== undefined
+            ? normalized.activeSpaceIds
+            : (res.activeSpaceIds ?? normalized.activeSpaceIds).filter((id) =>
+                mergedJoined.includes(id),
+              );
+
+        const nextLocation =
+          curPresence.location ??
+          (res.location
+            ? {
+                lat: roundCoarseCoord(res.location.lat),
+                lng: roundCoarseCoord(res.location.lng),
+                label: res.location.label,
+              }
+            : null);
+
         const nextPresence: PresenceSetup = {
           ...curPresence,
-          ...(res.location && !curPresence.location ? { location: res.location } : {}),
+          joinedSpaceIds: mergedJoined,
+          activeSpaceIds: mergedActive,
+          pool: mergedActive[0] ?? curPresence.pool ?? "open",
+          ...(nextLocation ? { location: nextLocation } : {}),
           ...(res.radiusKm && !curPresence.radiusKm ? { radiusKm: res.radiusKm } : {}),
           ...(res.filters && !curPresence.filters ? { filters: res.filters } : {}),
         };
-        if (nextPresence !== curPresence) {
-          state.value = { ...state.value, presence: nextPresence };
-        }
+        state.value = { ...state.value, presence: nextPresence };
+
         if (state.value.identity && res.avatar_config && !state.value.identity.avatarConfig) {
           state.value = {
             ...state.value,
@@ -206,11 +260,26 @@ export function useMatchbox() {
           if (!pools.some((p) => p.id === "open")) {
             pools.unshift({ ...OPEN_POOL });
           }
+          const rawPresence = parsed.presence ?? createInitialState().presence;
+          const norm = normalizeSpaceLists(rawPresence);
+          const cleanLocation = rawPresence.location
+            ? {
+                ...rawPresence.location,
+                lat: roundCoarseCoord(rawPresence.location.lat),
+                lng: roundCoarseCoord(rawPresence.location.lng),
+              }
+            : rawPresence.location;
+
           state.value = reconcile({
             ...parsed,
             blocked: parsed.blocked ?? [],
             reports: parsed.reports ?? [],
             redeemedOfferKeys: parsed.redeemedOfferKeys ?? [],
+            presence: {
+              ...rawPresence,
+              ...norm,
+              location: cleanLocation,
+            },
             pools,
             peers: (parsed.peers ?? []).filter((p) => !LEGACY_SAMPLE_POOL_IDS.has(p.pool)),
           });
@@ -240,6 +309,8 @@ export function useMatchbox() {
               presence: {
                 ...(legacy.presence ?? createInitialState().presence),
                 pool: nextPool,
+                joinedSpaceIds: Array.from(new Set(["open", nextPool])),
+                activeSpaceIds: [nextPool],
               },
               pools: customPools,
             };
@@ -324,54 +395,174 @@ export function useMatchbox() {
     state.value = { ...state.value, identity: { ...state.value.identity, ...patch } };
   };
 
-  const setPresence = (patch: Partial<PresenceSetup>) => {
-    const merged: PresenceSetup = { ...state.value.presence, ...patch };
-    state.value = { ...state.value, presence: merged };
-    if (
-      authed.value &&
-      (patch.pool !== undefined ||
-        patch.caption !== undefined ||
-        patch.anonymity !== undefined ||
-        patch.checkedInAt !== undefined ||
-        patch.location !== undefined ||
-        patch.radiusKm !== undefined ||
-        patch.filters !== undefined)
-    ) {
-      const loc = merged.location;
-      const filters = merged.filters;
-      void apiPost<{ ok: boolean; liveVisitors: number; balance?: RadarBalance }>("/api/spaces/checkin", {
-        shortId: merged.pool,
-        anonToken: getAnonToken() || undefined,
-        caption: merged.caption,
-        anonymity: merged.anonymity,
-        avatarSeed: state.value.identity?.avatarSeed || state.value.identity?.publicKeyHex,
-        avatarConfig: state.value.identity?.avatarConfig,
-        displayHint: state.value.identity?.id,
-        ...(loc ? { lat: loc.lat, lng: loc.lng, locationLabel: loc.label } : {}),
-        ...(patch.location === null ? { clearLocation: true } : {}),
-        radiusKm: merged.radiusKm ?? DEFAULT_RADAR_RADIUS_KM,
-        ...(filters
-          ? {
-              filterGenders: filters.genders as GenderOption[],
-              filterMinAge: filters.minAge ?? DEFAULT_MIN_AGE,
-              filterMaxAge: filters.maxAge ?? DEFAULT_MAX_AGE,
-            }
-          : {}),
+  const pushCheckinHeartbeat = (merged: PresenceSetup, clearLoc = false) => {
+    if (!authed.value) return;
+    const norm = normalizeSpaceLists(merged);
+    const loc = merged.location;
+    const filters = merged.filters;
+
+    void apiPost<{
+      ok: boolean;
+      liveVisitors: number;
+      liveVisitorsBySpace?: Record<string, number>;
+      balance?: RadarBalance;
+    }>("/api/spaces/checkin", {
+      shortIds: norm.activeSpaceIds,
+      joinedSpaceIds: norm.joinedSpaceIds,
+      activeSpaceIds: norm.activeSpaceIds,
+      anonToken: getAnonToken() || undefined,
+      caption: merged.caption,
+      anonymity: merged.anonymity,
+      avatarSeed: state.value.identity?.avatarSeed || state.value.identity?.publicKeyHex,
+      avatarConfig: state.value.identity?.avatarConfig,
+      displayHint: state.value.identity?.id,
+      ...(loc
+        ? {
+            lat: roundCoarseCoord(loc.lat),
+            lng: roundCoarseCoord(loc.lng),
+            locationLabel: loc.label,
+          }
+        : {}),
+      ...(clearLoc ? { clearLocation: true } : {}),
+      radiusKm: merged.radiusKm ?? DEFAULT_RADAR_RADIUS_KM,
+      ...(filters
+        ? {
+            filterGenders: filters.genders as GenderOption[],
+            filterMinAge: filters.minAge ?? DEFAULT_MIN_AGE,
+            filterMaxAge: filters.maxAge ?? DEFAULT_MAX_AGE,
+          }
+        : {}),
+    })
+      .then((res) => {
+        if (res?.balance) {
+          remoteBalance.value = res.balance;
+        }
+        if (res?.ok && res.liveVisitorsBySpace) {
+          const map = res.liveVisitorsBySpace;
+          state.value = {
+            ...state.value,
+            pools: state.value.pools.map((p) =>
+              map[p.id] !== undefined ? { ...p, remoteVisitors: map[p.id] } : p,
+            ),
+          };
+        }
       })
-        .then((res) => {
-          if (res?.balance) {
-            remoteBalance.value = res.balance;
-          }
-          if (res?.ok) {
-            state.value = {
-              ...state.value,
-              pools: state.value.pools.map((p) =>
-                p.id === merged.pool ? { ...p, remoteVisitors: res.liveVisitors } : p,
-              ),
-            };
-          }
-        })
-        .catch(() => {});
+      .catch(() => {});
+  };
+
+  const setPresence = (patch: Partial<PresenceSetup>) => {
+    const cleanPatch: Partial<PresenceSetup> = { ...patch };
+    if (cleanPatch.location) {
+      cleanPatch.location = {
+        ...cleanPatch.location,
+        lat: roundCoarseCoord(cleanPatch.location.lat),
+        lng: roundCoarseCoord(cleanPatch.location.lng),
+      };
+    }
+
+    const rawMerged: PresenceSetup = { ...state.value.presence, ...cleanPatch };
+    // If caller set a single pool explicitly without joined/active arrays, ensure it's joined & active
+    if (patch.pool !== undefined && patch.activeSpaceIds === undefined) {
+      const prevNorm = normalizeSpaceLists(state.value.presence);
+      rawMerged.joinedSpaceIds = Array.from(new Set([...prevNorm.joinedSpaceIds, patch.pool]));
+      rawMerged.activeSpaceIds = Array.from(new Set([...prevNorm.activeSpaceIds, patch.pool]));
+    }
+    const norm = normalizeSpaceLists(rawMerged);
+    const merged: PresenceSetup = { ...rawMerged, ...norm };
+    state.value = { ...state.value, presence: merged };
+
+    if (
+      patch.pool !== undefined ||
+      patch.joinedSpaceIds !== undefined ||
+      patch.activeSpaceIds !== undefined ||
+      patch.caption !== undefined ||
+      patch.anonymity !== undefined ||
+      patch.checkedInAt !== undefined ||
+      patch.location !== undefined ||
+      patch.radiusKm !== undefined ||
+      patch.filters !== undefined
+    ) {
+      pushCheckinHeartbeat(merged, patch.location === null);
+    }
+  };
+
+  /** Symmetric per-space visibility toggle: Visible <-> Paused */
+  const setSpaceActive = async (poolId: string, active: boolean) => {
+    const norm = normalizeSpaceLists(state.value.presence);
+    const nextJoined = Array.from(new Set(["open", ...norm.joinedSpaceIds, poolId]));
+    const nextActive = active
+      ? Array.from(new Set([...norm.activeSpaceIds, poolId]))
+      : norm.activeSpaceIds.filter((id) => id !== poolId);
+
+    const merged: PresenceSetup = {
+      ...state.value.presence,
+      joinedSpaceIds: nextJoined,
+      activeSpaceIds: nextActive,
+      pool: nextActive[0] ?? "open",
+      checkedInAt: Date.now(),
+    };
+    state.value = { ...state.value, presence: merged };
+
+    if (!authed.value) return;
+
+    if (active) {
+      pushCheckinHeartbeat(merged, false);
+    } else {
+      try {
+        const res = await apiPost<{ ok: boolean; liveVisitors: number }>("/api/spaces/checkout", {
+          shortId: poolId,
+          leave: false,
+          anonToken: getAnonToken() || undefined,
+        });
+        if (res?.ok) {
+          state.value = {
+            ...state.value,
+            pools: state.value.pools.map((p) =>
+              p.id === poolId ? { ...p, remoteVisitors: res.liveVisitors } : p,
+            ),
+          };
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
+  /** Check Out (Leave) a hosted space: removes server check-in and removes from joinedSpaceIds */
+  const leaveSpace = async (poolId: string) => {
+    if (poolId === "open") {
+      await setSpaceActive("open", false);
+      return;
+    }
+    const norm = normalizeSpaceLists(state.value.presence);
+    const nextJoined = norm.joinedSpaceIds.filter((id) => id !== poolId);
+    const nextActive = norm.activeSpaceIds.filter((id) => id !== poolId);
+
+    const merged: PresenceSetup = {
+      ...state.value.presence,
+      joinedSpaceIds: nextJoined.length > 0 ? nextJoined : ["open"],
+      activeSpaceIds: nextActive,
+      pool: nextActive[0] ?? "open",
+    };
+    state.value = { ...state.value, presence: merged };
+
+    if (!authed.value) return;
+    try {
+      const res = await apiPost<{ ok: boolean; liveVisitors: number }>("/api/spaces/checkout", {
+        shortId: poolId,
+        leave: true,
+        anonToken: getAnonToken() || undefined,
+      });
+      if (res?.ok) {
+        state.value = {
+          ...state.value,
+          pools: state.value.pools.map((p) =>
+            p.id === poolId ? { ...p, remoteVisitors: res.liveVisitors } : p,
+          ),
+        };
+      }
+    } catch {
+      /* ignore */
     }
   };
 
@@ -487,7 +678,7 @@ export function useMatchbox() {
   const poolLiveCount = (poolId: string) => {
     const peerCount = state.value.peers.filter((p) => p.pool === poolId && p.presence !== "left").length;
     const poolRecord = state.value.pools.find((p) => p.id === poolId);
-    const localSelf = state.value.presence.pool === poolId ? 1 : 0;
+    const localSelf = isSpaceActive(poolId) ? 1 : 0;
     const remoteCount = poolRecord?.remoteVisitors ?? 0;
     return peerCount + Math.max(localSelf, remoteCount);
   };
@@ -518,7 +709,21 @@ export function useMatchbox() {
       createdAt: Date.now(),
       ...(input.offer ? { offer: { ...input.offer, redemptions: 0 } } : {}),
     };
-    state.value = { ...state.value, pools: [pool, ...state.value.pools] };
+    const norm = normalizeSpaceLists(state.value.presence);
+    const nextJoined = Array.from(new Set([...norm.joinedSpaceIds, id]));
+    const nextActive = Array.from(new Set([...norm.activeSpaceIds, id]));
+    const nextPresence: PresenceSetup = {
+      ...state.value.presence,
+      joinedSpaceIds: nextJoined,
+      activeSpaceIds: nextActive,
+      pool: nextActive[0] ?? id,
+      checkedInAt: Date.now(),
+    };
+    state.value = {
+      ...state.value,
+      pools: [pool, ...state.value.pools],
+      presence: nextPresence,
+    };
     if (authed.value) {
       void apiPost("/api/spaces/create", {
         shortId: id,
@@ -527,7 +732,11 @@ export function useMatchbox() {
         blurb: pool.blurb,
         anonToken: getAnonToken() || undefined,
         offer: input.offer ?? null,
-      }).catch(() => {});
+      })
+        .then(() => {
+          pushCheckinHeartbeat(nextPresence, false);
+        })
+        .catch(() => {});
     }
     return pool;
   };
@@ -624,13 +833,19 @@ export function useMatchbox() {
 
   const deletePool = (poolId: string) => {
     if (poolId === "open") return;
+    const norm = normalizeSpaceLists(state.value.presence);
+    const nextJoined = norm.joinedSpaceIds.filter((id) => id !== poolId);
+    const nextActive = norm.activeSpaceIds.filter((id) => id !== poolId);
     state.value = {
       ...state.value,
       pools: state.value.pools.filter((p) => p.id !== poolId),
-      presence:
-        state.value.presence.pool === poolId
-          ? { ...state.value.presence, pool: "open", checkedInAt: Date.now() }
-          : state.value.presence,
+      presence: {
+        ...state.value.presence,
+        joinedSpaceIds: nextJoined.length > 0 ? nextJoined : ["open"],
+        activeSpaceIds: nextActive,
+        pool: nextActive[0] ?? "open",
+        checkedInAt: Date.now(),
+      },
     };
     if (authed.value) {
       void apiPost("/api/spaces/delete", {
@@ -669,45 +884,34 @@ export function useMatchbox() {
     };
 
     const existing = state.value.pools.find((p) => p.id === cleanId);
+    const norm = normalizeSpaceLists(state.value.presence);
+    const nextJoined = Array.from(new Set([...norm.joinedSpaceIds, existing?.id ?? cleanId]));
+    const nextActive = Array.from(new Set([...norm.activeSpaceIds, existing?.id ?? cleanId]));
+
+    const nextPresence: PresenceSetup = {
+      ...state.value.presence,
+      joinedSpaceIds: nextJoined,
+      activeSpaceIds: nextActive,
+      pool: existing?.id ?? cleanId,
+      checkedInAt: Date.now(),
+    };
+
     if (existing) {
       joined = existing;
       state.value = {
         ...state.value,
-        presence: { ...state.value.presence, pool: existing.id, checkedInAt: Date.now() },
+        presence: nextPresence,
       };
     } else {
       state.value = {
         ...state.value,
         pools: [joined, ...state.value.pools],
-        presence: { ...state.value.presence, pool: joined.id, checkedInAt: Date.now() },
+        presence: nextPresence,
       };
     }
 
     if (authed.value) {
-      const loc = state.value.presence.location;
-      void apiPost<{ ok: boolean; liveVisitors: number; balance?: RadarBalance }>("/api/spaces/checkin", {
-        shortId: cleanId,
-        anonToken: getAnonToken() || undefined,
-        caption: state.value.presence.caption,
-        anonymity: state.value.presence.anonymity,
-        avatarSeed: state.value.identity?.avatarSeed || state.value.identity?.publicKeyHex,
-        avatarConfig: state.value.identity?.avatarConfig,
-        displayHint: state.value.identity?.id,
-        ...(loc ? { lat: loc.lat, lng: loc.lng, locationLabel: loc.label } : {}),
-        radiusKm: state.value.presence.radiusKm ?? DEFAULT_RADAR_RADIUS_KM,
-      })
-        .then((res) => {
-          if (res?.balance) remoteBalance.value = res.balance;
-          if (res?.ok) {
-            state.value = {
-              ...state.value,
-              pools: state.value.pools.map((p) =>
-                p.id === cleanId ? { ...p, remoteVisitors: res.liveVisitors } : p,
-              ),
-            };
-          }
-        })
-        .catch(() => {});
+      pushCheckinHeartbeat(nextPresence, false);
     }
 
     return joined;
@@ -717,12 +921,19 @@ export function useMatchbox() {
     state,
     loaded,
     hydrateAndStartSync,
+    joinedSpaceIds,
+    activeSpaceIds,
+    isSpaceJoined,
+    isSpaceActive,
+    setSpaceActive,
+    leaveSpace,
     remoteBalance,
     remotePhotoUrl,
     remoteAvatarMode,
     setRemoteBalance,
     setRemoteAvatar,
     syncAccountBalance,
+    syncPools,
     hiBalance,
     dmBalance,
     activeMatches,

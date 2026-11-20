@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Mail, MapPin, MessageCircle, X } from "lucide-vue-next";
+import { Mail, MapPin, MessageCircle, QrCode, X } from "lucide-vue-next";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import PresenceDot from "~/components/matchbox/PresenceDot.vue";
 import HiButton from "~/components/matchbox/HiButton.vue";
@@ -27,11 +27,29 @@ const distanceText = computed(() => {
   return `${props.peer.distanceKm.toFixed(1)} km away`;
 });
 
+const sharedVenueNames = computed(() =>
+  (props.peer.sharedSpaces ?? [])
+    .filter((s) => s.id !== "open")
+    .map((s) => s.name),
+);
+
+const spaceBadgeText = computed(() => {
+  if (sharedVenueNames.value.length > 0) {
+    return sharedVenueNames.value.slice(0, 2).join(" · ");
+  }
+  return distanceText.value ?? "Open Nearby";
+});
+
+const isVenuePeer = computed(() => sharedVenueNames.value.length > 0);
+
 const metaLine = computed(() => {
   const parts: string[] = [];
   if (props.peer.gender) parts.push(GENDER_LABELS[props.peer.gender]);
-  if (distanceText.value) parts.push(distanceText.value);
-  else if (props.peer.locationLabel) parts.push(props.peer.locationLabel);
+  if (isVenuePeer.value && distanceText.value) {
+    parts.push(distanceText.value);
+  } else if (!isVenuePeer.value && props.peer.locationLabel) {
+    parts.push(props.peer.locationLabel);
+  }
   return parts.join(" · ");
 });
 
@@ -53,11 +71,11 @@ const visibleInterests = computed(() => (props.peer.interests ?? []).slice(0, 4)
         <PresenceDot :presence="peer.presence" />
       </div>
       <span
-        v-if="distanceText"
-        class="absolute top-3 right-3 inline-flex items-center gap-1 rounded-lg border border-border bg-background/85 px-2.5 py-1 text-[11px] font-medium text-foreground tabular-nums backdrop-blur-sm"
+        class="absolute top-3 right-3 inline-flex max-w-[60%] items-center gap-1 rounded-lg border border-border bg-background/85 px-2.5 py-1 text-[11px] font-medium text-foreground tabular-nums backdrop-blur-sm"
       >
-        <MapPin class="size-3 text-primary" aria-hidden="true" />
-        <span>{{ distanceText }}</span>
+        <QrCode v-if="isVenuePeer" class="size-3 shrink-0 text-primary" aria-hidden="true" />
+        <MapPin v-else class="size-3 shrink-0 text-primary" aria-hidden="true" />
+        <span class="truncate">{{ spaceBadgeText }}</span>
       </span>
     </div>
 

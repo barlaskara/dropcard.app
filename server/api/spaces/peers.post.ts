@@ -10,12 +10,15 @@ import {
   DEFAULT_MAX_AGE,
   DEFAULT_MIN_AGE,
   MAX_RADAR_RADIUS_KM,
+  roundCoarseCoord,
   type GenderOption,
   type Peer,
+  type SharedSpaceRef,
 } from "~~/shared/matchbox/types";
 
 const schema = z.object({
-  shortId: safeSpaceSlugSchema,
+  shortId: safeSpaceSlugSchema.optional(),
+  shortIds: z.array(safeSpaceSlugSchema).max(30).optional(),
   anonToken: safeAnonTokenSchema.optional(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
@@ -35,9 +38,20 @@ export default defineEventHandler(async (event) => {
   const account = await computeAccountBalances(userId);
   const myStoredMeta = account.latestMeta;
 
-  const activeLat = data.lat ?? myStoredMeta.lat;
-  const activeLng = data.lng ?? myStoredMeta.lng;
-  const hasLocation = typeof activeLat === "number" && typeof activeLng === "number";
+  // Determine requested active spaces (symmetric: caller only sees peers in spaces where caller is active)
+  const requestedShortIds =
+    data.shortIds !== undefined
+      ? Array.from(new Set(data.shortIds))
+      : data.shortId
+        ? [data.shortId]
+        : (myStoredMeta.activeSpaceIds ?? ["open"]);
+
+  const rawLat = data.lat ?? myStoredMeta.lat;
+  const rawLng = data.lng ?? myStoredMeta.lng;
+  const hasLocation = typeof rawLat === "number" && typeof rawLng === "number";
+  const activeLat = hasLocation ? roundCoarseCoord(rawLat!) : undefined;
+  const activeLng = hasLocation ? roundCoarseCoord(rawLng!) : undefined;
+
   const radiusKm = data.radiusKm ?? defaultRadiusKm(myStoredMeta);
   const filterGenders: GenderOption[] =
     data.filterGenders !== undefined ? data.filterGenders : (myStoredMeta.filterGenders ?? []);
@@ -55,70 +69,11 @@ export default defineEventHandler(async (event) => {
       }
     : null;
 
-  const { data: space } = await supabaseAdmin
-    .from("spaces")
-    .select("id, active")
-    .eq("short_id", data.shortId)
-    .maybeSingle();
+  const includesOpen = requestedShortIds.includes("open");
+  const openNeedsLocation = includesOpen && !hasLocation;
+  const nonOpenShortIds = requestedShortIds.filter((s) => s !== "open");
 
-  if (!space || !space.active) {
-    return {
-      peers: [] as Peer[],
-      balance: account.balance,
-      myLocation,
-      radiusKm,
-      filters: { genders: filterGenders, minAge: filterMinAge, maxAge: filterMaxAge },
-      needsLocation: data.shortId === "open" && !hasLocation,
-    };
-  }
-
-  // Open Nearby requires the user to set GPS or a city/area for up-to-50 km geo-filtering
-  if (data.shortId === "open" && !hasLocation) {
-    return {
-      peers: [] as Peer[],
-      balance: account.balance,
-      myLocation: null,
-      radiusKm,
-      filters: { genders: filterGenders, minAge: filterMinAge, maxAge: filterMaxAge },
-      needsLocation: true,
-    };
-  }
-
-  const myVisitorKey = identity.deviceId ? `device:${identity.deviceId}` : `user:${userId}`;
-  const sinceIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
-  const { data: rows } = await supabaseAdmin
-    .from("pool_checkins")
-    .select("visitor_key, device_id, user_id, last_seen_at")
-    .eq("space_id", space.id)
-    .gte("last_seen_at", sinceIso)
-    .order("last_seen_at", { ascending: false })
-    .limit(120);
-
-  // Dedupe by signed-in user_id (keep most recent device checkin per peer)
-  const seenUsers = new Set<string>();
-  const others: Array<{
-    visitor_key: string;
-    device_id: string;
-    user_id: string;
-    last_seen_at: string;
-  }> = [];
-
-  for (const r of rows ?? []) {
-    if (!r.user_id || !r.device_id) continue;
-    if (r.user_id === userId) continue;
-    if (r.visitor_key === myVisitorKey) continue;
-    if (identity.deviceId && r.device_id === identity.deviceId) continue;
-    if (seenUsers.has(r.user_id)) continue;
-    seenUsers.add(r.user_id);
-    others.push({
-      visitor_key: r.visitor_key,
-      device_id: r.device_id,
-      user_id: r.user_id,
-      last_seen_at: r.last_seen_at,
-    });
-  }
-
-  if (others.length === 0) {
+  if (requestedShortIds.length === 0) {
     return {
       peers: [] as Peer[],
       balance: account.balance,
@@ -126,6 +81,123 @@ export default defineEventHandler(async (event) => {
       radiusKm,
       filters: { genders: filterGenders, minAge: filterMinAge, maxAge: filterMaxAge },
       needsLocation: false,
+      openNeedsLocation: false,
+      allPaused: true,
+    };
+  }
+
+  // Spaces to actually query (skip "open" if GPS not detected yet; hosted spaces work without GPS)
+  const queryShortIds = [
+    ...(includesOpen && hasLocation ? ["open"] : []),
+    ...nonOpenShortIds,
+  ];
+
+  if (queryShortIds.length === 0) {
+    return {
+      peers: [] as Peer[],
+      balance: account.balance,
+      myLocation: null,
+      radiusKm,
+      filters: { genders: filterGenders, minAge: filterMinAge, maxAge: filterMaxAge },
+      needsLocation: openNeedsLocation,
+      openNeedsLocation,
+      allPaused: false,
+    };
+  }
+
+  const { data: spaceRows } = await supabaseAdmin
+    .from("spaces")
+    .select("id, short_id, name, active")
+    .in("short_id", queryShortIds);
+
+  const activeSpaceRows = (spaceRows ?? []).filter((s) => s.active);
+  if (activeSpaceRows.length === 0) {
+    return {
+      peers: [] as Peer[],
+      balance: account.balance,
+      myLocation,
+      radiusKm,
+      filters: { genders: filterGenders, minAge: filterMinAge, maxAge: filterMaxAge },
+      needsLocation: openNeedsLocation && nonOpenShortIds.length === 0,
+      openNeedsLocation,
+      allPaused: false,
+    };
+  }
+
+  const spaceByDbId = new Map(
+    activeSpaceRows.map((s) => [
+      s.id,
+      {
+        id: s.short_id,
+        name: s.short_id === "open" ? "Open Nearby" : s.name,
+      },
+    ]),
+  );
+
+  const myVisitorKey = identity.deviceId ? `device:${identity.deviceId}` : `user:${userId}`;
+  const sinceIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+
+  const { data: rows } = await supabaseAdmin
+    .from("pool_checkins")
+    .select("space_id, visitor_key, device_id, user_id, last_seen_at")
+    .in(
+      "space_id",
+      activeSpaceRows.map((s) => s.id),
+    )
+    .gte("last_seen_at", sinceIso)
+    .order("last_seen_at", { ascending: false })
+    .limit(250);
+
+  // Dedupe by signed-in user_id across all active spaces, collecting sharedSpaces[]
+  const peerAgg = new Map<
+    string,
+    {
+      device_id: string;
+      user_id: string;
+      last_seen_at: string;
+      sharedSpaces: Map<string, SharedSpaceRef>;
+    }
+  >();
+
+  for (const r of rows ?? []) {
+    if (!r.user_id || !r.device_id) continue;
+    if (r.user_id === userId) continue;
+    if (r.visitor_key === myVisitorKey) continue;
+    if (identity.deviceId && r.device_id === identity.deviceId) continue;
+
+    const spaceInfo = spaceByDbId.get(r.space_id);
+    if (!spaceInfo) continue;
+
+    const existing = peerAgg.get(r.user_id);
+    if (!existing) {
+      const spMap = new Map<string, SharedSpaceRef>();
+      spMap.set(spaceInfo.id, spaceInfo);
+      peerAgg.set(r.user_id, {
+        device_id: r.device_id,
+        user_id: r.user_id,
+        last_seen_at: r.last_seen_at,
+        sharedSpaces: spMap,
+      });
+    } else {
+      existing.sharedSpaces.set(spaceInfo.id, spaceInfo);
+      if (new Date(r.last_seen_at).getTime() > new Date(existing.last_seen_at).getTime()) {
+        existing.last_seen_at = r.last_seen_at;
+        existing.device_id = r.device_id;
+      }
+    }
+  }
+
+  const others = Array.from(peerAgg.values());
+  if (others.length === 0) {
+    return {
+      peers: [] as Peer[],
+      balance: account.balance,
+      myLocation,
+      radiusKm,
+      filters: { genders: filterGenders, minAge: filterMinAge, maxAge: filterMaxAge },
+      needsLocation: openNeedsLocation && nonOpenShortIds.length === 0,
+      openNeedsLocation,
+      allPaused: false,
     };
   }
 
@@ -225,23 +297,35 @@ export default defineEventHandler(async (event) => {
     const meta = parseDevicePresence(dev?.label);
     const prof = profileMap.get(row.user_id);
 
-    // Geo-distance filtering for Open Nearby
+    const sharedList = Array.from(row.sharedSpaces.values());
+    const hasNonOpenSpace = sharedList.some((s) => s.id !== "open");
+    const hasOpenSpace = sharedList.some((s) => s.id === "open");
+
+    // Distance calculation from 2-decimal (~1.1 km) rounded coordinates
     let distanceKm: number | null = null;
     if (hasLocation && typeof meta.lat === "number" && typeof meta.lng === "number") {
-      distanceKm = haversineKm(activeLat!, activeLng!, meta.lat, meta.lng);
-    }
-    if (data.shortId === "open") {
-      if (distanceKm === null || distanceKm > radiusKm) {
-        continue;
-      }
+      distanceKm = haversineKm(
+        activeLat!,
+        activeLng!,
+        roundCoarseCoord(meta.lat),
+        roundCoarseCoord(meta.lng),
+      );
     }
 
-    // Gender filter
+    // Distance radius applies to Open Nearby; hosted venue spaces work without requiring GPS
+    const passesOpenDistance = hasOpenSpace && distanceKm !== null && distanceKm <= radiusKm;
+    const keptSpaces = sharedList.filter((s) => (s.id === "open" ? passesOpenDistance : true));
+
+    if (keptSpaces.length === 0) {
+      continue;
+    }
+
+    // Gender filter applies across ALL active spaces
     if (genderSet.size > 0) {
       if (!prof?.gender || !genderSet.has(prof.gender)) continue;
     }
 
-    // Age range filter (only exclude null age when user narrowed range from default 18-99)
+    // Age filter applies across ALL active spaces (when narrowed from default 18-99)
     if (ageFilterActive) {
       if (prof?.age == null) continue;
       if (prof.age < filterMinAge || prof.age > filterMaxAge) continue;
@@ -257,6 +341,9 @@ export default defineEventHandler(async (event) => {
       account.activeHiTargetDevices.has(targetId) || account.activeHiTargetUsers.has(row.user_id);
     const dmSentByMe = pendingDmDevices.has(targetId) || pendingDmUsers.has(row.user_id);
 
+    // Prefer a hosted venue space as primary pool label if shared, else open
+    const primarySpace = keptSpaces.find((s) => s.id !== "open") ?? keptSpaces[0]!;
+
     projected.push({
       id: targetId,
       avatarSeed: meta.avatarSeed || targetId,
@@ -269,11 +356,12 @@ export default defineEventHandler(async (event) => {
       bio: prof?.bio ?? null,
       interests: prof?.interests ?? [],
       caption: meta.caption || (prof?.bio ? "" : "Checked in nearby"),
-      pool: data.shortId,
+      pool: primarySpace.id,
+      sharedSpaces: keptSpaces,
       presence: (idleMs > 10 * 60 * 1000 ? "idle" : "active") as "active" | "idle",
       anonymity,
       registered: true,
-      distanceKm,
+      distanceKm: hasOpenSpace && passesOpenDistance ? distanceKm : hasNonOpenSpace ? distanceKm : null,
       locationLabel: meta.locationLabel ?? null,
       alreadySentByMe,
       dmSentByMe,
@@ -282,17 +370,25 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  // Sort closest first in Open Nearby, most recently active first in hosted spaces
-  if (data.shortId === "open") {
-    projected.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
-  }
+  // Sort: shared hosted venue spaces first (most recently active), then closest Open Nearby distance
+  projected.sort((a, b) => {
+    const aVenue = (a.sharedSpaces ?? []).some((s) => s.id !== "open") ? 1 : 0;
+    const bVenue = (b.sharedSpaces ?? []).some((s) => s.id !== "open") ? 1 : 0;
+    if (aVenue !== bVenue) return bVenue - aVenue;
+    if (a.distanceKm != null && b.distanceKm != null && a.distanceKm !== b.distanceKm) {
+      return a.distanceKm - b.distanceKm;
+    }
+    return b.lastSeenAt - a.lastSeenAt;
+  });
 
   return {
-    peers: projected.slice(0, 60),
+    peers: projected.slice(0, 80),
     balance: account.balance,
     myLocation,
     radiusKm,
     filters: { genders: filterGenders, minAge: filterMinAge, maxAge: filterMaxAge },
-    needsLocation: false,
+    needsLocation: openNeedsLocation && nonOpenShortIds.length === 0,
+    openNeedsLocation,
+    allPaused: false,
   };
 });

@@ -37,6 +37,8 @@ export default defineEventHandler(async (event) => {
     balance: account.balance,
     location,
     radiusKm: meta.radiusKm ?? DEFAULT_RADAR_RADIUS_KM,
+    joinedSpaceIds: meta.joinedSpaceIds ?? ["open"],
+    activeSpaceIds: meta.activeSpaceIds ?? ["open"],
     filters: {
       genders: meta.filterGenders ?? [],
       minAge: meta.filterMinAge ?? DEFAULT_MIN_AGE,

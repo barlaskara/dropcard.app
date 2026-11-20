@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from "vue";
+import { ref, watch } from "vue";
 import {
   Check,
   LocateFixed,
   Loader2,
   MapPin,
   RotateCcw,
-  Search,
+  ShieldCheck,
   X,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
@@ -18,23 +18,16 @@ import {
   DEFAULT_RADAR_RADIUS_KM,
   GENDER_LABELS,
   MAX_RADAR_RADIUS_KM,
+  roundCoarseCoord,
   type GenderOption,
   type RadarFilters,
   type RadarLocation,
 } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
 
-interface LocationSuggestion {
-  id: string;
-  label: string;
-  subtitle: string;
-  lat: number;
-  lng: number;
-}
-
 const props = defineProps<{
   open: boolean;
-  isOpenNearby: boolean;
+  hasOpenActive: boolean;
   location: RadarLocation | null;
   radiusKm: number;
   filters: RadarFilters;
@@ -62,11 +55,6 @@ const draftGenders = ref<GenderOption[]>([...(props.filters?.genders ?? [])]);
 const draftMinAge = ref<number>(props.filters?.minAge ?? DEFAULT_MIN_AGE);
 const draftMaxAge = ref<number>(props.filters?.maxAge ?? DEFAULT_MAX_AGE);
 
-const searchQuery = ref("");
-const searchResults = ref<LocationSuggestion[]>([]);
-const searching = ref(false);
-let searchTimer: ReturnType<typeof setTimeout> | null = null;
-
 watch(
   () => props.open,
   (isOpen) => {
@@ -76,42 +64,8 @@ watch(
     draftGenders.value = [...(props.filters?.genders ?? [])];
     draftMinAge.value = props.filters?.minAge ?? DEFAULT_MIN_AGE;
     draftMaxAge.value = props.filters?.maxAge ?? DEFAULT_MAX_AGE;
-    searchQuery.value = "";
-    searchResults.value = [];
   },
 );
-
-watch(searchQuery, (q) => {
-  if (searchTimer) clearTimeout(searchTimer);
-  const trimmed = q.trim();
-  if (trimmed.length < 2) {
-    searchResults.value = [];
-    searching.value = false;
-    return;
-  }
-  searching.value = true;
-  searchTimer = setTimeout(async () => {
-    try {
-      const params = new URLSearchParams({ query: trimmed });
-      if (draftLocation.value) {
-        params.set("biasLat", String(draftLocation.value.lat));
-        params.set("biasLng", String(draftLocation.value.lng));
-      }
-      const res = await $fetch<{ results: LocationSuggestion[] }>(
-        `/api/location/search?${params.toString()}`,
-      );
-      searchResults.value = res?.results ?? [];
-    } catch {
-      searchResults.value = [];
-    } finally {
-      searching.value = false;
-    }
-  }, 320);
-});
-
-onUnmounted(() => {
-  if (searchTimer) clearTimeout(searchTimer);
-});
 
 async function handleDetectGps() {
   const coords = await requestLocation();
@@ -119,32 +73,26 @@ async function handleDetectGps() {
     if (geoError.value) toast.error(geoError.value);
     return;
   }
+  // Truncate immediately to 2 decimal places (~1.1 km grid) to protect exact address
+  const coarseLat = roundCoarseCoord(coords.lat);
+  const coarseLng = roundCoarseCoord(coords.lng);
+
   let label = "Current area";
   try {
     const rev = await $fetch<{ label: string | null }>(
-      `/api/location/reverse?lat=${encodeURIComponent(coords.lat)}&lng=${encodeURIComponent(coords.lng)}`,
+      `/api/location/reverse?lat=${encodeURIComponent(coarseLat)}&lng=${encodeURIComponent(coarseLng)}`,
     );
     if (rev?.label) label = rev.label;
   } catch {
     // keep fallback label
   }
-  draftLocation.value = { lat: coords.lat, lng: coords.lng, label };
-  searchQuery.value = "";
-  searchResults.value = [];
-  toast.success(`Location set to ${label}`);
-}
-
-function pickSuggestion(item: LocationSuggestion) {
-  const fullLabel = item.subtitle
-    ? `${item.label}, ${item.subtitle.split(",")[0]?.trim()}`
-    : item.label;
   draftLocation.value = {
-    lat: item.lat,
-    lng: item.lng,
-    label: fullLabel.slice(0, 60),
+    lat: coarseLat,
+    lng: coarseLng,
+    label,
+    detectedAt: Date.now(),
   };
-  searchQuery.value = "";
-  searchResults.value = [];
+  toast.success(`GPS detected · ${label} (~1.1 km grid)`);
 }
 
 function toggleGender(g: GenderOption) {
@@ -163,10 +111,22 @@ function handleReset() {
 }
 
 function handleApply() {
-  const minA = Math.max(DEFAULT_MIN_AGE, Math.min(DEFAULT_MAX_AGE, Math.round(draftMinAge.value || DEFAULT_MIN_AGE)));
-  const maxA = Math.max(DEFAULT_MIN_AGE, Math.min(DEFAULT_MAX_AGE, Math.round(draftMaxAge.value || DEFAULT_MAX_AGE)));
+  const minA = Math.max(
+    DEFAULT_MIN_AGE,
+    Math.min(DEFAULT_MAX_AGE, Math.round(draftMinAge.value || DEFAULT_MIN_AGE)),
+  );
+  const maxA = Math.max(
+    DEFAULT_MIN_AGE,
+    Math.min(DEFAULT_MAX_AGE, Math.round(draftMaxAge.value || DEFAULT_MAX_AGE)),
+  );
   emit("apply", {
-    location: draftLocation.value,
+    location: draftLocation.value
+      ? {
+          ...draftLocation.value,
+          lat: roundCoarseCoord(draftLocation.value.lat),
+          lng: roundCoarseCoord(draftLocation.value.lng),
+        }
+      : null,
     radiusKm: Math.max(1, Math.min(MAX_RADAR_RADIUS_KM, Math.round(draftRadius.value))),
     filters: {
       genders: draftGenders.value,
@@ -181,7 +141,7 @@ function handleApply() {
 <template>
   <BaseModal
     :open="open"
-    label="Discovery Location & Filters"
+    label="Location & Filters"
     variant="sheet"
     panel-class="max-h-[88dvh] overflow-y-auto p-5 space-y-5"
     @close="emit('close')"
@@ -192,11 +152,7 @@ function handleApply() {
       <div>
         <h2 class="font-display text-lg font-bold leading-tight">Location &amp; Filters</h2>
         <p class="text-xs text-muted-foreground">
-          {{
-            isOpenNearby
-              ? "Set your area and choose who appears on Open Nearby Radar."
-              : "Filter visitors in this space by gender and age."
-          }}
+          Distance applies to Open Nearby; gender &amp; age apply across all your active spaces.
         </p>
       </div>
       <button
@@ -209,22 +165,30 @@ function handleApply() {
       </button>
     </div>
 
-    <!-- Location & Radius (Open Nearby) -->
-    <section v-if="isOpenNearby" class="space-y-3 rounded-2xl border border-border bg-surface-2/60 p-4">
+    <!-- GPS-Only Location & Distance (Open Nearby) -->
+    <section class="space-y-3 rounded-2xl border border-border bg-surface-2/60 p-4">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
           <MapPin class="size-3.5 text-primary" aria-hidden="true" />
-          <span>Your Discovery Area</span>
+          <span>Open Nearby · GPS Location</span>
         </div>
         <button
           type="button"
           :disabled="geoStatus === 'locating'"
-          class="theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
+          class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
           @click="handleDetectGps"
         >
           <Loader2 v-if="geoStatus === 'locating'" class="size-3.5 animate-spin" aria-hidden="true" />
           <LocateFixed v-else class="size-3.5" aria-hidden="true" />
-          <span>{{ geoStatus === "locating" ? "Locating…" : "Use GPS" }}</span>
+          <span>
+            {{
+              geoStatus === "locating"
+                ? "Detecting…"
+                : draftLocation
+                  ? "Refresh GPS"
+                  : "Detect GPS"
+            }}
+          </span>
         </button>
       </div>
 
@@ -232,56 +196,31 @@ function handleApply() {
         v-if="draftLocation"
         class="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs"
       >
-        <span class="truncate font-medium text-foreground">{{ draftLocation.label }}</span>
-        <span class="shrink-0 text-[11px] text-muted-foreground">Exact pin hidden</span>
+        <span class="truncate font-semibold text-foreground">{{ draftLocation.label }}</span>
+        <span class="shrink-0 font-mono text-[11px] text-primary tabular-nums">~1.1 km grid</span>
       </div>
-      <p v-else class="text-xs text-muted-foreground">
-        No location set yet. Tap <strong class="text-foreground">Use GPS</strong> or search your
-        city or neighborhood below.
+      <p v-else class="text-xs leading-relaxed text-muted-foreground">
+        {{
+          hasOpenActive
+            ? "GPS detection is required to see or appear to Open Nearby visitors. Hosted venue spaces you joined via QR still work without GPS."
+            : "Open Nearby is currently paused. Detect GPS anytime you want to browse nearby visitors."
+        }}
       </p>
 
-      <!-- Manual City / Address Search -->
-      <div class="relative">
-        <Search
-          class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <input
-          v-model="searchQuery"
-          type="text"
-          placeholder="Search city, neighborhood, or street…"
-          aria-label="Search city or address"
-          class="min-h-11 w-full rounded-xl border border-border bg-background pl-9 pr-9 text-sm text-foreground outline-none focus:border-ring"
-        />
-        <Loader2
-          v-if="searching"
-          class="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
-          aria-hidden="true"
-        />
+      <!-- Privacy & Anti-Abuse Guarantee -->
+      <div class="flex items-start gap-2 rounded-xl border border-border bg-background/80 p-3 text-[11px] leading-relaxed text-muted-foreground">
+        <ShieldCheck class="mt-0.5 size-4 shrink-0 text-emerald-500" aria-hidden="true" />
+        <p>
+          <strong class="font-semibold text-foreground">We do NOT store precise GPS coordinates.</strong>
+          Device GPS detection prevents location spoofing, and your location is immediately rounded
+          to 2 decimal places (approx. 1.1 km accuracy) to protect your exact home address.
+        </p>
       </div>
-
-      <ul
-        v-if="searchResults.length > 0"
-        class="divide-y divide-border overflow-hidden rounded-xl border border-border bg-background"
-      >
-        <li v-for="item in searchResults" :key="item.id">
-          <button
-            type="button"
-            class="flex min-h-12 w-full flex-col items-start justify-center px-3 py-2 text-left hover:bg-surface-2"
-            @click="pickSuggestion(item)"
-          >
-            <span class="text-xs font-semibold text-foreground">{{ item.label }}</span>
-            <span v-if="item.subtitle" class="line-clamp-1 text-[11px] text-muted-foreground">
-              {{ item.subtitle }}
-            </span>
-          </button>
-        </li>
-      </ul>
 
       <!-- Distance Radius (1–50 km) -->
       <div class="space-y-2 border-t border-border pt-3">
         <div class="flex items-center justify-between text-xs">
-          <span class="font-semibold text-foreground">Maximum distance</span>
+          <span class="font-semibold text-foreground">Open Nearby max distance</span>
           <span class="font-mono font-semibold text-primary tabular-nums">
             {{ draftRadius }} km
           </span>
@@ -302,7 +241,7 @@ function handleApply() {
             type="button"
             :class="
               cn(
-                'min-h-9 rounded-lg border text-xs font-medium tabular-nums transition-colors',
+                'min-h-10 rounded-lg border text-xs font-medium tabular-nums transition-colors',
                 draftRadius === km
                   ? 'border-primary bg-primary text-primary-foreground'
                   : 'border-border bg-background text-muted-foreground hover:text-foreground',
@@ -316,10 +255,10 @@ function handleApply() {
       </div>
     </section>
 
-    <!-- Gender Filter -->
+    <!-- Gender Filter (All Active Spaces) -->
     <section class="space-y-2">
       <div class="flex items-center justify-between text-xs">
-        <span class="font-semibold text-foreground">Show me</span>
+        <span class="font-semibold text-foreground">Show me (all active spaces)</span>
         <span class="text-muted-foreground">
           {{ draftGenders.length === 0 ? "Everyone" : `${draftGenders.length} selected` }}
         </span>
@@ -358,10 +297,10 @@ function handleApply() {
       </div>
     </section>
 
-    <!-- Age Range Filter -->
+    <!-- Age Range Filter (All Active Spaces) -->
     <section class="space-y-2">
       <div class="flex items-center justify-between text-xs">
-        <span class="font-semibold text-foreground">Age range</span>
+        <span class="font-semibold text-foreground">Age range (all active spaces)</span>
         <span class="font-mono text-muted-foreground tabular-nums">
           {{ Math.min(draftMinAge, draftMaxAge) }} – {{ Math.max(draftMinAge, draftMaxAge) }}
         </span>

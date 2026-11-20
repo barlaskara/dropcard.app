@@ -22,6 +22,8 @@ export function createInitialState(theme: AppState["theme"] = "night"): AppState
     identity: null,
     presence: {
       pool: "open",
+      joinedSpaceIds: ["open"],
+      activeSpaceIds: ["open"],
       view: "auto",
       caption: "",
       anonymity: 0.35,

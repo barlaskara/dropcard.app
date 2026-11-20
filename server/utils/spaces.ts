@@ -13,6 +13,7 @@ import {
   HI_ALLOWANCE,
   HI_REFUND_MS,
   MAX_RADAR_RADIUS_KM,
+  roundCoarseCoord,
   type GenderOption,
   type RadarBalance,
 } from "~~/shared/matchbox/types";
@@ -72,6 +73,8 @@ export interface DevicePresenceMeta {
   filterGenders?: GenderOption[];
   filterMinAge?: number;
   filterMaxAge?: number;
+  joinedSpaceIds?: string[];
+  activeSpaceIds?: string[];
   hiTo?: string[];
   hiLog?: HiLogEntry[];
   dmLog?: DmLogEntry[];
@@ -86,7 +89,20 @@ function clampNumber(val: unknown, min: number, max: number): number | undefined
 }
 
 function roundCoord(val: number): number {
-  return Math.round(val * 1000) / 1000;
+  return roundCoarseCoord(val);
+}
+
+function sanitizeSpaceIdList(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned = Array.from(
+    new Set(
+      raw
+        .filter((x): x is string => typeof x === "string")
+        .map((x) => x.trim())
+        .filter((x) => x.length > 0 && x.length <= 64 && /^[a-z0-9-]+$/i.test(x)),
+    ),
+  ).slice(0, 30);
+  return cleaned;
 }
 
 function sanitizeAvatarConfig(raw: unknown): AvatarCustomConfig | undefined {
@@ -176,6 +192,8 @@ export function parseDevicePresence(raw: string | null | undefined): DevicePrese
         filterGenders: filterGenders && filterGenders.length > 0 ? filterGenders : undefined,
         filterMinAge: filterMinAge !== undefined ? Math.round(filterMinAge) : undefined,
         filterMaxAge: filterMaxAge !== undefined ? Math.round(filterMaxAge) : undefined,
+        joinedSpaceIds: sanitizeSpaceIdList(parsed.joinedSpaceIds),
+        activeSpaceIds: sanitizeSpaceIdList(parsed.activeSpaceIds),
         hiTo: Array.isArray(parsed.hiTo)
           ? parsed.hiTo.filter((x): x is string => typeof x === "string").slice(-50)
           : [],
@@ -226,6 +244,12 @@ export function serializeDevicePresence(meta: DevicePresenceMeta): string {
     ...(meta.filterGenders && meta.filterGenders.length > 0 ? { filterGenders: meta.filterGenders } : {}),
     ...(meta.filterMinAge !== undefined ? { filterMinAge: Math.round(meta.filterMinAge) } : {}),
     ...(meta.filterMaxAge !== undefined ? { filterMaxAge: Math.round(meta.filterMaxAge) } : {}),
+    ...(meta.joinedSpaceIds !== undefined
+      ? { joinedSpaceIds: sanitizeSpaceIdList(meta.joinedSpaceIds) ?? [] }
+      : {}),
+    ...(meta.activeSpaceIds !== undefined
+      ? { activeSpaceIds: sanitizeSpaceIdList(meta.activeSpaceIds) ?? [] }
+      : {}),
     ...(meta.hiTo && meta.hiTo.length > 0 ? { hiTo: meta.hiTo.slice(-50) } : {}),
     ...(recentHiLog.length > 0 ? { hiLog: recentHiLog } : {}),
     ...(recentDmLog.length > 0 ? { dmLog: recentDmLog } : {}),

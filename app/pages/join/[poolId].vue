@@ -18,7 +18,7 @@ useSeoMeta({
 
 const route = useRoute();
 const { authed, ready: authReady } = useAuthed();
-const { state, poolLiveCount, joinSpacePool } = useMatchbox();
+const { state, poolLiveCount, joinSpacePool, isSpaceActive } = useMatchbox();
 
 const poolId = computed(() => String(route.params.poolId ?? ""));
 const qName = computed(() => (typeof route.query.name === "string" ? route.query.name : undefined));
@@ -53,7 +53,7 @@ const previewOffer = computed<Omit<PoolOffer, "redemptions"> | undefined>(() => 
 });
 
 const presentCount = computed(() => poolLiveCount(poolId.value));
-const alreadyJoined = computed(() => state.value.presence.pool === poolId.value);
+const alreadyJoined = computed(() => isSpaceActive(poolId.value));
 
 function handleJoin() {
   const pool = joinSpacePool(poolId.value, {
@@ -64,7 +64,7 @@ function handleJoin() {
   toast.success(`Checked into ${pool.name}`, {
     description: previewOffer.value
       ? `Match here to unlock ${previewOffer.value.discountLabel}: ${previewOffer.value.title}.`
-      : "Your fuzzy presence is live here until you switch or leave.",
+      : "Your presence is now live here. Pause or check out any time under Radar → Spaces.",
   });
   void navigateTo("/radar");
 }
@@ -138,11 +138,11 @@ function handleJoin() {
         <div class="space-y-1 rounded-xl bg-secondary/70 p-3.5 text-left text-xs text-muted-foreground">
           <p class="flex items-center gap-1.5 font-semibold text-foreground">
             <ShieldCheck class="size-4 text-emerald-400" aria-hidden="true" />
-            Verified members · Ephemeral presence
+            Verified QR check-in · No GPS required
           </p>
           <p>
-            Only your current pool sees your blurred avatar &amp; short caption. Leave the pool any
-            time from Radar.
+            Scanning a venue QR proves you are here — no location sharing needed. You can be active
+            in multiple spaces at once and pause or check out any time under Radar → Spaces.
           </p>
         </div>
 
@@ -153,7 +153,7 @@ function handleJoin() {
             @click="handleJoin"
           >
             <Check class="size-4" aria-hidden="true" />
-            <span>{{ alreadyJoined ? "Return to Radar" : `Join ${displayName}` }}</span>
+            <span>{{ alreadyJoined ? "Already live · Open Radar" : `Check into ${displayName}` }}</span>
           </button>
 
           <NuxtLink

@@ -28,9 +28,22 @@ export const GENDER_LABELS: Record<GenderOption, string> = {
 };
 
 export interface RadarLocation {
+  /** Coarse latitude rounded to 2 decimal places (~1.1 km privacy grid) */
   lat: number;
+  /** Coarse longitude rounded to 2 decimal places (~1.1 km privacy grid) */
   lng: number;
   label: string;
+  detectedAt?: number | undefined;
+}
+
+/** Rounds a coordinate strictly to 2 decimal places (~1.1 km accuracy) to protect exact addresses. */
+export function roundCoarseCoord(val: number): number {
+  return Math.round(val * 100) / 100;
+}
+
+export interface SharedSpaceRef {
+  id: string;
+  name: string;
 }
 
 export interface DropSlot {
@@ -130,6 +143,8 @@ export interface Peer {
   registered: boolean;
   distanceKm?: number | null | undefined;
   locationLabel?: string | null | undefined;
+  /** Active spaces shared between the viewer and this peer */
+  sharedSpaces?: SharedSpaceRef[] | undefined;
   /** Legacy local-only field; never populated from server before mutual match. */
   sentYouHi?: boolean | undefined;
   alreadySentByMe?: boolean | undefined;
@@ -161,7 +176,12 @@ export interface MatchRecord {
 }
 
 export interface PresenceSetup {
+  /** Primary / fallback pool id (first active space or "open") */
   pool: PoolId;
+  /** Spaces the user belongs to (always includes "open") */
+  joinedSpaceIds?: PoolId[] | undefined;
+  /** Subset of joinedSpaceIds where user presence is currently Visible (symmetric) */
+  activeSpaceIds?: PoolId[] | undefined;
   view: RadarView | "auto";
   caption: string;
   anonymity: number;

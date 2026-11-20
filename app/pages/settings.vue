@@ -30,8 +30,12 @@ const NOTES: { title: string; body: string }[] = [
     body: "Expiring messages and 48-hour spark drops automatically purge from device storage after burning out.",
   },
   {
-    title: "Virtual spaces & Host Mode QR",
-    body: "Presence ends when you leave a space or geofence — there is no permanent tracking or persistent location trail. Venues and campus spaces can print self-contained /join QR posters.",
+    title: "Coarse GPS location (~1.1 km privacy grid)",
+    body: "We do NOT store precise GPS coordinates. Open Nearby requires device GPS detection to prevent location spoofing and abuse, and coordinates are rounded to 2 decimal places (approx. 1.1 km accuracy) on both your device and our servers to protect your exact home address.",
+  },
+  {
+    title: "Virtual spaces, symmetric pause & Host Mode QR",
+    body: "Hosted venue spaces work via physical QR check-in without requiring GPS. You can be active in multiple spaces at once, and pausing a space is symmetric: it immediately hides you from that space and hides that space's peers from your Radar until you resume.",
   },
   {
     title: "DrawCode Hand-Drawn vision standard",

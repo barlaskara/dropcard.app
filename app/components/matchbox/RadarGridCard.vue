@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Mail, MapPin, MessageCircle } from "lucide-vue-next";
+import { Mail, MapPin, MessageCircle, QrCode } from "lucide-vue-next";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import PresenceDot from "~/components/matchbox/PresenceDot.vue";
 import HiButton from "~/components/matchbox/HiButton.vue";
@@ -24,10 +24,16 @@ const distanceText = computed(() => {
   return `${props.peer.distanceKm.toFixed(1)} km`;
 });
 
+const sharedVenueName = computed(
+  () => (props.peer.sharedSpaces ?? []).find((s) => s.id !== "open")?.name ?? null,
+);
+
 const subtitleLine = computed(() => {
   const parts: string[] = [];
+  if (sharedVenueName.value) parts.push(sharedVenueName.value);
+  else if (distanceText.value) parts.push(distanceText.value);
   if (props.peer.gender) parts.push(GENDER_LABELS[props.peer.gender]);
-  if (distanceText.value) parts.push(distanceText.value);
+  if (sharedVenueName.value && distanceText.value) parts.push(distanceText.value);
   return parts.join(" · ");
 });
 
@@ -53,7 +59,8 @@ const visibleInterests = computed(() => (props.peer.interests ?? []).slice(0, 3)
             <PresenceDot :presence="peer.presence" />
           </div>
           <p v-if="subtitleLine" class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
-            <MapPin v-if="distanceText" class="size-3 shrink-0 text-primary" aria-hidden="true" />
+            <QrCode v-if="sharedVenueName" class="size-3 shrink-0 text-primary" aria-hidden="true" />
+            <MapPin v-else-if="distanceText" class="size-3 shrink-0 text-primary" aria-hidden="true" />
             <span class="truncate">{{ subtitleLine }}</span>
           </p>
           <p v-if="peer.bio" class="mt-1 line-clamp-2 text-xs text-foreground/85">
