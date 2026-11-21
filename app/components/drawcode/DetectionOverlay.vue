@@ -12,6 +12,7 @@ const props = defineProps<{
   videoHeight: number;
   isProcessing?: boolean;
   statusLabel?: string;
+  showGuideMarkers?: boolean;
 }>();
 
 function getInsetQuad(corners: [Point, Point, Point, Point], insetRatio = 0.15): Point[] {
@@ -89,9 +90,9 @@ function isSquareMarker(idx: number) {
         rx="12"
       />
 
-      <!-- Guide markers: always visible so user can keep paper markers aligned to corners.
+      <!-- Guide markers: visible in paper slip mode so user can keep paper markers aligned to corners.
            Red when searching, dimmed to 40% opacity once the slip is locked (green overlay takes over). -->
-      <g :opacity="isFound ? 0.40 : 0.82">
+      <g v-if="props.showGuideMarkers !== false" :opacity="isFound ? 0.40 : 0.82">
         <g
           v-for="(gm, idx) in guideMarkers"
           :key="idx"

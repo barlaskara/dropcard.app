@@ -55,7 +55,7 @@ interface MatchDrawCodeResp {
 }
 
 const route = useRoute();
-const scanMode = ref<ScanMode>(route.query.mode === "paper" ? "paper" : "qr");
+const scanMode = ref<ScanMode>(route.query.mode === "qr" ? "qr" : "paper");
 
 const {
   videoRef,
@@ -626,27 +626,12 @@ const scannerStatusLabel = computed(() => {
 
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
       <div class="space-y-3 lg:col-span-7">
-        <!-- QR Scan / Paper Slip Scan Switch -->
+        <!-- Paper Slip Scan / QR Scan Switch -->
         <div
           role="tablist"
           aria-label="Scan mode"
           class="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-secondary p-1"
         >
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="scanMode === 'qr'"
-            :class="[
-              'theme-motion flex min-h-11 items-center justify-center gap-2 rounded-xl text-xs font-semibold',
-              scanMode === 'qr'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'text-foreground/80 hover:text-foreground',
-            ]"
-            @click="switchScanMode('qr')"
-          >
-            <QrCode class="size-4" aria-hidden="true" />
-            <span>QR Scan</span>
-          </button>
           <button
             type="button"
             role="tab"
@@ -661,6 +646,21 @@ const scannerStatusLabel = computed(() => {
           >
             <PenTool class="size-4" aria-hidden="true" />
             <span>Paper Slip</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="scanMode === 'qr'"
+            :class="[
+              'theme-motion flex min-h-11 items-center justify-center gap-2 rounded-xl text-xs font-semibold',
+              scanMode === 'qr'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-foreground/80 hover:text-foreground',
+            ]"
+            @click="switchScanMode('qr')"
+          >
+            <QrCode class="size-4" aria-hidden="true" />
+            <span>QR Scan</span>
           </button>
         </div>
 
@@ -682,6 +682,7 @@ const scannerStatusLabel = computed(() => {
             :has-zoom="hasZoom"
             :current-zoom="currentZoom"
             :is-auto-zoom-enabled="isAutoZoomEnabled"
+            :show-guide-markers="scanMode === 'paper'"
             @retry-camera="startCamera()"
             @switch-camera="switchCamera()"
             @toggle-torch="toggleTorch()"

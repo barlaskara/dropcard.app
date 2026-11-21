@@ -32,6 +32,7 @@ const props = defineProps<{
   showCloseButton?: boolean;
   showAutoCaptureToggle?: boolean;
   cornerBadge?: string;
+  showGuideMarkers?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -100,6 +101,7 @@ function handleVideoRef(el: unknown) {
       :video-width="videoWidth || 640"
       :video-height="videoHeight || 480"
       :status-label="statusLabel"
+      :show-guide-markers="showGuideMarkers"
     />
 
     <template v-if="isActive && !cameraError">
