@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Matchbox",
-  "short_name": "Matchbox",
-  "description": "Spark a real-life connection. Zero account, ephemeral by design.",
+  "name": "Dropnote",
+  "short_name": "Dropnote",
+  "description": "Swiss-grade privacy and anonymity at dropnote.ch. Local notes and ephemeral Spaces.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

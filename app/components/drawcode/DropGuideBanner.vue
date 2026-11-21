@@ -56,7 +56,7 @@ const emit = defineEmits<{
         class="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
       >
         <MapPin class="size-3.5" aria-hidden="true" />
-        <span>Join or Host a Café / Uni Pool</span>
+        <span>Join or Host a Café / Uni Space</span>
       </NuxtLink>
     </div>
   </div>

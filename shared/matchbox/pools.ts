@@ -38,7 +38,7 @@ export function parsePoolJoinInput(raw: string): {
     if (trimmed.includes("/join/")) {
       const url = trimmed.startsWith("http")
         ? new URL(trimmed)
-        : new URL(trimmed, "https://matchbox.local");
+        : new URL(trimmed, "https://dropnote.ch");
       const parts = url.pathname.split("/join/");
       const id = decodeURIComponent(parts[1]?.split("/")[0] ?? "").trim();
       if (!id) return null;
@@ -67,7 +67,7 @@ export function parsePoolJoinInput(raw: string): {
   return { poolId: trimmed.toLowerCase() };
 }
 
-/** Human-readable fallback title derived from a pool short slug (e.g. `my-venue-ab12` -> `My Venue`). */
+/** Human-readable fallback title derived from a Space short slug (e.g. `my-venue-ab12` -> `My Venue`). */
 export function formatPoolFallbackName(poolId: string, providedName?: string): string {
   const clean = providedName?.trim();
   if (clean) return clean;

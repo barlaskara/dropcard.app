@@ -46,7 +46,7 @@ export default defineNuxtConfig({
         lang: "en",
         class: "dark",
       },
-      title: "Matchbox — Spark a connection",
+      title: "Dropnote — Swiss-grade private connections",
       meta: [
         { charset: "utf-8" },
         {
@@ -57,20 +57,20 @@ export default defineNuxtConfig({
         {
           name: "description",
           content:
-            "Drop a digital note. Scan, chat, meet. Zero account, ephemeral by design — sparks fade in 48 hours.",
+            "Swiss-grade privacy and anonymity at dropnote.ch. Drop a note, scan a slip, or check into local Spaces — zero account required for notes, ephemeral by design.",
         },
-        { property: "og:site_name", content: "Matchbox" },
+        { property: "og:site_name", content: "Dropnote" },
         { property: "og:type", content: "website" },
-        { property: "og:title", content: "Matchbox — Spark a connection" },
+        { property: "og:title", content: "Dropnote — Swiss-grade private connections" },
         {
           property: "og:description",
           content:
-            "Drop a digital note. Scan, chat, meet. Zero account, ephemeral by design — sparks fade in 48 hours.",
+            "Swiss-grade privacy and anonymity at dropnote.ch. Drop a note, scan a slip, or check into local Spaces — ephemeral by design.",
         },
         { name: "twitter:card", content: "summary_large_image" },
         { name: "apple-mobile-web-app-capable", content: "yes" },
         { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-        { name: "apple-mobile-web-app-title", content: "Matchbox" },
+        { name: "apple-mobile-web-app-title", content: "Dropnote" },
       ],
       link: [
         { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },

@@ -33,9 +33,9 @@ import {
 import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
 
 useSeoMeta({
-  title: "Scan Slip or QR — Matchbox",
+  title: "Scan Slip or QR — Dropnote",
   description:
-    "Scan a hand-drawn Paper Slip (4 corner markers ○ + 3 ●) or any Matchbox QR code in one viewfinder.",
+    "Scan a hand-drawn Paper Slip (4 corner markers ○ + 3 ●) or any Dropnote QR code in one viewfinder.",
 });
 
 type ScanStatus = "scanning" | "location_gate" | "matched" | "no_match";
@@ -154,7 +154,7 @@ function routeToQrTarget(target: ScannedQrTarget) {
     toast.success("Space QR detected");
     void navigateTo({ path: `/join/${target.poolId}`, query: target.search });
   } else if (target.kind === "note") {
-    toast.success("Matchbox QR detected");
+    toast.success("Dropnote QR detected");
     void navigateTo(`/n/${target.shortId}`);
   }
 }
@@ -468,7 +468,7 @@ async function handleUploadFile(e: Event) {
       }
     } else {
       fileScanError.value =
-        "No Matchbox QR or 4-corner paper slip markers (○ or ■ top-left + 3 solid dots ●) detected in this image.";
+        "No Dropnote QR or 4-corner paper slip markers (○ or ■ top-left + 3 solid dots ●) detected in this image.";
     }
   } catch (err: unknown) {
     fileScanError.value = err instanceof Error ? err.message : "Failed to process image file";
@@ -551,12 +551,12 @@ const scannerStatusLabel = computed(() =>
     ? "Capturing sharp burst…"
     : detection.value?.found
       ? "Matching against live Sparks…"
-      : "Point at Paper Slip or Matchbox QR",
+      : "Point at Paper Slip or Dropnote QR",
 );
 </script>
 
 <template>
-  <AppShell title="Scan Slip or QR" subtitle="Point at a Paper Slip or any Matchbox QR code">
+  <AppShell title="Scan Slip or QR" subtitle="Point at a Paper Slip or any Dropnote QR code">
     <template #right>
       <button
         type="button"
@@ -700,10 +700,10 @@ const scannerStatusLabel = computed(() =>
         <div class="surface-card space-y-2.5 p-4">
           <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
             <QrCode class="size-4 text-primary" aria-hidden="true" />
-            <span>Joining a Café or Uni pool manually?</span>
+            <span>Joining a Café or Uni Space manually?</span>
           </div>
           <p class="text-xs leading-relaxed text-muted-foreground">
-            Scan any venue table QR right above, or browse &amp; type a space code in Spaces.
+            Scan any venue table QR right above, or browse &amp; type a Space code in Spaces.
           </p>
           <NuxtLink
             to="/spaces"

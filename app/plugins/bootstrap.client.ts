@@ -97,7 +97,7 @@ export default defineNuxtPlugin((nuxtApp) => {
           if ("serviceWorker" in navigator) {
             const reg = await navigator.serviceWorker.getRegistration();
             if (reg) {
-              await reg.showNotification("New message on Matchbox", {
+              await reg.showNotification("New message on Dropnote", {
                 body: body.slice(0, 140),
                 icon: "/icon-192.png",
                 badge: "/icon-192.png",
@@ -107,7 +107,7 @@ export default defineNuxtPlugin((nuxtApp) => {
               return;
             }
           }
-          const n = new Notification("New message on Matchbox", {
+          const n = new Notification("New message on Dropnote", {
             body: body.slice(0, 140),
             icon: "/icon-192.png",
             tag: `chat-${chatId}`,

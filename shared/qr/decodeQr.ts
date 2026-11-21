@@ -64,8 +64,8 @@ export type ScannedQrTarget =
   | { kind: "note"; shortId: string };
 
 /**
- * Parses any Matchbox QR payload (full URL or path) into a clean in-app target.
- * Supports `/join/<poolId>`, `/s/<shortId>`, and `/n/<shortId>`.
+ * Parses any Dropnote QR payload (full URL or path) into a clean in-app target.
+ * Supports `/join/<spaceId>`, `/s/<shortId>`, and `/n/<shortId>`.
  */
 export function parseScannedQrPayload(raw: string): ScannedQrTarget | null {
   const trimmed = raw.trim();
@@ -76,8 +76,8 @@ export function parseScannedQrPayload(raw: string): ScannedQrTarget | null {
     url = trimmed.startsWith("http://") || trimmed.startsWith("https://")
       ? new URL(trimmed)
       : trimmed.startsWith("/")
-        ? new URL(trimmed, "https://matchbox.local")
-        : new URL(`/${trimmed}`, "https://matchbox.local");
+        ? new URL(trimmed, "https://dropnote.ch")
+        : new URL(`/${trimmed}`, "https://dropnote.ch");
   } catch {
     return null;
   }

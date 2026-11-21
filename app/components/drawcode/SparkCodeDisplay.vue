@@ -38,7 +38,7 @@ async function handleShare() {
   }
   try {
     await navigator.share({
-      title: "Matchbox Spark",
+      title: "Dropnote Spark",
       text: "Scan to join our 48h chat",
       url: shareUrl.value,
     });
@@ -104,7 +104,7 @@ async function handleShare() {
         <p v-if="message" class="text-sm italic text-muted-foreground">“{{ message }}”</p>
       </div>
 
-      <QRCodeView :value="shareUrl" :size="220" label="Scan with camera or Matchbox Scan" />
+      <QRCodeView :value="shareUrl" :size="220" label="Scan with camera or Dropnote Scan" />
 
       <div class="flex w-full gap-2">
         <button

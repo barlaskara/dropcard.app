@@ -1,13 +1,13 @@
-/* Matchbox Service Worker Push & Notification Handlers */
+/* Dropnote Service Worker Push & Notification Handlers */
 
 self.addEventListener("push", (event) => {
   if (!event.data) return;
 
   let payload = {
-    title: "Matchbox",
+    title: "Dropnote",
     body: "You have a new message",
     url: "/chats",
-    tag: "matchbox-chat",
+    tag: "dropnote-chat",
   };
 
   try {

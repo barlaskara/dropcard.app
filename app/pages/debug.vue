@@ -20,7 +20,7 @@ import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
 import type { MarkerDetectionResult, NormalizationResult, GridSize } from "~~/shared/drawcode";
 
 useSeoMeta({
-  title: "Matchbox · DrawCode Vision Lab",
+  title: "Dropnote · DrawCode Vision Lab",
   description:
     "Marker diagnostic lab, OpenCV pipeline telemetry, and multi-resolution skeleton inspector.",
 });

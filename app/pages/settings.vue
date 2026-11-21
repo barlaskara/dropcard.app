@@ -10,20 +10,25 @@ import type { ThemeName } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
-  title: "Settings — Matchbox",
-  description: "Theme selection and honest notes about cryptographic on-device security and limits.",
-  ogTitle: "Settings — Matchbox",
-  ogDescription: "Themes, privacy notes, security architecture.",
+  title: "Settings — Dropnote",
+  description:
+    "Theme selection and honest notes about Swiss-grade privacy, anonymity, and cryptographic on-device security on dropnote.ch.",
+  ogTitle: "Settings — Dropnote",
+  ogDescription: "Themes, Swiss-grade privacy notes, and cryptographic security on dropnote.ch.",
 });
 
 const NOTES: { title: string; body: string }[] = [
+  {
+    title: "Swiss-grade privacy & anonymity (dropnote.ch)",
+    body: "Built around strict data minimization: no real-name mandates, anonymous local device keys by default, automatic ephemerality, and zero ad tracking or third-party data brokers.",
+  },
   {
     title: "Cryptographic identity keys",
     body: "Your identity is generated on this device. Where the browser supports Ed25519 and X25519 through Web Crypto, real non-extractable keys are used without transmitting private material.",
   },
   {
     title: "Anonymous by default, email when you want more",
-    body: "Dropping & scanning notes and ephemeral chats work anonymously on this device with no sign-in required. Sign in with your email whenever you want multi-device access and Radar & Spaces.",
+    body: "Dropping & scanning notes and ephemeral chats work anonymously on this device with no sign-in required. Sign in with a 6-digit email code whenever you want multi-device access, Radar, Spaces, or Host Mode.",
   },
   {
     title: "Ephemerality & 48-Hour auto-burn",
@@ -34,8 +39,8 @@ const NOTES: { title: string; body: string }[] = [
     body: "We do NOT store precise GPS coordinates. Open Nearby requires device GPS detection to prevent location spoofing and abuse, and coordinates are rounded to 2 decimal places (approx. 1.1 km accuracy) on both your device and our servers to protect your exact home address.",
   },
   {
-    title: "Virtual spaces, symmetric pause & Host Mode QR",
-    body: "Hosted venue spaces work via physical QR check-in without requiring GPS. You can be active in multiple spaces at once, and pausing a space is symmetric: it immediately hides you from that space and hides that space's peers from your Radar until you resume.",
+    title: "Spaces, symmetric pause & Host Mode QR",
+    body: "Hosted venue Spaces work via physical QR check-in without requiring GPS. You can be active in multiple Spaces at once, and pausing a Space is symmetric: it immediately hides you from that Space and hides that Space's peers from your Radar until you resume.",
   },
   {
     title: "DrawCode Hand-Drawn vision standard",
@@ -61,7 +66,7 @@ function pickTheme(id: ThemeName) {
 </script>
 
 <template>
-  <AppShell title="Settings" subtitle="Appearance and honest limits" :back="{ to: '/profile' }">
+  <AppShell title="Settings" subtitle="Appearance, Swiss-grade privacy & honest limits" :back="{ to: '/profile' }">
     <div class="space-y-6">
       <div class="space-y-3">
         <PWAInstallButton variant="card" />

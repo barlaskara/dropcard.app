@@ -119,13 +119,11 @@ function removeOffer() {
       </div>
 
       <div class="flex items-center gap-2 rounded-xl border border-border bg-secondary/60 px-3 py-2 text-right">
-        <span
+        <Users
           :class="
             cn(
-              'size-2 shrink-0 rounded-full',
-              pool.active && liveVisitors > 0
-                ? 'animate-pulse bg-emerald-500'
-                : 'bg-muted-foreground/40',
+              'size-4 shrink-0',
+              pool.active && liveVisitors > 0 ? 'text-emerald-500' : 'text-muted-foreground',
             )
           "
           aria-hidden="true"
@@ -134,7 +132,7 @@ function removeOffer() {
           <p class="font-display text-sm font-bold leading-none tabular-nums">
             {{ liveVisitors }} {{ liveVisitors === 1 ? "visitor" : "visitors" }}
           </p>
-          <p class="mt-0.5 text-[10px] text-muted-foreground">Active in pool</p>
+          <p class="mt-0.5 text-[10px] text-muted-foreground">Active in Space</p>
         </div>
       </div>
     </div>
@@ -267,7 +265,7 @@ function removeOffer() {
         @click="emit('toggleQr')"
       >
         <Printer class="size-3.5" aria-hidden="true" />
-        <span>{{ isQrExpanded ? "Hide Pool QR" : "Pool QR & Print" }}</span>
+        <span>{{ isQrExpanded ? "Hide Space QR" : "Space QR & Print" }}</span>
       </button>
 
       <button

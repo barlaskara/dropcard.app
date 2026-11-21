@@ -59,7 +59,7 @@ async function share() {
   }
   try {
     await navigator.share({
-      title: "Add me on Matchbox",
+      title: "Add me on Dropnote",
       text: "Scan to connect",
       url: url.value,
     });

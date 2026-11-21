@@ -11,7 +11,7 @@ const props = withDefaults(
   {
     title: "Sign in to unlock Radar",
     description:
-      "Live nearby presence, hosted spaces, and mutual Hi matches are available exclusively for signed-in members.",
+      "Live nearby presence, QR venue Spaces, and mutual Hi matches on dropnote.ch are unlocked after quick email verification.",
     nextPath: undefined,
   },
 );
@@ -56,8 +56,9 @@ const authTarget = computed(() => {
       <div class="flex items-start gap-2.5">
         <ShieldCheck class="mt-0.5 size-4 shrink-0 text-emerald-500" aria-hidden="true" />
         <p>
-          <span class="font-semibold text-foreground">Private by design</span> — your presence is
-          only visible while checked into a space, with adjustable avatar blur.
+          <span class="font-semibold text-foreground">Swiss-grade privacy</span> — your presence is
+          only visible while active in a Space, with adjustable avatar blur and coarse ~1.1 km
+          coordinates.
         </p>
       </div>
     </div>

@@ -14,7 +14,7 @@ export default defineEventHandler(async (event) => {
     data.shortId,
     auth.userId,
     data.anonToken,
-    "Only the host of this pool can delete it.",
+    "Only the host of this Space can delete it.",
   );
   if (!owned) return { ok: true, checkedOutCount: 0 };
   const { checkedOutCount } = await cleanupPoolArtifacts(owned.space.id, owned.space.short_id);

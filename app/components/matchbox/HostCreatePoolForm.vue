@@ -67,10 +67,10 @@ function handleSubmit() {
 <template>
   <form class="surface-card space-y-4 p-5 print:hidden" @submit.prevent="handleSubmit">
     <div class="space-y-1">
-      <h2 class="font-display text-lg font-bold">Create Host Pool &amp; Pair Discount</h2>
+      <h2 class="font-display text-lg font-bold">Create a Space &amp; Pair Perk</h2>
       <p class="text-xs text-muted-foreground">
-        Built for local cafés, folk festivals, organized parties, and campus spaces. Print the
-        unique QR so guests check in and unlock paired order perks.
+        Built for local cafés, folk festivals, organized parties, and campus venues. Print the
+        unique QR so guests check into your Space and unlock paired order perks.
       </p>
     </div>
 
@@ -131,7 +131,7 @@ function handleSubmit() {
             <span>Include Matched-Pair Discount / Coupon</span>
           </span>
           <span class="mt-0.5 block text-[11px] text-muted-foreground">
-            Visitors who match in this pool unlock this coupon when ordering together.
+            Visitors who match in this Space unlock this coupon when ordering together.
           </span>
         </div>
         <input v-model="includeOffer" type="checkbox" class="mt-0.5 size-4 accent-primary" />
@@ -202,7 +202,7 @@ function handleSubmit() {
       class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-soft"
     >
       <Plus class="size-4" aria-hidden="true" />
-      <span>Create Pool &amp; Generate Unique QR</span>
+      <span>Create Space &amp; Generate Unique QR</span>
     </button>
   </form>
 </template>

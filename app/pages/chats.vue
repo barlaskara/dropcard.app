@@ -34,7 +34,7 @@ import { hexToBytes, unpackBitmap } from "~~/shared/drawcode/bitmap";
 import { countdown, timeAgo } from "~~/shared/matchbox/time";
 
 useSeoMeta({
-  title: "Chats — Matchbox",
+  title: "Chats — Dropnote",
   robots: "noindex",
 });
 

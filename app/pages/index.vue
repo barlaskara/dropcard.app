@@ -40,9 +40,9 @@ import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
-  title: "Drop a Note — Matchbox",
+  title: "Drop a Note — Dropnote",
   description:
-    "Hand-draw a Paper Slip (default) or create a Quick QR Note to open an anonymous 48h chat request.",
+    "Hand-draw a Paper Slip (default) or create a Quick QR Note to open an anonymous 48h chat with Swiss-grade privacy on dropnote.ch.",
 });
 
 type CreationMode = "paper" | "quick";
@@ -1024,9 +1024,13 @@ const progressPct = computed(() =>
             <NuxtLink to="/chats" class="font-semibold text-primary hover:underline">
               Chats
             </NuxtLink>
-            , or check into a venue lounge via
+            , or check into a venue in
             <NuxtLink to="/spaces" class="font-semibold text-primary hover:underline">
-              Spaces &amp; Host Mode
+              Spaces
+            </NuxtLink>
+            and manage QR events in
+            <NuxtLink to="/host" class="font-semibold text-primary hover:underline">
+              Host Mode
             </NuxtLink>
             .
           </p>

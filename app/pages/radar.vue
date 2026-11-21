@@ -51,11 +51,11 @@ import {
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
-  title: "Radar & Spaces — Matchbox",
+  title: "Radar & Spaces — Dropnote",
   description:
-    "Discover live visitors across all your active spaces with coarse ~1.1 km GPS privacy, gender & age filters, blind mutual His, and Direct Message requests.",
-  ogTitle: "Radar & Spaces — Matchbox",
-  ogDescription: "Multi-space live Radar with symmetric visibility and coarse ~1.1 km GPS privacy.",
+    "Discover live visitors across all your active Spaces with Swiss-grade privacy, coarse ~1.1 km GPS grid, gender & age filters, and blind mutual His on dropnote.ch.",
+  ogTitle: "Radar & Spaces — Dropnote",
+  ogDescription: "Multi-Space live Radar with symmetric visibility and Swiss-grade privacy.",
 });
 
 const CAPTION_IDEAS = ["Waiting for a friend.", "Reading / coffee break.", "Down to chat."];
@@ -80,15 +80,26 @@ const {
 } = useMatchbox();
 
 const topTab = ref<"radar" | "spaces">(route.query.tab === "spaces" ? "spaces" : "radar");
-const spacesSubTab = ref<"spaces" | "host">(route.query.sub === "host" ? "host" : "spaces");
-const selectedSpaceScope = ref<string>("all");
+const selectedSpaceScope = ref<string>(
+  typeof route.query.space === "string" && route.query.space.trim()
+    ? route.query.space.trim()
+    : "all",
+);
 
 watch(
-  () => [route.query.tab, route.query.sub] as const,
-  ([t, sub]) => {
+  () => [route.query.tab, route.query.sub, route.query.space] as const,
+  ([t, sub, space]) => {
+    if (sub === "host") {
+      void navigateTo("/host", { replace: true });
+      return;
+    }
     if (t === "spaces" || t === "radar") topTab.value = t;
-    if (sub === "host" || sub === "spaces") spacesSubTab.value = sub;
+    if (typeof space === "string" && space.trim()) {
+      selectedSpaceScope.value = space.trim();
+      topTab.value = "radar";
+    }
   },
+  { immediate: true },
 );
 
 const manualView = ref<RadarView | null>(null);
@@ -329,16 +340,16 @@ const current = computed(
 );
 
 const headerSubtitle = computed(() => {
-  if (!authed.value) return "Sign in required for nearby presence & spaces";
+  if (!authed.value) return "Sign in required for nearby presence & Spaces";
   if (topTab.value === "spaces") {
     return `${activeSpaceIds.value.length} active · ${joinedSpaceIds.value.length} checked-in`;
   }
-  if (activeSpaceIds.value.length === 0) return "Presence paused across all spaces";
+  if (activeSpaceIds.value.length === 0) return "Presence paused across all Spaces";
   const countText = `${peers.value.length} ${peers.value.length === 1 ? "person" : "people"} live`;
   if (hasOpenActive.value && currentLocation.value) {
     return `${countText} · ${currentLocation.value.label} (${currentRadiusKm.value} km)`;
   }
-  return `${countText} · ${activeSpaceIds.value.length} active ${activeSpaceIds.value.length === 1 ? "space" : "spaces"}`;
+  return `${countText} · ${activeSpaceIds.value.length} active ${activeSpaceIds.value.length === 1 ? "Space" : "Spaces"}`;
 });
 
 async function handleDetectGps() {
@@ -1010,10 +1021,9 @@ function handleOpenRadarFromSpaces(pool?: MatchPool) {
         </div>
       </div>
 
-      <!-- TAB 2: SPACES (My Spaces + Host Mode) -->
+      <!-- TAB 2: SPACES (Checked-In Spaces + Quick Links to /host & /spaces/create) -->
       <SpacesManager
         v-else
-        :initial-sub-tab="spacesSubTab"
         @open-radar="handleOpenRadarFromSpaces"
         @presence-changed="void refreshRadar()"
       />

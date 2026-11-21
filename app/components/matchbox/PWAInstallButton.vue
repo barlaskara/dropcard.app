@@ -33,7 +33,7 @@ function handleTrigger() {
           v-if="isInstallable || isIOS"
           type="button"
           class="theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/12 px-2.5 text-xs font-semibold text-primary hover:bg-primary/20"
-          title="Install Matchbox as an app"
+          title="Install Dropnote as an app"
           @click="handleTrigger"
         >
           <Download class="size-3.5" aria-hidden="true" />
@@ -47,13 +47,13 @@ function handleTrigger() {
             <Smartphone class="size-4" aria-hidden="true" />
           </span>
           <div class="min-w-0">
-            <p class="text-sm font-semibold text-foreground">Install Matchbox App</p>
+            <p class="text-sm font-semibold text-foreground">Install Dropnote App</p>
             <p class="text-xs text-muted-foreground">
               {{
                 isInstallable
                   ? "Add to your home screen for instant scanning & push alerts."
                   : isIOS
-                    ? "Add Matchbox to your iPhone or iPad Home Screen."
+                    ? "Add Dropnote to your iPhone or iPad Home Screen."
                     : "Use your browser menu → Install app / Add to Home Screen."
               }}
             </p>
@@ -90,7 +90,7 @@ function handleTrigger() {
         <div class="space-y-1.5">
           <h3 class="font-display text-lg font-bold">Install on iPhone / iPad</h3>
           <p class="text-xs text-muted-foreground leading-relaxed">
-            Safari supports installing Matchbox straight to your Home Screen with full offline &amp;
+            Safari supports installing Dropnote straight to your Home Screen with full offline &amp;
             push notification support:
           </p>
         </div>

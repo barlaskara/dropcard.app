@@ -19,9 +19,9 @@ import { useMatchbox } from "~/composables/useMatchbox";
 import { POOL_CATEGORY_LABELS, type PoolCategory, type PoolOffer } from "~~/shared/matchbox/types";
 
 useSeoMeta({
-  title: "Join Match Pool — Matchbox",
+  title: "Join Space — Dropnote",
   description:
-    "Check in to a local Matchbox venue, festival, party, or campus pool with your signed-in account.",
+    "Check in to a local Dropnote venue, festival, party, or campus Space with your signed-in account.",
 });
 
 const route = useRoute();
@@ -141,20 +141,20 @@ function handleJoin() {
   toast.success(`Checked into ${pool.name}`, {
     description: previewOffer.value
       ? `Match here to unlock ${previewOffer.value.discountLabel}: ${previewOffer.value.title}.`
-      : "Your presence is now live here. Pause or check out any time under Radar → Spaces.",
+      : "Your presence is now live here. Pause or check out any time under Spaces.",
   });
-  void navigateTo("/radar");
+  void navigateTo({ path: "/radar", query: { space: pool.id } });
 }
 </script>
 
 <template>
-  <AppShell title="Join Space" subtitle="QR / code check-in" :back="{ to: '/radar?tab=spaces' }">
+  <AppShell title="Join Space" subtitle="QR / code check-in" :back="{ to: '/spaces', label: 'Spaces' }">
     <div
       v-if="!authReady || (authed && lookupState === 'loading')"
       class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
     >
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
-      <span>{{ !authReady ? "Checking session…" : "Verifying space…" }}</span>
+      <span>{{ !authReady ? "Checking session…" : "Verifying Space…" }}</span>
     </div>
 
     <RadarAuthGate
@@ -173,18 +173,18 @@ function handleJoin() {
       </div>
       <div class="space-y-1.5">
         <h2 class="font-display text-xl font-bold">
-          {{ lookupState === "expired" ? "This space has ended" : "Space closed or not found" }}
+          {{ lookupState === "expired" ? "This Space has ended" : "Space closed or not found" }}
         </h2>
         <p class="mx-auto max-w-xs text-sm text-muted-foreground">
-          The host may have removed this space or the invite code
+          The host may have removed this Space or the invite code
           <code class="font-mono text-foreground">{{ poolId }}</code> is no longer active.
         </p>
       </div>
       <NuxtLink
-        to="/radar?tab=spaces"
+        to="/spaces"
         class="theme-motion inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-soft"
       >
-        Back to Radar &amp; Spaces
+        Back to Spaces
       </NuxtLink>
     </section>
 
@@ -263,7 +263,7 @@ function handleJoin() {
           </p>
           <p>
             Scanning a venue QR proves you are here — no location sharing needed. You can be active
-            in multiple spaces at once and pause or check out any time under Radar → Spaces.
+            in multiple Spaces at once and pause or check out any time under Spaces.
           </p>
         </div>
 
@@ -287,10 +287,10 @@ function handleJoin() {
           </button>
 
           <NuxtLink
-            to="/radar?tab=spaces"
+            to="/spaces"
             class="theme-motion flex min-h-11 w-full items-center justify-center rounded-xl border border-border bg-secondary text-xs font-medium text-secondary-foreground hover:bg-secondary/80"
           >
-            Manage my spaces
+            Manage my Spaces
           </NuxtLink>
         </div>
       </section>

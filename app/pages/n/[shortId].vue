@@ -28,8 +28,8 @@ const route = useRoute();
 const shortId = computed(() => String(route.params.shortId ?? ""));
 
 useSeoMeta({
-  title: () => `Matchbox · ${shortId.value}`,
-  description: "Open this matchbox spark.",
+  title: () => `Dropnote · ${shortId.value}`,
+  description: "Open this Dropnote spark.",
   robots: "noindex",
 });
 
@@ -159,7 +159,7 @@ async function share() {
     return;
   }
   try {
-    await navigator.share({ title: "Matchbox spark", text: "Scan to chat", url: url.value });
+    await navigator.share({ title: "Dropnote spark", text: "Scan to chat", url: url.value });
   } catch {
     /* dismissed */
   }
@@ -245,14 +245,14 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
           <div class="absolute top-4 left-1/2 -translate-x-1/2 w-12 h-1 bg-night/10 rounded-full" />
 
           <div class="mb-5 text-center mt-2">
-            <p class="font-display text-xl uppercase tracking-tighter">Matchbox · {{ shortId }}</p>
+            <p class="font-display text-xl uppercase tracking-tighter">Dropnote · {{ shortId }}</p>
             <p class="text-[10px] uppercase font-medium text-night/40 tracking-[0.2em] mt-1">
               {{ isMyContactCode ? "Personal · permanent" : "Ephemeral · 48h" }}
             </p>
           </div>
 
           <div class="mb-7">
-            <QRCodeView :value="url || `https://matchbox.local/n/${shortId}`" :size="240" />
+            <QRCodeView :value="url || `https://dropnote.ch/n/${shortId}`" :size="240" />
           </div>
 
           <p class="font-display text-sm text-night/60 mb-1 break-all text-center">{{ url }}</p>

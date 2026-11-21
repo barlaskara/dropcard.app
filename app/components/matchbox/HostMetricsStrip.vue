@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { QrCode, Tag, TicketPercent } from "lucide-vue-next";
+import { QrCode, Tag, TicketPercent, Users } from "lucide-vue-next";
 
 export interface HostMetrics {
   totalPools: number;
@@ -22,17 +22,17 @@ defineProps<{
     <div class="surface-card p-3.5">
       <div class="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
         <span>Live visitors</span>
-        <span class="size-2 rounded-full bg-emerald-500" aria-hidden="true" />
+        <Users class="size-3.5 text-emerald-500" aria-hidden="true" />
       </div>
       <p class="mt-1 font-display text-2xl font-bold tabular-nums text-foreground">
         {{ metrics.liveVisitors }}
       </p>
-      <p class="text-[11px] text-muted-foreground">Across live pools</p>
+      <p class="text-[11px] text-muted-foreground">Across live Spaces</p>
     </div>
 
     <div class="surface-card p-3.5">
       <div class="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
-        <span>Hosted pools</span>
+        <span>Hosted Spaces</span>
         <QrCode class="size-3.5 text-primary" aria-hidden="true" />
       </div>
       <p class="mt-1 font-display text-2xl font-bold tabular-nums text-foreground">

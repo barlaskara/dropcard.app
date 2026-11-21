@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
     data.shortId,
     auth.userId,
     data.anonToken,
-    "Only the host of this pool can toggle its status.",
+    "Only the host of this Space can toggle its status.",
   );
   if (!owned) return { ok: true };
   await supabaseAdmin.from("spaces").update({ active: data.active }).eq("id", owned.space.id);

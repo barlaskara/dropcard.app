@@ -26,7 +26,7 @@ import { clockTime } from "~~/shared/matchbox/time";
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
-  title: "Chat — Matchbox",
+  title: "Chat — Dropnote",
   robots: "noindex",
 });
 

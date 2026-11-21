@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
-import { Search } from "lucide-vue-next";
+import { ref, computed, watch } from "vue";
+import { Plus, Search } from "lucide-vue-next";
 import { toast } from "vue-sonner";
-import HostCreatePoolForm from "~/components/matchbox/HostCreatePoolForm.vue";
 import HostMetricsStrip from "~/components/matchbox/HostMetricsStrip.vue";
 import HostPoolCard from "~/components/matchbox/HostPoolCard.vue";
 import { useMatchbox } from "~/composables/useMatchbox";
-import type { MatchPool, PoolCategory, PoolOffer } from "~~/shared/matchbox/types";
+import type { MatchPool } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
+
+const props = withDefaults(
+  defineProps<{
+    initialExpandedId?: string | null;
+  }>(),
+  {
+    initialExpandedId: null,
+  },
+);
 
 const emit = defineEmits<{
   openRadar: [pool: MatchPool];
@@ -16,7 +24,6 @@ const emit = defineEmits<{
 const {
   state,
   poolLiveCount,
-  createPool,
   updatePoolOffer,
   togglePoolActive,
   deletePool,
@@ -24,7 +31,14 @@ const {
 
 const filterStatus = ref<"all" | "live" | "paused">("all");
 const searchQuery = ref("");
-const expandedQrPoolId = ref<string | null>(null);
+const expandedQrPoolId = ref<string | null>(props.initialExpandedId ?? null);
+
+watch(
+  () => props.initialExpandedId,
+  (next) => {
+    if (next) expandedQrPoolId.value = next;
+  },
+);
 
 const hostedPools = computed(() => state.value.pools.filter((p) => p.hostedByMe));
 
@@ -60,21 +74,6 @@ const filteredPools = computed(() => {
   });
 });
 
-function handleCreatePool(input: {
-  name: string;
-  category: PoolCategory;
-  blurb: string;
-  offer?: Omit<PoolOffer, "redemptions">;
-}) {
-  const created = createPool(input);
-  expandedQrPoolId.value = created.id;
-  toast.success(`Created "${created.name}"`, {
-    description: input.offer
-      ? `Unique Pool QR & coupon ${input.offer.code} ready to print.`
-      : "Unique Pool QR ready to print below.",
-  });
-}
-
 async function handleDelete(poolId: string) {
   const targetName = hostedPools.value.find((p) => p.id === poolId)?.name ?? "Space";
   const { checkedOutCount } = await deletePool(poolId);
@@ -92,62 +91,81 @@ async function handleDelete(poolId: string) {
   <div class="space-y-5">
     <HostMetricsStrip :metrics="metrics" />
 
-    <HostCreatePoolForm @create-pool="handleCreatePool" />
-
     <div class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2 px-1 print:hidden">
         <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Your Hosted Pools ({{ hostedPools.length }})
+          Your Hosted Spaces ({{ hostedPools.length }})
         </h2>
 
-        <div v-if="hostedPools.length > 0" class="flex flex-wrap items-center gap-2">
-          <div class="inline-flex rounded-xl border border-border bg-secondary p-0.5 text-[11px]">
-            <button
-              v-for="status in (['all', 'live', 'paused'] as const)"
-              :key="status"
-              type="button"
-              :class="
-                cn(
-                  'rounded-lg px-2.5 py-1 font-semibold capitalize transition-colors',
-                  filterStatus === status
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground',
-                )
-              "
-              @click="filterStatus = status"
-            >
-              {{ status }}
-            </button>
-          </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <template v-if="hostedPools.length > 0">
+            <div class="inline-flex rounded-xl border border-border bg-secondary p-0.5 text-[11px]">
+              <button
+                v-for="status in (['all', 'live', 'paused'] as const)"
+                :key="status"
+                type="button"
+                :class="
+                  cn(
+                    'rounded-lg px-2.5 py-1 font-semibold capitalize transition-colors',
+                    filterStatus === status
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )
+                "
+                @click="filterStatus = status"
+              >
+                {{ status }}
+              </button>
+            </div>
 
-          <div class="relative">
-            <Search
-              class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <input
-              v-model="searchQuery"
-              type="search"
-              placeholder="Filter pools…"
-              aria-label="Filter hosted pools"
-              class="h-8 w-36 rounded-xl border border-border bg-background pl-7 pr-2.5 text-xs outline-none focus-visible:border-ring"
-            />
-          </div>
+            <div class="relative">
+              <Search
+                class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                v-model="searchQuery"
+                type="search"
+                placeholder="Filter Spaces…"
+                aria-label="Filter hosted Spaces"
+                class="h-8 w-36 rounded-xl border border-border bg-background pl-7 pr-2.5 text-xs outline-none focus-visible:border-ring"
+              />
+            </div>
+          </template>
+
+          <NuxtLink
+            to="/spaces/create"
+            class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-soft hover:opacity-95"
+          >
+            <Plus class="size-3.5" aria-hidden="true" />
+            <span>Create Space</span>
+          </NuxtLink>
         </div>
       </div>
 
       <div
         v-if="hostedPools.length === 0"
-        class="surface-card p-6 text-center text-sm text-muted-foreground"
+        class="surface-card space-y-3 p-6 text-center text-sm text-muted-foreground"
       >
-        No hosted pools yet. Create one above for your café, festival, party, or public event.
+        <p>
+          No hosted Spaces yet. Create a QR Space for your café, festival, party, or public event.
+        </p>
+        <div>
+          <NuxtLink
+            to="/spaces/create"
+            class="theme-motion inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-xs font-semibold text-primary-foreground shadow-soft"
+          >
+            <Plus class="size-4" aria-hidden="true" />
+            <span>Create your first Space</span>
+          </NuxtLink>
+        </div>
       </div>
 
       <div
         v-else-if="filteredPools.length === 0"
         class="surface-card p-6 text-center text-sm text-muted-foreground"
       >
-        No pools match this filter.
+        No Spaces match this filter.
         <button
           type="button"
           class="font-semibold text-primary hover:underline"

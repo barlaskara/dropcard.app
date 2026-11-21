@@ -46,7 +46,7 @@ function printCard() {
     <div class="mx-auto rounded-2xl border border-border bg-card p-5 text-center text-card-foreground shadow-lift print:max-w-md print:border-2 print:border-zinc-900 print:bg-white print:text-black print:shadow-none">
       <div class="space-y-1">
         <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-primary print:text-zinc-700">
-          Matchbox · {{ categoryLabel }}
+          Dropnote · {{ categoryLabel }}
         </p>
         <h3 class="font-display text-2xl font-bold tracking-tight">{{ pool.name }}</h3>
         <p class="mx-auto max-w-xs text-xs text-muted-foreground print:text-zinc-600">
@@ -78,7 +78,7 @@ function printCard() {
       </div>
 
       <div class="mx-auto max-w-xs space-y-2 rounded-xl bg-secondary/80 p-3 text-left text-xs print:border print:border-zinc-300 print:bg-zinc-50">
-        <p class="font-semibold text-foreground print:text-black">How to join this pool:</p>
+        <p class="font-semibold text-foreground print:text-black">How to join this Space:</p>
         <ol class="list-inside list-decimal space-y-1 text-muted-foreground print:text-zinc-700">
           <li>Scan the QR with your phone camera</li>
           <li>Set how blurry or clear your avatar appears</li>

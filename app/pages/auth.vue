@@ -11,7 +11,7 @@ definePageMeta({
 });
 
 useSeoMeta({
-  title: "Matchbox · Sign in",
+  title: "Dropnote · Sign in",
   robots: "noindex",
 });
 
@@ -462,7 +462,7 @@ function goBackToEmail() {
   <section v-else class="mx-auto max-w-md px-6 pt-16 pb-12">
     <header class="mb-7">
       <p class="mb-2 font-display text-xs font-semibold uppercase tracking-[0.22em] text-primary">
-        Matchbox Account
+        Dropnote Account
       </p>
       <h1 class="mb-2.5 font-display text-3xl font-bold text-foreground">
         {{ tab === "code" ? "Sign in with a code." : passwordMode === "signin" ? "Welcome back." : "Create account." }}
@@ -624,8 +624,8 @@ function goBackToEmail() {
     </form>
 
     <p class="mt-6 text-center text-[11px] leading-relaxed text-muted-foreground">
-      Signing in backs up your anonymous identity on this device to your email for multi-device
-      access and unlocks Radar &amp; Spaces.
+      Swiss-grade privacy on dropnote.ch: signing in backs up your anonymous device identity for
+      multi-device access and unlocks Radar, Spaces, and Host Mode.
     </p>
   </section>
 </template>

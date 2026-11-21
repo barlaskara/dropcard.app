@@ -14,7 +14,7 @@ export async function getVapidConfig(): Promise<VapidKeys> {
 
   const envPub = process.env.VAPID_PUBLIC_KEY?.trim();
   const envPriv = process.env.VAPID_PRIVATE_KEY?.trim();
-  const subject = process.env.VAPID_SUBJECT?.trim() || "mailto:push@matchbox.app";
+  const subject = process.env.VAPID_SUBJECT?.trim() || "mailto:push@dropnote.ch";
 
   if (envPub && envPriv) {
     cachedKeys = { publicKey: envPub, privateKey: envPriv, subject };
@@ -96,7 +96,7 @@ export async function notifyDevicesPush({
     title: payload.title,
     body: payload.body.slice(0, 180),
     url: payload.url ?? "/chats",
-    tag: payload.tag ?? "matchbox-chat",
+    tag: payload.tag ?? "dropnote-chat",
   });
 
   const staleIds: string[] = [];

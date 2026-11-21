@@ -177,11 +177,11 @@ export function usePushNotifications() {
       if ("serviceWorker" in navigator && Notification.permission === "granted") {
         const reg = await getReadyServiceWorker();
         if (reg) {
-          await reg.showNotification("Matchbox Notifications Ready", {
+          await reg.showNotification("Dropnote Notifications Ready", {
             body: "You'll see instant alerts when new messages arrive.",
             icon: "/icon-192.png",
             badge: "/icon-192.png",
-            tag: "matchbox-test",
+            tag: "dropnote-test",
             data: { url: "/chats" },
           });
           return { ok: true as const, via: "sw" as const };
