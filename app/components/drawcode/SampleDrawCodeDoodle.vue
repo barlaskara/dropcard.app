@@ -1,7 +1,7 @@
 <template>
   <svg
     viewBox="0 0 100 100"
-    aria-label="Sample hand-drawn Spark doodle"
+    aria-label="Sample hand-drawn Note doodle"
     class="w-full h-full text-zinc-950 stroke-current fill-none stroke-[5] stroke-linecap-round stroke-linejoin-round"
   >
     <path d="M 50 12 L 61 36 L 88 39 L 68 58 L 74 85 L 50 70 L 26 85 L 32 58 L 12 39 L 39 36 Z" />

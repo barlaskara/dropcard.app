@@ -15,7 +15,7 @@ const props = withDefaults(
     isVerified?: boolean;
   }>(),
   {
-    title: "DROPNOTE SPARK",
+    title: "DROPNOTE NOTE",
     isVerified: true,
   },
 );

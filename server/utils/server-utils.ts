@@ -112,7 +112,7 @@ export function qrRowToStoredDrawCode(
 
   return {
     id: useShortIdAsId ? row.short_id : row.id,
-    title: row.label || `Spark #${row.short_id.toUpperCase()}`,
+    title: row.label || `Note #${row.short_id.toUpperCase()}`,
     bitmap: primary,
     ...(variants.length > 0 ? { variants } : {}),
     payload: row.message ?? "",

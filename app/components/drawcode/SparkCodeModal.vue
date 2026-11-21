@@ -19,7 +19,7 @@ const emit = defineEmits<{
 <template>
   <BaseModal
     :open="open"
-    :label="doodleHex ? 'Paper DrawCode & QR' : 'Spark QR Code'"
+    :label="doodleHex ? 'Paper DrawCode & QR' : 'Note QR Code'"
     variant="sheet"
     panel-class="max-h-[90vh] overflow-y-auto p-5 space-y-4"
     @close="emit('close')"
@@ -27,7 +27,7 @@ const emit = defineEmits<{
     <div class="flex items-center justify-between gap-3">
       <div>
         <p class="font-display text-base font-bold text-foreground">
-          {{ doodleHex ? "Paper DrawCode & QR" : "Spark QR Code" }}
+          {{ doodleHex ? "Paper DrawCode & QR" : "Note QR Code" }}
         </p>
         <p class="text-xs text-muted-foreground">
           Show this slip or QR so someone nearby can scan and join.

@@ -541,7 +541,7 @@ async function handleFinalDrop() {
   if (busy.value) return;
   const trimmed = message.value.trim();
   if (!trimmed) {
-    error.value = "Write a short note before creating this spark.";
+    error.value = "Write a short message before creating this Note.";
     return;
   }
   if (pinLocation.value && !geoCoords.value) {
@@ -589,7 +589,7 @@ async function handleFinalDrop() {
     const createdChatId = typeof row?.chatId === "string" ? row.chatId : null;
     const storedHex = typeof row?.doodle_hex === "string" ? row.doodle_hex : activeHex;
     if (!createdShortId) {
-      throw new Error("Could not register your spark in the database.");
+      throw new Error("Could not register your Note in the database.");
     }
 
     createdDrop.value = {
@@ -601,7 +601,7 @@ async function handleFinalDrop() {
 
     stage.value = "confirmed";
   } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : "Could not create your spark.";
+    error.value = e instanceof Error ? e.message : "Could not create your Note.";
   } finally {
     busy.value = false;
   }
@@ -676,7 +676,7 @@ const progressPct = computed(() =>
         <div
           v-if="stage === 'capture'"
           role="tablist"
-          aria-label="Spark creation mode"
+          aria-label="Note creation mode"
           class="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-secondary p-1"
         >
           <button
@@ -871,7 +871,7 @@ const progressPct = computed(() =>
           class="surface-card space-y-4 p-5"
         >
           <div class="space-y-1">
-            <h2 class="font-display text-base font-bold text-foreground">Quick QR / Link Spark</h2>
+            <h2 class="font-display text-base font-bold text-foreground">Quick QR / Link Note</h2>
             <p class="text-xs text-muted-foreground">
               No pen or paper handy? Write a short opener to get a screen QR and shareable link
               backed by a 48h pending chat.
@@ -879,11 +879,11 @@ const progressPct = computed(() =>
           </div>
 
           <div class="space-y-1.5">
-            <label for="quick-spark-message" class="block text-xs font-bold text-foreground">
+            <label for="quick-note-message" class="block text-xs font-bold text-foreground">
               Secret Note
             </label>
             <textarea
-              id="quick-spark-message"
+              id="quick-note-message"
               v-model="message"
               rows="3"
               maxlength="200"
@@ -926,7 +926,7 @@ const progressPct = computed(() =>
             :geo-coords="geoCoords"
             :geo-source="geoSource"
             :geo-error="geoError"
-            description="Require scanners to be physically nearby to unlock this Spark."
+            description="Require scanners to be physically nearby to unlock this Note."
             @toggle-pin-location="handleTogglePinLocation"
             @request-gps="handleRequestGps()"
             @select-osm-location="handleSelectOsmLocation"
@@ -945,7 +945,7 @@ const progressPct = computed(() =>
             class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-bold text-primary-foreground shadow-lift disabled:opacity-50 active:scale-[0.98]"
             @click="handleFinalDrop"
           >
-            <span>{{ busy ? "Creating Spark…" : "Create QR Spark" }}</span>
+            <span>{{ busy ? "Creating Note…" : "Create QR Note" }}</span>
             <ArrowRight class="size-4" aria-hidden="true" />
           </button>
         </div>
@@ -1018,9 +1018,9 @@ const progressPct = computed(() =>
         <MarkerGuide v-if="creationMode === 'paper'" :default-expanded="false" />
 
         <div class="surface-card space-y-2 p-4 text-xs text-muted-foreground">
-          <p class="font-semibold text-foreground">All Sparks live in Chats</p>
+          <p class="font-semibold text-foreground">All Notes live in Chats</p>
           <p class="leading-relaxed">
-            Every Spark you create opens a pending chat in
+            Every Note you create opens a pending chat in
             <NuxtLink to="/chats" class="font-semibold text-primary hover:underline">
               Chats
             </NuxtLink>

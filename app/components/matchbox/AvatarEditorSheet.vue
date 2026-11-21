@@ -17,7 +17,7 @@ import { cn } from "~~/shared/utils";
 const HAIR_LABELS = ["Classic", "Wavy", "Buns", "Fringe", "Swoop"] as const;
 const EYE_LABELS = ["Calm", "Happy", "Bright", "Soft"] as const;
 const MOUTH_LABELS = ["Smile", "Chill", "Cheer", "Tiny"] as const;
-const ACCESSORY_LABELS = ["None", "Glasses", "Beanie", "Spark", "Minimal"] as const;
+const ACCESSORY_LABELS = ["None", "Glasses", "Beanie", "Star", "Minimal"] as const;
 
 const props = withDefaults(
   defineProps<{

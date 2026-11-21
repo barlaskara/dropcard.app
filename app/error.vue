@@ -15,7 +15,7 @@ function handleRetry() {
 <template>
   <div class="flex min-h-screen items-center justify-center bg-night px-6 text-ink font-sans">
     <div v-if="isNotFound" class="max-w-md text-center">
-      <p class="text-flare font-display text-sm uppercase tracking-widest mb-2">Lost spark</p>
+      <p class="text-flare font-display text-sm uppercase tracking-widest mb-2">Lost Note</p>
       <h1 class="font-display text-4xl text-ink mb-3">This note doesn't exist.</h1>
       <p class="text-ink-muted text-sm mb-6">
         It may have expired, been claimed, or never existed at all.

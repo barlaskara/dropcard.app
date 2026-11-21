@@ -82,9 +82,9 @@ function chatTitle(c: ChatRow): string {
   if (c.peer_name) return c.peer_name;
   if (c.kind === "contact") return `Contact · ${c.id.slice(0, 4)}`;
   if (c.waiting_for_join) {
-    return c.label || (c.short_id ? `Spark · ${c.short_id.toUpperCase()}` : "Pending Spark");
+    return c.label || (c.short_id ? `Note · ${c.short_id.toUpperCase()}` : "Pending Note");
   }
-  return c.bound ? c.label || "Matched Spark" : `Stranger #${c.id.slice(0, 4)}`;
+  return c.bound ? c.label || "Matched Note" : `Stranger #${c.id.slice(0, 4)}`;
 }
 
 const anonToken = useAnonToken();
@@ -218,12 +218,12 @@ const chatSections = computed(() => [
   {
     key: "active",
     title: `Active Chats (${activeSparks.value.length})`,
-    desc: "Live conversations — 48h sparks can be marked Keep if you both agree.",
+    desc: "Live conversations — 48h Notes can be marked Keep if you both agree.",
     rows: activeSparks.value,
   },
   {
     key: "pending",
-    title: `Pending Sparks (${pendingSparks.value.length})`,
+    title: `Pending Notes (${pendingSparks.value.length})`,
     desc: "Created and waiting for the other person to scan your slip or QR to join.",
     rows: pendingSparks.value,
   },
@@ -231,7 +231,7 @@ const chatSections = computed(() => [
 </script>
 
 <template>
-  <AppShell title="Chats" subtitle="Sparks, matches & kept conversations on this device">
+  <AppShell title="Chats" subtitle="Notes, matches & kept conversations on this device">
     <div class="space-y-6">
       <PushNotificationsCard variant="banner" />
       <ContactRequests @change="loadChats()" />
@@ -249,7 +249,7 @@ const chatSections = computed(() => [
         <div class="space-y-1">
           <p class="font-display text-lg font-bold text-foreground">No chats yet</p>
           <p class="mx-auto max-w-xs text-sm text-muted-foreground">
-            Every Spark you drop opens a pending chat right here until someone scans it and joins.
+            Every Note you drop opens a pending chat right here until someone scans it and joins.
           </p>
         </div>
         <div class="flex flex-wrap justify-center gap-2 pt-1">
@@ -403,7 +403,7 @@ const chatSections = computed(() => [
                         c.kind === "contact"
                           ? "Remove"
                           : c.waiting_for_join
-                            ? "Cancel spark"
+                            ? "Cancel note"
                             : "Delete"
                       }}
                     </span>
@@ -492,14 +492,14 @@ const chatSections = computed(() => [
               confirmRemove.kind === "contact"
                 ? "Remove this contact?"
                 : confirmRemove.waiting_for_join
-                  ? "Cancel this pending Spark?"
+                  ? "Cancel this pending Note?"
                   : "Delete this chat?"
             }}
           </h3>
           <p class="text-xs leading-relaxed text-muted-foreground">
             {{
               confirmRemove.waiting_for_join
-                ? "This removes the pending chat and its Spark from your list."
+                ? "This removes the pending chat and its Note from your list."
                 : "The conversation and its messages are deleted for both of you. This can't be undone."
             }}
           </p>
@@ -547,7 +547,7 @@ const chatSections = computed(() => [
       <div class="space-y-1">
         <h3 class="font-display text-base font-bold text-foreground">Edit Secret Note</h3>
         <p class="text-xs text-muted-foreground">
-          Update the secret note revealed when someone unlocks your spark.
+          Update the secret note revealed when someone unlocks your Note.
         </p>
       </div>
       <div class="space-y-1.5">

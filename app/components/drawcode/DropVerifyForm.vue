@@ -180,7 +180,7 @@ const emit = defineEmits<{
       class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-bold text-primary-foreground shadow-lift disabled:opacity-50 active:scale-[0.98]"
       @click="emit('submit')"
     >
-      <span>{{ busy ? "Dropping…" : "Drop Spark" }}</span>
+      <span>{{ busy ? "Dropping…" : "Drop Note" }}</span>
       <ArrowRight class="size-4" aria-hidden="true" />
     </button>
   </div>

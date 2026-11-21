@@ -29,7 +29,7 @@ const shortId = computed(() => String(route.params.shortId ?? ""));
 
 useSeoMeta({
   title: () => `Dropnote · ${shortId.value}`,
-  description: "Open this Dropnote spark.",
+  description: "Open this Dropnote Note.",
   robots: "noindex",
 });
 
@@ -159,7 +159,7 @@ async function share() {
     return;
   }
   try {
-    await navigator.share({ title: "Dropnote spark", text: "Scan to chat", url: url.value });
+    await navigator.share({ title: "Dropnote Note", text: "Scan to chat", url: url.value });
   } catch {
     /* dismissed */
   }
@@ -220,7 +220,7 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
     </p>
   </section>
 
-  <!-- Spark note or own contact code -->
+  <!-- Drop Note or own contact code -->
   <section v-else class="px-6 pt-16 pb-28">
     <div class="max-w-md mx-auto">
       <div
@@ -228,7 +228,7 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
         class="surface-card flex flex-col items-center justify-center gap-3 p-10 text-center"
       >
         <div class="size-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-        <p class="text-xs font-medium text-muted-foreground">Loading spark…</p>
+        <p class="text-xs font-medium text-muted-foreground">Loading Note…</p>
       </div>
 
       <SparkCodeDisplay
@@ -338,7 +338,7 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
       <div class="space-y-1">
         <h3 class="font-display text-base font-bold text-foreground">Edit Secret Note</h3>
         <p class="text-xs text-muted-foreground">
-          Update the secret note revealed when someone unlocks this spark.
+          Update the secret note revealed when someone unlocks this Note.
         </p>
       </div>
       <div class="space-y-1.5">

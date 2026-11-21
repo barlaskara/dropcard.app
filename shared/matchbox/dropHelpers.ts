@@ -2,7 +2,7 @@ import { hexToBytes, type StoredDrawCode } from "../drawcode";
 import type { DropSlot } from "./types";
 
 /**
- * Converts active local Spark DropSlot entries with DrawCode hex bitmaps into
+ * Converts active local Note DropSlot entries with DrawCode hex bitmaps into
  * StoredDrawCode structures used by duplicate detection & local scanning.
  */
 export function dropsToStoredDrawCodes(
@@ -31,7 +31,7 @@ export function dropsToStoredDrawCodes(
         title: drop.label,
         bitmap,
         ...(variants ? { variants } : {}),
-        payload: drop.message || "Secret Spark Note",
+        payload: drop.message || "Secret Note",
         kind: "text",
         scan_count: drop.claims ?? 0,
         created_at: new Date(drop.createdAt || Date.now()).toISOString(),

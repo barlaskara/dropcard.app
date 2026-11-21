@@ -45,7 +45,7 @@ export default defineEventHandler(async (event) => {
     if (data.lat == null || data.lng == null) {
       throw createError({
         statusCode: 400,
-        statusMessage: `Location check required: enable GPS within ${qr.radius_m} m of this spot to open this spark.`,
+        statusMessage: `Location check required: enable GPS within ${qr.radius_m} m of this spot to open this Note.`,
       });
     }
     const dist = metresBetween(data.lat, data.lng, qr.lat, qr.lng);
@@ -105,8 +105,8 @@ export default defineEventHandler(async (event) => {
         deviceIds: [qr.owner_device_id],
         userIds: [qr.owner_id],
         payload: {
-          title: "Someone joined your Spark!",
-          body: `Your Spark "${qr.label ?? qr.short_id}" just opened a 48h chat.`,
+          title: "Someone joined your Note!",
+          body: `Your Note "${qr.label ?? qr.short_id}" just opened a 48h chat.`,
           url: `/chat/${pending.id}`,
           tag: `chat-${pending.id}`,
         },
@@ -157,8 +157,8 @@ export default defineEventHandler(async (event) => {
         deviceIds: [qr.owner_device_id],
         userIds: [qr.owner_id],
         payload: {
-          title: "Someone joined your Spark!",
-          body: `Your Spark "${qr.label ?? qr.short_id}" just opened a 48h chat.`,
+          title: "Someone joined your Note!",
+          body: `Your Note "${qr.label ?? qr.short_id}" just opened a 48h chat.`,
           url: `/chat/${chat.id}`,
           tag: `chat-${chat.id}`,
         },

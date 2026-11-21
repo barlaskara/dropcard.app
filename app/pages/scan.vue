@@ -496,7 +496,7 @@ async function handleOpenAnonymousThread() {
     void navigateTo("/chats");
   } catch (serverErr: unknown) {
     claimError.value =
-      serverErr instanceof Error ? serverErr.message : "Could not claim this spark.";
+      serverErr instanceof Error ? serverErr.message : "Could not claim this Note.";
   } finally {
     claimingThread.value = false;
   }
@@ -534,7 +534,7 @@ async function handleClaimByCode(rawCode: string) {
         // ignore
       }
       stopCamera();
-      toast.success("Spark code verified! Opening chat…");
+      toast.success("Note code verified! Opening chat…");
       await navigateTo(`/chat/${res.chatId}`);
       return;
     }
@@ -550,7 +550,7 @@ const scannerStatusLabel = computed(() =>
   isBurstActive.value
     ? "Capturing sharp burst…"
     : detection.value?.found
-      ? "Matching against live Sparks…"
+      ? "Matching against live Notes…"
       : "Point at Paper Slip or Dropnote QR",
 );
 </script>
@@ -653,7 +653,7 @@ const scannerStatusLabel = computed(() =>
           </div>
 
           <div class="surface-card flex items-center justify-between gap-3 p-3.5 text-xs text-muted-foreground">
-            <span>Reads paper slips, quick Sparks, contact QRs, and venue posters.</span>
+            <span>Reads paper slips, quick Notes, contact QRs, and venue posters.</span>
             <NuxtLink to="/" class="shrink-0 font-semibold text-primary hover:underline">
               Drop one →
             </NuxtLink>

@@ -32,7 +32,7 @@ const NOTES: { title: string; body: string }[] = [
   },
   {
     title: "Ephemerality & 48-Hour auto-burn",
-    body: "Expiring messages and 48-hour spark drops automatically purge from device storage after burning out.",
+    body: "Expiring messages and 48-hour Note drops automatically purge from device storage after burning out.",
   },
   {
     title: "Coarse GPS location (~1.1 km privacy grid)",

@@ -39,7 +39,7 @@ async function handleShare() {
   }
   try {
     await navigator.share({
-      title: "Dropnote Spark",
+      title: "Dropnote Note",
       text: "Scan to open our 48h chat",
       url: shareUrl.value,
     });
@@ -85,14 +85,14 @@ async function handleShare() {
       v-if="hex"
       :short-id="shortId"
       :bitmap-hex="hex"
-      title="Hand-Drawn Spark"
+      title="Hand-Drawn Note"
       :message="message"
     />
 
     <div v-else class="surface-card flex flex-col items-center gap-4 p-6 text-center">
       <div class="space-y-1">
         <p class="font-mono text-xs font-semibold uppercase tracking-widest text-primary">
-          Spark · 6-Digit Code #{{ shortId }}
+          Note · 6-Digit Code #{{ shortId }}
         </p>
         <p class="text-sm text-muted-foreground">“{{ message }}”</p>
       </div>
@@ -103,7 +103,7 @@ async function handleShare() {
         <button
           type="button"
           class="theme-motion flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
-          @click="copyText(shareUrl, 'Spark link copied')"
+          @click="copyText(shareUrl, 'Note link copied')"
         >
           <Check v-if="copied" class="size-3.5 text-emerald-500" />
           <Copy v-else class="size-3.5" />

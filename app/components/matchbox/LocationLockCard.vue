@@ -31,7 +31,7 @@ const props = withDefaults(
     description?: string;
   }>(),
   {
-    description: "Require scanners to be physically nearby to unlock this Spark.",
+    description: "Require scanners to be physically nearby to unlock this Note.",
   },
 );
 

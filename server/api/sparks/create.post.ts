@@ -100,7 +100,7 @@ export default defineEventHandler(async (event) => {
     .from("qr_codes")
     .insert({
       short_id: shortId,
-      label: data.label ?? `Spark Slip #${shortId}`,
+      label: data.label ?? `Note Slip #${shortId}`,
       message: data.message,
       claim_limit: data.claimLimit,
       owner_anon_token: identity.anonToken,

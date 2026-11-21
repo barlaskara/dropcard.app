@@ -82,7 +82,7 @@ async function handleTest() {
         <div class="min-w-0">
           <p class="text-xs font-semibold text-foreground">Get chat alerts</p>
           <p class="truncate text-[11px] text-muted-foreground">
-            Know immediately when someone joins your Spark or replies.
+            Know immediately when someone joins your Note or replies.
           </p>
         </div>
       </div>
@@ -127,7 +127,7 @@ async function handleTest() {
               permission === "denied"
                 ? "Blocked in browser settings — allow notifications to get alerts."
                 : isEnabled
-                  ? "Active for new messages, Spark joins & mutual matches."
+                  ? "Active for new messages, Note joins & mutual matches."
                   : isGrantedOnly
                     ? "Browser alerts allowed · tap Enable Push to register background alerts."
                     : "Receive background alerts when someone messages you."

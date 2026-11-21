@@ -44,7 +44,7 @@ function handleSubmitCode() {
         </span>
       </div>
       <p class="text-[11px] text-muted-foreground leading-snug">
-        Every slip or spark has a 6-digit code printed or written on it (e.g. #749201).
+        Every paper slip or note has a 6-digit code printed or written on it (e.g. #749201).
       </p>
       <form class="flex items-center gap-2" @submit.prevent="handleSubmitCode">
         <input

@@ -14,10 +14,10 @@ const emit = defineEmits<{
   <div class="surface-card space-y-3 p-4">
     <div class="flex items-start justify-between gap-3">
       <div class="space-y-1">
-        <p class="text-xs font-bold text-foreground">How Paper Sparks work</p>
+        <p class="text-xs font-bold text-foreground">How Paper Notes work</p>
         <p class="text-xs leading-relaxed text-muted-foreground">
           Draw a quick paper slip, capture it here, and hand it over — no printer needed. Every
-          Spark immediately creates a <strong class="text-foreground">Pending Chat</strong>.
+          Note immediately creates a <strong class="text-foreground">Pending Chat</strong>.
         </p>
       </div>
       <button

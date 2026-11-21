@@ -342,9 +342,9 @@ const peerLabel = computed(() => {
   if (c.peer_name) return c.peer_name;
   if (c.kind === "contact") return `Contact · ${chatId.value.slice(0, 4)}`;
   if (c.waiting_for_join) {
-    return c.label || (c.short_id ? `Spark · ${c.short_id.toUpperCase()}` : "Pending Spark");
+    return c.label || (c.short_id ? `Note · ${c.short_id.toUpperCase()}` : "Pending Note");
   }
-  return c.bound ? c.label || "Matched Spark" : `Anonymous #${chatId.value.slice(0, 4)}`;
+  return c.bound ? c.label || "Matched Note" : `Anonymous #${chatId.value.slice(0, 4)}`;
 });
 
 const timerLabel = computed(() =>
@@ -385,7 +385,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
 <template>
   <AppShell v-if="error" title="Chat" :back="{ to: '/chats' }" :hide-default-right="true">
     <div class="surface-card space-y-3 p-8 text-center">
-      <p class="text-xs font-semibold uppercase tracking-widest text-primary">Spark out</p>
+      <p class="text-xs font-semibold uppercase tracking-widest text-primary">Note expired</p>
       <h2 class="font-display text-xl font-bold">{{ error }}</h2>
       <NuxtLink to="/chats" class="inline-block text-sm font-semibold text-primary hover:underline">
         Back to chats →
@@ -476,7 +476,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       >
         <div class="flex items-center gap-2 font-semibold text-amber-500 dark:text-amber-400">
           <Clock class="size-4 shrink-0" aria-hidden="true" />
-          <span>Pending Spark · Waiting for the other party to join</span>
+          <span>Pending Note · Waiting for the other party to join</span>
         </div>
         <p class="leading-relaxed text-muted-foreground">
           {{
@@ -657,7 +657,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       <div class="space-y-1">
         <h3 class="font-display text-base font-bold text-foreground">Edit Secret Note</h3>
         <p class="text-xs text-muted-foreground">
-          Update the secret note revealed when someone unlocks your spark.
+          Update the secret note revealed when someone unlocks your Note.
         </p>
       </div>
       <div class="space-y-1.5">
