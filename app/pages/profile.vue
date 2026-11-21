@@ -28,6 +28,7 @@ import PushNotificationsCard from "~/components/matchbox/PushNotificationsCard.v
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
+import { initDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { getSupabaseClient } from "~/utils/supabase";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
@@ -65,7 +66,7 @@ const {
 } = useMatchbox();
 const identity = computed(() => state.value.identity);
 const { copyText } = useCopyFeedback();
-const { authed, ready: authReady } = useAuthed();
+const { authed, session, ready: authReady } = useAuthed();
 
 const avatarEditorOpen = ref(false);
 const qrOpen = ref(false);
@@ -171,8 +172,9 @@ watch(
 
     const supabase = getSupabaseClient();
     supabase.auth.getUser().then(({ data }) => {
-      email.value = data.user?.email ?? "";
-      hasPassword.value = data.user?.user_metadata?.has_password === true;
+      const u = data.user ?? session.value?.user;
+      email.value = u?.email ?? "";
+      hasPassword.value = u?.user_metadata?.has_password === true;
     });
   },
   { immediate: true },
@@ -323,6 +325,7 @@ async function handleDeleteAccount() {
     hasPassword.value = false;
     toast.success("Your account and all data have been permanently deleted.");
     await navigateTo("/");
+    void initDeviceIdentity();
   } catch (e) {
     deleteAccountError.value =
       e instanceof Error ? e.message : "Could not delete account. Please try again.";
@@ -738,7 +741,10 @@ async function handleAvatarSave(patch: {
         <button
           type="button"
           class="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2"
-          @click="showPasswordSection = !showPasswordSection"
+          @click="
+            showPasswordSection = !showPasswordSection;
+            passwordError = null;
+          "
         >
           <div class="min-w-0">
             <div class="flex items-center gap-2">

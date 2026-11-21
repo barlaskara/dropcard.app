@@ -142,6 +142,15 @@ watch(scanStatus, (st) => {
   }
 });
 
+watch(
+  () => route.query.mode,
+  (mode) => {
+    if (mode === "paper" || mode === "qr") {
+      switchScanMode(mode);
+    }
+  },
+);
+
 function switchScanMode(next: ScanMode) {
   if (scanMode.value === next) return;
   scanMode.value = next;
@@ -193,7 +202,7 @@ async function tryRemoteMatch(
       anonToken: getAnonToken(),
     });
 
-    if (!mounted || scanStatus.value !== "scanning") return false;
+    if (!mounted || scanStatus.value !== "scanning" || scanMode.value !== "paper") return false;
     if (!res.matched) return false;
     if (res.status === "unlocked" && !res.shortId) return false;
 
@@ -346,7 +355,13 @@ const { videoDims } = useVisionLoop({
 
       try {
         const burstBitmaps = await grabBurstFrames(3, 40);
-        if (isStale() || scanStatus.value !== "scanning" || !mounted || handledQr) {
+        if (
+          isStale() ||
+          scanStatus.value !== "scanning" ||
+          scanMode.value !== "paper" ||
+          !mounted ||
+          handledQr
+        ) {
           for (const b of burstBitmaps) {
             try {
               b.close();
@@ -362,6 +377,7 @@ const { videoDims } = useVisionLoop({
           if (
             !isStale() &&
             scanStatus.value === "scanning" &&
+            scanMode.value === "paper" &&
             mounted &&
             burstRes.success &&
             burstRes.bestResult?.bitmap

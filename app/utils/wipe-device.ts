@@ -1,6 +1,8 @@
 import { clearAnonToken } from "./anon";
 import { getSupabaseClient } from "./supabase";
 import { createInitialState } from "~~/shared/matchbox/seed";
+import { useAuthed } from "~/composables/useAuthed";
+import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { usePendingRequestCount } from "~/composables/usePendingRequestCount";
 
@@ -14,9 +16,48 @@ const LOCAL_KEYS_TO_REMOVE = [
   "matchbox.drop.guide.hidden",
 ];
 
-function deleteIdentityIndexedDb(): Promise<void> {
-  if (typeof indexedDB === "undefined") return Promise.resolve();
-  return new Promise((resolve) => {
+async function clearAndDeleteIdentityIndexedDb(): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
+
+  // Clear the object store first and close the handle so key material is gone even if deleteDatabase is blocked
+  await new Promise<void>((resolve) => {
+    try {
+      const openReq = indexedDB.open("matchbox-identity", 1);
+      openReq.onupgradeneeded = () => {
+        if (!openReq.result.objectStoreNames.contains("keys")) {
+          openReq.result.createObjectStore("keys");
+        }
+      };
+      openReq.onsuccess = () => {
+        const db = openReq.result;
+        try {
+          if (db.objectStoreNames.contains("keys")) {
+            const tx = db.transaction("keys", "readwrite");
+            tx.objectStore("keys").clear();
+            tx.oncomplete = () => {
+              db.close();
+              resolve();
+            };
+            tx.onerror = () => {
+              db.close();
+              resolve();
+            };
+          } else {
+            db.close();
+            resolve();
+          }
+        } catch {
+          db.close();
+          resolve();
+        }
+      };
+      openReq.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+
+  await new Promise<void>((resolve) => {
     try {
       const req = indexedDB.deleteDatabase("matchbox-identity");
       req.onsuccess = () => resolve();
@@ -30,7 +71,8 @@ function deleteIdentityIndexedDb(): Promise<void> {
 
 /**
  * Permanently wipes all user-owned local data from the browser (localStorage,
- * IndexedDB device keys, Web Push subscription, Supabase session, and reactive state).
+ * sessionStorage, Cache Storage, IndexedDB device keys, Web Push subscription,
+ * Supabase session, and reactive composables).
  */
 export async function wipeAllDeviceData(): Promise<void> {
   if (typeof window === "undefined") return;
@@ -60,11 +102,10 @@ export async function wipeAllDeviceData(): Promise<void> {
     for (const key of LOCAL_KEYS_TO_REMOVE) {
       window.localStorage.removeItem(key);
     }
-    // Remove any cached Supabase auth keys
     const allKeys: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
       const k = window.localStorage.key(i);
-      if (k && (k.startsWith("sb-") || k.startsWith("matchbox"))) {
+      if (k && (k.startsWith("sb-") || k.startsWith("matchbox") || k.startsWith("dropnote"))) {
         allKeys.push(k);
       }
     }
@@ -72,10 +113,40 @@ export async function wipeAllDeviceData(): Promise<void> {
       window.localStorage.removeItem(k);
     }
   } catch {
-    // ignore storage errors
+    // ignore localStorage errors
   }
 
-  await deleteIdentityIndexedDb();
+  try {
+    window.sessionStorage.clear();
+  } catch {
+    // ignore sessionStorage errors
+  }
+
+  try {
+    if ("caches" in window) {
+      const cacheNames = await window.caches.keys();
+      await Promise.all(cacheNames.map((name) => window.caches.delete(name)));
+    }
+  } catch {
+    // ignore Cache Storage errors
+  }
+
+  await clearAndDeleteIdentityIndexedDb();
+
+  try {
+    const { session } = useAuthed();
+    session.value = null;
+  } catch {
+    // ignore
+  }
+
+  try {
+    const { deviceId, ready } = useDeviceIdentity();
+    deviceId.value = null;
+    ready.value = false;
+  } catch {
+    // ignore
+  }
 
   try {
     const matchbox = useMatchbox();

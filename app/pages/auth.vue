@@ -44,6 +44,7 @@ const showPassword = ref(false);
 const busy = ref(false);
 const err = ref<string | null>(null);
 const info = ref<string | null>(null);
+const emailExistsNotice = ref(false);
 
 // 6-digit confirmation code step
 const otpStep = ref(false);
@@ -239,10 +240,26 @@ async function sendEmailCode() {
   }
 }
 
+function isEmailAlreadyExistsError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { code?: unknown; message?: unknown; status?: unknown };
+  const code = typeof e.code === "string" ? e.code.toLowerCase() : "";
+  const msg = typeof e.message === "string" ? e.message.toLowerCase() : "";
+  return (
+    code === "user_already_exists" ||
+    code === "email_exists" ||
+    msg.includes("already registered") ||
+    msg.includes("already been registered") ||
+    msg.includes("already exists") ||
+    msg.includes("user_already_exists")
+  );
+}
+
 async function submitPasswordAuth() {
   if (busy.value) return;
   err.value = null;
   info.value = null;
+  emailExistsNotice.value = false;
 
   const cleanEmail = email.value.trim();
   const parsedEmail = z.string().email().safeParse(cleanEmail);
@@ -256,6 +273,7 @@ async function submitPasswordAuth() {
   }
 
   busy.value = true;
+  suppressAutoRedirect = true;
   try {
     const supabase = getSupabaseClient();
     if (passwordMode.value === "signup") {
@@ -266,16 +284,38 @@ async function submitPasswordAuth() {
           data: { has_password: true },
         },
       });
-      if (error) throw error;
-      if (!data.session) {
-        otpPurpose.value = "signup";
-        resetOtpDigits();
-        otpStep.value = true;
-        startCooldown(45);
-        info.value = "Enter the 6-digit confirmation code sent to your email.";
-        await nextTick();
-        focusOtpIndex(0);
+      if (error) {
+        if (isEmailAlreadyExistsError(error)) {
+          suppressAutoRedirect = false;
+          emailExistsNotice.value = true;
+          return;
+        }
+        throw error;
       }
+
+      // When email confirmation is enabled in Supabase, signing up with an already-registered
+      // confirmed email returns error=null with an empty user.identities array instead of throwing.
+      const identities = data.user?.identities;
+      if (!data.session && Array.isArray(identities) && identities.length === 0) {
+        suppressAutoRedirect = false;
+        emailExistsNotice.value = true;
+        return;
+      }
+
+      if (data.session) {
+        suppressAutoRedirect = false;
+        await finishSignedIn();
+        return;
+      }
+
+      suppressAutoRedirect = false;
+      otpPurpose.value = "signup";
+      resetOtpDigits();
+      otpStep.value = true;
+      startCooldown(45);
+      info.value = "Enter the 6-digit confirmation code sent to your email.";
+      await nextTick();
+      focusOtpIndex(0);
     } else {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
@@ -283,10 +323,15 @@ async function submitPasswordAuth() {
       });
       if (error) throw error;
       if (data.user && data.user.user_metadata?.has_password !== true) {
-        void supabase.auth.updateUser({ data: { has_password: true } }).catch(() => {});
+        await supabase.auth.updateUser({ data: { has_password: true } }).catch(() => {});
+      }
+      suppressAutoRedirect = false;
+      if (data.session) {
+        await finishSignedIn();
       }
     }
   } catch (e) {
+    suppressAutoRedirect = false;
     err.value = e instanceof Error ? e.message : "Something went wrong.";
   } finally {
     busy.value = false;
@@ -425,9 +470,11 @@ async function resendCode() {
 }
 
 function goBackToEmail() {
+  suppressAutoRedirect = false;
   otpStep.value = false;
   err.value = null;
   info.value = null;
+  emailExistsNotice.value = false;
   resetOtpDigits();
 }
 </script>
@@ -664,6 +711,7 @@ function goBackToEmail() {
           tab = 'code';
           err = null;
           info = null;
+          emailExistsNotice = false;
         "
       >
         <KeyRound class="size-3.5" aria-hidden="true" />
@@ -681,6 +729,7 @@ function goBackToEmail() {
           tab = 'password';
           err = null;
           info = null;
+          emailExistsNotice = false;
         "
       >
         <Lock class="size-3.5" aria-hidden="true" />
@@ -707,6 +756,7 @@ function goBackToEmail() {
             passwordMode = m;
             err = null;
             info = null;
+            emailExistsNotice = false;
           "
         >
           {{ m === "signin" ? "Sign in" : "Sign up" }}
@@ -734,6 +784,7 @@ function goBackToEmail() {
             required
             placeholder="you@example.com"
             class="min-h-12 w-full rounded-xl border border-border bg-background pr-4 pl-10 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary"
+            @input="emailExistsNotice = false"
           />
         </div>
       </div>
@@ -753,6 +804,7 @@ function goBackToEmail() {
             @click="
               tab = 'code';
               err = null;
+              emailExistsNotice = false;
               info = 'Verify with a 6-digit code to sign in or set a new password.';
             "
           >
@@ -782,6 +834,44 @@ function goBackToEmail() {
           >
             <EyeOff v-if="showPassword" class="size-4" aria-hidden="true" />
             <Eye v-else class="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-if="emailExistsNotice"
+        role="alert"
+        class="space-y-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-foreground"
+      >
+        <p class="font-semibold text-amber-600 dark:text-amber-400">
+          An account with this email already exists.
+        </p>
+        <p class="text-muted-foreground">
+          Sign in with your password, or verify with a 6-digit email code to sign in and set a new password.
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-primary-foreground"
+            @click="
+              passwordMode = 'signin';
+              emailExistsNotice = false;
+              err = null;
+            "
+          >
+            Sign in with password
+          </button>
+          <button
+            type="button"
+            class="rounded-lg border border-border bg-background px-3 py-1.5 text-[11px] font-semibold text-foreground hover:bg-secondary"
+            @click="
+              tab = 'code';
+              emailExistsNotice = false;
+              err = null;
+              info = 'Click below to send a 6-digit code to this email.';
+            "
+          >
+            Use 6-digit code instead
           </button>
         </div>
       </div>

@@ -108,8 +108,10 @@ export default defineEventHandler(async (event) => {
     await cleanupPoolArtifacts(spaceId, shortId);
   }
 
-  // 3. Remove user's space check-ins and offer redemptions
+  // 3. Remove user's space check-ins and offer redemptions (including visitor_key matches)
+  const visitorKeys = [`user:${userId}`, ...ownedDeviceList.map((id) => `device:${id}`)];
   await supabaseAdmin.from("pool_checkins").delete().eq("user_id", userId);
+  await supabaseAdmin.from("pool_checkins").delete().in("visitor_key", visitorKeys);
   await supabaseAdmin.from("offer_redemptions").delete().eq("redeemed_by_user", userId);
   if (ownedDeviceList.length > 0) {
     await supabaseAdmin.from("pool_checkins").delete().in("device_id", ownedDeviceList);
@@ -136,7 +138,8 @@ export default defineEventHandler(async (event) => {
       .from("qr_codes")
       .select("id")
       .eq("owner_anon_token", fallbackUnboundToken)
-      .is("owner_id", null);
+      .is("owner_id", null)
+      .is("owner_device_id", null);
     for (const row of unboundQrRows ?? []) ownedQrIds.add(row.id);
   }
 
@@ -169,13 +172,15 @@ export default defineEventHandler(async (event) => {
       .from("chats")
       .select("id")
       .eq("anon_token_a", fallbackUnboundToken)
-      .is("participant_a_id", null);
+      .is("participant_a_id", null)
+      .is("device_a", null);
     for (const c of unboundA ?? []) chatIds.add(c.id);
     const { data: unboundB } = await supabaseAdmin
       .from("chats")
       .select("id")
       .eq("anon_token_b", fallbackUnboundToken)
-      .is("participant_b_id", null);
+      .is("participant_b_id", null)
+      .is("device_b", null);
     for (const c of unboundB ?? []) chatIds.add(c.id);
   }
   for (const qrId of ownedQrIds) {
@@ -210,16 +215,22 @@ export default defineEventHandler(async (event) => {
     await supabaseAdmin.from("device_challenges").delete().in("device_id", ownedDeviceList);
     await supabaseAdmin.from("devices").delete().in("id", ownedDeviceList);
   }
-  await supabaseAdmin.from("devices").delete().eq("user_id", userId);
+  const { error: devDelErr } = await supabaseAdmin.from("devices").delete().eq("user_id", userId);
+  if (devDelErr) {
+    console.error("[account/delete] Failed to delete devices:", devDelErr);
+  }
 
   // 7. Delete profile row & uploaded profile photos from Supabase Storage
-  await supabaseAdmin.from("profiles").delete().eq("id", userId);
+  const { error: profDelErr } = await supabaseAdmin.from("profiles").delete().eq("id", userId);
+  if (profDelErr) {
+    console.error("[account/delete] Failed to delete profile:", profDelErr);
+  }
 
   if (hasConfiguredSupabaseAdmin()) {
     try {
       const { data: files } = await supabaseAdmin.storage
         .from("profile-photos")
-        .list(userId, { limit: 100 });
+        .list(userId, { limit: 1000 });
       if (files && files.length > 0) {
         const paths = files.map((f) => `${userId}/${f.name}`);
         await supabaseAdmin.storage.from("profile-photos").remove(paths);

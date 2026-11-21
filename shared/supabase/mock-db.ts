@@ -424,6 +424,54 @@ export class MockQueryBuilder {
   }
 }
 
+type MockAccount = {
+  id: string;
+  email: string;
+  passwordHash: string | null;
+  user_metadata: Record<string, any>;
+};
+
+const mockAccountsByEmail = new Map<string, MockAccount>();
+const mockAccountsById = new Map<string, MockAccount>();
+let activeMockUserId: string | null = null;
+const mockAuthListeners = new Set<(event: string, session: any) => void>();
+
+async function hashPreviewPassword(password: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`dropnote-preview:${password}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function buildMockUser(acc: MockAccount) {
+  return {
+    id: acc.id,
+    email: acc.email,
+    app_metadata: {},
+    user_metadata: { ...acc.user_metadata },
+    identities: [{ id: acc.id, user_id: acc.id, provider: "email" }],
+  };
+}
+
+function buildMockSession(acc: MockAccount) {
+  return {
+    access_token: `mock-session-${acc.id}`,
+    token_type: "bearer",
+    user: buildMockUser(acc),
+  };
+}
+
+function notifyMockAuthListeners(event: string, session: any) {
+  for (const cb of mockAuthListeners) {
+    try {
+      cb(event, session);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
 export function createMockSupabaseClient() {
   return {
     from(tableName: string) {
@@ -431,35 +479,128 @@ export function createMockSupabaseClient() {
     },
     auth: {
       admin: {
-        getUserById: async (id: string) => ({
-          data: { user: { id, email: "preview@dropnote.ch", app_metadata: {}, user_metadata: {} } },
-          error: null,
-        }),
-        deleteUser: async () => ({ data: { user: null }, error: null }),
+        getUserById: async (id: string) => {
+          const acc = mockAccountsById.get(id);
+          return {
+            data: {
+              user: acc
+                ? buildMockUser(acc)
+                : { id, email: "preview@dropnote.ch", app_metadata: {}, user_metadata: {} },
+            },
+            error: null,
+          };
+        },
+        deleteUser: async (id: string) => {
+          const acc = mockAccountsById.get(id);
+          if (acc) {
+            mockAccountsById.delete(id);
+            mockAccountsByEmail.delete(acc.email);
+          }
+          if (activeMockUserId === id) {
+            activeMockUserId = null;
+            notifyMockAuthListeners("SIGNED_OUT", null);
+          }
+          return { data: { user: null }, error: null };
+        },
       },
-      getSession: async () => ({
-        data: { session: null },
-        error: null,
-      }),
-      getUser: async () => ({
-        data: { user: null },
-        error: null,
-      }),
+      getSession: async () => {
+        const acc = activeMockUserId ? mockAccountsById.get(activeMockUserId) : null;
+        return {
+          data: { session: acc ? buildMockSession(acc) : null },
+          error: null,
+        };
+      },
+      getUser: async () => {
+        const acc = activeMockUserId ? mockAccountsById.get(activeMockUserId) : null;
+        return {
+          data: { user: acc ? buildMockUser(acc) : null },
+          error: null,
+        };
+      },
       getClaims: async (token: string) => ({
         data: { claims: { sub: token || "mock-user-id" } },
         error: null,
       }),
-      onAuthStateChange: () => ({
-        data: { subscription: { unsubscribe: () => {} } },
-      }),
-      signOut: async () => ({ error: null }),
+      onAuthStateChange: (cb: (event: string, session: any) => void) => {
+        mockAuthListeners.add(cb);
+        return {
+          data: {
+            subscription: {
+              unsubscribe: () => {
+                mockAuthListeners.delete(cb);
+              },
+            },
+          },
+        };
+      },
+      signOut: async () => {
+        activeMockUserId = null;
+        notifyMockAuthListeners("SIGNED_OUT", null);
+        return { error: null };
+      },
       signInWithOtp: async () => ({ data: {}, error: null }),
-      signUp: async () => ({ data: { user: null, session: null }, error: null }),
-      signInWithPassword: async () => ({
-        data: { user: null, session: null },
-        error: { message: "Password auth requires Supabase configuration." },
-      }),
-      updateUser: async () => ({ data: { user: null }, error: null }),
+      signUp: async (creds: {
+        email: string;
+        password: string;
+        options?: { data?: Record<string, any> };
+      }) => {
+        const cleanEmail = creds.email.trim().toLowerCase();
+        if (mockAccountsByEmail.has(cleanEmail)) {
+          return {
+            data: { user: null, session: null },
+            error: { message: "User already registered", code: "user_already_exists" },
+          };
+        }
+        const id = crypto.randomUUID();
+        const acc: MockAccount = {
+          id,
+          email: cleanEmail,
+          passwordHash: await hashPreviewPassword(creds.password),
+          user_metadata: { ...(creds.options?.data ?? {}), has_password: true },
+        };
+        mockAccountsByEmail.set(cleanEmail, acc);
+        mockAccountsById.set(id, acc);
+        activeMockUserId = id;
+        const session = buildMockSession(acc);
+        notifyMockAuthListeners("SIGNED_IN", session);
+        return { data: { user: session.user, session }, error: null };
+      },
+      signInWithPassword: async (creds: { email: string; password: string }) => {
+        const cleanEmail = creds.email.trim().toLowerCase();
+        const acc = mockAccountsByEmail.get(cleanEmail);
+        if (!acc || !acc.passwordHash) {
+          return {
+            data: { user: null, session: null },
+            error: { message: "Invalid login credentials" },
+          };
+        }
+        const hash = await hashPreviewPassword(creds.password);
+        if (hash !== acc.passwordHash) {
+          return {
+            data: { user: null, session: null },
+            error: { message: "Invalid login credentials" },
+          };
+        }
+        activeMockUserId = acc.id;
+        const session = buildMockSession(acc);
+        notifyMockAuthListeners("SIGNED_IN", session);
+        return { data: { user: session.user, session }, error: null };
+      },
+      updateUser: async (attrs: { password?: string; data?: Record<string, any> }) => {
+        const acc = activeMockUserId ? mockAccountsById.get(activeMockUserId) : null;
+        if (!acc) {
+          return { data: { user: null }, error: { message: "Not authenticated" } };
+        }
+        if (attrs.password) {
+          acc.passwordHash = await hashPreviewPassword(attrs.password);
+        }
+        if (attrs.data) {
+          acc.user_metadata = { ...acc.user_metadata, ...attrs.data };
+        }
+        const session = buildMockSession(acc);
+        notifyMockAuthListeners("USER_UPDATED", session);
+        return { data: { user: session.user }, error: null };
+      },
       verifyOtp: async () => ({ data: { user: null, session: null }, error: null }),
     },
     channel: () => {
