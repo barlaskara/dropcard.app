@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { findBestMatch } from "../../../shared/drawcode/findBestMatch";
 import { hexToBytes, unpackBitmap } from "../../../shared/drawcode/bitmap";
+import { normalizeNoteLabel } from "../../../shared/matchbox/noteLabel";
 
 const hexBitmapSchema = z
   .string()
@@ -55,7 +56,7 @@ export default defineEventHandler(async (event) => {
     return { matched: false as const, status: "no_match" as const };
   }
 
-  const title = row.label || `Note #${row.short_id.toUpperCase()}`;
+  const title = normalizeNoteLabel(row.label) || `Note #${row.short_id.toUpperCase()}`;
   const isPinned = row.lat != null && row.lng != null && row.radius_m != null;
   if (isPinned) {
     if (data.lat == null || data.lng == null) {

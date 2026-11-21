@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeNoteLabel } from "../../../shared/matchbox/noteLabel";
 
 const schema = z.object({
   shortId: safeShortIdSchema,
@@ -37,7 +38,7 @@ export default defineEventHandler(async (event) => {
     return {
       kind,
       message: mine || !isLocationPinned ? qr.message : null,
-      label: qr.label ?? null,
+      label: normalizeNoteLabel(qr.label) ?? null,
       doodleHex: mine || !isLocationPinned ? (qr.doodle_hex ?? null) : null,
       expiresAt: qr.expires_at ?? null,
       mine,

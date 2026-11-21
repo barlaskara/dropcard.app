@@ -432,9 +432,10 @@ export function createMockSupabaseClient() {
     auth: {
       admin: {
         getUserById: async (id: string) => ({
-          data: { user: { id, email: "preview@matchbox.local", app_metadata: {}, user_metadata: {} } },
+          data: { user: { id, email: "preview@dropnote.ch", app_metadata: {}, user_metadata: {} } },
           error: null,
         }),
+        deleteUser: async () => ({ data: { user: null }, error: null }),
       },
       getSession: async () => ({
         data: { session: null },
@@ -453,6 +454,12 @@ export function createMockSupabaseClient() {
       }),
       signOut: async () => ({ error: null }),
       signInWithOtp: async () => ({ data: {}, error: null }),
+      signUp: async () => ({ data: { user: null, session: null }, error: null }),
+      signInWithPassword: async () => ({
+        data: { user: null, session: null },
+        error: { message: "Password auth requires Supabase configuration." },
+      }),
+      updateUser: async () => ({ data: { user: null }, error: null }),
       verifyOtp: async () => ({ data: { user: null, session: null }, error: null }),
     },
     channel: () => {

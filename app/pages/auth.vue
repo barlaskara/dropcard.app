@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
 import { z } from "zod";
-import { Mail, Lock, KeyRound, ArrowLeft, RefreshCw, ShieldCheck } from "lucide-vue-next";
+import { Mail, Lock, KeyRound, ArrowLeft, RefreshCw, ShieldCheck, Eye, EyeOff } from "lucide-vue-next";
+import { toast } from "vue-sonner";
 import { getSupabaseClient } from "~/utils/supabase";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
@@ -39,6 +40,7 @@ const tab = ref<AuthTab>("code");
 const passwordMode = ref<PasswordMode>("signin");
 const email = ref("");
 const password = ref("");
+const showPassword = ref(false);
 const busy = ref(false);
 const err = ref<string | null>(null);
 const info = ref<string | null>(null);
@@ -50,11 +52,19 @@ const otpDigits = ref<string[]>(["", "", "", "", "", ""]);
 const otpInputRefs = ref<(HTMLInputElement | null)[]>([]);
 const resendCooldown = ref(0);
 
+// Optional Set Password step shown after 6-digit email verification
+const setPasswordStep = ref(false);
+const alreadyHasPassword = ref(false);
+const newPassword = ref("");
+const confirmNewPassword = ref("");
+const showNewPassword = ref(false);
+
 const otpCode = computed(() => otpDigits.value.join(""));
 
 let authSub: { unsubscribe: () => void } | null = null;
 let cooldownTimer: ReturnType<typeof setInterval> | null = null;
 let finishingSignIn = false;
+let suppressAutoRedirect = false;
 
 function startCooldown(seconds = 45) {
   resendCooldown.value = seconds;
@@ -87,13 +97,14 @@ onMounted(() => {
   const supabase = getSupabaseClient();
   const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
     if (event === "SIGNED_IN" && session) {
+      if (suppressAutoRedirect || otpStep.value || setPasswordStep.value) return;
       await finishSignedIn();
     }
   });
   authSub = data.subscription;
 
   void supabase.auth.getSession().then(({ data: sessionData }) => {
-    if (sessionData.session) {
+    if (sessionData.session && !otpStep.value && !setPasswordStep.value) {
       void finishSignedIn();
     }
   });
@@ -251,6 +262,9 @@ async function submitPasswordAuth() {
       const { data, error } = await supabase.auth.signUp({
         email: cleanEmail,
         password: password.value,
+        options: {
+          data: { has_password: true },
+        },
       });
       if (error) throw error;
       if (!data.session) {
@@ -263,11 +277,14 @@ async function submitPasswordAuth() {
         focusOtpIndex(0);
       }
     } else {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
         password: password.value,
       });
       if (error) throw error;
+      if (data.user && data.user.user_metadata?.has_password !== true) {
+        void supabase.auth.updateUser({ data: { has_password: true } }).catch(() => {});
+      }
     }
   } catch (e) {
     err.value = e instanceof Error ? e.message : "Something went wrong.";
@@ -287,6 +304,7 @@ async function verifySixDigitCode() {
   busy.value = true;
   err.value = null;
   info.value = null;
+  suppressAutoRedirect = true;
 
   try {
     const supabase = getSupabaseClient();
@@ -313,11 +331,22 @@ async function verifySixDigitCode() {
 
     if (res.error) throw res.error;
     if (res.data?.session) {
-      await finishSignedIn();
+      // If user signed up with a password already, continue straight in
+      if (otpPurpose.value === "signup") {
+        suppressAutoRedirect = false;
+        await finishSignedIn();
+        return;
+      }
+      alreadyHasPassword.value = res.data.user?.user_metadata?.has_password === true;
+      newPassword.value = "";
+      confirmNewPassword.value = "";
+      otpStep.value = false;
+      setPasswordStep.value = true;
     } else {
       info.value = "Email verified! Signing you in…";
     }
   } catch (e) {
+    suppressAutoRedirect = false;
     err.value =
       e instanceof Error ? e.message : "That 6-digit code is invalid or expired. Try again.";
     resetOtpDigits();
@@ -326,6 +355,43 @@ async function verifySixDigitCode() {
   } finally {
     busy.value = false;
   }
+}
+
+async function savePasswordAfterOtp() {
+  if (busy.value) return;
+  err.value = null;
+
+  if (newPassword.value.length < 8) {
+    err.value = "Password must be at least 8 characters.";
+    return;
+  }
+  if (newPassword.value !== confirmNewPassword.value) {
+    err.value = "Passwords do not match.";
+    return;
+  }
+
+  busy.value = true;
+  try {
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword.value,
+      data: { has_password: true },
+    });
+    if (error) throw error;
+    toast.success("Password saved — you can now sign in with email & password anytime.");
+    suppressAutoRedirect = false;
+    await finishSignedIn();
+  } catch (e) {
+    err.value = e instanceof Error ? e.message : "Could not save password.";
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function skipPasswordSetup() {
+  if (busy.value) return;
+  suppressAutoRedirect = false;
+  await finishSignedIn();
 }
 
 async function resendCode() {
@@ -367,8 +433,114 @@ function goBackToEmail() {
 </script>
 
 <template>
+  <!-- Step 3: Set Password right after 6-Digit Email Verification -->
+  <section v-if="setPasswordStep" class="mx-auto max-w-md px-6 pt-16 pb-12">
+    <header class="mb-7">
+      <p class="mb-2 inline-flex items-center gap-1.5 font-display text-xs font-semibold uppercase tracking-[0.22em] text-emerald-500">
+        <ShieldCheck class="size-3.5" aria-hidden="true" />
+        <span>Email Verified</span>
+      </p>
+      <h1 class="mb-2.5 font-display text-3xl font-bold text-foreground">
+        {{ alreadyHasPassword ? "Update your password?" : "Set a password." }}
+      </h1>
+      <p class="text-sm text-muted-foreground">
+        {{
+          alreadyHasPassword
+            ? "Your email is verified. Set a new password now if you'd like to reset it, or continue straight to Dropnote."
+            : "Set a password now so you can sign in with your password next time without waiting for an email code."
+        }}
+      </p>
+    </header>
+
+    <form class="surface-card space-y-4 p-6" @submit.prevent="savePasswordAfterOtp">
+      <div class="space-y-2">
+        <label
+          for="otp-new-password"
+          class="block text-xs font-semibold uppercase tracking-widest text-muted-foreground"
+        >
+          {{ alreadyHasPassword ? "New Password" : "Password" }}
+        </label>
+        <div class="relative">
+          <Lock
+            class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            id="otp-new-password"
+            v-model="newPassword"
+            :type="showNewPassword ? 'text' : 'password'"
+            autocomplete="new-password"
+            required
+            minlength="8"
+            placeholder="At least 8 characters"
+            class="min-h-12 w-full rounded-xl border border-border bg-background pr-11 pl-10 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary"
+          />
+          <button
+            type="button"
+            class="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:text-foreground"
+            :aria-label="showNewPassword ? 'Hide password' : 'Show password'"
+            @click="showNewPassword = !showNewPassword"
+          >
+            <EyeOff v-if="showNewPassword" class="size-4" aria-hidden="true" />
+            <Eye v-else class="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <label
+          for="otp-confirm-password"
+          class="block text-xs font-semibold uppercase tracking-widest text-muted-foreground"
+        >
+          Confirm Password
+        </label>
+        <div class="relative">
+          <Lock
+            class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            id="otp-confirm-password"
+            v-model="confirmNewPassword"
+            :type="showNewPassword ? 'text' : 'password'"
+            autocomplete="new-password"
+            required
+            minlength="8"
+            placeholder="Re-enter password"
+            class="min-h-12 w-full rounded-xl border border-border bg-background pr-4 pl-10 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary"
+          />
+        </div>
+      </div>
+
+      <p
+        v-if="err"
+        class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+      >
+        {{ err }}
+      </p>
+
+      <button
+        type="submit"
+        :disabled="busy || newPassword.length < 8"
+        class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary font-display text-sm font-bold text-primary-foreground shadow-soft disabled:opacity-50"
+      >
+        <ShieldCheck class="size-4" aria-hidden="true" />
+        <span>{{ busy ? "Saving password…" : "Save password & continue" }}</span>
+      </button>
+
+      <button
+        type="button"
+        :disabled="busy"
+        class="theme-motion flex min-h-10 w-full items-center justify-center rounded-xl border border-border bg-secondary text-xs font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50"
+        @click="skipPasswordSetup"
+      >
+        Skip for now
+      </button>
+    </form>
+  </section>
+
   <!-- Step 2: 6-Digit Supabase Confirmation Code Verification -->
-  <section v-if="otpStep" class="mx-auto max-w-md px-6 pt-16 pb-12">
+  <section v-else-if="otpStep" class="mx-auto max-w-md px-6 pt-16 pb-12">
     <button
       type="button"
       class="mb-6 inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
@@ -567,12 +739,26 @@ function goBackToEmail() {
       </div>
 
       <div v-if="tab === 'password'" class="space-y-2">
-        <label
-          for="auth-password"
-          class="block text-xs font-semibold uppercase tracking-widest text-muted-foreground"
-        >
-          Password
-        </label>
+        <div class="flex items-center justify-between">
+          <label
+            for="auth-password"
+            class="block text-xs font-semibold uppercase tracking-widest text-muted-foreground"
+          >
+            Password
+          </label>
+          <button
+            v-if="passwordMode === 'signin'"
+            type="button"
+            class="text-[11px] font-semibold text-primary hover:underline"
+            @click="
+              tab = 'code';
+              err = null;
+              info = 'Verify with a 6-digit code to sign in or set a new password.';
+            "
+          >
+            Forgot password? Use 6-digit code
+          </button>
+        </div>
         <div class="relative">
           <Lock
             class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -581,13 +767,22 @@ function goBackToEmail() {
           <input
             id="auth-password"
             v-model="password"
-            type="password"
+            :type="showPassword ? 'text' : 'password'"
             :autocomplete="passwordMode === 'signin' ? 'current-password' : 'new-password'"
             required
             minlength="8"
             placeholder="At least 8 characters"
-            class="min-h-12 w-full rounded-xl border border-border bg-background pr-4 pl-10 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary"
+            class="min-h-12 w-full rounded-xl border border-border bg-background pr-11 pl-10 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary"
           />
+          <button
+            type="button"
+            class="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:text-foreground"
+            :aria-label="showPassword ? 'Hide password' : 'Show password'"
+            @click="showPassword = !showPassword"
+          >
+            <EyeOff v-if="showPassword" class="size-4" aria-hidden="true" />
+            <Eye v-else class="size-4" aria-hidden="true" />
+          </button>
         </div>
       </div>
 

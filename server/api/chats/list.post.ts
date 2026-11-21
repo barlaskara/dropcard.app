@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeNoteLabel } from "../../../shared/matchbox/noteLabel";
 
 const schema = z.object({
   anonToken: safeAnonTokenSchema.optional(),
@@ -69,7 +70,7 @@ export default defineEventHandler(async (event) => {
       bound: c.bound_at != null,
       opener: qr?.message ?? null,
       short_id: qr?.short_id ?? null,
-      label: qr?.label ?? null,
+      label: normalizeNoteLabel(qr?.label) ?? null,
       doodle_hex: qr?.doodle_hex ?? null,
       radius_m: qr?.radius_m ?? null,
       location_label: qr?.location_label ?? null,

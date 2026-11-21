@@ -1,6 +1,7 @@
 import { hexToBytes } from "../../shared/drawcode/bitmap";
 import { haversineDistanceMeters } from "../../shared/drawcode/geo";
 import type { StoredDrawCode } from "../../shared/drawcode/types";
+import { normalizeNoteLabel } from "../../shared/matchbox/noteLabel";
 import type { Identity } from "./identity";
 
 const SHORT_ID_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -112,7 +113,7 @@ export function qrRowToStoredDrawCode(
 
   return {
     id: useShortIdAsId ? row.short_id : row.id,
-    title: row.label || `Note #${row.short_id.toUpperCase()}`,
+    title: normalizeNoteLabel(row.label) || `Note #${row.short_id.toUpperCase()}`,
     bitmap: primary,
     ...(variants.length > 0 ? { variants } : {}),
     payload: row.message ?? "",

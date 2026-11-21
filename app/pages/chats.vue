@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from "vue";
 import {
+  Clock,
   Flame,
   Loader2,
   Mail,
@@ -10,7 +11,6 @@ import {
   PenTool,
   QrCode,
   ScanLine,
-  Sparkles,
   Trash2,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
@@ -31,6 +31,7 @@ import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
 import { hexToBytes, unpackBitmap } from "~~/shared/drawcode/bitmap";
+import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
 import { countdown, timeAgo } from "~~/shared/matchbox/time";
 
 useSeoMeta({
@@ -81,10 +82,11 @@ function decodeDoodleThumb(hex: string): Uint8Array | null {
 function chatTitle(c: ChatRow): string {
   if (c.peer_name) return c.peer_name;
   if (c.kind === "contact") return `Contact · ${c.id.slice(0, 4)}`;
+  const cleanLabel = normalizeNoteLabel(c.label);
   if (c.waiting_for_join) {
-    return c.label || (c.short_id ? `Note · ${c.short_id.toUpperCase()}` : "Pending Note");
+    return cleanLabel || (c.short_id ? `Note · ${c.short_id.toUpperCase()}` : "Pending Note");
   }
-  return c.bound ? c.label || "Matched Note" : `Stranger #${c.id.slice(0, 4)}`;
+  return c.bound ? cleanLabel || "Matched Note" : `Stranger #${c.id.slice(0, 4)}`;
 }
 
 const anonToken = useAnonToken();
@@ -185,10 +187,10 @@ async function doRemove() {
 }
 
 const contacts = computed(() => chats.value.filter((c) => c.kind === "contact"));
-const activeSparks = computed(() =>
+const activeNotes = computed(() =>
   chats.value.filter((c) => c.kind === "note" && !c.waiting_for_join),
 );
-const pendingSparks = computed(() =>
+const pendingNotes = computed(() =>
   chats.value.filter((c) => c.kind === "note" && c.waiting_for_join),
 );
 
@@ -217,15 +219,15 @@ const chatSections = computed(() => [
   },
   {
     key: "active",
-    title: `Active Chats (${activeSparks.value.length})`,
+    title: `Active Chats (${activeNotes.value.length})`,
     desc: "Live conversations — 48h Notes can be marked Keep if you both agree.",
-    rows: activeSparks.value,
+    rows: activeNotes.value,
   },
   {
     key: "pending",
-    title: `Pending Notes (${pendingSparks.value.length})`,
+    title: `Pending Notes (${pendingNotes.value.length})`,
     desc: "Created and waiting for the other person to scan your slip or QR to join.",
-    rows: pendingSparks.value,
+    rows: pendingNotes.value,
   },
 ]);
 </script>
@@ -303,7 +305,7 @@ const chatSections = computed(() => [
                     v-else
                     class="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-secondary text-primary"
                   >
-                    <Sparkles v-if="c.waiting_for_join" class="size-5" aria-hidden="true" />
+                    <Clock v-if="c.waiting_for_join" class="size-5" aria-hidden="true" />
                     <MessagesSquare v-else class="size-5" aria-hidden="true" />
                   </span>
 
@@ -532,7 +534,7 @@ const chatSections = computed(() => [
       :open="true"
       :short-id="viewingSlip.short_id"
       :doodle-hex="viewingSlip.doodle_hex"
-      :title="viewingSlip.label"
+      :title="normalizeNoteLabel(viewingSlip.label)"
       :message="viewingSlip.opener"
       @close="viewingSlip = null"
     />

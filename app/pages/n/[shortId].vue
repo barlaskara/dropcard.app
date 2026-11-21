@@ -12,6 +12,7 @@ import { apiPost } from "~/utils/api";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { getCurrentCoords } from "~/composables/useGeolocation";
+import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
 
 interface Resolved {
   kind: "note" | "contact";
@@ -235,7 +236,7 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
         v-else-if="resolved?.kind === 'note' && resolved.doodleHex"
         :short-id="shortId"
         :doodle-hex="resolved.doodleHex"
-        :title="resolved.label"
+        :title="normalizeNoteLabel(resolved.label)"
         :message="resolved.message"
       />
 

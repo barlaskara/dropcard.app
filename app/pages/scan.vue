@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
-import { ArrowRight, HelpCircle, KeyRound, QrCode, Upload } from "lucide-vue-next";
+import { ArrowRight, HelpCircle, KeyRound, PenTool, QrCode, Upload } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import DrawCodeScannerView from "~/components/drawcode/DrawCodeScannerView.vue";
@@ -39,6 +39,7 @@ useSeoMeta({
 });
 
 type ScanStatus = "scanning" | "location_gate" | "matched" | "no_match";
+type ScanMode = "qr" | "paper";
 
 interface MatchDrawCodeResp {
   matched: boolean;
@@ -52,6 +53,9 @@ interface MatchDrawCodeResp {
   distanceM?: number | null;
   locationLabel?: string | null;
 }
+
+const route = useRoute();
+const scanMode = ref<ScanMode>(route.query.mode === "paper" ? "paper" : "qr");
 
 const {
   videoRef,
@@ -137,6 +141,12 @@ watch(scanStatus, (st) => {
     isBurstActive.value = false;
   }
 });
+
+function switchScanMode(next: ScanMode) {
+  if (scanMode.value === next) return;
+  scanMode.value = next;
+  handleResetScan();
+}
 
 function routeToQrTarget(target: ScannedQrTarget) {
   if (handledQr) return;
@@ -273,26 +283,35 @@ const { videoDims } = useVisionLoop({
   intervalMs: 1000 / 12,
   shouldSkipFrame: () => isBurstInProgress || handledQr,
   onFrame: async (frame, { dims, isStale }) => {
-    const now = Date.now();
-    if (videoRef.value && now - lastQrScanAt >= 240) {
-      lastQrScanAt = now;
-      const qrRaw = decodeQrFromVideo(videoRef.value);
-      if (qrRaw) {
-        const target = parseScannedQrPayload(qrRaw);
-        if (target) {
-          try {
-            if ("close" in frame && typeof frame.close === "function") frame.close();
-          } catch {
-            // ignore
+    if (scanMode.value === "qr") {
+      const now = Date.now();
+      if (videoRef.value && now - lastQrScanAt >= 180) {
+        lastQrScanAt = now;
+        const qrRaw = decodeQrFromVideo(videoRef.value);
+        if (qrRaw) {
+          const target = parseScannedQrPayload(qrRaw);
+          if (target) {
+            try {
+              if ("close" in frame && typeof frame.close === "function") frame.close();
+            } catch {
+              // ignore
+            }
+            routeToQrTarget(target);
+            return;
           }
-          routeToQrTarget(target);
-          return;
         }
       }
+      try {
+        if ("close" in frame && typeof frame.close === "function") frame.close();
+      } catch {
+        // ignore
+      }
+      detection.value = null;
+      return;
     }
 
     const res = await processFrame(frame, true, true, 64);
-    if (isStale() || scanStatus.value !== "scanning" || handledQr || !res) return;
+    if (isStale() || scanStatus.value !== "scanning" || scanMode.value !== "paper" || handledQr || !res) return;
 
     detection.value = res.detection;
     void adjustAutoZoom(res.detection?.corners || null, dims.width || 640, dims.height || 480);
@@ -445,13 +464,18 @@ async function handleUploadFile(e: Event) {
   try {
     const { imageData } = await loadImageFileAsImageData(file);
 
-    const qrRaw = decodeQrFromImageData(imageData);
-    if (qrRaw) {
-      const target = parseScannedQrPayload(qrRaw);
-      if (target) {
-        routeToQrTarget(target);
-        return;
+    if (scanMode.value === "qr") {
+      const qrRaw = decodeQrFromImageData(imageData);
+      if (qrRaw) {
+        const target = parseScannedQrPayload(qrRaw);
+        if (target) {
+          routeToQrTarget(target);
+          return;
+        }
       }
+      fileScanError.value =
+        "No Dropnote QR code detected in this photo. Switch to Paper Slip if scanning a hand-drawn slip.";
+      return;
     }
 
     const res = await processFrame(imageData, true, false, 64);
@@ -468,7 +492,7 @@ async function handleUploadFile(e: Event) {
       }
     } else {
       fileScanError.value =
-        "No Dropnote QR or 4-corner paper slip markers (○ or ■ top-left + 3 solid dots ●) detected in this image.";
+        "No 4-corner paper slip markers (○ or ■ top-left + 3 solid dots ●) detected in this photo.";
     }
   } catch (err: unknown) {
     fileScanError.value = err instanceof Error ? err.message : "Failed to process image file";
@@ -546,17 +570,27 @@ async function handleClaimByCode(rawCode: string) {
   }
 }
 
-const scannerStatusLabel = computed(() =>
-  isBurstActive.value
+const scannerStatusLabel = computed(() => {
+  if (scanMode.value === "qr") {
+    return "Point at any Dropnote QR code";
+  }
+  return isBurstActive.value
     ? "Capturing sharp burst…"
     : detection.value?.found
       ? "Matching against live Notes…"
-      : "Point at Paper Slip or Dropnote QR",
-);
+      : "Point at 4-corner Paper Slip (○ + 3 ●)";
+});
 </script>
 
 <template>
-  <AppShell title="Scan Slip or QR" subtitle="Point at a Paper Slip or any Dropnote QR code">
+  <AppShell
+    title="Scan"
+    :subtitle="
+      scanMode === 'qr'
+        ? 'Scan Space, Contact, or Quick Note QR codes'
+        : 'Scan hand-drawn 4-corner Paper Slips'
+    "
+  >
     <template #right>
       <button
         type="button"
@@ -576,6 +610,44 @@ const scannerStatusLabel = computed(() =>
 
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
       <div class="space-y-3 lg:col-span-7">
+        <!-- QR Scan / Paper Slip Scan Switch -->
+        <div
+          role="tablist"
+          aria-label="Scan mode"
+          class="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-secondary p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="scanMode === 'qr'"
+            :class="[
+              'theme-motion flex min-h-11 items-center justify-center gap-2 rounded-xl text-xs font-semibold',
+              scanMode === 'qr'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-foreground/80 hover:text-foreground',
+            ]"
+            @click="switchScanMode('qr')"
+          >
+            <QrCode class="size-4" aria-hidden="true" />
+            <span>QR Scan</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="scanMode === 'paper'"
+            :class="[
+              'theme-motion flex min-h-11 items-center justify-center gap-2 rounded-xl text-xs font-semibold',
+              scanMode === 'paper'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-foreground/80 hover:text-foreground',
+            ]"
+            @click="switchScanMode('paper')"
+          >
+            <PenTool class="size-4" aria-hidden="true" />
+            <span>Paper Slip</span>
+          </button>
+        </div>
+
         <template v-if="scanStatus === 'scanning'">
           <DrawCodeScannerView
             :attach-video-ref="attachVideoRef"
@@ -584,7 +656,7 @@ const scannerStatusLabel = computed(() =>
             :is-video-ready="isVideoReady"
             :camera-error="Boolean(cameraError)"
             :camera-error-message="cameraErrorMessage"
-            :detection="detection"
+            :detection="scanMode === 'paper' ? detection : null"
             :video-width="videoDims.width"
             :video-height="videoDims.height"
             :status-label="scannerStatusLabel"
@@ -609,7 +681,9 @@ const scannerStatusLabel = computed(() =>
 
           <label class="theme-motion flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-secondary">
             <Upload class="size-4 text-primary" aria-hidden="true" />
-            <span>Upload Photo of Slip or QR</span>
+            <span>
+              {{ scanMode === "qr" ? "Upload Photo of QR Code" : "Upload Photo of Paper Slip" }}
+            </span>
             <input type="file" accept="image/*" hidden @change="handleUploadFile" />
           </label>
 

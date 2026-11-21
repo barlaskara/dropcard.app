@@ -1000,7 +1000,7 @@ const progressPct = computed(() =>
               ? navigateTo(`/chat/${createdDrop.chatId}`)
               : navigateTo('/chats')
           "
-          @test-scan="navigateTo('/scan')"
+          @test-scan="navigateTo(createdDrop.hex ? { path: '/scan', query: { mode: 'paper' } } : '/scan')"
           @reset-new="
             message = '';
             locationLabel = '';

@@ -22,6 +22,7 @@ import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { hexToBytes } from "~~/shared/drawcode";
+import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
 import { clockTime } from "~~/shared/matchbox/time";
 import { cn } from "~~/shared/utils";
 
@@ -341,10 +342,11 @@ const peerLabel = computed(() => {
   if (!c) return "Chat";
   if (c.peer_name) return c.peer_name;
   if (c.kind === "contact") return `Contact · ${chatId.value.slice(0, 4)}`;
+  const cleanLabel = normalizeNoteLabel(c.label);
   if (c.waiting_for_join) {
-    return c.label || (c.short_id ? `Note · ${c.short_id.toUpperCase()}` : "Pending Note");
+    return cleanLabel || (c.short_id ? `Note · ${c.short_id.toUpperCase()}` : "Pending Note");
   }
-  return c.bound ? c.label || "Matched Note" : `Anonymous #${chatId.value.slice(0, 4)}`;
+  return c.bound ? cleanLabel || "Matched Note" : `Anonymous #${chatId.value.slice(0, 4)}`;
 });
 
 const timerLabel = computed(() =>
@@ -642,7 +644,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       :open="slipModalOpen"
       :short-id="state.chat.short_id"
       :doodle-hex="state.chat.doodle_hex"
-      :title="state.chat.label"
+      :title="normalizeNoteLabel(state.chat.label)"
       :message="state.chat.opener_message"
       @close="slipModalOpen = false"
     />
