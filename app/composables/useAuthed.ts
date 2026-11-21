@@ -15,10 +15,15 @@ export function useAuthed() {
  */
 export function initAuthed() {
   const { session, ready } = useAuthed();
-  void supabase.auth.getSession().then(({ data }) => {
-    session.value = data.session;
-    ready.value = true;
-  });
+  void supabase.auth
+    .getSession()
+    .then(({ data }) => {
+      session.value = data.session;
+      ready.value = true;
+    })
+    .catch(() => {
+      ready.value = true;
+    });
   supabase.auth.onAuthStateChange((_event, nextSession) => {
     session.value = nextSession;
     ready.value = true;

@@ -56,6 +56,7 @@ export default defineNuxtPlugin((nuxtApp) => {
               saveCryptoIdentity(normalized);
               matchbox.completeOnboarding(normalized);
             })
+            .catch(() => {})
             .finally(() => {
               onboardingInFlight = false;
             });

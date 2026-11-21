@@ -21,6 +21,12 @@ export default defineNuxtConfig({
     },
   },
 
+  hooks: {
+    "app:resolve"(app) {
+      app.plugins = app.plugins.filter((p) => !p.src.includes("dev-error-overlay"));
+    },
+  },
+
   runtimeConfig: {
     supabaseUrl: process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "",
     supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || "",

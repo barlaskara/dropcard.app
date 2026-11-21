@@ -104,11 +104,14 @@ onMounted(() => {
   });
   authSub = data.subscription;
 
-  void supabase.auth.getSession().then(({ data: sessionData }) => {
-    if (sessionData.session && !otpStep.value && !setPasswordStep.value) {
-      void finishSignedIn();
-    }
-  });
+  void supabase.auth
+    .getSession()
+    .then(({ data: sessionData }) => {
+      if (sessionData.session && !otpStep.value && !setPasswordStep.value) {
+        void finishSignedIn();
+      }
+    })
+    .catch(() => {});
 });
 
 onUnmounted(() => {

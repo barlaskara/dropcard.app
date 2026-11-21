@@ -96,6 +96,7 @@ const { state, activeMatches, pendingMatches, peer } = useMatchbox();
 
 const chats = ref<ChatRow[]>([]);
 const loading = ref(true);
+const loadError = ref<string | null>(null);
 const confirmRemove = ref<ChatRow | null>(null);
 const viewingSlip = ref<ChatRow | null>(null);
 const editingNoteChat = ref<ChatRow | null>(null);
@@ -142,6 +143,12 @@ async function loadChats() {
     });
     if (!alive) return;
     chats.value = res.chats;
+    loadError.value = null;
+  } catch (e) {
+    if (!alive) return;
+    if (chats.value.length === 0) {
+      loadError.value = e instanceof Error ? e.message : "Could not reach server. Retrying…";
+    }
   } finally {
     if (alive) loading.value = false;
   }
@@ -244,6 +251,21 @@ const chatSections = computed(() => [
       >
         <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
         <span>Loading chats…</span>
+      </div>
+
+      <div
+        v-else-if="loadError && !hasAnyContent"
+        class="surface-card space-y-3 p-6 text-center"
+      >
+        <p class="text-sm font-medium text-foreground">Connection interrupted</p>
+        <p class="text-xs text-muted-foreground">{{ loadError }}</p>
+        <button
+          type="button"
+          class="theme-motion inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+          @click="loadChats()"
+        >
+          Retry
+        </button>
       </div>
 
       <div v-else-if="!hasAnyContent" class="surface-card space-y-4 p-8 text-center">

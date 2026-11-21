@@ -171,11 +171,18 @@ watch(
       .catch(() => {});
 
     const supabase = getSupabaseClient();
-    supabase.auth.getUser().then(({ data }) => {
-      const u = data.user ?? session.value?.user;
-      email.value = u?.email ?? "";
-      hasPassword.value = u?.user_metadata?.has_password === true;
-    });
+    void supabase.auth
+      .getUser()
+      .then(({ data }) => {
+        const u = data.user ?? session.value?.user;
+        email.value = u?.email ?? "";
+        hasPassword.value = u?.user_metadata?.has_password === true;
+      })
+      .catch(() => {
+        const u = session.value?.user;
+        email.value = u?.email ?? "";
+        hasPassword.value = u?.user_metadata?.has_password === true;
+      });
   },
   { immediate: true },
 );
