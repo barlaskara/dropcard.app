@@ -65,17 +65,18 @@ export default defineNuxtPlugin((nuxtApp) => {
       void initDeviceIdentity();
 
       const { deviceId, ready: deviceReady } = useDeviceIdentity();
-      const { authed, ready: authReady } = useAuthed();
-      let adoptedDeviceId: string | null = null;
+      const { authed, session, ready: authReady } = useAuthed();
+      let adoptedBindingKey: string | null = null;
 
       watch(
-        [deviceReady, authReady, authed, deviceId],
-        ([isReady, isAuthReady, isAuthed, dId]) => {
-          if (!isReady || !isAuthReady || !isAuthed || !dId) return;
-          if (adoptedDeviceId === dId) return;
-          adoptedDeviceId = dId;
+        [deviceReady, authReady, authed, deviceId, () => session.value?.user?.id ?? null],
+        ([isReady, isAuthReady, isAuthed, dId, uId]) => {
+          if (!isReady || !isAuthReady || !isAuthed || !dId || !uId) return;
+          const bindingKey = `${dId}:${uId}`;
+          if (adoptedBindingKey === bindingKey) return;
+          adoptedBindingKey = bindingKey;
           apiPost("/api/chats/bind", { anonToken: getAnonToken() || undefined }).catch(() => {
-            adoptedDeviceId = null;
+            adoptedBindingKey = null;
           });
         },
         { immediate: true },

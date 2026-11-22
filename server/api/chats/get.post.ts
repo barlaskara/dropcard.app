@@ -77,6 +77,9 @@ export default defineEventHandler(async (event) => {
     chat.device_b == null &&
     chat.participant_b_id == null;
 
+  const mySlotLinked =
+    role === "a" ? chat.participant_a_id != null : chat.participant_b_id != null;
+
   return {
     chat: {
       id: chat.id,
@@ -100,6 +103,6 @@ export default defineEventHandler(async (event) => {
     role,
     messages: normalizedMessages,
     paywall: false,
-    suggestSync: !bound && msgCount > ANON_PREVIEW_LIMIT,
+    suggestSync: !mySlotLinked && msgCount > ANON_PREVIEW_LIMIT,
   };
 });

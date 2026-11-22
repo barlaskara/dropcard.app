@@ -6,7 +6,6 @@ import {
   Clock,
   Flame,
   Loader2,
-  Mail,
   MapPin,
   MessagesSquare,
   Pencil,
@@ -30,7 +29,6 @@ import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
 import { apiPost } from "~/utils/api";
 import { removeCachedChat } from "~/utils/chat-cache";
 import { useAnonToken } from "~/composables/useAnonToken";
-import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
 import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
@@ -72,7 +70,6 @@ function chatTitle(c: ChatRow): string {
 
 const anonToken = useAnonToken();
 const { ready } = useDeviceIdentity();
-const { authed } = useAuthed();
 const { state, activeMatches, pendingMatches, peer } = useMatchbox();
 const {
   chatsSnapshot: chats,
@@ -545,16 +542,6 @@ const chatSections = computed(() => [
             </div>
           </div>
         </section>
-      </div>
-
-      <div v-if="!authed" class="pt-2">
-        <NuxtLink
-          :to="{ path: '/auth', query: { next: '/chats' } }"
-          class="surface-card theme-motion flex min-h-11 items-center justify-center gap-2 px-4 py-3 text-xs font-semibold text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
-        >
-          <Mail class="size-4 text-primary" aria-hidden="true" />
-          <span>Sign in with email for multi-device access &amp; Radar</span>
-        </NuxtLink>
       </div>
     </div>
 

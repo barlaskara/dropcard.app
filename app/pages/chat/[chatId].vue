@@ -83,6 +83,37 @@ const { authed } = useAuthed();
 const { ready: deviceReady } = useDeviceIdentity();
 const { setActiveChat, markChatRead, syncChats } = useNotifications();
 
+const SYNC_DISMISSED_KEY = "matchbox.sync_dismissed_chats.v1";
+
+function readDismissedSyncChats(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(SYNC_DISMISSED_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function isSyncDismissedForChat(id: string): boolean {
+  if (!id) return false;
+  return readDismissedSyncChats().includes(id);
+}
+
+function markSyncDismissedForChat(id: string): void {
+  if (typeof window === "undefined" || !id) return;
+  try {
+    const existing = readDismissedSyncChats();
+    if (existing.includes(id)) return;
+    const next = [...existing.slice(-99), id];
+    window.localStorage.setItem(SYNC_DISMISSED_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const state = ref<ChatState | null>(null);
 const error = ref<string | null>(
   UUID_RE.test(chatId.value) ? null : "This chat link is no longer valid.",
@@ -97,6 +128,11 @@ const nowMs = ref(0);
 const isEditingNote = ref(false);
 const editNoteDraft = ref("");
 const savingNote = ref(false);
+
+function dismissSyncBanner() {
+  dismissedSync.value = true;
+  markSyncDismissedForChat(chatId.value);
+}
 
 function openEditNoteModal() {
   editNoteDraft.value = state.value?.chat.opener_message || "";
@@ -199,6 +235,7 @@ watch(
   chatId,
   (id) => {
     queuedRealtimeMsgs = [];
+    dismissedSync.value = isSyncDismissedForChat(id);
     if (UUID_RE.test(id)) {
       setActiveChat(id);
     } else {
@@ -676,7 +713,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       </div>
 
       <div
-        v-if="state.suggestSync && !state.chat.bound && !dismissedSync"
+        v-if="state.suggestSync && !dismissedSync"
         class="surface-card flex items-center justify-between gap-3 px-4 py-3"
       >
         <span class="text-xs text-muted-foreground">
@@ -702,7 +739,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           <button
             type="button"
             class="text-xs text-muted-foreground hover:text-foreground"
-            @click="dismissedSync = true"
+            @click="dismissSyncBanner"
           >
             Dismiss
           </button>
