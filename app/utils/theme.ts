@@ -19,19 +19,32 @@ export const THEMES: ThemeMeta[] = [
 ];
 
 export const THEME_STORAGE_KEY = "matchbox-theme";
+export const LEGACY_THEME_STORAGE_KEY = "matchbox_theme";
 
 export function normalizeThemeId(v: string | null | undefined): ThemeName {
   if (v === "dark") return "night";
   if (v === "light") return "paper";
-  return (THEMES.find((t) => t.id === v)?.id ?? "night") as ThemeName;
+  return (THEMES.find((t) => t.id === v)?.id ?? "playful") as ThemeName;
+}
+
+export function readSavedTheme(): ThemeName {
+  if (typeof localStorage === "undefined") return "playful";
+  try {
+    const raw =
+      localStorage.getItem(THEME_STORAGE_KEY) ?? localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
+    return normalizeThemeId(raw);
+  } catch {
+    return "playful";
+  }
 }
 
 export function applyDocumentTheme(id: ThemeName): void {
   if (typeof document === "undefined") return;
-  const theme = THEMES.find((t) => t.id === id) ?? THEMES[0]!;
+  const theme = THEMES.find((t) => t.id === id) ?? THEMES.find((t) => t.id === "playful") ?? THEMES[0]!;
   const html = document.documentElement;
   html.classList.remove("dark", "light", ...THEMES.map((t) => `theme-${t.id}`));
   html.classList.add(`theme-${theme.id}`, theme.dark ? "dark" : "light");
+  html.dataset.theme = theme.id;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", theme.bg);
 }

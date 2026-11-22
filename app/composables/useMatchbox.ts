@@ -2,6 +2,7 @@ import { computed, watch } from "vue";
 import { toast } from "vue-sonner";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
+import { readSavedTheme } from "~/utils/theme";
 import { useAuthed } from "~/composables/useAuthed";
 import { LEGACY_SAMPLE_POOL_IDS, OPEN_POOL, createInitialState } from "~~/shared/matchbox/seed";
 import {
@@ -386,8 +387,11 @@ export function useMatchbox() {
               }
             : rawPresence.location;
 
+          const preferredTheme = readSavedTheme();
+
           state.value = reconcile({
             ...parsed,
+            theme: preferredTheme,
             blocked: parsed.blocked ?? [],
             reports: parsed.reports ?? [],
             redeemedOfferKeys: parsed.redeemedOfferKeys ?? [],
@@ -417,7 +421,7 @@ export function useMatchbox() {
                 ? legacy.presence.pool
                 : "open";
             state.value = {
-              ...createInitialState(legacy.theme ?? "night"),
+              ...createInitialState(readSavedTheme()),
               onboarded: Boolean(legacy.onboarded),
               identity: legacy.identity ?? null,
               blocked: legacy.blocked ?? [],

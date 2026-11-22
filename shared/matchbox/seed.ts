@@ -12,7 +12,7 @@ export const OPEN_POOL: MatchPool = {
 
 export const LEGACY_SAMPLE_POOL_IDS = new Set(["cafe-linden", "folk-meadow", "uni-quad"]);
 
-export function createInitialState(theme: AppState["theme"] = "night"): AppState {
+export function createInitialState(theme: AppState["theme"] = "playful"): AppState {
   return {
     version: 1,
     blocked: [],

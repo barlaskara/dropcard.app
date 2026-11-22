@@ -175,7 +175,7 @@ export async function cleanupPoolArtifacts(
           type: "space_removed",
           title: `${displaySpace} was closed by the host`,
           body: "You were automatically checked out of this Space.",
-          url: "/radar?tab=spaces",
+          url: "/spaces",
           createdAt: new Date().toISOString(),
           spaceId: resolvedShortId,
           spaceName: displaySpace,

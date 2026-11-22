@@ -97,49 +97,39 @@ async function handleDelete(poolId: string) {
           Your Hosted Spaces ({{ hostedPools.length }})
         </h2>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <template v-if="hostedPools.length > 0">
-            <div class="inline-flex rounded-xl border border-border bg-secondary p-0.5 text-[11px]">
-              <button
-                v-for="status in (['all', 'live', 'paused'] as const)"
-                :key="status"
-                type="button"
-                :class="
-                  cn(
-                    'rounded-lg px-2.5 py-1 font-semibold capitalize transition-colors',
-                    filterStatus === status
-                      ? 'bg-background text-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )
-                "
-                @click="filterStatus = status"
-              >
-                {{ status }}
-              </button>
-            </div>
+        <div v-if="hostedPools.length > 0" class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-xl border border-border bg-secondary p-0.5 text-[11px]">
+            <button
+              v-for="status in (['all', 'live', 'paused'] as const)"
+              :key="status"
+              type="button"
+              :class="
+                cn(
+                  'rounded-lg px-2.5 py-1 font-semibold capitalize transition-colors',
+                  filterStatus === status
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                )
+              "
+              @click="filterStatus = status"
+            >
+              {{ status }}
+            </button>
+          </div>
 
-            <div class="relative">
-              <Search
-                class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                v-model="searchQuery"
-                type="search"
-                placeholder="Filter Spaces…"
-                aria-label="Filter hosted Spaces"
-                class="h-8 w-36 rounded-xl border border-border bg-background pl-7 pr-2.5 text-xs outline-none focus-visible:border-ring"
-              />
-            </div>
-          </template>
-
-          <NuxtLink
-            to="/spaces/create"
-            class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-soft hover:opacity-95"
-          >
-            <Plus class="size-3.5" aria-hidden="true" />
-            <span>Create Space</span>
-          </NuxtLink>
+          <div class="relative">
+            <Search
+              class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <input
+              v-model="searchQuery"
+              type="search"
+              placeholder="Filter Spaces…"
+              aria-label="Filter hosted Spaces"
+              class="h-8 w-36 rounded-xl border border-border bg-background pl-7 pr-2.5 text-xs outline-none focus-visible:border-ring"
+            />
+          </div>
         </div>
       </div>
 

@@ -11,7 +11,6 @@ import {
   Loader2,
   LocateFixed,
   MapPin,
-  Radio,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
@@ -27,8 +26,8 @@ import RadarCard, { type RadarPeerView } from "~/components/matchbox/RadarCard.v
 import RadarGridCard from "~/components/matchbox/RadarGridCard.vue";
 import RadarFilterSheet from "~/components/matchbox/RadarFilterSheet.vue";
 import DirectMessageSheet from "~/components/matchbox/DirectMessageSheet.vue";
-import SpacesManager from "~/components/matchbox/SpacesManager.vue";
 import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
+import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
@@ -51,10 +50,10 @@ import {
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
-  title: "Radar & Spaces — Dropnote",
+  title: "Radar — Dropnote",
   description:
     "Discover live visitors across all your active Spaces with Swiss-grade privacy, coarse ~1.1 km GPS grid, gender & age filters, and blind mutual His on dropnote.ch.",
-  ogTitle: "Radar & Spaces — Dropnote",
+  ogTitle: "Radar — Dropnote",
   ogDescription: "Multi-Space live Radar with symmetric visibility and Swiss-grade privacy.",
 });
 
@@ -79,7 +78,6 @@ const {
   pendingMatches,
 } = useMatchbox();
 
-const topTab = ref<"radar" | "spaces">(route.query.tab === "spaces" ? "spaces" : "radar");
 const selectedSpaceScope = ref<string>(
   typeof route.query.space === "string" && route.query.space.trim()
     ? route.query.space.trim()
@@ -93,10 +91,12 @@ watch(
       void navigateTo("/host", { replace: true });
       return;
     }
-    if (t === "spaces" || t === "radar") topTab.value = t;
+    if (t === "spaces") {
+      void navigateTo("/spaces", { replace: true });
+      return;
+    }
     if (typeof space === "string" && space.trim()) {
       selectedSpaceScope.value = space.trim();
-      topTab.value = "radar";
     }
   },
   { immediate: true },
@@ -340,10 +340,7 @@ const current = computed(
 );
 
 const headerSubtitle = computed(() => {
-  if (!authed.value) return "Sign in required for nearby presence & Spaces";
-  if (topTab.value === "spaces") {
-    return `${activeSpaceIds.value.length} active · ${joinedSpaceIds.value.length} checked-in`;
-  }
+  if (!authed.value) return "Sign in required for nearby presence";
   if (activeSpaceIds.value.length === 0) return "Presence paused across all Spaces";
   const countText = `${peers.value.length} ${peers.value.length === 1 ? "person" : "people"} live`;
   if (hasOpenActive.value && currentLocation.value) {
@@ -482,17 +479,11 @@ function handlePassCurrent() {
   passedIds.value = next;
   index.value = Math.min(index.value, Math.max(0, peers.value.length - 2));
 }
-
-function handleOpenRadarFromSpaces(pool?: MatchPool) {
-  selectedSpaceScope.value = pool ? pool.id : "all";
-  topTab.value = "radar";
-  void refreshRadar();
-}
 </script>
 
 <template>
   <AppShell title="Radar" :subtitle="headerSubtitle">
-    <template v-if="authed && topTab === 'radar'" #right>
+    <template v-if="authed" #right>
       <button
         type="button"
         aria-label="Refresh Radar"
@@ -502,6 +493,10 @@ function handleOpenRadarFromSpaces(pool?: MatchPool) {
         <RefreshCw :class="cn('size-3.5', loadingPeers && 'animate-spin')" aria-hidden="true" />
         <span class="hidden sm:inline">Sync</span>
       </button>
+    </template>
+
+    <template v-if="authed" #tabs>
+      <RadarSpacesHeaderTabs active="radar" :radar-count="peers.length" />
     </template>
 
     <div
@@ -515,72 +510,7 @@ function handleOpenRadarFromSpaces(pool?: MatchPool) {
     <RadarAuthGate v-else-if="!authed" next-path="/radar" />
 
     <div v-else class="space-y-4">
-      <!-- Top-Level Two-Tab Switcher: Radar | Spaces -->
-      <div
-        role="tablist"
-        aria-label="Radar and Spaces"
-        class="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-secondary p-1 print:hidden"
-      >
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="topTab === 'radar'"
-          :class="
-            cn(
-              'theme-motion flex min-h-11 items-center justify-center gap-2 rounded-xl text-xs font-semibold',
-              topTab === 'radar'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'text-foreground/80 hover:text-foreground',
-            )
-          "
-          @click="topTab = 'radar'"
-        >
-          <Radio class="size-4" aria-hidden="true" />
-          <span>Radar</span>
-          <span
-            v-if="peers.length > 0"
-            :class="
-              cn(
-                'font-mono text-[11px] tabular-nums',
-                topTab === 'radar' ? 'opacity-90' : 'text-primary',
-              )
-            "
-          >
-            ({{ peers.length }})
-          </span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="topTab === 'spaces'"
-          :class="
-            cn(
-              'theme-motion flex min-h-11 items-center justify-center gap-2 rounded-xl text-xs font-semibold',
-              topTab === 'spaces'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'text-foreground/80 hover:text-foreground',
-            )
-          "
-          @click="topTab = 'spaces'"
-        >
-          <Users class="size-4" aria-hidden="true" />
-          <span>Spaces</span>
-          <span
-            :class="
-              cn(
-                'font-mono text-[11px] tabular-nums',
-                topTab === 'spaces' ? 'opacity-90' : 'text-primary',
-              )
-            "
-          >
-            ({{ activeSpacePools.length }})
-          </span>
-        </button>
-      </div>
-
-      <!-- TAB 1: RADAR FEED -->
-      <div v-if="topTab === 'radar'" class="space-y-4">
+      <div class="space-y-4">
         <!-- Notice when a space you were in was deleted by its host -->
         <div
           v-for="item in removedSpaces"
@@ -868,18 +798,17 @@ function handleOpenRadarFromSpaces(pool?: MatchPool) {
             Your presence is paused in all spaces
           </h2>
           <p class="mx-auto max-w-sm text-sm text-muted-foreground">
-            Visibility is symmetric — turn on presence in Open Nearby or a venue space under the
-            <strong class="text-foreground">Spaces</strong> tab to appear and browse nearby people.
+            Visibility is symmetric — turn on presence in Open Nearby or a venue space on the
+            <strong class="text-foreground">Spaces</strong> page to appear and browse nearby people.
           </p>
           <div class="pt-1">
-            <button
-              type="button"
+            <NuxtLink
+              to="/spaces"
               class="theme-motion inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-soft"
-              @click="topTab = 'spaces'"
             >
               <Users class="size-4" aria-hidden="true" />
               <span>Manage Spaces</span>
-            </button>
+            </NuxtLink>
           </div>
         </section>
 
@@ -907,13 +836,12 @@ function handleOpenRadarFromSpaces(pool?: MatchPool) {
               <strong class="font-semibold text-foreground">We do NOT store precise GPS coordinates.</strong>
               Your location is rounded to 2 decimal places (approx. 1.1 km accuracy) to protect your
               exact home address. Or check into a hosted venue QR under
-              <button
-                type="button"
+              <NuxtLink
+                to="/spaces"
                 class="font-semibold text-primary hover:underline"
-                @click="topTab = 'spaces'"
               >
                 Spaces
-              </button>
+              </NuxtLink>
               without GPS.
             </p>
           </div>
@@ -959,14 +887,13 @@ function handleOpenRadarFromSpaces(pool?: MatchPool) {
               <SlidersHorizontal class="size-3.5" aria-hidden="true" />
               <span>Location &amp; Filters</span>
             </button>
-            <button
-              type="button"
+            <NuxtLink
+              to="/spaces"
               class="theme-motion inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-foreground hover:bg-secondary/80"
-              @click="topTab = 'spaces'"
             >
               <Users class="size-3.5 text-primary" aria-hidden="true" />
               <span>Manage Spaces</span>
-            </button>
+            </NuxtLink>
           </div>
         </div>
 
@@ -1020,13 +947,6 @@ function handleOpenRadarFromSpaces(pool?: MatchPool) {
           />
         </div>
       </div>
-
-      <!-- TAB 2: SPACES (Checked-In Spaces + Quick Links to /host & /spaces/create) -->
-      <SpacesManager
-        v-else
-        @open-radar="handleOpenRadarFromSpaces"
-        @presence-changed="void refreshRadar()"
-      />
     </div>
 
     <!-- Discovery Location & Filters Sheet -->

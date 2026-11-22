@@ -38,6 +38,9 @@ defineProps<{
           </slot>
         </div>
       </div>
+      <div v-if="$slots.tabs" class="mx-auto w-full max-w-4xl px-4 pb-3">
+        <slot name="tabs" />
+      </div>
     </header>
     <main class="mx-auto w-full max-w-4xl px-4 pb-28 pt-5">
       <slot />

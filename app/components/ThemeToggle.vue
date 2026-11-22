@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import { Palette, Check } from "lucide-vue-next";
 import { useMatchbox } from "~/composables/useMatchbox";
 import type { ThemeName } from "~~/shared/matchbox/types";
@@ -8,15 +8,16 @@ import {
   THEME_STORAGE_KEY,
   applyDocumentTheme,
   normalizeThemeId,
+  readSavedTheme,
 } from "~/utils/theme";
 
 const nuxtApp = useNuxtApp();
-const { setTheme: setStoreTheme } = useMatchbox();
-const theme = ref<ThemeName>("night");
+const { state, setTheme: setStoreTheme } = useMatchbox();
+const theme = ref<ThemeName>("playful");
 const open = ref(false);
 
 onMounted(() => {
-  const saved = normalizeThemeId(localStorage.getItem(THEME_STORAGE_KEY));
+  const saved = readSavedTheme();
   theme.value = saved;
   applyDocumentTheme(saved);
   if (nuxtApp.isHydrating) {
@@ -28,10 +29,23 @@ onMounted(() => {
   }
 });
 
+watch(
+  () => state.value.theme,
+  (next) => {
+    if (next) {
+      theme.value = normalizeThemeId(next);
+    }
+  },
+);
+
 function pick(id: ThemeName) {
   theme.value = id;
   open.value = false;
-  localStorage.setItem(THEME_STORAGE_KEY, id);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, id);
+  } catch {
+    // ignore
+  }
   applyDocumentTheme(id);
   setStoreTheme(id);
 }

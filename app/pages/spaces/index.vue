@@ -3,6 +3,7 @@ import { watch } from "vue";
 import { Loader2, Store } from "lucide-vue-next";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
+import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
 import SpacesManager from "~/components/matchbox/SpacesManager.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import type { MatchPool } from "~~/shared/matchbox/types";
@@ -39,7 +40,7 @@ function handleOpenRadar(pool?: MatchPool) {
 </script>
 
 <template>
-  <AppShell title="Spaces" subtitle="Your checked-in Spaces" :back="{ to: '/radar', label: 'Radar' }">
+  <AppShell title="Spaces" subtitle="Your checked-in Spaces">
     <template v-if="authed" #right>
       <NuxtLink
         to="/host"
@@ -48,6 +49,10 @@ function handleOpenRadar(pool?: MatchPool) {
         <Store class="size-3.5 text-primary" aria-hidden="true" />
         <span>Host Mode</span>
       </NuxtLink>
+    </template>
+
+    <template v-if="authed" #tabs>
+      <RadarSpacesHeaderTabs active="spaces" />
     </template>
 
     <div

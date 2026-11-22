@@ -16,6 +16,7 @@ const items = computed(() => [
     label: "Radar",
     icon: Radar,
     exact: false,
+    matchPrefixes: ["/radar", "/spaces", "/host"],
     badge: 0,
     primary: false,
     locked: authReady.value && !authed.value,
@@ -33,9 +34,13 @@ const items = computed(() => [
   { to: "/profile", label: "Profile", icon: UserRound, exact: false, badge: 0, primary: false, locked: false },
 ]);
 
-function isActive(to: string, exact: boolean) {
+function isActive(to: string, exact: boolean, matchPrefixes?: string[]) {
   const pathname = route.path;
-  return exact ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
+  if (exact) return pathname === to;
+  if (matchPrefixes?.length) {
+    return matchPrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  }
+  return pathname === to || pathname.startsWith(`${to}/`);
 }
 
 function formatBadge(count: number): string {
@@ -63,7 +68,7 @@ function formatBadge(count: number): string {
             :class="
               cn(
                 'whitespace-nowrap text-[10px] font-semibold tracking-wide',
-                isActive(item.to, item.exact) ? 'text-primary' : 'text-muted-foreground',
+                isActive(item.to, item.exact, item.matchPrefixes) ? 'text-primary' : 'text-muted-foreground',
               )
             "
           >
@@ -82,7 +87,7 @@ function formatBadge(count: number): string {
           :class="
             cn(
               'theme-motion relative flex min-h-11 min-w-[3.25rem] flex-col items-center justify-center gap-1 rounded-xl px-2 py-1',
-              isActive(item.to, item.exact)
+              isActive(item.to, item.exact, item.matchPrefixes)
                 ? 'text-primary'
                 : 'text-muted-foreground hover:text-foreground',
             )

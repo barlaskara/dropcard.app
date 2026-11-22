@@ -8,9 +8,7 @@ import {
   LogOut,
   MapPin,
   PauseCircle,
-  Plus,
   Radio,
-  Store,
   TicketPercent,
   Trash2,
 } from "lucide-vue-next";
@@ -41,8 +39,6 @@ const {
 const joinInput = ref("");
 const joiningByCode = ref(false);
 const busyId = ref<string | null>(null);
-
-const hostedCount = computed(() => state.value.pools.filter((p) => p.hostedByMe).length);
 
 const joinedPools = computed(() => {
   const poolsById = new Map(state.value.pools.map((p) => [p.id, p]));
@@ -141,31 +137,6 @@ async function handleJoinByCode() {
 
 <template>
   <div class="space-y-4">
-    <!-- Quick Actions: Standalone Create Space & Host Mode Pages -->
-    <div class="grid grid-cols-2 gap-2 print:hidden">
-      <NuxtLink
-        to="/spaces/create"
-        class="theme-motion flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-soft hover:opacity-95"
-      >
-        <Plus class="size-3.5 shrink-0" aria-hidden="true" />
-        <span>Create Space</span>
-      </NuxtLink>
-
-      <NuxtLink
-        to="/host"
-        class="theme-motion flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
-      >
-        <Store class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-        <span>Host Mode</span>
-        <span
-          v-if="hostedCount > 0"
-          class="font-mono text-[11px] text-muted-foreground tabular-nums"
-        >
-          ({{ hostedCount }})
-        </span>
-      </NuxtLink>
-    </div>
-
     <!-- Join Space by Code / Link (Server-Validated) -->
     <form class="surface-card space-y-2.5 p-4" @submit.prevent="handleJoinByCode">
       <label

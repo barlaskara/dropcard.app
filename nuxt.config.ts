@@ -1,6 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
 
-const THEME_INIT_SCRIPT = `(function(){try{var k='matchbox_theme';var t=localStorage.getItem(k)||'night';var map={night:'dark',ember:'theme-ember dark',paper:'theme-paper light',light:'theme-paper light',mint:'theme-mint light',brutal:'theme-brutal dark',playful:'theme-playful light',editorial:'theme-editorial light'};var cls=map[t]||map.night;var r=document.documentElement;r.classList.remove('dark','light','theme-ember','theme-paper','theme-mint','theme-brutal','theme-playful','theme-editorial');cls.split(' ').forEach(function(c){r.classList.add(c);});r.dataset.theme=t==='light'?'paper':t;}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('matchbox-theme')||localStorage.getItem('matchbox_theme')||'playful';var map={night:'dark',ember:'theme-ember dark',paper:'theme-paper light',light:'theme-paper light',mint:'theme-mint light',brutal:'theme-brutal dark',playful:'theme-playful light',editorial:'theme-editorial light'};var cls=map[t]||map.playful;var r=document.documentElement;r.classList.remove('dark','light','theme-ember','theme-paper','theme-mint','theme-brutal','theme-playful','theme-editorial');cls.split(' ').forEach(function(c){r.classList.add(c);});r.dataset.theme=t==='light'?'paper':t;}catch(e){}})();`;
 
 export default defineNuxtConfig({
   compatibilityDate: "2025-07-15",
@@ -50,7 +50,7 @@ export default defineNuxtConfig({
     head: {
       htmlAttrs: {
         lang: "en",
-        class: "dark",
+        class: "theme-playful light",
       },
       title: "Dropnote — Swiss-grade private connections",
       meta: [
@@ -59,7 +59,7 @@ export default defineNuxtConfig({
           name: "viewport",
           content: "width=device-width, initial-scale=1, viewport-fit=cover",
         },
-        { name: "theme-color", content: "#09090b" },
+        { name: "theme-color", content: "#fff7ed" },
         {
           name: "description",
           content:
