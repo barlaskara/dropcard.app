@@ -91,14 +91,15 @@ export async function cleanupPoolArtifacts(
   shortId?: string,
 ): Promise<{ checkedOutCount: number }> {
   let resolvedShortId = shortId;
+  const { data: spaceRow } = await supabaseAdmin
+    .from("spaces")
+    .select("short_id, name")
+    .eq("id", spaceId)
+    .maybeSingle();
   if (!resolvedShortId) {
-    const { data: spaceRow } = await supabaseAdmin
-      .from("spaces")
-      .select("short_id")
-      .eq("id", spaceId)
-      .maybeSingle();
     resolvedShortId = spaceRow?.short_id ?? undefined;
   }
+  const resolvedSpaceName = spaceRow?.name ?? undefined;
 
   // Capture all members currently checked into this space before deleting check-ins
   const { data: checkinRows } = await supabaseAdmin
@@ -161,6 +162,25 @@ export async function cleanupPoolArtifacts(
           }),
         })
         .eq("id", deviceId);
+    }
+
+    if (affectedDeviceIds.size > 0 || affectedUserIds.size > 0) {
+      const { broadcastInboxNotification } = await import("./realtime");
+      const displaySpace = resolvedSpaceName || resolvedShortId;
+      void broadcastInboxNotification({
+        deviceIds: Array.from(affectedDeviceIds),
+        userIds: Array.from(affectedUserIds),
+        event: {
+          id: `space-removed-${resolvedShortId}-${Date.now()}`,
+          type: "space_removed",
+          title: `${displaySpace} was closed by the host`,
+          body: "You were automatically checked out of this Space.",
+          url: "/radar?tab=spaces",
+          createdAt: new Date().toISOString(),
+          spaceId: resolvedShortId,
+          spaceName: displaySpace,
+        },
+      }).catch(() => {});
     }
   }
 

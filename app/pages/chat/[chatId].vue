@@ -21,6 +21,12 @@ import { useAnonToken } from "~/composables/useAnonToken";
 import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { useNotifications } from "~/composables/useNotifications";
+import {
+  chatLiveChannelName,
+  type ChatKeepEventPayload,
+  type NoteClaimedEventPayload,
+} from "~~/shared/matchbox/notifications";
 import { hexToBytes } from "~~/shared/drawcode";
 import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
 import { clockTime } from "~~/shared/matchbox/time";
@@ -75,6 +81,7 @@ const { state: matchboxState } = useMatchbox();
 const anonToken = useAnonToken();
 const { authed } = useAuthed();
 const { ready: deviceReady } = useDeviceIdentity();
+const { setActiveChat, markChatRead, syncChats } = useNotifications();
 
 const state = ref<ChatState | null>(null);
 const error = ref<string | null>(
@@ -126,6 +133,7 @@ const bottomRef = ref<HTMLDivElement | null>(null);
 let channelRef: ReturnType<ReturnType<typeof getSupabaseClient>["channel"]> | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let clockTimer: ReturnType<typeof setInterval> | null = null;
+let queuedRealtimeMsgs: Msg[] = [];
 let alive = true;
 
 const doodleBitmap = computed(() => {
@@ -164,9 +172,17 @@ async function loadChat() {
       anonToken: anonToken.value || undefined,
     });
     if (!alive) return;
-    const mergedMessages = mergeAndCacheMessages(id, res.messages, res.chat.expires_at);
+    const buffered = queuedRealtimeMsgs;
+    queuedRealtimeMsgs = [];
+    const mergedMessages = mergeAndCacheMessages(
+      id,
+      [...res.messages, ...buffered],
+      res.chat.expires_at,
+    );
     state.value = { ...res, messages: mergedMessages };
     error.value = null;
+    const latest = mergedMessages[mergedMessages.length - 1]?.created_at ?? res.chat.last_activity_at;
+    markChatRead(id, latest);
   } catch (e) {
     if (!alive) return;
     const cached = readCachedMessages(id);
@@ -180,6 +196,19 @@ async function loadChat() {
 }
 
 watch(
+  chatId,
+  (id) => {
+    queuedRealtimeMsgs = [];
+    if (UUID_RE.test(id)) {
+      setActiveChat(id);
+    } else {
+      setActiveChat(null);
+    }
+  },
+  { immediate: true },
+);
+
+watch(
   [chatId, deviceReady, anonToken, realtimeActive],
   ([id, ready]) => {
     if (pollTimer) {
@@ -188,7 +217,10 @@ watch(
     }
     if (!UUID_RE.test(id) || !ready) return;
     void loadChat();
-    pollTimer = setInterval(() => void loadChat(), realtimeActive.value ? 10_000 : 3_000);
+    // Only poll when Supabase Realtime is not actively subscribed
+    if (!realtimeActive.value) {
+      pollTimer = setInterval(() => void loadChat(), 4_000);
+    }
   },
   { immediate: true },
 );
@@ -200,13 +232,17 @@ watch(
     const supabase = getSupabaseClient();
 
     const appendIncoming = (row: Msg | undefined) => {
-      if (!row?.id || !row.body || !state.value) return;
+      if (!row?.id || !row.body) return;
       const normalized: Msg = {
         id: row.id,
         sender_slot: row.sender_slot,
         body: row.body,
         created_at: row.created_at || new Date().toISOString(),
       };
+      if (!state.value) {
+        queuedRealtimeMsgs.push(normalized);
+        return;
+      }
       const merged = mergeAndCacheMessages(id, [normalized], state.value.chat.expires_at);
       const joinedNow =
         normalized.sender_slot !== state.value.role ? false : state.value.chat.waiting_for_join;
@@ -215,12 +251,53 @@ watch(
         chat: { ...state.value.chat, waiting_for_join: joinedNow },
         messages: merged,
       };
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        markChatRead(id, normalized.created_at);
+      }
     };
 
     let channel = supabase
-      .channel(`chat-live:${id}`, { config: { broadcast: { self: false } } })
+      .channel(chatLiveChannelName(id), { config: { broadcast: { self: false } } })
       .on("broadcast", { event: "message" }, ({ payload }) => {
         appendIncoming(payload as Msg | undefined);
+      })
+      .on("broadcast", { event: "note_claimed" }, ({ payload }) => {
+        const data = payload as NoteClaimedEventPayload | undefined;
+        if (!data || data.chatId !== id || !state.value) return;
+        state.value = {
+          ...state.value,
+          chat: { ...state.value.chat, waiting_for_join: Boolean(data.waiting_for_join) },
+        };
+        void syncChats();
+      })
+      .on("broadcast", { event: "keep_updated" }, ({ payload }) => {
+        const data = payload as ChatKeepEventPayload | undefined;
+        if (!data || data.chatId !== id || !state.value) return;
+        const role = state.value.role;
+        const nextMyKeep = role === "a" ? data.keep_a : data.keep_b;
+        const nextTheirKeep = role === "a" ? data.keep_b : data.keep_a;
+        state.value = {
+          ...state.value,
+          chat: {
+            ...state.value.chat,
+            kind: data.kind,
+            my_keep: nextMyKeep,
+            their_keep: nextTheirKeep,
+            expires_at: data.kind === "contact" ? null : state.value.chat.expires_at,
+          },
+        };
+        if (data.actorSlot !== role) {
+          toast.info(
+            data.kind === "contact"
+              ? "Chat saved permanently as Contact!"
+              : "They want to keep this chat — tap Keep to agree.",
+          );
+        }
+      })
+      .on("broadcast", { event: "chat_removed" }, () => {
+        if (!alive) return;
+        removeCachedChat(id);
+        error.value = "This conversation was closed or deleted.";
       });
 
     if (isAuthed) {
@@ -239,14 +316,29 @@ watch(
     }
 
     channel.subscribe((status) => {
-      realtimeActive.value = status === "SUBSCRIBED";
+      const connected = status === "SUBSCRIBED";
+      realtimeActive.value = connected;
+      if (connected) {
+        void loadChat();
+      }
     });
 
     channelRef = channel;
 
+    const handleVisibilitySync = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        markChatRead(id);
+        void loadChat();
+      }
+    };
+    window.addEventListener("focus", handleVisibilitySync);
+    document.addEventListener("visibilitychange", handleVisibilitySync);
+
     onCleanup(() => {
       realtimeActive.value = false;
       channelRef = null;
+      window.removeEventListener("focus", handleVisibilitySync);
+      document.removeEventListener("visibilitychange", handleVisibilitySync);
       void supabase.removeChannel(channel);
     });
   },
@@ -264,6 +356,7 @@ watch(
 
 onUnmounted(() => {
   alive = false;
+  setActiveChat(null);
   if (pollTimer) clearInterval(pollTimer);
   if (clockTimer) clearInterval(clockTimer);
 });
@@ -289,6 +382,7 @@ async function handleSend() {
         state.value.chat.expires_at,
       );
       state.value = { ...state.value, messages: merged };
+      markChatRead(chatId.value, sentMsg.created_at);
 
       if (channelRef) {
         void channelRef.send({

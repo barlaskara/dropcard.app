@@ -603,19 +603,110 @@ export function createMockSupabaseClient() {
       },
       verifyOtp: async () => ({ data: { user: null, session: null }, error: null }),
     },
-    channel: () => {
+    channel: (topic = "default", _opts?: any) => {
+      type BroadcastHandler = { event: string; cb: (msg: { event: string; payload: any }) => void };
+      const handlers: BroadcastHandler[] = [];
+
+      const g = globalThis as {
+        __dropnoteMockChannels?: Map<string, Set<(event: string, payload: any) => void>>;
+        __dropnoteMockBc?: BroadcastChannel | null;
+      };
+      if (!g.__dropnoteMockChannels) {
+        g.__dropnoteMockChannels = new Map();
+      }
+      const hub = g.__dropnoteMockChannels;
+
+      if (typeof BroadcastChannel !== "undefined" && g.__dropnoteMockBc === undefined) {
+        try {
+          const bc = new BroadcastChannel("dropnote-mock-realtime");
+          bc.onmessage = (ev) => {
+            const data = ev.data as { topic?: string; event?: string; payload?: any } | null;
+            if (!data?.topic || !data?.event) return;
+            const listeners = hub.get(data.topic);
+            if (!listeners) return;
+            for (const fn of listeners) {
+              try {
+                fn(data.event, data.payload);
+              } catch {
+                // ignore listener error
+              }
+            }
+          };
+          g.__dropnoteMockBc = bc;
+        } catch {
+          g.__dropnoteMockBc = null;
+        }
+      }
+
+      const dispatchLocal = (event: string, payload: any, viaBc = true) => {
+        const listeners = hub.get(topic);
+        if (listeners) {
+          for (const fn of listeners) {
+            try {
+              fn(event, payload);
+            } catch {
+              // ignore listener error
+            }
+          }
+        }
+        if (viaBc && g.__dropnoteMockBc) {
+          try {
+            g.__dropnoteMockBc.postMessage({ topic, event, payload });
+          } catch {
+            // ignore BroadcastChannel clone errors
+          }
+        }
+      };
+
+      const dispatcher = (ev: string, payload: any) => {
+        for (const h of handlers) {
+          if (h.event === "*" || h.event === ev) {
+            h.cb({ event: ev, payload });
+          }
+        }
+      };
+
       const ch = {
-        on: () => ch,
+        on: (type: string, filter: { event?: string } | any, cb: (msg: any) => void) => {
+          if (type === "broadcast" && typeof cb === "function") {
+            handlers.push({ event: filter?.event || "*", cb });
+          }
+          return ch;
+        },
         subscribe: (cb?: (status: string) => void) => {
+          let set = hub.get(topic);
+          if (!set) {
+            set = new Set();
+            hub.set(topic, set);
+          }
+          set.add(dispatcher);
           cb?.("SUBSCRIBED");
           return ch;
         },
-        unsubscribe: () => {},
-        send: async () => "ok",
+        unsubscribe: () => {
+          const set = hub.get(topic);
+          if (set) {
+            set.delete(dispatcher);
+            if (set.size === 0) hub.delete(topic);
+          }
+        },
+        httpSend: async (event: string, payload: any) => {
+          dispatchLocal(event, payload, true);
+          return { success: true as const };
+        },
+        send: async (msg: { type?: string; event: string; payload?: any }) => {
+          if (msg?.event) {
+            dispatchLocal(msg.event, msg.payload, true);
+          }
+          return "ok" as const;
+        },
       };
       return ch;
     },
-    removeChannel: async () => "ok" as const,
+    removeChannel: async (ch?: { unsubscribe?: () => void }) => {
+      ch?.unsubscribe?.();
+      return "ok" as const;
+    },
     storage: {
       from: () => ({
         upload: async () => ({ data: { path: "" }, error: null }),

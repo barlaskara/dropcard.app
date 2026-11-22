@@ -4,6 +4,7 @@ import { createInitialState } from "~~/shared/matchbox/seed";
 import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { useNotifications } from "~/composables/useNotifications";
 import { usePendingRequestCount } from "~/composables/usePendingRequestCount";
 
 const LOCAL_KEYS_TO_REMOVE = [
@@ -14,6 +15,7 @@ const LOCAL_KEYS_TO_REMOVE = [
   "matchbox.device_id",
   "matchbox_crypto_identity_v2",
   "matchbox.drop.guide.hidden",
+  "dropnote.notifications.v1",
 ];
 
 async function clearAndDeleteIdentityIndexedDb(): Promise<void> {
@@ -155,6 +157,13 @@ export async function wipeAllDeviceData(): Promise<void> {
     matchbox.state.value = createInitialState(matchbox.state.value.theme);
   } catch {
     // ignore composable reset errors outside Nuxt context
+  }
+
+  try {
+    const { resetNotifications } = useNotifications();
+    resetNotifications();
+  } catch {
+    // ignore
   }
 
   try {

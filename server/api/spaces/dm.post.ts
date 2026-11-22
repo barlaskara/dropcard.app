@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { broadcastChatMessage, broadcastInboxNotification } from "../../utils/realtime";
 import {
   computeAccountBalances,
   parseDevicePresence,
@@ -80,13 +81,49 @@ export default defineEventHandler(async (event) => {
   if (incomingReq) {
     const chatId = await acceptRequest(incomingReq.id);
     const nowIso = new Date().toISOString();
-    await supabaseAdmin.from("messages").insert({
-      chat_id: chatId,
-      sender_slot: "b",
-      body: data.note,
-      created_at: nowIso,
-    });
+    const { data: insertedMsg } = await supabaseAdmin
+      .from("messages")
+      .insert({
+        chat_id: chatId,
+        sender_slot: "b",
+        body: data.note,
+        created_at: nowIso,
+      })
+      .select("id, sender_slot, body, created_at")
+      .single();
     await supabaseAdmin.from("chats").update({ last_activity_at: nowIso }).eq("id", chatId);
+
+    if (insertedMsg) {
+      void broadcastChatMessage(chatId, insertedMsg).catch(() => {});
+    }
+    void broadcastInboxNotification({
+      deviceIds: [peer.id],
+      userIds: [peer.user_id],
+      event: {
+        id: `dm-accepted-${incomingReq.id}`,
+        type: "contact_accepted",
+        title: "You're connected!",
+        body: data.note.slice(0, 120),
+        url: `/chat/${chatId}`,
+        createdAt: nowIso,
+        chatId,
+        requestId: incomingReq.id,
+        kind: "dm",
+        senderDeviceId: identity.deviceId,
+        senderUserId: auth.userId,
+      },
+    }).catch(() => {});
+    void notifyDevicesPush({
+      deviceIds: [peer.id],
+      userIds: [peer.user_id],
+      payload: {
+        title: "You're connected on Dropnote!",
+        body: data.note.slice(0, 120),
+        url: `/chat/${chatId}`,
+        tag: `chat-${chatId}`,
+      },
+    }).catch(() => {});
+
     const account = await computeAccountBalances(auth.userId);
     return {
       status: "connected" as const,
@@ -181,6 +218,22 @@ export default defineEventHandler(async (event) => {
     .maybeSingle();
 
   const senderLabel = myProfile?.first_name?.trim() || "Someone nearby";
+  void broadcastInboxNotification({
+    deviceIds: [peer.id],
+    userIds: [peer.user_id],
+    event: {
+      id: `dm-req-${createdReq.id}`,
+      type: "contact_request",
+      title: `Message request from ${senderLabel}`,
+      body: data.note.slice(0, 120),
+      url: "/chats",
+      createdAt: new Date().toISOString(),
+      requestId: createdReq.id,
+      kind: "dm",
+      senderDeviceId: identity.deviceId,
+      senderUserId: auth.userId,
+    },
+  }).catch(() => {});
   void notifyDevicesPush({
     deviceIds: [peer.id],
     userIds: [peer.user_id],

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { broadcastChatState, broadcastInboxNotification } from "../../utils/realtime";
 
 const schema = z.object({
   chatId: z.string().uuid(),
@@ -26,5 +27,23 @@ export default defineEventHandler(async (event) => {
     qrCodeId: chat.qr_code_id,
     wasPendingUnjoined: chat.anon_token_b == null,
   });
+
+  void broadcastChatState(chat.id, "chat_removed", { chatId: chat.id }).catch(() => {});
+  void broadcastInboxNotification({
+    deviceIds: [chat.device_a, chat.device_b],
+    userIds: [chat.participant_a_id, chat.participant_b_id],
+    event: {
+      id: `chat-removed-${chat.id}-${Date.now()}`,
+      type: "chat_removed",
+      title: "Conversation closed",
+      body: "This conversation was removed.",
+      url: "/chats",
+      createdAt: new Date().toISOString(),
+      chatId: chat.id,
+      senderDeviceId: identity.deviceId,
+      senderUserId: identity.userId,
+    },
+  }).catch(() => {});
+
   return { ok: true };
 });

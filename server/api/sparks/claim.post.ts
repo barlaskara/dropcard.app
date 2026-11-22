@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { broadcastChatState, broadcastInboxNotification } from "../../utils/realtime";
 
 const schema = z.object({
   shortId: safeShortIdSchema,
@@ -101,12 +102,32 @@ export default defineEventHandler(async (event) => {
       .eq("id", qr.id);
 
     if (qr.owner_device_id || qr.owner_id) {
+      const noteLabel = qr.label ?? qr.short_id;
+      void broadcastChatState(pending.id, "note_claimed", {
+        chatId: pending.id,
+        waiting_for_join: false,
+      }).catch(() => {});
+      void broadcastInboxNotification({
+        deviceIds: [qr.owner_device_id],
+        userIds: [qr.owner_id],
+        event: {
+          id: `note-claim-${pending.id}-${Date.now()}`,
+          type: "note_claimed",
+          title: "Someone joined your Note!",
+          body: `Your Note "${noteLabel}" just opened a 48h chat.`,
+          url: `/chat/${pending.id}`,
+          createdAt: new Date().toISOString(),
+          chatId: pending.id,
+          senderDeviceId: identity.deviceId,
+          senderUserId: identity.userId,
+        },
+      }).catch(() => {});
       void notifyDevicesPush({
         deviceIds: [qr.owner_device_id],
         userIds: [qr.owner_id],
         payload: {
           title: "Someone joined your Note!",
-          body: `Your Note "${qr.label ?? qr.short_id}" just opened a 48h chat.`,
+          body: `Your Note "${noteLabel}" just opened a 48h chat.`,
           url: `/chat/${pending.id}`,
           tag: `chat-${pending.id}`,
         },
@@ -153,12 +174,28 @@ export default defineEventHandler(async (event) => {
       .eq("id", qr.id);
 
     if (qr.owner_device_id || qr.owner_id) {
+      const noteLabel = qr.label ?? qr.short_id;
+      void broadcastInboxNotification({
+        deviceIds: [qr.owner_device_id],
+        userIds: [qr.owner_id],
+        event: {
+          id: `note-claim-${chat.id}-${Date.now()}`,
+          type: "note_claimed",
+          title: "Someone joined your Note!",
+          body: `Your Note "${noteLabel}" just opened a 48h chat.`,
+          url: `/chat/${chat.id}`,
+          createdAt: new Date().toISOString(),
+          chatId: chat.id,
+          senderDeviceId: identity.deviceId,
+          senderUserId: identity.userId,
+        },
+      }).catch(() => {});
       void notifyDevicesPush({
         deviceIds: [qr.owner_device_id],
         userIds: [qr.owner_id],
         payload: {
           title: "Someone joined your Note!",
-          body: `Your Note "${qr.label ?? qr.short_id}" just opened a 48h chat.`,
+          body: `Your Note "${noteLabel}" just opened a 48h chat.`,
           url: `/chat/${chat.id}`,
           tag: `chat-${chat.id}`,
         },

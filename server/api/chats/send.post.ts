@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { broadcastChatMessage, broadcastInboxNotification } from "../../utils/realtime";
 
 const schema = z.object({
   chatId: z.string().uuid(),
@@ -44,14 +45,48 @@ export default defineEventHandler(async (event) => {
     .update({ last_activity_at: new Date().toISOString() })
     .eq("id", chat.id);
 
+  const sentMessage = {
+    id: inserted.id,
+    sender_slot: inserted.sender_slot,
+    body: inserted.body,
+    created_at: inserted.created_at,
+  };
+
+  // Authoritative server-side Supabase Realtime delivery to active chat room
+  void broadcastChatMessage(chat.id, sentMessage).catch(() => {});
+
   const targetDeviceId = slot === "a" ? chat.device_b : chat.device_a;
   const targetUserId = slot === "a" ? chat.participant_b_id : chat.participant_a_id;
+  const senderDeviceId = slot === "a" ? chat.device_a : chat.device_b;
+  const senderUserId = slot === "a" ? chat.participant_a_id : chat.participant_b_id;
+
+  // Broadcast inbox notification to recipient AND sender's other devices (deduplicated by event ID)
+  if (targetDeviceId || targetUserId || senderUserId) {
+    void broadcastInboxNotification({
+      deviceIds: [targetDeviceId, senderDeviceId],
+      userIds: [targetUserId, senderUserId],
+      event: {
+        id: `msg-${inserted.id}`,
+        type: "chat_message",
+        title: "New message on Dropnote",
+        body: data.body.slice(0, 140),
+        url: `/chat/${chat.id}`,
+        createdAt: inserted.created_at,
+        chatId: chat.id,
+        messageId: inserted.id,
+        senderSlot: slot,
+        senderDeviceId: identity.deviceId,
+        senderUserId: identity.userId,
+      },
+    }).catch(() => {});
+  }
+
   if (targetDeviceId || targetUserId) {
     void notifyDevicesPush({
       deviceIds: [targetDeviceId],
       userIds: [targetUserId],
       payload: {
-        title: "New message on Matchbox",
+        title: "New message on Dropnote",
         body: "You received a new private message — tap to open.",
         url: `/chat/${chat.id}`,
         tag: `chat-${chat.id}`,
@@ -62,11 +97,6 @@ export default defineEventHandler(async (event) => {
   return {
     ok: true as const,
     paywall: false as const,
-    message: {
-      id: inserted.id,
-      sender_slot: inserted.sender_slot,
-      body: inserted.body,
-      created_at: inserted.created_at,
-    },
+    message: sentMessage,
   };
 });

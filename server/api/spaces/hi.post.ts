@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { broadcastInboxNotification } from "../../utils/realtime";
 import {
   computeAccountBalances,
   parseDevicePresence,
@@ -143,6 +144,22 @@ export default defineEventHandler(async (event) => {
       statusMessage: "Could not open mutual chat.",
     });
   }
+
+  void broadcastInboxNotification({
+    deviceIds: [peer.id],
+    userIds: [peer.user_id],
+    event: {
+      id: `mutual-hi-${createdChat.id}`,
+      type: "mutual_hi",
+      title: "It's a mutual Hi!",
+      body: "Someone nearby said Hi back — tap to open your 48h chat.",
+      url: `/chat/${createdChat.id}`,
+      createdAt: new Date().toISOString(),
+      chatId: createdChat.id,
+      senderDeviceId: identity.deviceId,
+      senderUserId: auth.userId,
+    },
+  }).catch(() => {});
 
   void notifyDevicesPush({
     deviceIds: [peer.id],

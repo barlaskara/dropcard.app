@@ -35,9 +35,16 @@ export default defineEventHandler(async (event) => {
 
   const last = new Map<string, { body: string; created_at: string; sender_slot: string }>();
   const counts = new Map<string, number>();
+  const incomingByChat = new Map<string, { slot: string; at: string }[]>();
   for (const m of msgs ?? []) {
     if (!last.has(m.chat_id)) last.set(m.chat_id, m);
     counts.set(m.chat_id, (counts.get(m.chat_id) ?? 0) + 1);
+    const arr = incomingByChat.get(m.chat_id);
+    if (arr) {
+      if (arr.length < 40) arr.push({ slot: m.sender_slot, at: m.created_at });
+    } else {
+      incomingByChat.set(m.chat_id, [{ slot: m.sender_slot, at: m.created_at }]);
+    }
   }
 
   const chats = list.map((c) => {
@@ -58,6 +65,10 @@ export default defineEventHandler(async (event) => {
       c.anon_token_b == null &&
       c.device_b == null &&
       c.participant_b_id == null;
+    const incomingAts = (incomingByChat.get(c.id) ?? [])
+      .filter((entry) => entry.slot !== mine)
+      .slice(0, 20)
+      .map((entry) => entry.at);
 
     return {
       id: c.id,
@@ -81,6 +92,7 @@ export default defineEventHandler(async (event) => {
       last_body: l?.body ?? null,
       last_at: l?.created_at ?? c.created_at,
       last_from_me: l ? l.sender_slot === mine : false,
+      incoming_ats: incomingAts,
       peer_name: null as string | null,
     };
   });

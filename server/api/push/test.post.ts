@@ -12,10 +12,10 @@ export default defineEventHandler(async (event) => {
     deviceIds: [identity.deviceId],
     userIds: [identity.userId],
     payload: {
-      title: "Matchbox Notifications Ready",
+      title: "Dropnote Notifications Ready",
       body: "You'll receive instant alerts when new messages or mutual matches arrive.",
       url: "/chats",
-      tag: "matchbox-test",
+      tag: "dropnote-test",
     },
   });
   return { sent: res.sent };

@@ -6,6 +6,7 @@ import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { apiPost } from "~/utils/api";
 import { useAnonToken } from "~/composables/useAnonToken";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
+import { useNotifications } from "~/composables/useNotifications";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
 import { GENDER_LABELS, type GenderOption } from "~~/shared/matchbox/types";
 
@@ -31,6 +32,8 @@ const emit = defineEmits<{
 
 const anonToken = useAnonToken();
 const { ready } = useDeviceIdentity();
+const { pendingRequestsCount, requestsRevision, realtimeConnected, syncPendingRequests } =
+  useNotifications();
 
 const requests = ref<RequestRow[]>([]);
 const busy = ref<string | null>(null);
@@ -41,10 +44,11 @@ async function load() {
     anonToken: anonToken.value || undefined,
   });
   requests.value = res.requests;
+  pendingRequestsCount.value = res.requests.length;
 }
 
 watch(
-  [ready, anonToken],
+  [ready, anonToken, requestsRevision],
   ([isReady]) => {
     if (timer) {
       clearInterval(timer);
@@ -52,7 +56,9 @@ watch(
     }
     if (!isReady) return;
     load().catch(() => {});
-    timer = setInterval(() => load().catch(() => {}), 10000);
+    if (!realtimeConnected.value) {
+      timer = setInterval(() => load().catch(() => {}), 15000);
+    }
   },
   { immediate: true },
 );
@@ -73,6 +79,7 @@ async function answer(req: RequestRow, accept: boolean) {
       },
     );
     await load();
+    await syncPendingRequests();
     emit("change");
     if (accept && res?.chatId) {
       toast.success("Request accepted — opening chat");

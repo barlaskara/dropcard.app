@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from "vue";
+import { ref, computed, watch } from "vue";
 import {
+  Bell,
+  CheckCheck,
   Clock,
   Flame,
   Loader2,
@@ -12,6 +14,7 @@ import {
   QrCode,
   ScanLine,
   Trash2,
+  X,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
@@ -30,6 +33,7 @@ import { useAnonToken } from "~/composables/useAnonToken";
 import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
+import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
 import { hexToBytes, unpackBitmap } from "~~/shared/drawcode/bitmap";
 import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
 import { countdown, timeAgo } from "~~/shared/matchbox/time";
@@ -39,30 +43,7 @@ useSeoMeta({
   robots: "noindex",
 });
 
-type ChatRow = {
-  id: string;
-  kind: "note" | "contact";
-  waiting_for_join: boolean;
-  my_keep: boolean;
-  their_keep: boolean;
-  last_activity_at: string;
-  expires_at: string | null;
-  bound: boolean;
-  opener: string | null;
-  label: string | null;
-  doodle_hex: string | null;
-  radius_m: number | null;
-  location_label: string | null;
-  claim_limit: number | null;
-  claims_used: number | null;
-  peer_name?: string | null;
-  short_id: string | null;
-  role: "a" | "b";
-  message_count: number;
-  last_body: string | null;
-  last_at: string;
-  last_from_me: boolean;
-};
+type ChatRow = ChatSummaryRow;
 
 function idleWarning(lastActivityAt: string): string | null {
   const daysIdle = (Date.now() - new Date(lastActivityAt).getTime()) / 86_400_000;
@@ -93,10 +74,21 @@ const anonToken = useAnonToken();
 const { ready } = useDeviceIdentity();
 const { authed } = useAuthed();
 const { state, activeMatches, pendingMatches, peer } = useMatchbox();
+const {
+  chatsSnapshot: chats,
+  chatsLoaded,
+  chatsError: loadError,
+  unreadByChat,
+  unreadMessagesCount,
+  unreadEvents,
+  pendingRequestsCount,
+  syncChats,
+  markEventRead,
+  dismissEvent,
+  markAllChatsAndEventsRead,
+} = useNotifications();
 
-const chats = ref<ChatRow[]>([]);
-const loading = ref(true);
-const loadError = ref<string | null>(null);
+const loading = computed(() => !chatsLoaded.value && chats.value.length === 0);
 const confirmRemove = ref<ChatRow | null>(null);
 const viewingSlip = ref<ChatRow | null>(null);
 const editingNoteChat = ref<ChatRow | null>(null);
@@ -133,45 +125,18 @@ async function handleSaveEditedNote() {
   }
 }
 
-let timer: ReturnType<typeof setInterval> | null = null;
-let alive = true;
-
 async function loadChats() {
-  try {
-    const res = await apiPost<{ chats: ChatRow[] }>("/api/chats/list", {
-      anonToken: anonToken.value || undefined,
-    });
-    if (!alive) return;
-    chats.value = res.chats;
-    loadError.value = null;
-  } catch (e) {
-    if (!alive) return;
-    if (chats.value.length === 0) {
-      loadError.value = e instanceof Error ? e.message : "Could not reach server. Retrying…";
-    }
-  } finally {
-    if (alive) loading.value = false;
-  }
+  await syncChats();
 }
 
 watch(
   [ready, anonToken],
   ([isReady]) => {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
     if (!isReady) return;
     void loadChats();
-    timer = setInterval(() => void loadChats(), 8000);
   },
   { immediate: true },
 );
-
-onUnmounted(() => {
-  alive = false;
-  if (timer) clearInterval(timer);
-});
 
 async function doRemove() {
   const target = confirmRemove.value;
@@ -193,6 +158,10 @@ async function doRemove() {
   }
 }
 
+function unreadCountFor(chatId: string): number {
+  return unreadByChat.value[chatId] ?? 0;
+}
+
 const contacts = computed(() => chats.value.filter((c) => c.kind === "contact"));
 const activeNotes = computed(() =>
   chats.value.filter((c) => c.kind === "note" && !c.waiting_for_join),
@@ -208,9 +177,14 @@ const waitingHis = computed(() =>
   state.value.his.filter((h) => h.kind === "hi" && h.status === "sent"),
 );
 
+const hasUnreadSummary = computed(
+  () => unreadMessagesCount.value > 0 || unreadEvents.value.length > 0 || pendingRequestsCount.value > 0,
+);
+
 const hasAnyContent = computed(
   () =>
     chats.value.length > 0 ||
+    unreadEvents.value.length > 0 ||
     activeMatches.value.length > 0 ||
     pendingMatches.value.length > 0 ||
     requests.value.length > 0 ||
@@ -241,8 +215,64 @@ const chatSections = computed(() => [
 
 <template>
   <AppShell title="Chats" subtitle="Notes, matches & kept conversations on this device">
+    <template v-if="hasUnreadSummary" #right>
+      <button
+        type="button"
+        class="theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-secondary px-2.5 text-xs font-semibold text-foreground hover:bg-secondary/80"
+        title="Mark all chats & notifications as read"
+        @click="markAllChatsAndEventsRead()"
+      >
+        <CheckCheck class="size-3.5 text-primary" aria-hidden="true" />
+        <span class="hidden sm:inline">Mark read</span>
+      </button>
+    </template>
+
     <div class="space-y-6">
       <PushNotificationsCard variant="banner" />
+
+      <section v-if="unreadEvents.length > 0" class="space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <p class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary">
+            <Bell class="size-3.5" aria-hidden="true" />
+            <span>Updates ({{ unreadEvents.length }})</span>
+          </p>
+          <button
+            type="button"
+            class="text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+            @click="markAllChatsAndEventsRead()"
+          >
+            Clear alerts
+          </button>
+        </div>
+        <ul class="space-y-2">
+          <li
+            v-for="ev in unreadEvents"
+            :key="ev.id"
+            class="surface-card flex items-start justify-between gap-3 border-primary/30 p-3.5"
+          >
+            <NuxtLink
+              :to="ev.url"
+              class="min-w-0 flex-1 space-y-0.5"
+              @click="markEventRead(ev.id)"
+            >
+              <p class="flex items-center gap-2 text-xs font-bold text-foreground">
+                <span class="inline-block size-2 shrink-0 rounded-full bg-rose-600" aria-hidden="true" />
+                <span class="truncate">{{ ev.title }}</span>
+              </p>
+              <p class="line-clamp-2 text-xs text-muted-foreground">{{ ev.body }}</p>
+            </NuxtLink>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              class="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+              @click="dismissEvent(ev.id)"
+            >
+              <X class="size-3.5" aria-hidden="true" />
+            </button>
+          </li>
+        </ul>
+      </section>
+
       <ContactRequests @change="loadChats()" />
 
       <div
@@ -304,56 +334,84 @@ const chatSections = computed(() => [
               <p class="text-xs text-muted-foreground">{{ sec.desc }}</p>
             </div>
             <ul class="space-y-3">
-              <li v-for="c in sec.rows" :key="c.id" class="surface-card overflow-hidden">
+              <li
+                v-for="c in sec.rows"
+                :key="c.id"
+                :class="[
+                  'surface-card overflow-hidden',
+                  unreadCountFor(c.id) > 0 ? 'border-primary/45' : '',
+                ]"
+              >
                 <NuxtLink
                   :to="`/chat/${c.id}`"
                   class="theme-motion flex items-start gap-3 p-4 hover:bg-secondary/40"
                 >
-                  <div
-                    v-if="c.doodle_hex && decodeDoodleThumb(c.doodle_hex)"
-                    class="size-11 shrink-0 overflow-hidden rounded-xl border border-border bg-zinc-900 p-1"
-                  >
-                    <BitmapCanvas
-                      :bitmap="decodeDoodleThumb(c.doodle_hex)!"
-                      :grid-size="64"
-                      pixel-color="#e5e0d5"
-                      bg-color="#171615"
-                      :show-border="false"
-                      fluid
-                      class="h-full w-full"
+                  <div class="relative shrink-0">
+                    <div
+                      v-if="c.doodle_hex && decodeDoodleThumb(c.doodle_hex)"
+                      class="size-11 overflow-hidden rounded-xl border border-border bg-zinc-900 p-1"
+                    >
+                      <BitmapCanvas
+                        :bitmap="decodeDoodleThumb(c.doodle_hex)!"
+                        :grid-size="64"
+                        pixel-color="#e5e0d5"
+                        bg-color="#171615"
+                        :show-border="false"
+                        fluid
+                        class="h-full w-full"
+                      />
+                    </div>
+                    <span
+                      v-else
+                      class="grid size-11 place-items-center rounded-xl border border-border bg-secondary text-primary"
+                    >
+                      <Clock v-if="c.waiting_for_join" class="size-5" aria-hidden="true" />
+                      <MessagesSquare v-else class="size-5" aria-hidden="true" />
+                    </span>
+                    <span
+                      v-if="unreadCountFor(c.id) > 0"
+                      class="absolute -top-1 -right-1 size-3 rounded-full bg-rose-600 ring-2 ring-background"
+                      aria-hidden="true"
                     />
                   </div>
-                  <span
-                    v-else
-                    class="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-secondary text-primary"
-                  >
-                    <Clock v-if="c.waiting_for_join" class="size-5" aria-hidden="true" />
-                    <MessagesSquare v-else class="size-5" aria-hidden="true" />
-                  </span>
 
                   <div class="min-w-0 flex-1 space-y-1">
                     <div class="flex items-center justify-between gap-2">
                       <span class="truncate font-display text-sm font-bold text-foreground">
                         {{ chatTitle(c) }}
                       </span>
-                      <template v-if="c.kind === 'contact'">
+                      <div class="flex shrink-0 items-center gap-1.5">
                         <span
-                          v-if="idleWarning(c.last_activity_at)"
-                          class="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-destructive"
+                          v-if="unreadCountFor(c.id) > 0"
+                          class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-none text-white tabular-nums"
                         >
-                          {{ idleWarning(c.last_activity_at) }}
+                          {{ unreadCountFor(c.id) > 99 ? "99+" : unreadCountFor(c.id) }}
                         </span>
-                        <span
-                          v-else
-                          class="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
-                        >
-                          Kept
-                        </span>
-                      </template>
-                      <CountdownBadge v-else-if="c.expires_at" :expires-at="c.expires_at" />
+                        <template v-if="c.kind === 'contact'">
+                          <span
+                            v-if="idleWarning(c.last_activity_at)"
+                            class="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-destructive"
+                          >
+                            {{ idleWarning(c.last_activity_at) }}
+                          </span>
+                          <span
+                            v-else
+                            class="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+                          >
+                            Kept
+                          </span>
+                        </template>
+                        <CountdownBadge v-else-if="c.expires_at" :expires-at="c.expires_at" />
+                      </div>
                     </div>
 
-                    <p v-if="c.last_body" class="line-clamp-1 text-sm text-muted-foreground">
+                    <p
+                      v-if="c.last_body"
+                      :class="[
+                        'line-clamp-1 text-sm',
+                        unreadCountFor(c.id) > 0 ? 'font-medium text-foreground' : 'text-muted-foreground',
+                      ]"
+                    >
                       <span v-if="c.last_from_me" class="font-medium text-foreground/75">You: </span>
                       {{ c.last_body }}
                     </p>

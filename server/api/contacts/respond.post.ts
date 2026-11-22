@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { broadcastInboxNotification } from "../../utils/realtime";
 
 const schema = z.object({
   requestId: z.string().uuid(),
@@ -35,6 +36,23 @@ export default defineEventHandler(async (event) => {
   }
 
   const chatId = await acceptRequest(req.id);
+
+  void broadcastInboxNotification({
+    deviceIds: [req.from_device],
+    userIds: [req.from_user],
+    event: {
+      id: `contact-accepted-${req.id}`,
+      type: "contact_accepted",
+      title: "Contact request accepted",
+      body: "You're now connected — tap to start chatting.",
+      url: `/chat/${chatId}`,
+      createdAt: new Date().toISOString(),
+      chatId,
+      requestId: req.id,
+      senderDeviceId: identity.deviceId,
+      senderUserId: identity.userId,
+    },
+  }).catch(() => {});
 
   void notifyDevicesPush({
     deviceIds: [req.from_device],

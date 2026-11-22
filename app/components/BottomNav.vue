@@ -2,11 +2,11 @@
 import { computed } from "vue";
 import { Flame, Lock, ScanLine, MessagesSquare, UserRound, Radar } from "lucide-vue-next";
 import { useAuthed } from "~/composables/useAuthed";
-import { usePendingRequestCount } from "~/composables/usePendingRequestCount";
+import { useNotifications } from "~/composables/useNotifications";
 import { cn } from "~~/shared/utils";
 
 const route = useRoute();
-const pending = usePendingRequestCount();
+const { chatNavBadgeCount } = useNotifications();
 const { authed, ready: authReady } = useAuthed();
 
 const items = computed(() => [
@@ -26,7 +26,7 @@ const items = computed(() => [
     label: "Chats",
     icon: MessagesSquare,
     exact: false,
-    badge: pending.value,
+    badge: chatNavBadgeCount.value,
     primary: false,
     locked: false,
   },
@@ -36,6 +36,10 @@ const items = computed(() => [
 function isActive(to: string, exact: boolean) {
   const pathname = route.path;
   return exact ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
+}
+
+function formatBadge(count: number): string {
+  return count > 99 ? "99+" : String(count);
 }
 </script>
 
@@ -70,6 +74,11 @@ function isActive(to: string, exact: boolean) {
         <NuxtLink
           v-else
           :to="item.to"
+          :aria-label="
+            item.badge > 0
+              ? `${item.label}, ${item.badge} unread notification${item.badge === 1 ? '' : 's'}`
+              : item.label
+          "
           :class="
             cn(
               'theme-motion relative flex min-h-11 min-w-[3.25rem] flex-col items-center justify-center gap-1 rounded-xl px-2 py-1',
@@ -79,21 +88,25 @@ function isActive(to: string, exact: boolean) {
             )
           "
         >
-          <component
-            :is="item.icon"
-            class="size-5"
-            :stroke-width="isActive(item.to, item.exact) ? 2.4 : 2"
-            aria-hidden="true"
-          />
-          <span
-            v-if="item.badge"
-            class="absolute top-1 right-2 size-2 rounded-full bg-destructive ring-2 ring-background"
-          />
-          <Lock
-            v-else-if="item.locked"
-            class="absolute top-1 right-2 size-2.5 text-muted-foreground/80"
-            aria-hidden="true"
-          />
+          <span class="relative inline-flex items-center justify-center">
+            <component
+              :is="item.icon"
+              class="size-5"
+              :stroke-width="isActive(item.to, item.exact) ? 2.4 : 2"
+              aria-hidden="true"
+            />
+            <span
+              v-if="item.badge > 0"
+              class="absolute -top-1.5 -right-2.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums ring-2 ring-background shadow-sm"
+            >
+              {{ formatBadge(item.badge) }}
+            </span>
+            <Lock
+              v-else-if="item.locked"
+              class="absolute -top-1 -right-2 size-2.5 text-muted-foreground/80"
+              aria-hidden="true"
+            />
+          </span>
           <span class="whitespace-nowrap text-[10px] font-medium tracking-wide">
             {{ item.label }}
           </span>

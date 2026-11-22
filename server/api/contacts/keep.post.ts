@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { broadcastChatState, broadcastInboxNotification } from "../../utils/realtime";
 
 const schema = z.object({
   chatId: z.string().uuid(),
@@ -38,9 +39,42 @@ export default defineEventHandler(async (event) => {
     .eq("id", chat.id);
   if (error) throw createError({ statusCode: 500, statusMessage: "Could not update chat." });
 
+  const nextKind = (promote ? "contact" : (chat.kind ?? "note")) as "note" | "contact";
+
+  void broadcastChatState(chat.id, "keep_updated", {
+    chatId: chat.id,
+    kind: nextKind,
+    keep_a: keepA,
+    keep_b: keepB,
+    actorSlot: slot,
+  }).catch(() => {});
+
+  const targetDeviceId = slot === "a" ? chat.device_b : chat.device_a;
+  const targetUserId = slot === "a" ? chat.participant_b_id : chat.participant_a_id;
+  if (data.keep && (targetDeviceId || targetUserId)) {
+    void broadcastInboxNotification({
+      deviceIds: [targetDeviceId],
+      userIds: [targetUserId],
+      event: {
+        id: `keep-${chat.id}-${slot}-${Date.now()}`,
+        type: "chat_keep",
+        title: promote ? "Chat saved as Contact!" : "Keep request received",
+        body: promote
+          ? "Both of you tapped Keep — this conversation is now permanent."
+          : "They tapped Keep on your 48h chat. Tap Keep to save it permanently.",
+        url: `/chat/${chat.id}`,
+        createdAt: new Date().toISOString(),
+        chatId: chat.id,
+        promoted: promote,
+        senderDeviceId: identity.deviceId,
+        senderUserId: identity.userId,
+      },
+    }).catch(() => {});
+  }
+
   return {
     my_keep: data.keep,
     their_keep: slot === "a" ? keepB : keepA,
-    kind: (promote ? "contact" : (chat.kind ?? "note")) as "note" | "contact",
+    kind: nextKind,
   };
 });

@@ -26,14 +26,28 @@ self.addEventListener("push", (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
-      tag: payload.tag,
-      renotify: true,
-      data: { url: payload.url },
-    }),
+    Promise.all([
+      self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: "/icon-192.png",
+        badge: "/icon-192.png",
+        tag: payload.tag,
+        renotify: true,
+        data: { url: payload.url },
+      }),
+      (() => {
+        try {
+          if (typeof BroadcastChannel !== "undefined") {
+            const bc = new BroadcastChannel("dropnote-notifications");
+            bc.postMessage({ kind: "push-received", url: payload.url });
+            bc.close();
+          }
+        } catch {
+          // ignore BroadcastChannel errors
+        }
+        return Promise.resolve();
+      })(),
+    ]),
   );
 });
 
@@ -47,9 +61,7 @@ self.addEventListener("notificationclick", (event) => {
       for (const client of clients) {
         if ("focus" in client) {
           client.focus();
-          if ("navigate" in client && typeof client.navigate === "function") {
-            return client.navigate(targetUrl).catch(() => undefined);
-          }
+          client.postMessage({ kind: "navigate", url: targetUrl });
           return client;
         }
       }
