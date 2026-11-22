@@ -29,6 +29,12 @@ useHead({
     <NuxtPage />
   </NuxtLayout>
   <ClientOnly>
-    <Toaster position="top-center" />
+    <Toaster
+      position="top-center"
+      :theme="activeTheme.dark ? 'dark' : 'light'"
+      close-button
+      close-button-position="top-right"
+      :swipe-directions="['top', 'left', 'right']"
+    />
   </ClientOnly>
 </template>

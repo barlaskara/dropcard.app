@@ -17,6 +17,7 @@ export function initPWAInstall() {
 
   const isInstalled = useState<boolean>("mb-pwa-installed", () => false);
   const isIOS = useState<boolean>("mb-pwa-ios", () => false);
+  const isAndroid = useState<boolean>("mb-pwa-android", () => false);
 
   const isStandalone =
     window.matchMedia("(display-mode: standalone)").matches ||
@@ -25,6 +26,7 @@ export function initPWAInstall() {
 
   const userAgent = window.navigator.userAgent.toLowerCase();
   isIOS.value = /iphone|ipad|ipod/.test(userAgent);
+  isAndroid.value = /android/.test(userAgent);
 
   window.addEventListener("beforeinstallprompt", (e: Event) => {
     e.preventDefault();
@@ -40,6 +42,7 @@ export function initPWAInstall() {
 export function usePWAInstall() {
   const isInstalled = useState<boolean>("mb-pwa-installed", () => false);
   const isIOS = useState<boolean>("mb-pwa-ios", () => false);
+  const isAndroid = useState<boolean>("mb-pwa-android", () => false);
 
   async function install(): Promise<boolean> {
     if (!deferredPrompt.value) return false;
@@ -57,6 +60,7 @@ export function usePWAInstall() {
     isInstallable: computed(() => !!deferredPrompt.value),
     isInstalled,
     isIOS,
+    isAndroid,
     install,
   };
 }
