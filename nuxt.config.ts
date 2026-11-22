@@ -1,6 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('matchbox-theme')||localStorage.getItem('matchbox_theme')||'playful';var map={night:'dark',ember:'theme-ember dark',paper:'theme-paper light',light:'theme-paper light',mint:'theme-mint light',brutal:'theme-brutal dark',playful:'theme-playful light',editorial:'theme-editorial light'};var cls=map[t]||map.playful;var r=document.documentElement;r.classList.remove('dark','light','theme-ember','theme-paper','theme-mint','theme-brutal','theme-playful','theme-editorial');cls.split(' ').forEach(function(c){r.classList.add(c);});r.dataset.theme=t==='light'?'paper':t;}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var raw=localStorage.getItem('matchbox-theme')||localStorage.getItem('matchbox_theme');var map={night:{cls:'theme-night dark',bg:'#09090b',id:'night'},dark:{cls:'theme-night dark',bg:'#09090b',id:'night'},ember:{cls:'theme-ember dark',bg:'#120d10',id:'ember'},brutal:{cls:'theme-brutal dark',bg:'#16132a',id:'brutal'},paper:{cls:'theme-paper light',bg:'#fafaf9',id:'paper'},light:{cls:'theme-paper light',bg:'#fafaf9',id:'paper'},mint:{cls:'theme-mint light',bg:'#f2f8f6',id:'mint'},playful:{cls:'theme-playful light',bg:'#fff7ed',id:'playful'},editorial:{cls:'theme-editorial light',bg:'#fbf8f3',id:'editorial'}};var cfg=map[raw]||map.playful;var r=document.documentElement;r.classList.remove('dark','light','theme-night','theme-ember','theme-paper','theme-mint','theme-brutal','theme-playful','theme-editorial');cfg.cls.split(' ').forEach(function(c){r.classList.add(c);});r.dataset.theme=cfg.id;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',cfg.bg);}catch(e){}})();`;
 
 export default defineNuxtConfig({
   compatibilityDate: "2025-07-15",
@@ -50,7 +50,6 @@ export default defineNuxtConfig({
     head: {
       htmlAttrs: {
         lang: "en",
-        class: "theme-playful light",
       },
       title: "Dropnote — Swiss-grade private connections",
       meta: [
@@ -59,7 +58,6 @@ export default defineNuxtConfig({
           name: "viewport",
           content: "width=device-width, initial-scale=1, viewport-fit=cover",
         },
-        { name: "theme-color", content: "#fff7ed" },
         {
           name: "description",
           content:
@@ -75,7 +73,7 @@ export default defineNuxtConfig({
         },
         { name: "twitter:card", content: "summary_large_image" },
         { name: "apple-mobile-web-app-capable", content: "yes" },
-        { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
+        { name: "apple-mobile-web-app-status-bar-style", content: "default" },
         { name: "apple-mobile-web-app-title", content: "Dropnote" },
       ],
       link: [

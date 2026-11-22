@@ -4,6 +4,7 @@ import { createInitialState } from "~~/shared/matchbox/seed";
 import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { useTheme } from "~/composables/useTheme";
 import { useNotifications } from "~/composables/useNotifications";
 import { usePendingRequestCount } from "~/composables/usePendingRequestCount";
 
@@ -154,7 +155,9 @@ export async function wipeAllDeviceData(): Promise<void> {
     const matchbox = useMatchbox();
     matchbox.setRemoteBalance(null);
     matchbox.setRemoteAvatar("cartoon", null);
-    matchbox.state.value = createInitialState(matchbox.state.value.theme);
+    matchbox.state.value = createInitialState();
+    const { resetTheme } = useTheme();
+    resetTheme();
   } catch {
     // ignore composable reset errors outside Nuxt context
   }

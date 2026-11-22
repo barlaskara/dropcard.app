@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
 import { Check } from "lucide-vue-next";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import PWAInstallButton from "~/components/matchbox/PWAInstallButton.vue";
 import PushNotificationsCard from "~/components/matchbox/PushNotificationsCard.vue";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { useTheme } from "~/composables/useTheme";
+import { DEFAULT_THEME } from "~/utils/theme";
 import { timeAgo } from "~~/shared/matchbox/time";
-import { THEMES, THEME_STORAGE_KEY, applyDocumentTheme } from "~/utils/theme";
-import type { ThemeName } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
@@ -52,17 +53,15 @@ const NOTES: { title: string; body: string }[] = [
   },
 ];
 
-const { state, setTheme, unblockTarget } = useMatchbox();
+const { state, unblockTarget } = useMatchbox();
+const { theme, themes, selectTheme, initTheme } = useTheme();
+const mounted = ref(false);
+const displayedTheme = computed(() => (mounted.value ? theme.value : DEFAULT_THEME));
 
-function pickTheme(id: ThemeName) {
-  setTheme(id);
-  applyDocumentTheme(id);
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, id);
-  } catch {
-    // ignore
-  }
-}
+onMounted(() => {
+  initTheme();
+  mounted.value = true;
+});
 </script>
 
 <template>
@@ -82,25 +81,26 @@ function pickTheme(id: ThemeName) {
         </div>
         <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <button
-            v-for="t in THEMES"
+            v-for="t in themes"
             :key="t.id"
             type="button"
+            :aria-pressed="displayedTheme === t.id"
             :class="
               cn(
                 'theme-motion flex min-h-11 items-center gap-2.5 rounded-xl border px-3 text-xs font-semibold',
-                state.theme === t.id
+                displayedTheme === t.id
                   ? 'border-primary bg-primary/15 text-foreground'
                   : 'border-border bg-secondary text-secondary-foreground hover:bg-secondary/80',
               )
             "
-            @click="pickTheme(t.id)"
+            @click="selectTheme(t.id)"
           >
             <span
               class="size-4 shrink-0 rounded-full border border-border"
               :style="{ background: `linear-gradient(135deg, ${t.bg} 50%, ${t.color} 50%)` }"
             />
             <span class="flex-1 truncate text-left">{{ t.label }}</span>
-            <Check v-if="state.theme === t.id" class="size-3.5 text-primary" aria-hidden="true" />
+            <Check v-if="displayedTheme === t.id" class="size-3.5 text-primary" aria-hidden="true" />
           </button>
         </div>
       </section>

@@ -4,6 +4,7 @@ import { apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
 import { getOrCreateCryptoIdentity, saveCryptoIdentity } from "~~/shared/identity/identity";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { useTheme } from "~/composables/useTheme";
 import { initDeviceIdentity, useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { initAuthed, useAuthed } from "~/composables/useAuthed";
 import { initPWAInstall } from "~/composables/usePWAInstall";
@@ -32,9 +33,11 @@ export default defineNuxtPlugin((nuxtApp) => {
       // 2. Capture PWA install prompt
       initPWAInstall();
 
-      // 3. Hydrate local Dropnote state, persistence watcher, and pool/reconcile intervals
+      // 3. Hydrate local Dropnote state, theme preference, persistence watcher, and pool/reconcile intervals
       const matchbox = useMatchbox();
       matchbox.hydrateAndStartSync();
+      const { initTheme } = useTheme();
+      initTheme();
 
       // 4. Silent on-device cryptographic identity onboarding
       let onboardingInFlight = false;

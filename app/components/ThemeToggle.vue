@@ -1,56 +1,20 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, onMounted } from "vue";
 import { Palette, Check } from "lucide-vue-next";
-import { useMatchbox } from "~/composables/useMatchbox";
+import { useTheme } from "~/composables/useTheme";
 import type { ThemeName } from "~~/shared/matchbox/types";
-import {
-  THEMES,
-  THEME_STORAGE_KEY,
-  applyDocumentTheme,
-  normalizeThemeId,
-  readSavedTheme,
-} from "~/utils/theme";
 
-const nuxtApp = useNuxtApp();
-const { state, setTheme: setStoreTheme } = useMatchbox();
-const theme = ref<ThemeName>("playful");
+const { theme, themes, initTheme, selectTheme } = useTheme();
 const open = ref(false);
 
 onMounted(() => {
-  const saved = readSavedTheme();
-  theme.value = saved;
-  applyDocumentTheme(saved);
-  if (nuxtApp.isHydrating) {
-    nuxtApp.hooks.hookOnce("app:suspense:resolve", () => {
-      setStoreTheme(saved);
-    });
-  } else {
-    setStoreTheme(saved);
-  }
+  initTheme();
 });
 
-watch(
-  () => state.value.theme,
-  (next) => {
-    if (next) {
-      theme.value = normalizeThemeId(next);
-    }
-  },
-);
-
 function pick(id: ThemeName) {
-  theme.value = id;
+  selectTheme(id);
   open.value = false;
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, id);
-  } catch {
-    // ignore
-  }
-  applyDocumentTheme(id);
-  setStoreTheme(id);
 }
-
-const active = computed(() => THEMES.find((t) => t.id === theme.value) ?? THEMES[0]!);
 </script>
 
 <template>
@@ -70,9 +34,10 @@ const active = computed(() => THEMES.find((t) => t.id === theme.value) ?? THEMES
       <div class="fixed inset-0 -z-10" @click="open = false" />
       <div class="absolute right-0 mt-2 w-44 rounded-2xl border border-border bg-card p-1.5 text-card-foreground shadow-lift">
         <button
-          v-for="t in THEMES"
+          v-for="t in themes"
           :key="t.id"
           type="button"
+          :aria-pressed="theme === t.id"
           class="theme-motion flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-foreground hover:bg-secondary"
           @click="pick(t.id)"
         >
@@ -81,7 +46,7 @@ const active = computed(() => THEMES.find((t) => t.id === theme.value) ?? THEMES
             :style="{ background: `linear-gradient(135deg, ${t.bg} 50%, ${t.color} 50%)` }"
           />
           <span class="flex-1 text-left">{{ t.label }}</span>
-          <Check v-if="active.id === t.id" class="size-3.5 text-primary" aria-hidden="true" />
+          <Check v-if="theme === t.id" class="size-3.5 text-primary" aria-hidden="true" />
         </button>
       </div>
     </template>

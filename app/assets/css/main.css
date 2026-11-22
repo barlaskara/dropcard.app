@@ -3,18 +3,18 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  /* Named brand tokens — values are placeholders; the live values are set
-     per-mode below so utilities like `bg-night`, `text-ink` flip with theme. */
-  --color-night: #09090b;
-  --color-embers: #18181b;
-  --color-embers-2: #27272a;
-  --color-flare: #fbbf24;
-  --color-flare-soft: rgba(251, 191, 36, 0.12);
-  --color-pulse: #f43f5e;
-  --color-ink: #f4f4f5;
-  --color-ink-muted: #a1a1aa;
-  --color-ink-dim: #71717a;
-  --color-hairline: rgba(255, 255, 255, 0.08);
+  /* Named brand tokens — values are Playful defaults; the live values are set
+     per-theme below so utilities like `bg-night`, `text-ink` flip with theme. */
+  --color-night: #fff7ed;
+  --color-embers: #ffffff;
+  --color-embers-2: #ffedd5;
+  --color-flare: #f43f5e;
+  --color-flare-soft: rgba(244, 63, 94, 0.14);
+  --color-pulse: #8b5cf6;
+  --color-ink: #1e1b4b;
+  --color-ink-muted: #64748b;
+  --color-ink-dim: #94a3b8;
+  --color-hairline: rgba(244, 63, 94, 0.12);
   --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
 }
@@ -47,9 +47,44 @@
   --color-surface-2: var(--secondary);
 }
 
-/* Dark (default) — neon festival night */
+/* Playful (default) — bright energetic social palette with soft candy contrast */
 :root,
-.dark {
+.theme-playful {
+  --radius: 1.25rem;
+  --color-night: #fff7ed;        /* warm peach blush */
+  --color-embers: #ffffff;       /* clean card surface */
+  --color-embers-2: #ffedd5;     /* warm pastel tint */
+  --color-flare: #f43f5e;        /* candy rose/berry */
+  --color-flare-soft: rgba(244, 63, 94, 0.14);
+  --color-pulse: #8b5cf6;        /* playful violet */
+  --color-ink: #1e1b4b;          /* deep midnight indigo text */
+  --color-ink-muted: #64748b;
+  --color-ink-dim: #94a3b8;
+  --color-hairline: rgba(244, 63, 94, 0.12);
+
+  --background: #fff7ed;
+  --foreground: #1e1b4b;
+  --card: #ffffff;
+  --card-foreground: #1e1b4b;
+  --popover: #ffffff;
+  --popover-foreground: #1e1b4b;
+  --primary: #f43f5e;
+  --primary-foreground: #ffffff;
+  --secondary: #ffedd5;
+  --secondary-foreground: #1e1b4b;
+  --muted: #ffedd5;
+  --muted-foreground: #64748b;
+  --accent: #8b5cf6;
+  --accent-foreground: #ffffff;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+  --border: rgba(244, 63, 94, 0.14);
+  --input: rgba(244, 63, 94, 0.12);
+  --ring: #f43f5e;
+}
+
+/* Night — neon festival night */
+.theme-night {
   --radius: 0.875rem;
   --color-night: #09090b;
   --color-embers: #18181b;
@@ -117,8 +152,7 @@
   --ring: #fb7185;
 }
 
-/* Light — daytime festival paper */
-.light,
+/* Paper — daytime festival paper */
 .theme-paper {
   --color-night: #fafaf9;        /* page background */
   --color-embers: #ffffff;       /* card surface */
@@ -232,41 +266,6 @@
   letter-spacing: -0.02em;
 }
 
-/* Playful — bright energetic social palette with soft candy contrast */
-.theme-playful {
-  --radius: 1.25rem;
-  --color-night: #fff7ed;        /* warm peach blush */
-  --color-embers: #ffffff;       /* clean card surface */
-  --color-embers-2: #ffedd5;     /* warm pastel tint */
-  --color-flare: #f43f5e;        /* candy rose/berry */
-  --color-flare-soft: rgba(244, 63, 94, 0.14);
-  --color-pulse: #8b5cf6;        /* playful violet */
-  --color-ink: #1e1b4b;          /* deep midnight indigo text */
-  --color-ink-muted: #64748b;
-  --color-ink-dim: #94a3b8;
-  --color-hairline: rgba(244, 63, 94, 0.12);
-
-  --background: #fff7ed;
-  --foreground: #1e1b4b;
-  --card: #ffffff;
-  --card-foreground: #1e1b4b;
-  --popover: #ffffff;
-  --popover-foreground: #1e1b4b;
-  --primary: #f43f5e;
-  --primary-foreground: #ffffff;
-  --secondary: #ffedd5;
-  --secondary-foreground: #1e1b4b;
-  --muted: #ffedd5;
-  --muted-foreground: #64748b;
-  --accent: #8b5cf6;
-  --accent-foreground: #ffffff;
-  --destructive: #ef4444;
-  --destructive-foreground: #ffffff;
-  --border: rgba(244, 63, 94, 0.14);
-  --input: rgba(244, 63, 94, 0.12);
-  --ring: #f43f5e;
-}
-
 /* Soft Editorial — literary ivory, serif warmth, terracotta tone */
 .theme-editorial {
   --radius: 0.5rem;
@@ -304,6 +303,14 @@
 
 
 @layer base {
+  html.light {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
   * {
     border-color: var(--color-hairline);
   }
