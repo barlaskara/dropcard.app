@@ -17,14 +17,20 @@ export default defineEventHandler(async (event) => {
   const { data: chat } = await supabaseAdmin
     .from("chats")
     .select(
-      "id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, expires_at",
+      "id, kind, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, expires_at, last_activity_at",
     )
     .eq("id", data.chatId)
     .maybeSingle();
 
   if (!chat) throw createError({ statusCode: 404, statusMessage: "Chat not found." });
-  if (chat.expires_at && new Date(chat.expires_at).getTime() < Date.now()) {
-    await cleanupChatArtifacts({ chatId: chat.id });
+  if (isChatExpired(chat)) {
+    await cleanupChatArtifacts({
+      chatId: chat.id,
+      qrCodeId: chat.qr_code_id,
+      wasPendingUnjoined:
+        chat.anon_token_b == null && chat.device_b == null && chat.participant_b_id == null,
+      pruneExpiredDevices: true,
+    });
     throw createError({ statusCode: 410, statusMessage: "Chat expired." });
   }
 

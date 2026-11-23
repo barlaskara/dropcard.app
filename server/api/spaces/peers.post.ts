@@ -288,11 +288,11 @@ export default defineEventHandler(async (event) => {
   if (chatFilters.length > 0) {
     const { data: myChats } = await supabaseAdmin
       .from("chats")
-      .select("id, device_a, device_b, participant_a_id, participant_b_id, expires_at")
+      .select("id, kind, device_a, device_b, participant_a_id, participant_b_id, expires_at, last_activity_at")
       .or(chatFilters.join(","));
-    const nowMs = Date.now();
+    const chatNowMs = Date.now();
     for (const c of myChats ?? []) {
-      if (c.expires_at && new Date(c.expires_at).getTime() < nowMs) continue;
+      if (isChatExpired(c, chatNowMs)) continue;
       const otherUser = c.participant_a_id === userId ? c.participant_b_id : c.participant_a_id;
       if (otherUser) mutualChatByUser.set(otherUser, c.id);
       if (identity.deviceId) {

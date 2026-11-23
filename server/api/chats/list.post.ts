@@ -12,16 +12,38 @@ export default defineEventHandler(async (event) => {
   const ors = chatParticipantOrFilters(identity);
   if (!ors.length) return { chats: [] };
 
+  const nowMs = Date.now();
   const { data: rows } = await supabaseAdmin
     .from("chats")
     .select(
-      "id, kind, keep_a, keep_b, last_activity_at, expires_at, created_at, bound_at, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id, qr_codes(message, short_id, label, claim_limit, claims_used, doodle_hex, lat, lng, radius_m, location_label)",
+      "id, kind, qr_code_id, keep_a, keep_b, last_activity_at, expires_at, created_at, bound_at, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id, qr_codes(message, short_id, label, claim_limit, claims_used, doodle_hex, lat, lng, radius_m, location_label)",
     )
     .or(ors.join(","))
-    .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+    .or(`expires_at.is.null,expires_at.gt.${new Date(nowMs).toISOString()}`)
     .order("created_at", { ascending: false });
 
-  const list = rows ?? [];
+  const list: NonNullable<typeof rows> = [];
+  const expiredInList: NonNullable<typeof rows> = [];
+  for (const r of rows ?? []) {
+    if (isChatExpired(r, nowMs)) {
+      expiredInList.push(r);
+    } else {
+      list.push(r);
+    }
+  }
+  if (expiredInList.length > 0) {
+    void Promise.all(
+      expiredInList.map((c) =>
+        cleanupChatArtifacts({
+          chatId: c.id,
+          qrCodeId: c.qr_code_id,
+          wasPendingUnjoined:
+            c.anon_token_b == null && c.device_b == null && c.participant_b_id == null,
+          pruneExpiredDevices: true,
+        }).catch(() => {}),
+      ),
+    );
+  }
   if (!list.length) return { chats: [] };
 
   const { data: msgs } = await supabaseAdmin

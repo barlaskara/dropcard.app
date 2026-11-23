@@ -24,7 +24,26 @@ export default defineEventHandler(async (event) => {
     .eq("status", "pending")
     .order("created_at", { ascending: false });
 
-  const list = rows ?? [];
+  const staleCutoffMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const staleRows: typeof rows = [];
+  const list: NonNullable<typeof rows> = [];
+  for (const r of rows ?? []) {
+    const createdTs = Date.parse(r.created_at);
+    if (Number.isFinite(createdTs) && createdTs <= staleCutoffMs) {
+      staleRows.push(r);
+    } else {
+      list.push(r);
+    }
+  }
+  if (staleRows.length > 0) {
+    const staleIds = staleRows.map((r) => r.id);
+    void supabaseAdmin
+      .from("contact_requests")
+      .delete()
+      .in("id", staleIds)
+      .then(() => {}, () => {});
+    void pruneDmNotesForDeletedRequests(staleRows).catch(() => {});
+  }
   if (list.length === 0) return { requests: [] };
 
   const userIds = Array.from(new Set(list.map((r) => r.from_user).filter((v): v is string => !!v)));

@@ -38,7 +38,11 @@ export async function resolveIdentity(
   void supabaseAdmin
     .from("devices")
     .update({ last_seen_at: new Date().toISOString() })
-    .eq("id", device.id);
+    .eq("id", device.id)
+    .then(
+      () => {},
+      () => {},
+    );
 
   return {
     deviceId: device.id,

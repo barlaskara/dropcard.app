@@ -3,6 +3,7 @@ import { z } from "zod";
 import { supabaseAdmin } from "./supabase";
 import { resolveIdentity } from "./identity";
 import { isSpaceHost } from "./server-utils";
+import { isChatExpired } from "./cleanup";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
 import {
   DEFAULT_MAX_AGE,
@@ -350,10 +351,10 @@ export async function computeAccountBalances(userId: string): Promise<{
   let activeMatchCount = 0;
   const { data: userChats } = await supabaseAdmin
     .from("chats")
-    .select("id, expires_at")
+    .select("id, kind, expires_at, last_activity_at")
     .or(`participant_a_id.eq.${userId},participant_b_id.eq.${userId}`);
   for (const c of userChats ?? []) {
-    if (!c.expires_at || new Date(c.expires_at).getTime() > now) {
+    if (!isChatExpired(c, now)) {
       activeMatchCount += 1;
     }
   }

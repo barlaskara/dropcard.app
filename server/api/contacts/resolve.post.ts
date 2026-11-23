@@ -24,8 +24,8 @@ export default defineEventHandler(async (event) => {
 
   const kind = (qr.kind ?? "note") as "note" | "contact";
   if (kind === "note") {
-    if (qr.expires_at && new Date(qr.expires_at).getTime() < Date.now()) {
-      await cleanupQrNote(qr.id);
+    if (qr.expires_at && new Date(qr.expires_at).getTime() <= Date.now()) {
+      await cleanupQrNote(qr.id, { pruneExpiredDevices: true });
       throw createError({ statusCode: 404, statusMessage: "That code doesn't exist any more." });
     }
     const mine =

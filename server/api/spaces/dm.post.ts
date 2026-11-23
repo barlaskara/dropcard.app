@@ -48,7 +48,7 @@ export default defineEventHandler(async (event) => {
   // If an active chat already exists between these two accounts, open it directly
   const { data: existingChats } = await supabaseAdmin
     .from("chats")
-    .select("id, device_a, device_b, participant_a_id, participant_b_id, expires_at")
+    .select("id, kind, device_a, device_b, participant_a_id, participant_b_id, expires_at, last_activity_at")
     .or(`participant_a_id.eq.${auth.userId},participant_b_id.eq.${auth.userId}`);
 
   const activeChat = (existingChats ?? []).find(
@@ -57,7 +57,7 @@ export default defineEventHandler(async (event) => {
         c.participant_b_id === peer.user_id ||
         c.device_a === peer.id ||
         c.device_b === peer.id) &&
-      (!c.expires_at || new Date(c.expires_at).getTime() > nowMs),
+      !isChatExpired(c, nowMs),
   );
   if (activeChat) {
     const account = await computeAccountBalances(auth.userId);

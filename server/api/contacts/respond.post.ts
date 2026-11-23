@@ -30,7 +30,7 @@ export default defineEventHandler(async (event) => {
   if (!data.accept) {
     await supabaseAdmin
       .from("contact_requests")
-      .update({ status: "ignored" })
+      .update({ status: "ignored", updated_at: new Date().toISOString() })
       .eq("id", req.id);
     return { status: "ignored" as const, chatId: null };
   }

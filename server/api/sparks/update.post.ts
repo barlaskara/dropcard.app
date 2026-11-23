@@ -68,6 +68,12 @@ export default defineEventHandler(async (event) => {
     });
   }
 
+  const nowMs = Date.now();
+  if (qrRow.expires_at && new Date(qrRow.expires_at).getTime() <= nowMs) {
+    await cleanupQrNote(qrRow.id, { pruneExpiredDevices: true });
+    throw createError({ statusCode: 410, statusMessage: "This secret note has expired." });
+  }
+
   // Update note in qr_codes
   const { error: updateErr } = await supabaseAdmin
     .from("qr_codes")
@@ -78,14 +84,14 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 500, statusMessage: "Could not update secret note." });
   }
 
-  // If chats already exist for this qr_code, update the opener message in messages table
+  // If active chats already exist for this qr_code, update the opener message in messages table
   const { data: chats } = await supabaseAdmin
     .from("chats")
-    .select("id")
+    .select("id, kind, expires_at, last_activity_at")
     .eq("qr_code_id", qrRow.id);
 
-  if (chats && chats.length > 0) {
-    for (const c of chats) {
+  for (const c of chats ?? []) {
+    if (isChatExpired(c, nowMs)) continue;
       const { data: firstMsg } = await supabaseAdmin
         .from("messages")
         .select("id")
@@ -101,7 +107,6 @@ export default defineEventHandler(async (event) => {
           .eq("id", firstMsg.id);
       }
     }
-  }
 
   return {
     success: true,

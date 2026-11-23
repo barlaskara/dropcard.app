@@ -14,11 +14,21 @@ export default defineEventHandler(async (event) => {
   const { data: chat } = await supabaseAdmin
     .from("chats")
     .select(
-      "id, kind, keep_a, keep_b, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id",
+      "id, kind, qr_code_id, keep_a, keep_b, expires_at, last_activity_at, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id",
     )
     .eq("id", data.chatId)
     .maybeSingle();
   if (!chat) throw createError({ statusCode: 404, statusMessage: "Chat not found." });
+  if (isChatExpired(chat)) {
+    await cleanupChatArtifacts({
+      chatId: chat.id,
+      qrCodeId: chat.qr_code_id,
+      wasPendingUnjoined:
+        chat.anon_token_b == null && chat.device_b == null && chat.participant_b_id == null,
+      pruneExpiredDevices: true,
+    });
+    throw createError({ statusCode: 410, statusMessage: "Chat expired." });
+  }
 
   const slot = slotFor(chat, identity);
   if (!slot) throw createError({ statusCode: 403, statusMessage: "You don't have access to this chat." });

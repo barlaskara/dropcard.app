@@ -25,7 +25,8 @@ export default defineEventHandler(async (event) => {
   await cleanupChatArtifacts({
     chatId: chat.id,
     qrCodeId: chat.qr_code_id,
-    wasPendingUnjoined: chat.anon_token_b == null,
+    wasPendingUnjoined:
+      chat.anon_token_b == null && chat.device_b == null && chat.participant_b_id == null,
   });
 
   void broadcastChatState(chat.id, "chat_removed", { chatId: chat.id }).catch(() => {});

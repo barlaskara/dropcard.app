@@ -32,8 +32,8 @@ export default defineEventHandler(async (event) => {
     });
   }
   if (qr.locked) throw createError({ statusCode: 403, statusMessage: "This note was locked by its creator." });
-  if (new Date(qr.expires_at).getTime() < Date.now()) {
-    await cleanupQrNote(qr.id);
+  if (new Date(qr.expires_at).getTime() <= Date.now()) {
+    await cleanupQrNote(qr.id, { pruneExpiredDevices: true });
     throw createError({ statusCode: 410, statusMessage: "This note has expired." });
   }
 
@@ -61,12 +61,28 @@ export default defineEventHandler(async (event) => {
   const { data: existing } = await supabaseAdmin
     .from("chats")
     .select(
-      "id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, bound_at",
+      "id, kind, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, bound_at, expires_at, last_activity_at",
     )
     .eq("qr_code_id", qr.id)
     .order("created_at", { ascending: true });
 
-  const mine = existing?.find((c) => slotFor(c, identity) !== null);
+  const nowMs = Date.now();
+  const activeExisting: NonNullable<typeof existing> = [];
+  for (const c of existing ?? []) {
+    if (isChatExpired(c, nowMs)) {
+      await cleanupChatArtifacts({
+        chatId: c.id,
+        qrCodeId: c.qr_code_id ?? qr.id,
+        wasPendingUnjoined:
+          c.anon_token_b == null && c.device_b == null && c.participant_b_id == null,
+        pruneExpiredDevices: true,
+      }).catch(() => {});
+    } else {
+      activeExisting.push(c);
+    }
+  }
+
+  const mine = activeExisting.find((c) => slotFor(c, identity) !== null);
   if (mine) {
     return {
       chatId: mine.id,
@@ -74,13 +90,13 @@ export default defineEventHandler(async (event) => {
     };
   }
 
-  const pending = existing?.find(
+  const pending = activeExisting.find(
     (c) => c.anon_token_b == null && c.device_b == null && c.participant_b_id == null,
   );
 
   if (isOwner) {
     if (pending) return { chatId: pending.id, role: "a" as const };
-    if (existing && existing.length > 0) return { chatId: existing[0]!.id, role: "a" as const };
+    if (activeExisting.length > 0) return { chatId: activeExisting[0]!.id, role: "a" as const };
   }
 
   if (pending && !isOwner) {
@@ -137,7 +153,7 @@ export default defineEventHandler(async (event) => {
     return { chatId: pending.id, role: "b" as const };
   }
 
-  if ((existing?.length ?? 0) >= qr.claim_limit) {
+  if (activeExisting.length >= qr.claim_limit) {
     throw createError({ statusCode: 409, statusMessage: "This note has already reached its claim limit." });
   }
 

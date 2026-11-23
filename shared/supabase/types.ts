@@ -630,6 +630,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      cleanup_expired_anonymous_devices: {
+        Args: {
+          p_candidate_anon_tokens?: string[]
+          p_candidate_device_ids?: string[]
+          p_include_idle?: boolean
+        }
+        Returns: number
+      }
       haversine_m: {
         Args: { lat1: number; lat2: number; lon1: number; lon2: number }
         Returns: number

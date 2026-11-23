@@ -22,11 +22,13 @@ export default defineEventHandler(async (event) => {
     .maybeSingle();
 
   if (!chat) throw createError({ statusCode: 404, statusMessage: "Chat not found or expired." });
-  if (chat.expires_at && new Date(chat.expires_at).getTime() < Date.now()) {
+  if (isChatExpired(chat)) {
     await cleanupChatArtifacts({
       chatId: chat.id,
       qrCodeId: chat.qr_code_id,
-      wasPendingUnjoined: chat.anon_token_b == null,
+      wasPendingUnjoined:
+        chat.anon_token_b == null && chat.device_b == null && chat.participant_b_id == null,
+      pruneExpiredDevices: true,
     });
     throw createError({ statusCode: 410, statusMessage: "Chat expired." });
   }

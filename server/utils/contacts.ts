@@ -1,14 +1,31 @@
 import { supabaseAdmin } from "./supabase";
 import { parseDevicePresence, serializeDevicePresence } from "./spaces";
+import { cleanupChatArtifacts, isChatExpired } from "./cleanup";
 
 export async function findContactChat(deviceX: string, deviceY: string): Promise<string | null> {
   const { data } = await supabaseAdmin
     .from("chats")
-    .select("id, device_a, device_b")
+    .select(
+      "id, kind, qr_code_id, device_a, device_b, anon_token_b, participant_b_id, expires_at, last_activity_at",
+    )
     .eq("kind", "contact")
     .or(`device_a.eq.${deviceX},device_b.eq.${deviceX}`);
-  const hit = (data ?? []).find((c) => c.device_a === deviceY || c.device_b === deviceY);
-  return hit?.id ?? null;
+  const nowMs = Date.now();
+  for (const c of data ?? []) {
+    if (c.device_a !== deviceY && c.device_b !== deviceY) continue;
+    if (isChatExpired(c, nowMs)) {
+      await cleanupChatArtifacts({
+        chatId: c.id,
+        qrCodeId: c.qr_code_id,
+        wasPendingUnjoined:
+          c.anon_token_b == null && c.device_b == null && c.participant_b_id == null,
+        pruneExpiredDevices: false,
+      }).catch(() => {});
+      continue;
+    }
+    return c.id;
+  }
+  return null;
 }
 
 async function tokenForDevice(deviceId: string): Promise<string> {
@@ -77,7 +94,7 @@ export async function acceptRequest(requestId: string): Promise<string> {
 
   await supabaseAdmin
     .from("contact_requests")
-    .update({ status: "accepted", chat_id: chatId })
+    .update({ status: "accepted", chat_id: chatId, updated_at: new Date().toISOString() })
     .eq("id", req.id);
 
   if (openingNote) {
