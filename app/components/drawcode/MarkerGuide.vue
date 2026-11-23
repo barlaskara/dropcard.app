@@ -50,6 +50,12 @@ const anchorStyle = ref<CornerAnchorStyle>("donut");
 const activeStyle = computed(
   () => CORNER_STYLES.find((item) => item.id === anchorStyle.value) ?? CORNER_STYLES[0]!,
 );
+
+defineExpose({
+  expand: () => {
+    isExpanded.value = true;
+  },
+});
 </script>
 
 <template>

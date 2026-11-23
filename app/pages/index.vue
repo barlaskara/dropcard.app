@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import {
   ArrowRight,
   Camera,
@@ -7,6 +7,7 @@ import {
   PenTool,
   QrCode,
   RotateCcw,
+  ScanLine,
   Upload,
 } from "lucide-vue-next";
 import AppShell from "~/components/matchbox/AppShell.vue";
@@ -160,6 +161,8 @@ function handleHideGuideBanner() {
   }
 }
 
+const markerGuideRef = ref<{ expand: () => void } | null>(null);
+
 function handleShowGuideBanner() {
   showGuideBanner.value = true;
   try {
@@ -167,6 +170,19 @@ function handleShowGuideBanner() {
   } catch {
     // ignore
   }
+}
+
+function handleOpenGuideline() {
+  error.value = null;
+  creationMode.value = "paper";
+  handleShowGuideBanner();
+  void nextTick(() => {
+    markerGuideRef.value?.expand();
+    document.getElementById("paper-slip-guide")?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+    });
+  });
 }
 
 watch([creationMode, stage, isCameraOpen], ([mode, st, camOpen]) => {
@@ -673,6 +689,44 @@ const progressPct = computed(() =>
 
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
       <div class="space-y-4 lg:col-span-7">
+        <div v-if="stage === 'capture'" class="space-y-2.5">
+          <div class="surface-card flex items-center justify-between gap-3 px-4 py-3">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-foreground">Received a paper slip or QR?</p>
+              <p class="text-[11px] text-muted-foreground">
+                You&apos;re on Drop (create). Open Scanner to read someone else&apos;s note.
+              </p>
+            </div>
+            <NuxtLink
+              to="/scan"
+              class="theme-motion inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/12 px-3.5 text-xs font-bold text-primary hover:bg-primary/20"
+            >
+              <ScanLine class="size-4" aria-hidden="true" />
+              <span>Scan Note</span>
+            </NuxtLink>
+          </div>
+
+          <div class="flex items-center gap-3 px-1" aria-hidden="true">
+            <div class="h-px flex-1 bg-border" />
+            <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+              OR
+            </span>
+            <div class="h-px flex-1 bg-border" />
+          </div>
+
+          <p class="px-1 text-center text-xs text-muted-foreground">
+            Draw and capture a doodle to drop a note — see
+            <button
+              type="button"
+              class="font-semibold text-primary hover:underline"
+              @click="handleOpenGuideline"
+            >
+              guideline
+            </button>
+            for help drawing.
+          </p>
+        </div>
+
         <div
           v-if="stage === 'capture'"
           role="tablist"
@@ -1015,7 +1069,12 @@ const progressPct = computed(() =>
       </div>
 
       <aside class="space-y-4 lg:col-span-5">
-        <MarkerGuide v-if="creationMode === 'paper'" :default-expanded="false" />
+        <MarkerGuide
+          v-if="creationMode === 'paper'"
+          id="paper-slip-guide"
+          ref="markerGuideRef"
+          :default-expanded="false"
+        />
 
         <div class="surface-card space-y-2 p-4 text-xs text-muted-foreground">
           <p class="font-semibold text-foreground">All Notes live in Chats</p>
