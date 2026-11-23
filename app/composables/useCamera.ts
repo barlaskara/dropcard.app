@@ -1,4 +1,5 @@
 import { onMounted, onUnmounted, ref, watch } from "vue";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { getSquaredDetectionBox, polygonArea, type Point } from "~~/shared/drawcode";
 
 export type CameraErrorType = "denied" | "no_camera" | "unsupported" | "error" | null;
@@ -289,7 +290,7 @@ export function useCamera() {
         errorMessage.value = "No camera detected on this device.";
       } else {
         error.value = "error";
-        errorMessage.value = err?.message || "Unable to start camera.";
+        errorMessage.value = sanitizeErrorMessage(err, "Unable to start camera.");
       }
     }
   }

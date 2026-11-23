@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { watch } from "vue";
+import { ref, watch } from "vue";
 import { Loader2, Store } from "lucide-vue-next";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
 import SpacesManager from "~/components/matchbox/SpacesManager.vue";
 import { useAuthed } from "~/composables/useAuthed";
+import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import type { MatchPool } from "~~/shared/matchbox/types";
 
 useSeoMeta({
@@ -18,6 +20,18 @@ useSeoMeta({
 
 const route = useRoute();
 const { authed, ready: authReady } = useAuthed();
+const isOnline = useOnlineStatus();
+const retrying = ref(false);
+
+async function retryConnection() {
+  if (retrying.value) return;
+  retrying.value = true;
+  try {
+    await checkConnection();
+  } finally {
+    retrying.value = false;
+  }
+}
 
 watch(
   () => route.query.mode,
@@ -55,8 +69,16 @@ function handleOpenRadar(pool?: MatchPool) {
       <RadarSpacesHeaderTabs active="spaces" />
     </template>
 
+    <OfflineFallbackCard
+      v-if="!isOnline && (!authReady || !authed)"
+      title="You are currently offline"
+      description="Checking into Spaces and syncing live venue visibility require an internet connection."
+      :retrying="retrying"
+      @retry="retryConnection"
+    />
+
     <div
-      v-if="!authReady"
+      v-else-if="!authReady"
       class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
     >
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />

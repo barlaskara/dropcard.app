@@ -11,13 +11,18 @@ import {
   Radio,
   TicketPercent,
   Trash2,
+  WifiOff,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import PoolCategoryIcon from "~/components/matchbox/PoolCategoryIcon.vue";
 import { parsePoolJoinInput } from "~~/shared/matchbox/pools";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { useOnlineStatus } from "~/composables/useOnlineStatus";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { POOL_CATEGORY_LABELS, type MatchPool } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
+
+const isOnline = useOnlineStatus();
 
 const emit = defineEmits<{
   openRadar: [pool?: MatchPool];
@@ -58,6 +63,10 @@ const hasGpsLocation = computed(() => Boolean(state.value.presence.location));
 
 async function handleToggleVisibility(pool: MatchPool) {
   if (busyId.value) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to update your Space visibility.");
+    return;
+  }
   if (!pool.active && pool.id !== "open") {
     toast.error(`${pool.name} is currently paused by its host.`);
     return;
@@ -79,6 +88,8 @@ async function handleToggleVisibility(pool: MatchPool) {
         description: `Hidden from ${pool.name} — people from this Space won't appear in your Radar.`,
       });
     }
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not update Space visibility right now."));
   } finally {
     busyId.value = null;
   }
@@ -86,6 +97,10 @@ async function handleToggleVisibility(pool: MatchPool) {
 
 async function handleCheckOut(pool: MatchPool) {
   if (busyId.value || pool.id === "open") return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to check out from a Space.");
+    return;
+  }
   busyId.value = pool.id;
   try {
     await leaveSpace(pool.id);
@@ -93,6 +108,8 @@ async function handleCheckOut(pool: MatchPool) {
     toast("Checked out", {
       description: `Removed ${pool.name} from your Spaces.`,
     });
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not check out right now."));
   } finally {
     busyId.value = null;
   }
@@ -100,6 +117,10 @@ async function handleCheckOut(pool: MatchPool) {
 
 async function handleJoinByCode() {
   if (joiningByCode.value) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to verify and check into a Space.");
+    return;
+  }
   const parsed = parsePoolJoinInput(joinInput.value);
   if (!parsed) {
     toast.error("Enter a valid Space code or /join/ link");
@@ -129,6 +150,8 @@ async function handleJoinByCode() {
     toast.success(`Checked into ${res.pool.name}`, {
       description: "Your presence is now live here — open Radar to browse.",
     });
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not check into Space right now."));
   } finally {
     joiningByCode.value = false;
   }
@@ -137,6 +160,16 @@ async function handleJoinByCode() {
 
 <template>
   <div class="space-y-4">
+    <div
+      v-if="!isOnline"
+      class="surface-card flex items-start gap-2.5 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-foreground"
+    >
+      <WifiOff class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+      <p class="leading-relaxed">
+        You&apos;re offline — showing Spaces saved on this device. Checking in or changing live visibility requires an internet connection.
+      </p>
+    </div>
+
     <!-- Join Space by Code / Link (Server-Validated) -->
     <form class="surface-card space-y-2.5 p-4" @submit.prevent="handleJoinByCode">
       <label
@@ -149,13 +182,13 @@ async function handleJoinByCode() {
         <input
           id="space-code"
           v-model="joinInput"
-          :disabled="joiningByCode"
+          :disabled="joiningByCode || !isOnline"
           placeholder="Enter Space code or /join/ link"
           class="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm outline-none focus-visible:border-ring disabled:opacity-60"
         />
         <button
           type="submit"
-          :disabled="joiningByCode || !joinInput.trim()"
+          :disabled="joiningByCode || !isOnline || !joinInput.trim()"
           class="theme-motion inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
         >
           <Loader2 v-if="joiningByCode" class="size-3.5 animate-spin" aria-hidden="true" />

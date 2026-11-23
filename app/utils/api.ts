@@ -1,13 +1,31 @@
 import { supabase } from "./supabase";
+import {
+  ApiClientError,
+  getErrorStatusCode,
+  isExpiredOrMissingError,
+  isNetworkOfflineError,
+  isSessionExpiredError,
+  sanitizeErrorMessage,
+} from "./sanitize-error";
+import { reportNetworkOffline, reportNetworkOnline } from "~/composables/useOnlineStatus";
 
-function extractErrorMessage(err: any): string {
-  return (
-    err?.data?.statusMessage ||
-    err?.data?.message ||
-    err?.statusMessage ||
-    err?.message ||
-    "Request failed"
-  );
+function wrapApiError(err: unknown): ApiClientError {
+  const statusCode = getErrorStatusCode(err);
+  const isOffline = isNetworkOfflineError(err);
+  const isExpired = !isOffline && isExpiredOrMissingError(err);
+  const isSessionExpired = !isOffline && isSessionExpiredError(err);
+
+  if (isOffline) {
+    reportNetworkOffline();
+  }
+
+  const safeMessage = sanitizeErrorMessage(err, "Could not complete this request. Please try again.");
+  return new ApiClientError(safeMessage, {
+    statusCode,
+    isOffline,
+    isExpired,
+    isSessionExpired,
+  });
 }
 
 async function getFetcher() {
@@ -33,16 +51,24 @@ async function getFallbackAuthHeaders(): Promise<Record<string, string>> {
 }
 
 export async function apiPost<T>(path: string, body?: Record<string, unknown>): Promise<T> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    reportNetworkOffline();
+    throw new ApiClientError("You are currently offline. Check your connection and try again.", {
+      isOffline: true,
+    });
+  }
   const fetcher = await getFetcher();
   const headers = fetcher === $fetch ? await getFallbackAuthHeaders() : undefined;
   try {
-    return (await fetcher(path, {
+    const res = (await fetcher(path, {
       method: "POST",
       headers,
       body: body ?? {},
     })) as T;
-  } catch (err: any) {
-    throw new Error(extractErrorMessage(err));
+    reportNetworkOnline();
+    return res;
+  } catch (err: unknown) {
+    throw wrapApiError(err);
   }
 }
 
@@ -50,15 +76,23 @@ export async function apiGet<T>(
   path: string,
   query?: Record<string, string | number | boolean | undefined>,
 ): Promise<T> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    reportNetworkOffline();
+    throw new ApiClientError("You are currently offline. Check your connection and try again.", {
+      isOffline: true,
+    });
+  }
   const fetcher = await getFetcher();
   const headers = fetcher === $fetch ? await getFallbackAuthHeaders() : undefined;
   try {
-    return (await fetcher(path, {
+    const res = (await fetcher(path, {
       method: "GET",
       headers,
       query,
     })) as T;
-  } catch (err: any) {
-    throw new Error(extractErrorMessage(err));
+    reportNetworkOnline();
+    return res;
+  } catch (err: unknown) {
+    throw wrapApiError(err);
   }
 }

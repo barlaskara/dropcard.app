@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import { Loader2, Layers } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import HostCreatePoolForm, { type CreatePoolInput } from "~/components/matchbox/HostCreatePoolForm.vue";
+import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 
 useSeoMeta({
   title: "Create Space — Dropnote",
@@ -16,9 +19,25 @@ useSeoMeta({
 });
 
 const { authed, ready: authReady } = useAuthed();
+const isOnline = useOnlineStatus();
 const { createPool } = useMatchbox();
+const retrying = ref(false);
+
+async function retryConnection() {
+  if (retrying.value) return;
+  retrying.value = true;
+  try {
+    await checkConnection();
+  } finally {
+    retrying.value = false;
+  }
+}
 
 function handleCreateSpace(input: CreatePoolInput) {
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to create a live Space.");
+    return;
+  }
   const created = createPool(input);
   toast.success(`Created "${created.name}"`, {
     description: input.offer
@@ -48,8 +67,16 @@ function handleCreateSpace(input: CreatePoolInput) {
       </NuxtLink>
     </template>
 
+    <OfflineFallbackCard
+      v-if="!isOnline"
+      title="You are currently offline"
+      description="Creating and registering a new QR Space requires an active internet connection."
+      :retrying="retrying"
+      @retry="retryConnection"
+    />
+
     <div
-      v-if="!authReady"
+      v-else-if="!authReady"
       class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
     >
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />

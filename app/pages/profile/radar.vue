@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
 import { toast } from "vue-sonner";
-import { Camera, Loader2, Radio } from "lucide-vue-next";
+import { Camera, Loader2, Radio, WifiOff } from "lucide-vue-next";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import AvatarEditorSheet from "~/components/matchbox/AvatarEditorSheet.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
+import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { saveCryptoIdentity } from "~~/shared/identity/identity";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
 import type { GenderOption, RadarBalance } from "~~/shared/matchbox/types";
@@ -32,6 +35,18 @@ const {
 } = useMatchbox();
 const identity = computed(() => state.value.identity);
 const { authed, ready: authReady } = useAuthed();
+const isOnline = useOnlineStatus();
+const retrying = ref(false);
+
+async function retryConnection() {
+  if (retrying.value) return;
+  retrying.value = true;
+  try {
+    await checkConnection();
+  } finally {
+    retrying.value = false;
+  }
+}
 
 const avatarEditorOpen = ref(false);
 const loadingProfile = ref(false);
@@ -142,7 +157,7 @@ async function handleSaveRadarProfile() {
     setPresence({ checkedInAt: Date.now() });
     toast.success("Radar profile saved & synced");
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : "Could not save profile.");
+    toast.error(sanitizeErrorMessage(e, "Could not save profile."));
   } finally {
     savingCloud.value = false;
   }
@@ -218,8 +233,16 @@ async function handleAvatarSave(patch: {
       </NuxtLink>
     </template>
 
+    <OfflineFallbackCard
+      v-if="!isOnline && (!authReady || !authed)"
+      title="You are currently offline"
+      description="Editing and syncing your Radar discovery profile requires an internet connection."
+      :retrying="retrying"
+      @retry="retryConnection"
+    />
+
     <div
-      v-if="!authReady"
+      v-else-if="!authReady"
       class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
     >
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
@@ -234,6 +257,15 @@ async function handleAvatarSave(patch: {
     />
 
     <div v-else class="space-y-4">
+      <div
+        v-if="!isOnline"
+        class="surface-card flex items-start gap-2.5 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-foreground"
+      >
+        <WifiOff class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+        <p class="leading-relaxed">
+          You&apos;re offline — reconnect to sync Radar Profile updates to your account.
+        </p>
+      </div>
       <!-- Avatar & Blur Quick Card -->
       <section v-if="identity" class="surface-card flex items-center gap-3.5 p-4">
         <button

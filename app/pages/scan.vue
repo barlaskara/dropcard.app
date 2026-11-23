@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
-import { ArrowRight, HelpCircle, KeyRound, PenTool, QrCode, Upload } from "lucide-vue-next";
+import { ArrowRight, HelpCircle, KeyRound, PenTool, QrCode, Upload, WifiOff } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import DrawCodeScannerView from "~/components/drawcode/DrawCodeScannerView.vue";
@@ -11,11 +11,17 @@ import ScanNoMatchCard from "~/components/drawcode/ScanNoMatchCard.vue";
 import type { LocationGateInfo, MatchedCandidate } from "~/components/drawcode/scanTypes";
 import { useCamera } from "~/composables/useCamera";
 import { getCurrentCoords } from "~/composables/useGeolocation";
+import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useVisionWorker } from "~/composables/useVisionWorker";
 import { useVisionLoop } from "~/composables/useVisionLoop";
 import { useWakeLock } from "~/composables/useWakeLock";
 import { apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
+import {
+  ApiClientError,
+  isNetworkOfflineError,
+  sanitizeErrorMessage,
+} from "~/utils/sanitize-error";
 import {
   decodeQrFromImageData,
   decodeQrFromVideo,
@@ -56,6 +62,7 @@ interface MatchDrawCodeResp {
 
 const route = useRoute();
 const scanMode = ref<ScanMode>(route.query.mode === "qr" ? "qr" : "paper");
+const isOnline = useOnlineStatus();
 
 const {
   videoRef,
@@ -182,10 +189,16 @@ async function tryRemoteMatch(
   queryBitmap: Uint8Array,
   orientationUncertain: boolean,
   force = false,
-): Promise<boolean> {
+): Promise<"matched" | "offline" | "miss"> {
+  if (!isOnline.value) {
+    fileScanError.value =
+      "You are currently offline — connect to the internet to verify and open this Paper Slip.";
+    return "offline";
+  }
+
   const now = Date.now();
-  if (isRemoteChecking) return false;
-  if (!force && now - lastRemoteCheckAt < 700) return false;
+  if (isRemoteChecking) return "offline";
+  if (!force && now - lastRemoteCheckAt < 700) return "offline";
 
   isRemoteChecking = true;
   lastRemoteCheckAt = now;
@@ -202,9 +215,11 @@ async function tryRemoteMatch(
       anonToken: getAnonToken(),
     });
 
-    if (!mounted || scanStatus.value !== "scanning" || scanMode.value !== "paper") return false;
-    if (!res.matched) return false;
-    if (res.status === "unlocked" && !res.shortId) return false;
+    if (!mounted || scanStatus.value !== "scanning" || scanMode.value !== "paper") return "offline";
+    if (!res.matched) return "miss";
+    if (res.status === "unlocked" && !res.shortId) return "miss";
+
+    fileScanError.value = null;
 
     try {
       triggerHaptic(HAPTIC_PATTERNS.MATCH_SUCCESS);
@@ -231,7 +246,7 @@ async function tryRemoteMatch(
           : undefined,
       };
       scanStatus.value = "matched";
-      return true;
+      return "matched";
     }
 
     const dist = res.distanceM ?? null;
@@ -253,9 +268,14 @@ async function tryRemoteMatch(
       locationLabel: res.locationLabel ?? null,
     };
     scanStatus.value = "location_gate";
-    return true;
-  } catch {
-    return false;
+    return "matched";
+  } catch (e) {
+    if (!isOnline.value || isNetworkOfflineError(e) || (e instanceof ApiClientError && e.isOffline)) {
+      fileScanError.value =
+        "You are currently offline — connect to the internet to verify and open this Paper Slip.";
+      return "offline";
+    }
+    return "miss";
   } finally {
     isRemoteChecking = false;
   }
@@ -266,10 +286,11 @@ async function evaluateQueryBitmap(
   orientationUncertain = false,
   isLuckyBurst = false,
   triggerRemoteIfMiss = true,
-): Promise<boolean> {
+): Promise<"matched" | "offline" | "miss"> {
   if (triggerRemoteIfMiss) {
-    const remoteMatched = await tryRemoteMatch(queryBitmap, orientationUncertain, isLuckyBurst);
-    if (remoteMatched) return true;
+    const remoteResult = await tryRemoteMatch(queryBitmap, orientationUncertain, isLuckyBurst);
+    if (remoteResult === "matched") return "matched";
+    if (remoteResult === "offline") return "offline";
   }
 
   noMatchFrames++;
@@ -278,7 +299,7 @@ async function evaluateQueryBitmap(
     scanStatus.value = "no_match";
     stopCamera();
   }
-  return false;
+  return "miss";
 }
 
 const visionEnabled = computed(() => isActive.value && scanStatus.value === "scanning");
@@ -336,14 +357,16 @@ const { videoDims } = useVisionLoop({
 
     let matchedNow = false;
     if (res.detection.found && res.normalization?.success && res.normalization.bitmap) {
-      matchedNow = await evaluateQueryBitmap(
+      const outcome = await evaluateQueryBitmap(
         res.normalization.bitmap,
         res.detection.orientationUncertain,
       );
+      matchedNow = outcome === "matched" || outcome === "offline";
     }
 
     if (
       !matchedNow &&
+      isOnline.value &&
       scanStatus.value === "scanning" &&
       !handledQr &&
       (res.detection.found || (res.detection.candidatesCount ?? 0) >= 3) &&
@@ -465,7 +488,7 @@ async function handleVerifyLocation() {
       locationLabel: res.locationLabel ?? null,
     };
   } catch (err: unknown) {
-    geoError.value = err instanceof Error ? err.message : "Could not verify GPS location.";
+    geoError.value = sanitizeErrorMessage(err, "Could not verify GPS location.");
   } finally {
     isVerifyingGeo.value = false;
   }
@@ -497,13 +520,13 @@ async function handleUploadFile(e: Event) {
     const res = await processFrame(imageData, true, false, 64);
     if (res?.detection?.found && res.normalization?.success && res.normalization.bitmap) {
       detection.value = res.detection;
-      const matched = await evaluateQueryBitmap(
+      const outcome = await evaluateQueryBitmap(
         res.normalization.bitmap,
         res.detection.orientationUncertain,
         true,
         true,
       );
-      if (!matched) {
+      if (outcome === "miss") {
         scanStatus.value = "no_match";
       }
     } else {
@@ -511,7 +534,7 @@ async function handleUploadFile(e: Event) {
         "No 4-corner paper slip markers (○ or ■ top-left + 3 solid dots ●) detected in this photo.";
     }
   } catch (err: unknown) {
-    fileScanError.value = err instanceof Error ? err.message : "Failed to process image file";
+    fileScanError.value = sanitizeErrorMessage(err, "Failed to process image file.");
   } finally {
     input.value = "";
   }
@@ -535,8 +558,7 @@ async function handleOpenAnonymousThread() {
     }
     void navigateTo("/chats");
   } catch (serverErr: unknown) {
-    claimError.value =
-      serverErr instanceof Error ? serverErr.message : "Could not claim this Note.";
+    claimError.value = sanitizeErrorMessage(serverErr, "Could not claim this Note.");
   } finally {
     claimingThread.value = false;
   }
@@ -548,6 +570,10 @@ const directCode = ref("");
 async function handleClaimByCode(rawCode: string) {
   const code = rawCode.trim();
   if (!code) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to claim a slip code.");
+    return;
+  }
   claimingThread.value = true;
   claimError.value = null;
 
@@ -579,8 +605,7 @@ async function handleClaimByCode(rawCode: string) {
       return;
     }
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Could not claim this code.";
-    toast.error(msg);
+    toast.error(sanitizeErrorMessage(err, "Could not claim this code."));
   } finally {
     claimingThread.value = false;
   }
@@ -626,6 +651,16 @@ const scannerStatusLabel = computed(() => {
 
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
       <div class="space-y-3 lg:col-span-7">
+        <div
+          v-if="!isOnline"
+          class="surface-card flex items-start gap-2.5 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-foreground"
+        >
+          <WifiOff class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+          <p class="leading-relaxed">
+            You&apos;re offline — camera detection for QR codes and Paper Slips works locally, and you can connect to unlock a matched Note.
+          </p>
+        </div>
+
         <!-- Paper Slip Scan / QR Scan Switch -->
         <div
           role="tablist"

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
 import { z } from "zod";
-import { Mail, Lock, KeyRound, ArrowLeft, RefreshCw, ShieldCheck, Eye, EyeOff } from "lucide-vue-next";
+import { Mail, Lock, KeyRound, ArrowLeft, RefreshCw, ShieldCheck, Eye, EyeOff, WifiOff } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { getSupabaseClient } from "~/utils/supabase";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { useOnlineStatus } from "~/composables/useOnlineStatus";
 
 definePageMeta({
   layout: "minimal",
@@ -36,6 +38,7 @@ function sanitizeNextPath(raw: unknown): string {
 
 const safeNext = computed(() => sanitizeNextPath(route.query.next));
 
+const isOnline = useOnlineStatus();
 const tab = ref<AuthTab>("code");
 const passwordMode = ref<PasswordMode>("signin");
 const email = ref("");
@@ -211,6 +214,11 @@ async function sendEmailCode() {
   err.value = null;
   info.value = null;
 
+  if (!isOnline.value) {
+    err.value = "You are currently offline. Connect to receive a confirmation code.";
+    return;
+  }
+
   const cleanEmail = email.value.trim();
   const parsedEmail = z.string().email().safeParse(cleanEmail);
   if (!parsedEmail.success) {
@@ -237,7 +245,7 @@ async function sendEmailCode() {
     await nextTick();
     focusOtpIndex(0);
   } catch (e) {
-    err.value = e instanceof Error ? e.message : "Could not send confirmation code.";
+    err.value = sanitizeErrorMessage(e, "Could not send confirmation code.");
   } finally {
     busy.value = false;
   }
@@ -263,6 +271,11 @@ async function submitPasswordAuth() {
   err.value = null;
   info.value = null;
   emailExistsNotice.value = false;
+
+  if (!isOnline.value) {
+    err.value = "You are currently offline. Connect to sign in.";
+    return;
+  }
 
   const cleanEmail = email.value.trim();
   const parsedEmail = z.string().email().safeParse(cleanEmail);
@@ -335,7 +348,7 @@ async function submitPasswordAuth() {
     }
   } catch (e) {
     suppressAutoRedirect = false;
-    err.value = e instanceof Error ? e.message : "Something went wrong.";
+    err.value = sanitizeErrorMessage(e, "Could not sign in right now. Please try again.");
   } finally {
     busy.value = false;
   }
@@ -395,8 +408,7 @@ async function verifySixDigitCode() {
     }
   } catch (e) {
     suppressAutoRedirect = false;
-    err.value =
-      e instanceof Error ? e.message : "That 6-digit code is invalid or expired. Try again.";
+    err.value = sanitizeErrorMessage(e, "That 6-digit code is invalid or expired. Try again.");
     resetOtpDigits();
     await nextTick();
     focusOtpIndex(0);
@@ -430,7 +442,7 @@ async function savePasswordAfterOtp() {
     suppressAutoRedirect = false;
     await finishSignedIn();
   } catch (e) {
-    err.value = e instanceof Error ? e.message : "Could not save password.";
+    err.value = sanitizeErrorMessage(e, "Could not save password.");
   } finally {
     busy.value = false;
   }
@@ -446,6 +458,10 @@ async function resendCode() {
   if (busy.value || resendCooldown.value > 0) return;
   err.value = null;
   info.value = null;
+  if (!isOnline.value) {
+    err.value = "You are currently offline. Connect to resend the code.";
+    return;
+  }
   busy.value = true;
   try {
     const supabase = getSupabaseClient();
@@ -466,7 +482,7 @@ async function resendCode() {
     startCooldown(45);
     info.value = "A fresh 6-digit confirmation code was sent.";
   } catch (e) {
-    err.value = e instanceof Error ? e.message : "Could not resend code.";
+    err.value = sanitizeErrorMessage(e, "Could not resend code.");
   } finally {
     busy.value = false;
   }
@@ -682,6 +698,36 @@ function goBackToEmail() {
 
   <!-- Step 1: Email Entry -->
   <section v-else class="mx-auto max-w-md px-6 pt-16 pb-12">
+    <div
+      v-if="!isOnline"
+      role="status"
+      class="surface-card mb-6 space-y-3 border-amber-500/35 bg-amber-500/10 p-4 text-xs"
+    >
+      <div class="flex items-start gap-2.5 text-foreground">
+        <WifiOff class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+        <div class="space-y-1">
+          <p class="font-semibold">You are currently offline</p>
+          <p class="leading-relaxed text-muted-foreground">
+            Signing in requires an internet connection. Your on-device Drop Studio, Scanner, and Saved Chats still work offline.
+          </p>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <NuxtLink
+          to="/"
+          class="theme-motion inline-flex min-h-9 flex-1 items-center justify-center rounded-xl border border-border bg-background px-3 font-semibold text-foreground"
+        >
+          Back to Drop
+        </NuxtLink>
+        <NuxtLink
+          to="/chats"
+          class="theme-motion inline-flex min-h-9 flex-1 items-center justify-center rounded-xl bg-primary px-3 font-semibold text-primary-foreground"
+        >
+          Saved Chats
+        </NuxtLink>
+      </div>
+    </div>
+
     <header class="mb-7">
       <p class="mb-2 font-display text-xs font-semibold uppercase tracking-[0.22em] text-primary">
         Dropnote Account

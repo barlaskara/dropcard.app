@@ -28,6 +28,7 @@ import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { getSupabaseClient } from "~/utils/supabase";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { saveCryptoIdentity } from "~~/shared/identity/identity";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
 import {
@@ -172,18 +173,22 @@ function copyHandle() {
 }
 
 async function handleSignOut() {
-  const supabase = getSupabaseClient();
-  await supabase.auth.signOut();
-  email.value = "";
-  firstName.value = "";
-  ageInput.value = "";
-  photoUrl.value = null;
-  avatarMode.value = "cartoon";
-  gender.value = "";
-  setRemoteBalance(null);
-  setRemoteAvatar("cartoon", null);
-  toast.success("Signed out — now using anonymous device mode");
-  await navigateTo("/");
+  try {
+    const supabase = getSupabaseClient();
+    await supabase.auth.signOut({ scope: "local" });
+    email.value = "";
+    firstName.value = "";
+    ageInput.value = "";
+    photoUrl.value = null;
+    avatarMode.value = "cartoon";
+    gender.value = "";
+    setRemoteBalance(null);
+    setRemoteAvatar("cartoon", null);
+    toast.success("Signed out — now using anonymous device mode");
+    await navigateTo("/");
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not sign out right now."));
+  }
 }
 
 async function handleAvatarSave(patch: {

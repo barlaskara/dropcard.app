@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { Loader2, Plus } from "lucide-vue-next";
+import { computed, ref } from "vue";
+import { Loader2, Plus, WifiOff } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import HostModeDashboard from "~/components/matchbox/HostModeDashboard.vue";
+import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import type { MatchPool } from "~~/shared/matchbox/types";
 
 useSeoMeta({
@@ -19,13 +21,25 @@ useSeoMeta({
 
 const route = useRoute();
 const { authed, ready: authReady } = useAuthed();
+const isOnline = useOnlineStatus();
 const { isSpaceActive, setSpaceActive } = useMatchbox();
+const retrying = ref(false);
 
 const createdId = computed(() =>
   typeof route.query.created === "string" && route.query.created.trim()
     ? route.query.created.trim()
     : null,
 );
+
+async function retryConnection() {
+  if (retrying.value) return;
+  retrying.value = true;
+  try {
+    await checkConnection();
+  } finally {
+    retrying.value = false;
+  }
+}
 
 async function handleOpenRadar(pool: MatchPool) {
   if (!pool.active) {
@@ -58,8 +72,16 @@ async function handleOpenRadar(pool: MatchPool) {
       </NuxtLink>
     </template>
 
+    <OfflineFallbackCard
+      v-if="!isOnline && (!authReady || !authed)"
+      title="You are currently offline"
+      description="Host Mode requires an internet connection to manage QR Spaces and track live visitors."
+      :retrying="retrying"
+      @retry="retryConnection"
+    />
+
     <div
-      v-if="!authReady"
+      v-else-if="!authReady"
       class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
     >
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
@@ -73,6 +95,17 @@ async function handleOpenRadar(pool: MatchPool) {
       next-path="/host"
     />
 
-    <HostModeDashboard v-else :initial-expanded-id="createdId" @open-radar="handleOpenRadar" />
+    <div v-else class="space-y-4">
+      <div
+        v-if="!isOnline"
+        class="surface-card flex items-start gap-2.5 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-foreground"
+      >
+        <WifiOff class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+        <p class="leading-relaxed">
+          You&apos;re offline — showing hosted Spaces cached on this device. Reconnect to sync changes or live visitor counts.
+        </p>
+      </div>
+      <HostModeDashboard :initial-expanded-id="createdId" @open-radar="handleOpenRadar" />
+    </div>
   </AppShell>
 </template>

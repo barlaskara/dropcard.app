@@ -25,9 +25,22 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (booted) return;
     booted = true;
     nuxtApp.runWithContext(() => {
-      // 1. Register Push Service Worker once
+      // 1. Register Service Worker once & warm offline shell/page caches once per session
       if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("/sw-push.js").catch(() => {});
+        navigator.serviceWorker
+          .register("/sw-push.js", { scope: "/", updateViaCache: "none" })
+          .then((reg) => {
+            if (!navigator.onLine || !reg.active) return;
+            try {
+              if (!window.sessionStorage.getItem("dn_sw_warmed_v2")) {
+                window.sessionStorage.setItem("dn_sw_warmed_v2", "1");
+                reg.active.postMessage({ type: "WARM_CACHE" });
+              }
+            } catch {
+              reg.active.postMessage({ type: "WARM_CACHE" });
+            }
+          })
+          .catch(() => {});
       }
 
       // 2. Capture PWA install prompt
@@ -63,6 +76,18 @@ export default defineNuxtPlugin((nuxtApp) => {
       // 5. Boot optional Supabase auth session + cryptographic device session + auto-adopt
       initAuthed();
       void initDeviceIdentity();
+
+      window.addEventListener("online", () => {
+        void initDeviceIdentity();
+        if ("serviceWorker" in navigator) {
+          navigator.serviceWorker
+            .getRegistration()
+            .then((reg) => {
+              reg?.active?.postMessage({ type: "WARM_CACHE" });
+            })
+            .catch(() => {});
+        }
+      });
 
       const { deviceId, ready: deviceReady } = useDeviceIdentity();
       const { authed, session, ready: authReady } = useAuthed();

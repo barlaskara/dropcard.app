@@ -7,6 +7,8 @@ import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
 import { DM_ALLOWANCE, useMatchbox } from "~/composables/useMatchbox";
+import { useOnlineStatus } from "~/composables/useOnlineStatus";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import type { Peer, RadarBalance } from "~~/shared/matchbox/types";
 
 const props = defineProps<{
@@ -28,6 +30,7 @@ const emit = defineEmits<{
 }>();
 
 const { dmBalance, setRemoteBalance } = useMatchbox();
+const isOnline = useOnlineStatus();
 
 const note = ref("");
 const sending = ref(false);
@@ -44,6 +47,10 @@ watch(
 
 async function handleSubmit() {
   if (!props.peer || sending.value) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to send a Direct Message.");
+    return;
+  }
   const clean = note.value.trim();
   if (clean.length < 2) {
     toast.error("Write a short opening note first.");
@@ -89,7 +96,7 @@ async function handleSubmit() {
       });
     }
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : "Could not send Direct Message right now.");
+    toast.error(sanitizeErrorMessage(err, "Could not send Direct Message right now."));
   } finally {
     sending.value = false;
   }

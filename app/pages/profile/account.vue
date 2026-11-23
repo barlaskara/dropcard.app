@@ -13,15 +13,19 @@ import {
   Mail,
   ShieldCheck,
   Trash2,
+  WifiOff,
 } from "lucide-vue-next";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import { initDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { getSupabaseClient } from "~/utils/supabase";
 import { wipeAllDeviceData } from "~/utils/wipe-device";
 
@@ -35,6 +39,18 @@ useSeoMeta({
 
 const { setRemoteBalance, setRemoteAvatar } = useMatchbox();
 const { authed, session, ready: authReady } = useAuthed();
+const isOnline = useOnlineStatus();
+const retrying = ref(false);
+
+async function retryConnection() {
+  if (retrying.value) return;
+  retrying.value = true;
+  try {
+    await checkConnection();
+  } finally {
+    retrying.value = false;
+  }
+}
 
 const email = ref("");
 const hasPassword = ref(false);
@@ -77,14 +93,18 @@ watch(
 );
 
 async function handleSignOut() {
-  const supabase = getSupabaseClient();
-  await supabase.auth.signOut();
-  email.value = "";
-  hasPassword.value = false;
-  setRemoteBalance(null);
-  setRemoteAvatar("cartoon", null);
-  toast.success("Signed out — now using anonymous device mode");
-  await navigateTo("/");
+  try {
+    const supabase = getSupabaseClient();
+    await supabase.auth.signOut({ scope: "local" });
+    email.value = "";
+    hasPassword.value = false;
+    setRemoteBalance(null);
+    setRemoteAvatar("cartoon", null);
+    toast.success("Signed out — now using anonymous device mode");
+    await navigateTo("/");
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not sign out right now."));
+  }
 }
 
 async function handleSavePassword() {
@@ -137,7 +157,7 @@ async function handleSavePassword() {
     showPasswordSection.value = false;
     toast.success(wasChanging ? "Password updated" : "Password set for your account");
   } catch (e) {
-    passwordError.value = e instanceof Error ? e.message : "Could not update password.";
+    passwordError.value = sanitizeErrorMessage(e, "Could not update password.");
   } finally {
     savingPassword.value = false;
   }
@@ -171,8 +191,10 @@ async function handleDeleteAccount() {
     await navigateTo("/");
     void initDeviceIdentity();
   } catch (e) {
-    deleteAccountError.value =
-      e instanceof Error ? e.message : "Could not delete account. Please try again.";
+    deleteAccountError.value = sanitizeErrorMessage(
+      e,
+      "Could not delete account. Please try again.",
+    );
   } finally {
     deletingAccount.value = false;
   }
@@ -185,8 +207,16 @@ async function handleDeleteAccount() {
     subtitle="Email, password & account deletion"
     :back="{ to: '/profile', label: 'Profile' }"
   >
+    <OfflineFallbackCard
+      v-if="!isOnline && (!authReady || !authed)"
+      title="You are currently offline"
+      description="Managing account settings, passwords, and deletion requires an internet connection."
+      :retrying="retrying"
+      @retry="retryConnection"
+    />
+
     <div
-      v-if="!authReady"
+      v-else-if="!authReady"
       class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
     >
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
@@ -201,6 +231,15 @@ async function handleDeleteAccount() {
     />
 
     <div v-else class="space-y-4">
+      <div
+        v-if="!isOnline"
+        class="surface-card flex items-start gap-2.5 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-foreground"
+      >
+        <WifiOff class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+        <p class="leading-relaxed">
+          You&apos;re offline — updating your password or permanently deleting your account requires an internet connection.
+        </p>
+      </div>
       <!-- 1. Signed-In Email & Sign Out -->
       <section class="surface-card flex flex-wrap items-center justify-between gap-3 p-5">
         <div class="min-w-0 flex-1 space-y-1">

@@ -1,10 +1,8 @@
 /**
- * On-device chat message store (localStorage).
+ * On-device chat message & summary store (localStorage).
  *
- * Messages are transferred between anonymous or signed-in users via the
- * server database + Supabase Realtime, and cached locally on each device
- * so conversations load immediately and don't depend on long-term server
- * message retention.
+ * Messages and lightweight chat metadata are cached locally on each device
+ * so saved conversations open immediately (even when offline) and expire cleanly.
  */
 
 export type CachedChatMessage = {
@@ -14,15 +12,36 @@ export type CachedChatMessage = {
   created_at: string;
 };
 
+export type CachedChatMeta = {
+  id: string;
+  expires_at: string | null;
+  bound: boolean;
+  waiting_for_join: boolean;
+  opener_message: string | null;
+  short_id: string | null;
+  label: string | null;
+  doodle_hex: string | null;
+  radius_m: number | null;
+  location_label: string | null;
+  kind: "note" | "contact";
+  my_keep: boolean;
+  their_keep: boolean;
+  last_activity_at: string;
+  peer_name?: string | null;
+  role: "a" | "b";
+};
+
 type CachedChatEntry = {
   expiresAt: string | null;
   updatedAt: number;
+  meta?: CachedChatMeta;
   messages: CachedChatMessage[];
 };
 
 type ChatCacheMap = Record<string, CachedChatEntry>;
 
 const CACHE_KEY = "matchbox.chat_messages.v1";
+const SNAPSHOT_KEY = "dropnote.chats_snapshot.v1";
 const MAX_CHATS = 60;
 const MAX_MESSAGES_PER_CHAT = 300;
 
@@ -38,13 +57,19 @@ function readMap(): ChatCacheMap {
   }
 }
 
+function isExpiredIso(expiresAt: string | null | undefined, now = Date.now()): boolean {
+  if (!expiresAt) return false;
+  const ts = new Date(expiresAt).getTime();
+  return Number.isFinite(ts) && ts <= now;
+}
+
 function writeMap(map: ChatCacheMap): void {
   if (typeof window === "undefined") return;
   try {
     const now = Date.now();
     const entries = Object.entries(map).filter(([, entry]) => {
       if (!entry || !Array.isArray(entry.messages)) return false;
-      if (entry.expiresAt && new Date(entry.expiresAt).getTime() < now) return false;
+      if (isExpiredIso(entry.expiresAt, now)) return false;
       return true;
     });
 
@@ -60,12 +85,32 @@ export function readCachedMessages(chatId: string): CachedChatMessage[] {
   const map = readMap();
   const entry = map[chatId];
   if (!entry) return [];
-  if (entry.expiresAt && new Date(entry.expiresAt).getTime() < Date.now()) {
+  if (isExpiredIso(entry.expiresAt)) {
     delete map[chatId];
     writeMap(map);
     return [];
   }
   return entry.messages;
+}
+
+export function readCachedChat(chatId: string): {
+  meta: CachedChatMeta | null;
+  messages: CachedChatMessage[];
+  expired: boolean;
+} {
+  const map = readMap();
+  const entry = map[chatId];
+  if (!entry) return { meta: null, messages: [], expired: false };
+  if (isExpiredIso(entry.expiresAt)) {
+    delete map[chatId];
+    writeMap(map);
+    return { meta: null, messages: [], expired: true };
+  }
+  return {
+    meta: entry.meta ?? null,
+    messages: Array.isArray(entry.messages) ? entry.messages : [],
+    expired: false,
+  };
 }
 
 export function mergeMessages(
@@ -107,6 +152,7 @@ export function mergeAndCacheMessages(
   chatId: string,
   incoming: CachedChatMessage[],
   expiresAt?: string | null,
+  meta?: CachedChatMeta,
 ): CachedChatMessage[] {
   const map = readMap();
   const prev = map[chatId];
@@ -114,6 +160,7 @@ export function mergeAndCacheMessages(
   map[chatId] = {
     expiresAt: expiresAt !== undefined ? expiresAt : (prev?.expiresAt ?? null),
     updatedAt: Date.now(),
+    meta: meta ?? prev?.meta,
     messages: merged,
   };
   writeMap(map);
@@ -125,5 +172,45 @@ export function removeCachedChat(chatId: string): void {
   if (chatId in map) {
     delete map[chatId];
     writeMap(map);
+  }
+}
+
+export function readCachedChatsSnapshot<T extends { expires_at?: string | null }>(): T[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(SNAPSHOT_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    return parsed.filter(
+      (item): item is T =>
+        Boolean(item && typeof item === "object" && "id" in item) &&
+        !isExpiredIso(item.expires_at, now),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function writeCachedChatsSnapshot<T extends { expires_at?: string | null }>(chats: T[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    const now = Date.now();
+    const clean = chats
+      .filter((item) => !isExpiredIso(item.expires_at, now))
+      .slice(0, MAX_CHATS);
+    window.localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearCachedChatsSnapshot(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(SNAPSHOT_KEY);
+  } catch {
+    // ignore
   }
 }

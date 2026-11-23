@@ -50,7 +50,10 @@ export function useVisionWorker() {
         }
 
         if (type === "error") {
-          error.value = errMsg;
+          error.value =
+            typeof errMsg === "string" && !/https?:|at \S+/i.test(errMsg)
+              ? errMsg
+              : "Camera vision initialization failed.";
           isLoading.value = false;
         }
 
@@ -94,8 +97,8 @@ export function useVisionWorker() {
 
       w.postMessage({ type: "init" });
       worker = w;
-    } catch (err: any) {
-      error.value = err?.message || "Failed to spawn worker";
+    } catch {
+      error.value = "Failed to initialize camera vision worker.";
       isLoading.value = false;
     }
   }

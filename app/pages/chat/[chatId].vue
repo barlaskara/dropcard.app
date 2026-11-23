@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted, nextTick } from "vue";
-import { ArrowUp, Clock, Lock, MapPin, Pencil, PenTool, QrCode } from "lucide-vue-next";
+import { ArrowUp, Clock, Lock, MapPin, Pencil, PenTool, QrCode, WifiOff } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import MatchOfferBanner from "~/components/matchbox/MatchOfferBanner.vue";
+import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import SafetyButton from "~/components/matchbox/SafetyButton.vue";
 import SafetySheet from "~/components/matchbox/SafetySheet.vue";
 import DrawCodeSlipFrame from "~/components/drawcode/DrawCodeSlipFrame.vue";
@@ -12,16 +13,25 @@ import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
 import { apiPost } from "~/utils/api";
 import {
   mergeAndCacheMessages,
-  readCachedMessages,
+  readCachedChat,
+  readCachedChatsSnapshot,
   removeCachedChat,
   type CachedChatMessage,
+  type CachedChatMeta,
 } from "~/utils/chat-cache";
+import {
+  ApiClientError,
+  isExpiredOrMissingError,
+  isNetworkOfflineError,
+  sanitizeErrorMessage,
+} from "~/utils/sanitize-error";
 import { getSupabaseClient } from "~/utils/supabase";
 import { useAnonToken } from "~/composables/useAnonToken";
 import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
-import { useNotifications } from "~/composables/useNotifications";
+import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
+import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import {
   chatLiveChannelName,
   type ChatKeepEventPayload,
@@ -80,6 +90,7 @@ const chatId = computed(() => String(route.params.chatId || ""));
 const { state: matchboxState } = useMatchbox();
 const anonToken = useAnonToken();
 const { authed } = useAuthed();
+const isOnline = useOnlineStatus();
 const { ready: deviceReady } = useDeviceIdentity();
 const { setActiveChat, markChatRead, syncChats } = useNotifications();
 
@@ -115,9 +126,13 @@ function markSyncDismissedForChat(id: string): void {
 }
 
 const state = ref<ChatState | null>(null);
+const errorKind = ref<"expired" | "offline" | "error" | null>(
+  UUID_RE.test(chatId.value) ? null : "expired",
+);
 const error = ref<string | null>(
   UUID_RE.test(chatId.value) ? null : "This chat link is no longer valid.",
 );
+const loadingChat = ref(false);
 const draft = ref("");
 const sending = ref(false);
 const dismissedSync = ref(false);
@@ -142,6 +157,10 @@ function openEditNoteModal() {
 async function handleSaveEditedNote() {
   const trimmed = editNoteDraft.value.trim();
   if (!trimmed || savingNote.value || !state.value) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to update your secret note.");
+    return;
+  }
   savingNote.value = true;
   try {
     const res = await apiPost<{ success: boolean; message: string }>("/api/sparks/update", {
@@ -154,12 +173,15 @@ async function handleSaveEditedNote() {
       if (state.value.messages.length > 0 && isSecretNoteMessage(state.value.messages[0]!, 0)) {
         state.value.messages[0]!.body = res.message;
       }
+      mergeAndCacheMessages(chatId.value, state.value.messages, state.value.chat.expires_at, {
+        ...state.value.chat,
+        role: state.value.role,
+      });
       isEditingNote.value = false;
       toast.success("Secret note updated!");
     }
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Failed to update note.";
-    toast.error(msg);
+    toast.error(sanitizeErrorMessage(err, "Failed to update note."));
   } finally {
     savingNote.value = false;
   }
@@ -199,9 +221,95 @@ watch(
   { immediate: true },
 );
 
+function hydrateCachedChat(id: string): boolean {
+  const cached = readCachedChat(id);
+  if (cached.expired) return false;
+
+  if (cached.meta) {
+    state.value = {
+      chat: {
+        id: cached.meta.id,
+        expires_at: cached.meta.expires_at,
+        bound: cached.meta.bound,
+        waiting_for_join: cached.meta.waiting_for_join,
+        opener_message: cached.meta.opener_message,
+        short_id: cached.meta.short_id,
+        label: cached.meta.label,
+        doodle_hex: cached.meta.doodle_hex,
+        radius_m: cached.meta.radius_m,
+        location_label: cached.meta.location_label,
+        kind: cached.meta.kind,
+        my_keep: cached.meta.my_keep,
+        their_keep: cached.meta.their_keep,
+        last_activity_at: cached.meta.last_activity_at,
+        peer_name: cached.meta.peer_name,
+      },
+      role: cached.meta.role,
+      messages: cached.messages,
+      paywall: false,
+    };
+    return true;
+  }
+
+  const snapshotRow = readCachedChatsSnapshot<ChatSummaryRow>().find((c) => c.id === id);
+  if (snapshotRow) {
+    state.value = {
+      chat: {
+        id: snapshotRow.id,
+        expires_at: snapshotRow.expires_at,
+        bound: snapshotRow.bound,
+        waiting_for_join: snapshotRow.waiting_for_join,
+        opener_message: snapshotRow.opener,
+        short_id: snapshotRow.short_id,
+        label: snapshotRow.label,
+        doodle_hex: snapshotRow.doodle_hex,
+        radius_m: snapshotRow.radius_m,
+        location_label: snapshotRow.location_label,
+        kind: snapshotRow.kind,
+        my_keep: snapshotRow.my_keep,
+        their_keep: snapshotRow.their_keep,
+        last_activity_at: snapshotRow.last_activity_at,
+        peer_name: snapshotRow.peer_name,
+      },
+      role: snapshotRow.role,
+      messages: cached.messages,
+      paywall: false,
+    };
+    return true;
+  }
+
+  if (cached.messages.length > 0) {
+    state.value = {
+      chat: {
+        id,
+        expires_at: null,
+        bound: false,
+        waiting_for_join: false,
+        opener_message: null,
+        short_id: null,
+        label: null,
+        doodle_hex: null,
+        radius_m: null,
+        location_label: null,
+        kind: "note",
+        my_keep: false,
+        their_keep: false,
+        last_activity_at: cached.messages[cached.messages.length - 1]!.created_at,
+      },
+      role: "a",
+      messages: cached.messages,
+      paywall: false,
+    };
+    return true;
+  }
+
+  return false;
+}
+
 async function loadChat() {
   const id = chatId.value;
   if (!UUID_RE.test(id)) return;
+  loadingChat.value = true;
   try {
     const res = await apiPost<ChatState>("/api/chats/get", {
       chatId: id,
@@ -210,24 +318,55 @@ async function loadChat() {
     if (!alive) return;
     const buffered = queuedRealtimeMsgs;
     queuedRealtimeMsgs = [];
+    const meta: CachedChatMeta = { ...res.chat, role: res.role };
     const mergedMessages = mergeAndCacheMessages(
       id,
       [...res.messages, ...buffered],
       res.chat.expires_at,
+      meta,
     );
     state.value = { ...res, messages: mergedMessages };
     error.value = null;
+    errorKind.value = null;
     const latest = mergedMessages[mergedMessages.length - 1]?.created_at ?? res.chat.last_activity_at;
     markChatRead(id, latest);
   } catch (e) {
     if (!alive) return;
-    const cached = readCachedMessages(id);
-    if (cached.length === 0) removeCachedChat(id);
-    error.value = e instanceof Error ? e.message : "Could not load chat.";
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = null;
+    const isOffline =
+      !isOnline.value || isNetworkOfflineError(e) || (e instanceof ApiClientError && e.isOffline);
+    const isExpired =
+      !isOffline &&
+      (isExpiredOrMissingError(e) || (e instanceof ApiClientError && e.isExpired));
+
+    if (isExpired) {
+      removeCachedChat(id);
+      state.value = null;
+      errorKind.value = "expired";
+      error.value = sanitizeErrorMessage(e, "This conversation has expired or been removed.", {
+        expiredMessage: "This conversation has expired or been removed.",
+      });
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    } else if (isOffline) {
+      if (state.value || hydrateCachedChat(id)) {
+        error.value = null;
+        errorKind.value = null;
+      } else {
+        errorKind.value = "offline";
+        error.value = "You are currently offline.";
+      }
+    } else if (!state.value && !hydrateCachedChat(id)) {
+      errorKind.value = "error";
+      error.value = sanitizeErrorMessage(e, "Could not load chat right now.");
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
     }
+  } finally {
+    if (alive) loadingChat.value = false;
   }
 }
 
@@ -254,13 +393,35 @@ watch(
     }
     if (!UUID_RE.test(id) || !ready) return;
     void loadChat();
-    // Only poll when Supabase Realtime is not actively subscribed
+    // Only poll when Supabase Realtime is not actively subscribed and device is online
     if (!realtimeActive.value) {
-      pollTimer = setInterval(() => void loadChat(), 4_000);
+      pollTimer = setInterval(() => {
+        if (isOnline.value) void loadChat();
+      }, 4_000);
     }
   },
   { immediate: true },
 );
+
+watch(isOnline, (online, prev) => {
+  if (online && prev === false && UUID_RE.test(chatId.value) && deviceReady.value) {
+    void loadChat();
+  }
+});
+
+async function handleRetryOfflineChat() {
+  loadingChat.value = true;
+  try {
+    const ok = await checkConnection();
+    if (ok) {
+      await loadChat();
+    } else {
+      toast.error("Still offline — check your mobile data or Wi-Fi.");
+    }
+  } finally {
+    loadingChat.value = false;
+  }
+}
 
 watch(
   [chatId, deviceReady, authed],
@@ -334,6 +495,8 @@ watch(
       .on("broadcast", { event: "chat_removed" }, () => {
         if (!alive) return;
         removeCachedChat(id);
+        state.value = null;
+        errorKind.value = "expired";
         error.value = "This conversation was closed or deleted.";
       });
 
@@ -365,7 +528,7 @@ watch(
     const handleVisibilitySync = () => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
         markChatRead(id);
-        void loadChat();
+        if (isOnline.value) void loadChat();
       }
     };
     window.addEventListener("focus", handleVisibilitySync);
@@ -400,6 +563,10 @@ onUnmounted(() => {
 
 async function handleSend() {
   if (sending.value || !state.value) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Reconnect to send replies.");
+    return;
+  }
   const body = draft.value.trim();
   if (!body) return;
   sending.value = true;
@@ -417,6 +584,7 @@ async function handleSend() {
         chatId.value,
         [sentMsg],
         state.value.chat.expires_at,
+        { ...state.value.chat, role: state.value.role },
       );
       state.value = { ...state.value, messages: merged };
       markChatRead(chatId.value, sentMsg.created_at);
@@ -432,7 +600,7 @@ async function handleSend() {
       await loadChat();
     }
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "Could not send.";
+    toast.error(sanitizeErrorMessage(e, "Could not send message right now."));
   } finally {
     sending.value = false;
   }
@@ -440,30 +608,48 @@ async function handleSend() {
 
 async function handleKeepToggle() {
   if (!state.value) return;
-  const res = await apiPost<{
-    kind: "note" | "contact";
-    my_keep: boolean;
-    their_keep: boolean;
-  }>("/api/contacts/keep", {
-    chatId: chatId.value,
-    keep: !state.value.chat.my_keep,
-    anonToken: anonToken.value || undefined,
-  });
-  state.value = {
-    ...state.value,
-    chat: {
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to keep this conversation.");
+    return;
+  }
+  try {
+    const res = await apiPost<{
+      kind: "note" | "contact";
+      my_keep: boolean;
+      their_keep: boolean;
+    }>("/api/contacts/keep", {
+      chatId: chatId.value,
+      keep: !state.value.chat.my_keep,
+      anonToken: anonToken.value || undefined,
+    });
+    const nextChat = {
       ...state.value.chat,
       kind: res.kind,
       my_keep: res.my_keep,
       their_keep: res.their_keep,
       expires_at: res.kind === "contact" ? null : state.value.chat.expires_at,
-    },
-  };
+    };
+    state.value = { ...state.value, chat: nextChat };
+    mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+      ...nextChat,
+      role: state.value.role,
+    });
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not update Keep status right now."));
+  }
 }
 
 async function handleBindAnon() {
-  await apiPost("/api/chats/bind", { anonToken: anonToken.value || undefined });
-  window.location.reload();
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to link this chat.");
+    return;
+  }
+  try {
+    await apiPost("/api/chats/bind", { anonToken: anonToken.value || undefined });
+    window.location.reload();
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not link chat right now."));
+  }
 }
 
 const waitingForJoin = computed(() => state.value?.chat.waiting_for_join ?? false);
@@ -517,12 +703,35 @@ function isSecretNoteMessage(m: Msg, idx: number) {
 
 <template>
   <AppShell v-if="error" title="Chat" :back="{ to: '/chats' }" :hide-default-right="true">
-    <div class="surface-card space-y-3 p-8 text-center">
-      <p class="text-xs font-semibold uppercase tracking-widest text-primary">Note expired</p>
+    <OfflineFallbackCard
+      v-if="errorKind === 'offline'"
+      title="You are currently offline"
+      description="This conversation hasn't been saved to your device yet. Connect to load messages or browse saved chats below."
+      :retrying="loadingChat"
+      @retry="handleRetryOfflineChat"
+    />
+
+    <div v-else class="surface-card space-y-3 p-8 text-center">
+      <p class="text-xs font-semibold uppercase tracking-widest text-primary">
+        {{ errorKind === "expired" ? "Note expired" : "Couldn't load chat" }}
+      </p>
       <h2 class="font-display text-xl font-bold">{{ error }}</h2>
-      <NuxtLink to="/chats" class="inline-block text-sm font-semibold text-primary hover:underline">
-        Back to chats →
-      </NuxtLink>
+      <div class="flex flex-wrap justify-center gap-3 pt-1">
+        <button
+          v-if="errorKind === 'error'"
+          type="button"
+          class="theme-motion inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
+          @click="loadChat"
+        >
+          Try again
+        </button>
+        <NuxtLink
+          to="/chats"
+          class="inline-flex min-h-10 items-center text-sm font-semibold text-primary hover:underline"
+        >
+          Back to chats →
+        </NuxtLink>
+      </div>
     </div>
   </AppShell>
 
@@ -588,6 +797,23 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           navigateTo('/chats');
         "
       />
+
+      <div
+        v-if="!isOnline"
+        class="surface-card flex items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-foreground"
+      >
+        <div class="flex items-center gap-2">
+          <WifiOff class="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+          <span>Offline — viewing saved messages. Reconnect to send replies.</span>
+        </div>
+        <button
+          type="button"
+          class="theme-motion min-h-8 shrink-0 rounded-lg border border-border bg-background px-2.5 text-[11px] font-semibold text-foreground"
+          @click="loadChat"
+        >
+          Retry
+        </button>
+      </div>
 
       <div v-if="state.chat.radius_m" class="flex flex-wrap items-center gap-2">
         <span class="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
@@ -755,12 +981,13 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             v-model="draft"
             type="text"
             maxlength="500"
-            placeholder="Write a message…"
-            class="flex-1 border-0 bg-transparent px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+            :disabled="!isOnline"
+            :placeholder="isOnline ? 'Write a message…' : 'Offline — reconnect to reply'"
+            class="flex-1 border-0 bg-transparent px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-60"
           />
           <button
             type="submit"
-            :disabled="sending || !draft.trim()"
+            :disabled="!isOnline || sending || !draft.trim()"
             class="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
             aria-label="Send"
           >

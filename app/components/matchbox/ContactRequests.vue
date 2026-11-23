@@ -7,6 +7,8 @@ import { apiPost } from "~/utils/api";
 import { useAnonToken } from "~/composables/useAnonToken";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useNotifications } from "~/composables/useNotifications";
+import { useOnlineStatus } from "~/composables/useOnlineStatus";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
 import { GENDER_LABELS, type GenderOption } from "~~/shared/matchbox/types";
 
@@ -34,12 +36,14 @@ const anonToken = useAnonToken();
 const { ready } = useDeviceIdentity();
 const { pendingRequestsCount, requestsRevision, realtimeConnected, syncPendingRequests } =
   useNotifications();
+const isOnline = useOnlineStatus();
 
 const requests = ref<RequestRow[]>([]);
 const busy = ref<string | null>(null);
 let timer: ReturnType<typeof setInterval> | null = null;
 
 async function load() {
+  if (!isOnline.value) return;
   const res = await apiPost<{ requests: RequestRow[] }>("/api/contacts/list-requests", {
     anonToken: anonToken.value || undefined,
   });
@@ -68,6 +72,10 @@ onUnmounted(() => {
 });
 
 async function answer(req: RequestRow, accept: boolean) {
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to respond to this request.");
+    return;
+  }
   busy.value = req.id;
   try {
     const res = await apiPost<{ status: "connected" | "ignored"; chatId: string | null }>(
@@ -88,7 +96,7 @@ async function answer(req: RequestRow, accept: boolean) {
       toast.success("Request declined");
     }
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : "Could not update request.");
+    toast.error(sanitizeErrorMessage(err, "Could not update request."));
   } finally {
     busy.value = null;
   }

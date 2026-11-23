@@ -1,5 +1,6 @@
 import { ref, watch, onMounted } from "vue";
 import { apiPost } from "~/utils/api";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { useAnonToken } from "~/composables/useAnonToken";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 
@@ -142,7 +143,9 @@ export function usePushNotifications() {
       }
       return {
         ok: false as const,
-        reason: err instanceof Error ? err.message : "Could not enable push notifications.",
+        reason: sanitizeErrorMessage(err, "Could not enable push notifications.", {
+          offlineMessage: "You are currently offline. Reconnect to enable push notifications.",
+        }),
       };
     } finally {
       busy.value = false;
@@ -191,7 +194,9 @@ export function usePushNotifications() {
     } catch (err) {
       return {
         ok: false as const,
-        reason: err instanceof Error ? err.message : "Could not send test notification.",
+        reason: sanitizeErrorMessage(err, "Could not send test notification.", {
+          offlineMessage: "You are currently offline. Reconnect to test push notifications.",
+        }),
       };
     } finally {
       busy.value = false;

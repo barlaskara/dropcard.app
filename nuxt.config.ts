@@ -98,6 +98,12 @@ export default defineNuxtConfig({
   },
 
   routeRules: {
+    "/sw-push.js": {
+      headers: {
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+        "Service-Worker-Allowed": "/",
+      },
+    },
     "/**": {
       headers: {
         "X-Content-Type-Options": "nosniff",

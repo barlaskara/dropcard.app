@@ -17,6 +17,7 @@ const LOCAL_KEYS_TO_REMOVE = [
   "matchbox_crypto_identity_v2",
   "matchbox.drop.guide.hidden",
   "dropnote.notifications.v1",
+  "dropnote.chats_snapshot.v1",
 ];
 
 async function clearAndDeleteIdentityIndexedDb(): Promise<void> {

@@ -1,53 +1,100 @@
 <script setup lang="ts">
+import { computed, ref, watch } from "vue";
 import type { NuxtError } from "#app";
+import BottomNav from "~/components/BottomNav.vue";
+import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
+import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
+import { isNetworkOfflineError } from "~/utils/sanitize-error";
 
 const props = defineProps<{
   error: NuxtError;
 }>();
 
-const isNotFound = computed(() => props.error?.statusCode === 404);
+const route = useRoute();
+const isOnline = useOnlineStatus();
+const retrying = ref(false);
 
-function handleRetry() {
+const isOfflineError = computed(
+  () => !isOnline.value || isNetworkOfflineError(props.error),
+);
+const isNotFound = computed(() => !isOfflineError.value && props.error?.statusCode === 404);
+
+watch(
+  () => route.fullPath,
+  (next, prev) => {
+    if (next !== prev) {
+      clearError();
+    }
+  },
+);
+
+async function handleRetryConnection() {
+  if (retrying.value) return;
+  retrying.value = true;
+  try {
+    const ok = await checkConnection();
+    if (ok) {
+      clearError();
+    }
+  } finally {
+    retrying.value = false;
+  }
+}
+
+function handleGoHome() {
   clearError({ redirect: "/" });
 }
 </script>
 
 <template>
-  <div class="flex min-h-screen items-center justify-center bg-night px-6 text-ink font-sans">
-    <div v-if="isNotFound" class="max-w-md text-center">
-      <p class="text-flare font-display text-sm uppercase tracking-widest mb-2">Lost Note</p>
-      <h1 class="font-display text-4xl text-ink mb-3">This note doesn't exist.</h1>
-      <p class="text-ink-muted text-sm mb-6">
+  <div class="flex min-h-screen flex-col justify-center bg-background px-4 pb-28 pt-10 text-foreground font-sans">
+    <div v-if="isOfflineError" class="mx-auto w-full max-w-md">
+      <OfflineFallbackCard
+        title="You are currently offline"
+        description="This page could not be loaded without an internet connection. Use the menu below to switch to your cached Drop Studio, Scanner, or Saved Chats."
+        :retrying="retrying"
+        @retry="handleRetryConnection"
+      />
+    </div>
+
+    <div v-else-if="isNotFound" class="mx-auto max-w-md text-center">
+      <p class="mb-2 font-display text-sm uppercase tracking-widest text-primary">Lost Note</p>
+      <h1 class="mb-3 font-display text-4xl font-bold text-foreground">This note doesn&apos;t exist.</h1>
+      <p class="mb-6 text-sm text-muted-foreground">
         It may have expired, been claimed, or never existed at all.
       </p>
       <button
         type="button"
-        class="inline-flex items-center justify-center rounded-xl bg-flare text-night px-5 py-2.5 text-sm font-semibold"
-        @click="handleRetry"
+        class="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-soft"
+        @click="handleGoHome"
       >
         Drop a new one
       </button>
     </div>
 
-    <div v-else class="max-w-md text-center">
-      <h1 class="font-display text-2xl text-ink">Something burned out.</h1>
-      <p class="mt-2 text-sm text-ink-muted">Try again, or head back home.</p>
+    <div v-else class="mx-auto max-w-md text-center">
+      <h1 class="font-display text-2xl font-bold text-foreground">Something burned out.</h1>
+      <p class="mt-2 text-sm text-muted-foreground">
+        We couldn&apos;t open this view right now. Try again, or head back home.
+      </p>
       <div class="mt-6 flex flex-wrap justify-center gap-2">
         <button
           type="button"
-          class="rounded-xl bg-flare text-night px-4 py-2 text-sm font-semibold"
+          class="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-soft"
           @click="clearError()"
         >
           Try again
         </button>
         <button
           type="button"
-          class="rounded-xl border border-white/10 px-4 py-2 text-sm font-medium text-ink"
-          @click="handleRetry"
+          class="min-h-11 rounded-xl border border-border bg-secondary px-4 py-2 text-sm font-medium text-secondary-foreground"
+          @click="handleGoHome"
         >
           Go home
         </button>
       </div>
     </div>
+
+    <BottomNav />
   </div>
 </template>

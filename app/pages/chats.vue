@@ -13,6 +13,7 @@ import {
   QrCode,
   ScanLine,
   Trash2,
+  WifiOff,
   X,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
@@ -20,6 +21,7 @@ import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import ContactRequests from "~/components/matchbox/ContactRequests.vue";
 import ActiveMatchCard from "~/components/matchbox/ActiveMatchCard.vue";
+import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
 import PushNotificationsCard from "~/components/matchbox/PushNotificationsCard.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
@@ -27,11 +29,13 @@ import CountdownBadge from "~/components/CountdownBadge.vue";
 import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
 import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
 import { apiPost } from "~/utils/api";
-import { removeCachedChat } from "~/utils/chat-cache";
+import { removeCachedChat, writeCachedChatsSnapshot } from "~/utils/chat-cache";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { useAnonToken } from "~/composables/useAnonToken";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
 import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
+import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { hexToBytes, unpackBitmap } from "~~/shared/drawcode/bitmap";
 import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
 import { countdown, timeAgo } from "~~/shared/matchbox/time";
@@ -69,6 +73,7 @@ function chatTitle(c: ChatRow): string {
 }
 
 const anonToken = useAnonToken();
+const isOnline = useOnlineStatus();
 const { ready } = useDeviceIdentity();
 const { state, activeMatches, pendingMatches, peer } = useMatchbox();
 const {
@@ -100,6 +105,10 @@ function openEditNote(c: ChatRow) {
 
 async function handleSaveEditedNote() {
   if (!editingNoteChat.value) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to update your secret note.");
+    return;
+  }
   const trimmed = editNoteDraft.value.trim();
   if (!trimmed || savingNote.value) return;
   savingNote.value = true;
@@ -111,18 +120,36 @@ async function handleSaveEditedNote() {
     });
     if (res.success) {
       editingNoteChat.value.opener = res.message;
+      writeCachedChatsSnapshot(chats.value);
       editingNoteChat.value = null;
       toast.success("Secret note updated!");
     }
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Failed to update note.";
-    toast.error(msg);
+    toast.error(sanitizeErrorMessage(err, "Failed to update note."));
   } finally {
     savingNote.value = false;
   }
 }
 
-async function loadChats() {
+const syncingManual = ref(false);
+
+async function loadChats(manual = false) {
+  if (manual) {
+    if (syncingManual.value) return;
+    syncingManual.value = true;
+    try {
+      const ok = await checkConnection();
+      if (!ok) {
+        toast.error("Still offline — check your mobile data or Wi-Fi.");
+        return;
+      }
+      await syncChats();
+      toast.success("Chats synced");
+    } finally {
+      syncingManual.value = false;
+    }
+    return;
+  }
   await syncChats();
 }
 
@@ -138,6 +165,10 @@ watch(
 async function doRemove() {
   const target = confirmRemove.value;
   if (!target) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to delete conversations.");
+    return;
+  }
   removing.value = true;
   try {
     await apiPost("/api/contacts/remove", {
@@ -146,10 +177,11 @@ async function doRemove() {
     });
     removeCachedChat(target.id);
     chats.value = chats.value.filter((c) => c.id !== target.id);
+    writeCachedChatsSnapshot(chats.value);
     confirmRemove.value = null;
     toast.success(target.kind === "contact" ? "Contact removed" : "Chat deleted");
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : "Couldn't remove that chat.");
+    toast.error(sanitizeErrorMessage(e, "Couldn't remove that chat."));
   } finally {
     removing.value = false;
   }
@@ -273,12 +305,41 @@ const chatSections = computed(() => [
       <ContactRequests @change="loadChats()" />
 
       <div
+        v-if="!isOnline && hasAnyContent"
+        class="surface-card flex items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-foreground"
+      >
+        <div class="flex items-start gap-2.5">
+          <WifiOff class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+          <p class="leading-relaxed">
+            Offline — showing chats saved on this device. Reconnect to sync new replies.
+          </p>
+        </div>
+        <button
+          type="button"
+          :disabled="syncingManual"
+          class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-xs font-semibold text-foreground disabled:opacity-60"
+          @click="loadChats(true)"
+        >
+          <Loader2 v-if="syncingManual" class="size-3.5 animate-spin" aria-hidden="true" />
+          <span>{{ syncingManual ? "Checking…" : "Sync" }}</span>
+        </button>
+      </div>
+
+      <div
         v-if="loading && !hasAnyContent"
         class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
       >
         <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
         <span>Loading chats…</span>
       </div>
+
+      <OfflineFallbackCard
+        v-else-if="!isOnline && !hasAnyContent"
+        title="You are currently offline"
+        description="Saved chats and Notes on this device appear here when cached. Connect to the internet to load or sync new messages."
+        :retrying="syncingManual"
+        @retry="loadChats(true)"
+      />
 
       <div
         v-else-if="loadError && !hasAnyContent"

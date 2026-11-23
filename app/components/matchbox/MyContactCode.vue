@@ -5,6 +5,7 @@ import { apiPost } from "~/utils/api";
 import { useAnonToken } from "~/composables/useAnonToken";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
+import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import QRCodeView from "~/components/matchbox/QRCodeView.vue";
 
 withDefaults(
@@ -19,17 +20,26 @@ withDefaults(
 const anonToken = useAnonToken();
 const { ready, deviceId } = useDeviceIdentity();
 const { copied, copyText } = useCopyFeedback(1500);
+const isOnline = useOnlineStatus();
 
 const shortId = ref<string | null>(null);
 const url = ref("");
 const failed = ref(false);
+const failedOffline = ref(false);
 
 watch(
-  [ready, deviceId, anonToken],
-  ([isReady, dId, token], _prev, onCleanup) => {
+  [ready, deviceId, anonToken, isOnline],
+  ([isReady, dId, token, online], _prev, onCleanup) => {
     if (!isReady) return;
+    if (shortId.value && url.value) return;
     if (!dId) {
       failed.value = true;
+      failedOffline.value = false;
+      return;
+    }
+    if (!online) {
+      failed.value = true;
+      failedOffline.value = true;
       return;
     }
     let alive = true;
@@ -37,6 +47,7 @@ watch(
       alive = false;
     });
     failed.value = false;
+    failedOffline.value = false;
     apiPost<{ shortId: string }>("/api/contacts/my-code", {
       anonToken: token || undefined,
     })
@@ -46,7 +57,10 @@ watch(
         url.value = `${window.location.origin}/n/${res.shortId}`;
       })
       .catch(() => {
-        if (alive) failed.value = true;
+        if (alive) {
+          failed.value = true;
+          failedOffline.value = !isOnline.value;
+        }
       });
   },
   { immediate: true },
@@ -90,7 +104,11 @@ async function share() {
       class="size-52 rounded-2xl border border-border bg-surface-2 p-4 flex items-center justify-center"
     >
       <p class="text-xs text-muted-foreground text-center leading-relaxed">
-        Could not generate your contact code right now. Try reloading the page.
+        {{
+          failedOffline || !isOnline
+            ? "You are currently offline. Connect to load your personal QR code."
+            : "Could not generate your contact code right now. Please try again shortly."
+        }}
       </p>
     </div>
     <div

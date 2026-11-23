@@ -12,6 +12,7 @@ import {
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import { useGeolocation } from "~/composables/useGeolocation";
+import { apiGet } from "~/utils/api";
 import {
   DEFAULT_MAX_AGE,
   DEFAULT_MIN_AGE,
@@ -79,9 +80,10 @@ async function handleDetectGps() {
 
   let label = "Current area";
   try {
-    const rev = await $fetch<{ label: string | null }>(
-      `/api/location/reverse?lat=${encodeURIComponent(coarseLat)}&lng=${encodeURIComponent(coarseLng)}`,
-    );
+    const rev = await apiGet<{ label: string | null }>("/api/location/reverse", {
+      lat: coarseLat,
+      lng: coarseLng,
+    });
     if (rev?.label) label = rev.label;
   } catch {
     // keep fallback label

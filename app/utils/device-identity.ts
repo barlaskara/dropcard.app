@@ -126,6 +126,16 @@ export function ensureDeviceSession(api: DeviceApi): Promise<string | null> {
 }
 
 async function run(api: DeviceApi): Promise<string | null> {
+  const storedId = getStoredDeviceId();
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    try {
+      await getOrCreateKeyPair();
+    } catch {
+      // ignore IndexedDB errors offline
+    }
+    return storedId;
+  }
+
   try {
     const current = await api.getDeviceIdentity();
     if (current.hasSession && current.deviceId) {
@@ -134,7 +144,6 @@ async function run(api: DeviceApi): Promise<string | null> {
     }
 
     const pair = await getOrCreateKeyPair();
-    const storedId = getStoredDeviceId();
 
     // Returning device with a key but no cookie → re-prove it.
     if (storedId) {
@@ -148,9 +157,11 @@ async function run(api: DeviceApi): Promise<string | null> {
           setStoredDeviceId(storedId);
           return storedId;
         }
-      } catch (e) {
-        // Stale/revoked device or key mismatch — fall through and re-register.
-        console.warn("[device-identity] re-prove failed, registering fresh", e);
+      } catch {
+        // Stale/revoked device or offline — fall through carefully.
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          return storedId;
+        }
       }
     }
 
@@ -171,8 +182,7 @@ async function run(api: DeviceApi): Promise<string | null> {
     });
     setStoredDeviceId(reg.deviceId);
     return reg.deviceId;
-  } catch (e) {
-    console.warn("[device-identity] Using local device identity fallback:", e);
-    return null;
+  } catch {
+    return storedId;
   }
 }

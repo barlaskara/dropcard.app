@@ -11,11 +11,14 @@ import {
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import PoolCategoryIcon from "~/components/matchbox/PoolCategoryIcon.vue";
 import { formatPoolFallbackName, isValidPoolCategory } from "~~/shared/matchbox/pools";
 import { useAuthed } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { POOL_CATEGORY_LABELS, type PoolCategory, type PoolOffer } from "~~/shared/matchbox/types";
 
 useSeoMeta({
@@ -26,6 +29,7 @@ useSeoMeta({
 
 const route = useRoute();
 const { authed, ready: authReady } = useAuthed();
+const isOnline = useOnlineStatus();
 const { state, poolLiveCount, joinSpacePool, lookupSpace, isSpaceActive } = useMatchbox();
 
 const poolId = computed(() => String(route.params.poolId ?? ""));
@@ -49,14 +53,34 @@ interface RemotePoolInfo {
 }
 
 const lookupState = ref<"idle" | "loading" | "found" | "not_found" | "expired" | "error">("idle");
+const lookupErrorMsg = ref<string | null>(null);
 const remotePool = ref<RemotePoolInfo | null>(null);
+const retrying = ref(false);
+
+async function retryConnectionAndVerify() {
+  if (retrying.value) return;
+  retrying.value = true;
+  try {
+    const ok = await checkConnection();
+    if (ok) {
+      await verifySpace();
+    }
+  } finally {
+    retrying.value = false;
+  }
+}
 
 async function verifySpace() {
+  if (!isOnline.value) {
+    lookupState.value = "error";
+    return;
+  }
   if (!authed.value || !poolId.value || poolId.value === "open") {
     lookupState.value = poolId.value === "open" ? "found" : "idle";
     return;
   }
   lookupState.value = "loading";
+  lookupErrorMsg.value = null;
   try {
     const res = await lookupSpace(poolId.value);
     if (!res.found) {
@@ -66,8 +90,9 @@ async function verifySpace() {
     }
     remotePool.value = res.pool;
     lookupState.value = "found";
-  } catch {
+  } catch (e) {
     lookupState.value = "error";
+    lookupErrorMsg.value = sanitizeErrorMessage(e, "Could not verify Space right now.");
   }
 }
 
@@ -149,8 +174,20 @@ function handleJoin() {
 
 <template>
   <AppShell title="Join Space" subtitle="QR / code check-in" :back="{ to: '/spaces', label: 'Spaces' }">
+    <OfflineFallbackCard
+      v-if="!isOnline || lookupState === 'error'"
+      :title="!isOnline ? 'You are currently offline' : 'Could not verify Space'"
+      :description="
+        !isOnline
+          ? 'Checking into a Space requires an internet connection. Your saved chats and scanner are still available.'
+          : (lookupErrorMsg || 'Could not reach this Space right now. Please try again.')
+      "
+      :retrying="retrying || lookupState === 'loading'"
+      @retry="retryConnectionAndVerify"
+    />
+
     <div
-      v-if="!authReady || (authed && lookupState === 'loading')"
+      v-else-if="!authReady || (authed && lookupState === 'loading')"
       class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
     >
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />

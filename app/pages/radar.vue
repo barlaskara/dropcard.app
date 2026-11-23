@@ -21,6 +21,7 @@ import {
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import RadarCard, { type RadarPeerView } from "~/components/matchbox/RadarCard.vue";
 import RadarGridCard from "~/components/matchbox/RadarGridCard.vue";
@@ -30,12 +31,14 @@ import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
 import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { getAnonToken } from "~/utils/anon";
-import { apiPost } from "~/utils/api";
+import { apiGet, apiPost } from "~/utils/api";
+import { isNetworkOfflineError, sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { playMatchSound } from "~~/shared/drawcode";
 import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useGeolocation } from "~/composables/useGeolocation";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import {
   DEFAULT_MAX_AGE,
   DEFAULT_MIN_AGE,
@@ -62,6 +65,7 @@ const CAPTION_IDEAS = ["Waiting for a friend.", "Reading / coffee break.", "Down
 const route = useRoute();
 const { authed, ready: authReady } = useAuthed();
 const { ready: deviceReady } = useDeviceIdentity();
+const isOnline = useOnlineStatus();
 const { requestLocation, status: geoStatus, error: geoError } = useGeolocation();
 const {
   state,
@@ -106,6 +110,7 @@ const manualView = ref<RadarView | null>(null);
 const index = ref(0);
 const livePeers = ref<RadarPeerView[]>([]);
 const loadingPeers = ref(true);
+const radarError = ref<string | null>(null);
 const needsLocation = ref(false);
 const openNeedsLocation = ref(false);
 const allPaused = ref(false);
@@ -185,9 +190,14 @@ watch(activeSpaceIds, (ids) => {
 });
 
 async function refreshRadar() {
+  if (!isOnline.value) {
+    loadingPeers.value = false;
+    return;
+  }
   if (!authed.value) {
     livePeers.value = [];
     loadingPeers.value = false;
+    radarError.value = null;
     return;
   }
   const anonToken = getAnonToken() || undefined;
@@ -201,8 +211,11 @@ async function refreshRadar() {
     needsLocation.value = false;
     openNeedsLocation.value = false;
     loadingPeers.value = false;
+    radarError.value = null;
     return;
   }
+
+  radarError.value = null;
 
   try {
     const checkinRes = await apiPost<{
@@ -284,14 +297,27 @@ async function refreshRadar() {
     if (res?.peers) {
       livePeers.value = res.peers;
     }
-  } catch {
-    // ignore offline
+  } catch (e) {
+    if (!isNetworkOfflineError(e)) {
+      radarError.value = sanitizeErrorMessage(e, "Could not load nearby visitors right now.");
+    }
   } finally {
     loadingPeers.value = false;
   }
 }
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+async function handleRetryRadar() {
+  loadingPeers.value = true;
+  const ok = await checkConnection();
+  if (!ok) {
+    loadingPeers.value = false;
+    toast.error("Still offline — check your mobile data or Wi-Fi.");
+    return;
+  }
+  await refreshRadar();
+}
 
 watch(
   [authReady, authed, deviceReady, () => activeSpaceIds.value.join(",")],
@@ -308,10 +334,19 @@ watch(
     if (!isDeviceReady) return;
     loadingPeers.value = true;
     void refreshRadar();
-    pollTimer = setInterval(() => void refreshRadar(), 12_000);
+    pollTimer = setInterval(() => {
+      if (isOnline.value) void refreshRadar();
+    }, 12_000);
   },
   { immediate: true },
 );
+
+watch(isOnline, (online, prev) => {
+  if (online && prev === false && authReady.value && authed.value && deviceReady.value) {
+    loadingPeers.value = true;
+    void refreshRadar();
+  }
+});
 
 onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer);
@@ -360,9 +395,10 @@ async function handleDetectGps() {
 
   let label = "Current area";
   try {
-    const rev = await $fetch<{ label: string | null }>(
-      `/api/location/reverse?lat=${encodeURIComponent(coarseLat)}&lng=${encodeURIComponent(coarseLng)}`,
-    );
+    const rev = await apiGet<{ label: string | null }>("/api/location/reverse", {
+      lat: coarseLat,
+      lng: coarseLng,
+    });
     if (rev?.label) label = rev.label;
   } catch {
     // keep fallback
@@ -448,7 +484,7 @@ async function handleSayHi(targetDeviceId: string) {
       });
     }
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : "Could not send Hi right now.");
+    toast.error(sanitizeErrorMessage(e, "Could not send Hi right now."));
   } finally {
     sendingHiId.value = null;
   }
@@ -499,8 +535,16 @@ function handlePassCurrent() {
       <RadarSpacesHeaderTabs active="radar" :radar-count="peers.length" />
     </template>
 
+    <OfflineFallbackCard
+      v-if="!isOnline && (!authReady || !authed)"
+      title="You are currently offline"
+      description="Live Radar discovery and nearby check-ins require an internet connection."
+      :retrying="loadingPeers"
+      @retry="handleRetryRadar"
+    />
+
     <div
-      v-if="!authReady"
+      v-else-if="!authReady"
       class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
     >
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
@@ -510,6 +554,21 @@ function handlePassCurrent() {
     <RadarAuthGate v-else-if="!authed" next-path="/radar" />
 
     <div v-else class="space-y-4">
+      <div
+        v-if="!isOnline && peers.length > 0"
+        class="surface-card flex items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs"
+      >
+        <p class="text-foreground">
+          You are offline — showing previously loaded visitors. Reconnect to send Hi or refresh.
+        </p>
+        <button
+          type="button"
+          class="theme-motion min-h-11 shrink-0 rounded-lg border border-border bg-background px-3.5 text-xs font-semibold text-foreground"
+          @click="void handleRetryRadar()"
+        >
+          Retry
+        </button>
+      </div>
       <div class="space-y-4">
         <!-- Notice when a space you were in was deleted by its host -->
         <div
@@ -860,6 +919,15 @@ function handlePassCurrent() {
           </div>
         </section>
 
+        <!-- State C0: Offline with no cached peers -->
+        <OfflineFallbackCard
+          v-else-if="!isOnline && peers.length === 0"
+          title="You are currently offline"
+          description="Live Radar discovery requires an internet connection. Your saved chats and scanner remain available below."
+          :retrying="loadingPeers"
+          @retry="handleRetryRadar"
+        />
+
         <!-- State C: Loading -->
         <div
           v-else-if="loadingPeers && peers.length === 0"
@@ -867,6 +935,23 @@ function handlePassCurrent() {
         >
           <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
           <span>Scanning active spaces…</span>
+        </div>
+
+        <!-- State C2: Online error -->
+        <div
+          v-else-if="radarError && peers.length === 0"
+          class="surface-card space-y-3 p-8 text-center"
+        >
+          <h2 class="font-display text-lg font-bold text-foreground">Radar couldn&apos;t sync</h2>
+          <p class="mx-auto max-w-sm text-sm text-muted-foreground">{{ radarError }}</p>
+          <button
+            type="button"
+            class="theme-motion inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
+            @click="void refreshRadar()"
+          >
+            <RefreshCw class="size-3.5" aria-hidden="true" />
+            <span>Retry</span>
+          </button>
         </div>
 
         <!-- State D: No matching peers -->

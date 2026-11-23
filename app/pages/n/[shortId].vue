@@ -4,14 +4,21 @@ import { Copy, Printer, Share2, MessageCircle, UserPlus, Check, Pencil } from "l
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import CountdownBadge from "~/components/CountdownBadge.vue";
+import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import QRCodeView from "~/components/matchbox/QRCodeView.vue";
 import SparkCodeDisplay from "~/components/drawcode/SparkCodeDisplay.vue";
 import SectionHeader from "~/components/matchbox/SectionHeader.vue";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
+import {
+  isExpiredOrMissingError,
+  isNetworkOfflineError,
+  sanitizeErrorMessage,
+} from "~/utils/sanitize-error";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { getCurrentCoords } from "~/composables/useGeolocation";
+import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
 
 interface Resolved {
@@ -34,9 +41,13 @@ useSeoMeta({
   robots: "noindex",
 });
 
+const isOnline = useOnlineStatus();
 const url = ref("");
 const { copied, copyText } = useCopyFeedback(1500);
 const busy = ref(false);
+const loadingResolve = ref(false);
+const offlineError = ref(false);
+const expiredError = ref(false);
 const err = ref<string | null>(null);
 const resolved = ref<Resolved | null>(null);
 const sent = ref(false);
@@ -50,6 +61,10 @@ function openEditNoteModal() {
 }
 
 async function handleSaveEditedNote() {
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to update your secret note.");
+    return;
+  }
   const trimmed = editNoteDraft.value.trim();
   if (!trimmed || savingNote.value || !resolved.value) return;
   savingNote.value = true;
@@ -65,8 +80,7 @@ async function handleSaveEditedNote() {
       toast.success("Secret note updated!");
     }
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Failed to update note.";
-    toast.error(msg);
+    toast.error(sanitizeErrorMessage(e, "Failed to update note."));
   } finally {
     savingNote.value = false;
   }
@@ -84,27 +98,66 @@ watch(shortId, (id) => {
   }
 });
 
-watch(
-  [ready, shortId],
-  ([isReady, id], _old, onCleanup) => {
-    if (!isReady || !id) return;
-    let alive = true;
-    onCleanup(() => {
-      alive = false;
-    });
-    apiPost<Resolved>("/api/contacts/resolve", {
+async function resolveCode(id: string) {
+  if (!id) return;
+  loadingResolve.value = true;
+  err.value = null;
+  offlineError.value = false;
+  expiredError.value = false;
+  try {
+    const info = await apiPost<Resolved>("/api/contacts/resolve", {
       shortId: id,
       anonToken: getAnonToken() || undefined,
-    })
-      .then((info) => {
-        if (alive) resolved.value = info;
-      })
-      .catch((e: unknown) => {
-        if (alive) err.value = e instanceof Error ? e.message : "Could not read that code.";
-      });
+    });
+    if (shortId.value === id) {
+      resolved.value = info;
+    }
+  } catch (e: unknown) {
+    if (shortId.value !== id) return;
+    if (!isOnline.value || isNetworkOfflineError(e)) {
+      offlineError.value = true;
+      err.value = sanitizeErrorMessage(e, "You are currently offline.");
+    } else if (isExpiredOrMissingError(e)) {
+      expiredError.value = true;
+      err.value = sanitizeErrorMessage(e, "This Note has expired or is no longer available.");
+    } else {
+      err.value = sanitizeErrorMessage(e, "Could not read that code.");
+    }
+  } finally {
+    if (shortId.value === id) {
+      loadingResolve.value = false;
+    }
+  }
+}
+
+async function retryOfflineResolve() {
+  loadingResolve.value = true;
+  try {
+    const ok = await checkConnection();
+    if (!ok) {
+      toast.error("Still offline — check your mobile data or Wi-Fi.");
+      return;
+    }
+    await resolveCode(shortId.value);
+  } finally {
+    loadingResolve.value = false;
+  }
+}
+
+watch(
+  [ready, shortId],
+  ([isReady, id]) => {
+    if (!isReady || !id) return;
+    void resolveCode(id);
   },
   { immediate: true },
 );
+
+watch(isOnline, (online, prev) => {
+  if (online && prev === false && resolved.value === null && ready.value && shortId.value) {
+    void resolveCode(shortId.value);
+  }
+});
 
 async function openChat() {
   if (busy.value) return;
@@ -123,7 +176,9 @@ async function openChat() {
     });
     await navigateTo(`/chat/${res.chatId}`);
   } catch (e) {
-    err.value = e instanceof Error ? e.message : "Could not open chat.";
+    err.value = sanitizeErrorMessage(e, "Could not open chat.", {
+      expiredMessage: "This Note has expired or has already been claimed.",
+    });
   } finally {
     busy.value = false;
   }
@@ -131,6 +186,10 @@ async function openChat() {
 
 async function sendConnect() {
   if (busy.value) return;
+  if (!isOnline.value) {
+    err.value = "You are currently offline. Connect to send a connect request.";
+    return;
+  }
   busy.value = true;
   err.value = null;
   try {
@@ -144,7 +203,7 @@ async function sendConnect() {
     }
     sent.value = true;
   } catch (e) {
-    err.value = e instanceof Error ? e.message : "Could not send the request.";
+    err.value = sanitizeErrorMessage(e, "Could not send the request.");
   } finally {
     busy.value = false;
   }
@@ -224,8 +283,42 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
   <!-- Drop Note or own contact code -->
   <section v-else class="px-6 pt-16 pb-28">
     <div class="max-w-md mx-auto">
+      <OfflineFallbackCard
+        v-if="resolved === null && (!isOnline || offlineError)"
+        title="You are currently offline"
+        description="Opening or unlocking a shared Note link requires an internet connection."
+        :retrying="loadingResolve"
+        @retry="retryOfflineResolve"
+      />
+
       <div
-        v-if="resolved === null && !err"
+        v-else-if="resolved === null && err"
+        class="surface-card space-y-3 p-8 text-center"
+      >
+        <p class="text-xs font-semibold uppercase tracking-widest text-primary">
+          {{ expiredError ? "Note unavailable" : "Couldn't open Note" }}
+        </p>
+        <h2 class="font-display text-xl font-bold text-foreground">{{ err }}</h2>
+        <div class="flex flex-wrap justify-center gap-2 pt-2">
+          <button
+            v-if="!expiredError"
+            type="button"
+            class="theme-motion inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
+            @click="resolveCode(shortId)"
+          >
+            Try again
+          </button>
+          <NuxtLink
+            to="/scan"
+            class="theme-motion inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+          >
+            Open Scanner
+          </NuxtLink>
+        </div>
+      </div>
+
+      <div
+        v-else-if="resolved === null"
         class="surface-card flex flex-col items-center justify-center gap-3 p-10 text-center"
       >
         <div class="size-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
@@ -298,19 +391,19 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
         </button>
       </div>
 
-      <p v-if="err" class="text-pulse text-xs mt-4 ring-1 ring-pulse/20 bg-pulse/10 rounded-lg px-3 py-2">
+      <p v-if="resolved && err" class="text-pulse text-xs mt-4 ring-1 ring-pulse/20 bg-pulse/10 rounded-lg px-3 py-2">
         {{ err }}
       </p>
 
-      <template v-if="!isMyContactCode">
+      <template v-if="resolved && !isMyContactCode">
         <button
           type="button"
-          :disabled="busy"
+          :disabled="busy || !isOnline"
           class="mt-4 w-full bg-flare text-night py-3.5 rounded-xl font-semibold flex items-center justify-center gap-2 ring-2 ring-flare/20 hover:ring-flare/40 transition-all font-display disabled:opacity-60"
           @click="openChat"
         >
           <MessageCircle class="size-4" />
-          {{ busy ? "Opening…" : "Open the chat" }}
+          {{ busy ? "Opening…" : !isOnline ? "Connect to open chat" : "Open the chat" }}
         </button>
 
         <div class="mt-6 text-center">
@@ -318,7 +411,7 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
         </div>
       </template>
 
-      <p class="text-center text-[11px] text-ink-dim mt-6 leading-relaxed">
+      <p v-if="resolved" class="text-center text-[11px] text-ink-dim mt-6 leading-relaxed">
         {{
           isMyContactCode
             ? "This is your personal code. Anyone who scans it asks to become a contact — no countdown once you accept."

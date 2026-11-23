@@ -1,4 +1,5 @@
 import { onUnmounted, ref } from "vue";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 
 export type GeoStatus = "idle" | "locating" | "ready" | "error";
 export type GeoSource = "gps" | "search" | null;
@@ -28,10 +29,7 @@ function formatGeolocationError(err: unknown): string {
       return "GPS timed out. Retry or search your address below.";
     }
   }
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-  return "Could not detect device location. Search your address below.";
+  return sanitizeErrorMessage(err, "Could not detect device location. Search your address below.");
 }
 
 export async function getCurrentCoords(options?: PositionOptions): Promise<GeoCoords> {
@@ -105,7 +103,7 @@ export function useGeolocation() {
     } catch (err: unknown) {
       if (!mounted) return null;
       if (status.value !== "ready") status.value = "error";
-      error.value = err instanceof Error ? err.message : "Could not detect device location.";
+      error.value = sanitizeErrorMessage(err, "Could not detect device location.");
       return null;
     }
   }

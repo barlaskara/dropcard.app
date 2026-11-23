@@ -1,4 +1,309 @@
-/* Dropnote Service Worker Push & Notification Handlers */
+/* Dropnote Service Worker — Offline App Shell Caching + Push & Notifications */
+
+const CACHE_VERSION = "v2";
+const SHELL_CACHE = `dropnote-shell-${CACHE_VERSION}`;
+const PAGES_CACHE = `dropnote-pages-${CACHE_VERSION}`;
+const ASSETS_CACHE = `dropnote-assets-${CACHE_VERSION}`;
+const CURRENT_CACHES = new Set([SHELL_CACHE, PAGES_CACHE, ASSETS_CACHE]);
+
+const APP_SHELL_ASSETS = [
+  "/manifest.webmanifest",
+  "/favicon.svg",
+  "/favicon.ico",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/pwa-maskable-512x512.png",
+  "/apple-touch-icon.png",
+  "/opencv/opencv.js",
+  "/opencv/opencv.wasm",
+];
+
+const KEY_ROUTES = [
+  "/",
+  "/scan",
+  "/chats",
+  "/profile",
+  "/profile/account",
+  "/profile/radar",
+  "/settings",
+  "/offline",
+  "/radar",
+  "/spaces",
+  "/host",
+];
+
+function isFontOrigin(url) {
+  return url.origin === "https://fonts.googleapis.com" || url.origin === "https://fonts.gstatic.com";
+}
+
+function isStaticAssetPath(pathname) {
+  return (
+    pathname.startsWith("/_nuxt/") ||
+    pathname.startsWith("/_fonts/") ||
+    pathname.startsWith("/opencv/") ||
+    pathname === "/manifest.webmanifest" ||
+    pathname === "/favicon.svg" ||
+    pathname === "/favicon.ico" ||
+    /\.(?:png|svg|ico|webp|jpg|jpeg|woff2?|ttf|wasm|js|css|json)$/i.test(pathname)
+  );
+}
+
+function extractBundledAssetUrls(htmlText, origin) {
+  const discovered = new Set();
+  const re = /(?:href|src|from)\s*[:=]\s*["'](\/(?:_nuxt|_fonts|opencv)\/[^"'\s<>)]+)["']/gi;
+  let m;
+  while ((m = re.exec(htmlText)) !== null) {
+    if (m[1]) {
+      discovered.add(new URL(m[1], origin).toString());
+    }
+  }
+  // Also match JSON payload modulepreload / stylesheet links
+  const bareRe = /["'](\/_nuxt\/[^"'\s<>)]+\.(?:js|mjs|css|woff2?))["']/gi;
+  while ((m = bareRe.exec(htmlText)) !== null) {
+    if (m[1]) {
+      discovered.add(new URL(m[1], origin).toString());
+    }
+  }
+  return Array.from(discovered);
+}
+
+let warmInFlight = null;
+
+async function cacheAssetUrl(cache, url, skipIfCached = false) {
+  try {
+    if (skipIfCached) {
+      const existing = await cache.match(url);
+      if (existing) return;
+    }
+    const req = new Request(url, { cache: "no-cache" });
+    const res = await fetch(req);
+    if (res && res.ok) {
+      await cache.put(url, res.clone());
+    }
+  } catch {
+    // Best-effort precaching; never fail entire SW install
+  }
+}
+
+async function warmAppShellAndPages() {
+  if (warmInFlight) return warmInFlight;
+  warmInFlight = (async () => {
+    const shellCache = await caches.open(SHELL_CACHE);
+    const pagesCache = await caches.open(PAGES_CACHE);
+    const assetsCache = await caches.open(ASSETS_CACHE);
+
+    const origin = self.location.origin;
+
+    await Promise.allSettled(APP_SHELL_ASSETS.map((path) => cacheAssetUrl(shellCache, path, true)));
+
+    const assetUrlsToWarm = new Set();
+
+    await Promise.allSettled(
+      KEY_ROUTES.map(async (routePath) => {
+        try {
+          const res = await fetch(routePath, {
+            headers: { Accept: "text/html" },
+            cache: "no-cache",
+          });
+          if (res && res.ok) {
+            const clone = res.clone();
+            await pagesCache.put(routePath, res);
+            const html = await clone.text();
+            for (const assetUrl of extractBundledAssetUrls(html, origin)) {
+              assetUrlsToWarm.add(assetUrl);
+            }
+          }
+        } catch {
+          // Ignore individual page warm failure
+        }
+      }),
+    );
+
+    if (assetUrlsToWarm.size > 0) {
+      await Promise.allSettled(
+        Array.from(assetUrlsToWarm).map((assetUrl) => cacheAssetUrl(assetsCache, assetUrl, true)),
+      );
+    }
+  })().finally(() => {
+    warmInFlight = null;
+  });
+  return warmInFlight;
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    warmAppShellAndPages().finally(() => {
+      return self.skipWaiting();
+    }),
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((key) => !CURRENT_CACHES.has(key)).map((key) => caches.delete(key))),
+      )
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "WARM_CACHE") {
+    event.waitUntil(warmAppShellAndPages());
+  }
+});
+
+async function handleApiGetOfflineSafe(request) {
+  try {
+    return await fetch(request);
+  } catch {
+    return new Response(
+      JSON.stringify({
+        statusCode: 503,
+        statusMessage: "You are currently offline. Check your connection and try again.",
+      }),
+      {
+        status: 503,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  }
+}
+
+async function handleNavigateRequest(request, url) {
+  const pagesCache = await caches.open(PAGES_CACHE);
+  const assetsCache = await caches.open(ASSETS_CACHE);
+
+  try {
+    const res = await fetch(request);
+    if (res && res.ok) {
+      const cloneForCache = res.clone();
+      const cloneForExtract = res.clone();
+      await pagesCache.put(url.pathname, cloneForCache);
+
+      // Opportunistically cache any newly referenced Nuxt assets
+      cloneForExtract
+        .text()
+        .then((html) => {
+          const urls = extractBundledAssetUrls(html, url.origin);
+          return Promise.allSettled(
+            urls.map(async (assetUrl) => {
+              const existing = await assetsCache.match(assetUrl);
+              if (!existing) {
+                await cacheAssetUrl(assetsCache, assetUrl);
+              }
+            }),
+          );
+        })
+        .catch(() => {});
+    }
+    return res;
+  } catch {
+    const cachedExact =
+      (await pagesCache.match(url.pathname)) || (await pagesCache.match(request));
+    if (cachedExact) return cachedExact;
+
+    const cachedOffline = await pagesCache.match("/offline");
+    if (cachedOffline) return cachedOffline;
+
+    const cachedRoot = await pagesCache.match("/");
+    if (cachedRoot) return cachedRoot;
+
+    return new Response(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline — Dropnote</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:#09090b;color:#fafaf9}main{max-width:360px;text-align:center;border:1px solid #27272a;border-radius:20px;padding:28px;background:#18181b}h1{font-size:20px;margin:0 0 8px}p{font-size:14px;color:#a1a1aa;margin:0 0 20px;line-height:1.5}button{border:0;border-radius:12px;padding:12px 18px;font-weight:600;cursor:pointer;background:#fb7185;color:#09090b}</style></head><body><main><h1>You are currently offline</h1><p>Reconnect to the internet and reload to continue.</p><button onclick="location.reload()">Try again</button></main></body></html>`,
+      {
+        status: 503,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      },
+    );
+  }
+}
+
+async function handleStaticAsset(request, url) {
+  const cacheName =
+    url.origin === self.location.origin && APP_SHELL_ASSETS.includes(url.pathname)
+      ? SHELL_CACHE
+      : ASSETS_CACHE;
+  const cache = await caches.open(cacheName);
+
+  const cached =
+    (await cache.match(request)) ||
+    (await cache.match(url.pathname)) ||
+    (await cache.match(request, { ignoreSearch: true }));
+
+  const isHashedBundle =
+    url.pathname.startsWith("/_nuxt/") && /\.[a-zA-Z0-9_-]{6,}\.(?:js|mjs|css)$/i.test(url.pathname);
+
+  // Cache-First for immutable public icons, OpenCV wasm/script, and content-hashed Vite bundles
+  if (
+    cached &&
+    (isHashedBundle ||
+      url.pathname.startsWith("/opencv/") ||
+      /\.(?:png|svg|ico|webp|jpg|jpeg|wasm|woff2?)$/i.test(url.pathname))
+  ) {
+    return cached;
+  }
+
+  // Stale-While-Revalidate for Nuxt JS/CSS chunks & Google Fonts stylesheets
+  if (cached) {
+    fetch(request)
+      .then((res) => {
+        if (res && res.ok) {
+          return cache.put(request, res.clone());
+        }
+        return undefined;
+      })
+      .catch(() => {});
+    return cached;
+  }
+
+  try {
+    const res = await fetch(request);
+    if (res && res.ok) {
+      await cache.put(request, res.clone());
+    }
+    return res;
+  } catch {
+    return new Response("", { status: 504, statusText: "Offline" });
+  }
+}
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+
+  if (url.origin === self.location.origin) {
+    if (url.pathname.startsWith("/api/")) {
+      event.respondWith(handleApiGetOfflineSafe(request));
+      return;
+    }
+    if (url.pathname === "/sw-push.js") {
+      return;
+    }
+    if (
+      request.mode === "navigate" ||
+      (request.headers.get("accept") || "").includes("text/html")
+    ) {
+      event.respondWith(handleNavigateRequest(request, url));
+      return;
+    }
+    if (isStaticAssetPath(url.pathname)) {
+      event.respondWith(handleStaticAsset(request, url));
+      return;
+    }
+  } else if (isFontOrigin(url)) {
+    event.respondWith(handleStaticAsset(request, url));
+  }
+});
+
+/* Push & Notification Handlers */
 
 self.addEventListener("push", (event) => {
   if (!event.data) return;

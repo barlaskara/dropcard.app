@@ -9,6 +9,7 @@ import {
   RotateCcw,
   ScanLine,
   Upload,
+  WifiOff,
 } from "lucide-vue-next";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import LocationLockCard from "~/components/matchbox/LocationLockCard.vue";
@@ -20,8 +21,10 @@ import DropGuideBanner from "~/components/drawcode/DropGuideBanner.vue";
 import DropConfirmedView from "~/components/drawcode/DropConfirmedView.vue";
 import { apiGet, apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { useCamera } from "~/composables/useCamera";
 import { useGeolocation, type GeoCoords } from "~/composables/useGeolocation";
+import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useVisionWorker } from "~/composables/useVisionWorker";
 import { useVisionLoop } from "~/composables/useVisionLoop";
 import { useWakeLock } from "~/composables/useWakeLock";
@@ -49,6 +52,7 @@ useSeoMeta({
 type CreationMode = "paper" | "quick";
 type Stage = "capture" | "verify" | "confirmed";
 
+const isOnline = useOnlineStatus();
 const creationMode = ref<CreationMode>("paper");
 const stage = ref<Stage>("capture");
 const message = ref("");
@@ -411,7 +415,7 @@ async function captureSingleDetection(): Promise<boolean> {
     return false;
   } catch (err: unknown) {
     if (mounted) {
-      error.value = err instanceof Error ? err.message : "Capture failed. Hold camera steadier.";
+      error.value = sanitizeErrorMessage(err, "Capture failed. Hold camera steadier.");
     }
     return false;
   } finally {
@@ -547,7 +551,7 @@ async function handleFileUpload(e: Event) {
         "Could not detect 4 corner markers (○ or ■ top-left + 3 solid dots ●) in this photo.";
     }
   } catch (err: unknown) {
-    error.value = err instanceof Error ? err.message : "Failed to process photo";
+    error.value = sanitizeErrorMessage(err, "Failed to process photo.");
   } finally {
     input.value = "";
   }
@@ -558,6 +562,11 @@ async function handleFinalDrop() {
   const trimmed = message.value.trim();
   if (!trimmed) {
     error.value = "Write a short message before creating this Note.";
+    return;
+  }
+  if (!isOnline.value) {
+    error.value =
+      "You are currently offline. Your draft stays ready on this screen — reconnect to create and share this Note.";
     return;
   }
   if (pinLocation.value && !geoCoords.value) {
@@ -617,7 +626,10 @@ async function handleFinalDrop() {
 
     stage.value = "confirmed";
   } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : "Could not create your Note.";
+    error.value = sanitizeErrorMessage(e, "Could not create your Note.", {
+      offlineMessage:
+        "You are currently offline. Your draft stays ready on this screen — reconnect to create and share this Note.",
+    });
   } finally {
     busy.value = false;
   }
@@ -689,13 +701,20 @@ const progressPct = computed(() =>
 
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
       <div class="space-y-4 lg:col-span-7">
+        <div
+          v-if="!isOnline && stage !== 'confirmed'"
+          class="surface-card flex items-start gap-2.5 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-foreground"
+        >
+          <WifiOff class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+          <p class="leading-relaxed">
+            You&apos;re offline — camera Paper Slip capture works locally, and you can finish creating your Note once connected.
+          </p>
+        </div>
+
         <div v-if="stage === 'capture'" class="space-y-2.5">
           <div class="surface-card flex items-center justify-between gap-3 px-4 py-3">
             <div class="min-w-0">
               <p class="text-xs font-semibold text-foreground">Received a paper slip or QR?</p>
-              <p class="text-[11px] text-muted-foreground">
-                You&apos;re on Drop (create). Open Scanner to read someone else&apos;s note.
-              </p>
             </div>
             <NuxtLink
               to="/scan"

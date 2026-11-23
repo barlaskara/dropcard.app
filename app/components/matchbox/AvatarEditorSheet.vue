@@ -5,6 +5,8 @@ import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { getSupabaseClient } from "~/utils/supabase";
+import { useOnlineStatus } from "~/composables/useOnlineStatus";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import {
   AVATAR_BACKS,
   AVATAR_HAIRS,
@@ -79,6 +81,7 @@ function resolveInitialTab(): "cartoon" | "photo" {
   return resolveInitialPhoto() ? "photo" : "cartoon";
 }
 
+const isOnline = useOnlineStatus();
 const tab = ref<"cartoon" | "photo">(resolveInitialTab());
 const config = ref<AvatarCustomConfig>(makeInitialConfig());
 const photoPreview = ref<string | undefined>(resolveInitialPhoto());
@@ -167,28 +170,36 @@ async function handleFileChange(e: Event) {
     tab.value = "photo";
 
     if (props.authed) {
-      const supabase = getSupabaseClient();
-      const { data: userData } = await supabase.auth.getUser();
-      const uid = userData.user?.id;
-      if (uid) {
-        const path = `${uid}/avatar-${Date.now()}.jpg`;
-        const { error } = await supabase.storage
-          .from("profile-photos")
-          .upload(path, blob, { upsert: true, contentType: "image/jpeg", cacheControl: "3600" });
-        if (error) throw error;
-        const { data: signed } = await supabase.storage
-          .from("profile-photos")
-          .createSignedUrl(path, 60 * 60 * 24 * 365);
-        if (signed?.signedUrl) {
-          uploadedRemoteUrl.value = signed.signedUrl;
-          photoPreview.value = signed.signedUrl;
+      if (!isOnline.value) {
+        toast.info("Photo cropped locally — reconnect to sync to Radar.");
+      } else {
+        try {
+          const supabase = getSupabaseClient();
+          const { data: userData } = await supabase.auth.getUser();
+          const uid = userData.user?.id;
+          if (uid) {
+            const path = `${uid}/avatar-${Date.now()}.jpg`;
+            const { error } = await supabase.storage
+              .from("profile-photos")
+              .upload(path, blob, { upsert: true, contentType: "image/jpeg", cacheControl: "3600" });
+            if (error) throw error;
+            const { data: signed } = await supabase.storage
+              .from("profile-photos")
+              .createSignedUrl(path, 60 * 60 * 24 * 365);
+            if (signed?.signedUrl) {
+              uploadedRemoteUrl.value = signed.signedUrl;
+              photoPreview.value = signed.signedUrl;
+            }
+          }
+        } catch (uploadErr) {
+          toast.info(
+            sanitizeErrorMessage(uploadErr, "Photo cropped locally — reconnect to sync to Radar."),
+          );
         }
       }
     }
   } catch (err) {
-    toast.error(
-      err instanceof Error ? err.message : "Could not process that photo. Try another image.",
-    );
+    toast.error(sanitizeErrorMessage(err, "Could not process that photo. Try another image."));
   } finally {
     uploading.value = false;
   }

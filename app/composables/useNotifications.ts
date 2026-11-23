@@ -2,6 +2,12 @@ import { computed, watch } from "vue";
 import { toast } from "vue-sonner";
 import { apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
+import {
+  clearCachedChatsSnapshot,
+  readCachedChatsSnapshot,
+  writeCachedChatsSnapshot,
+} from "~/utils/chat-cache";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { getSupabaseClient } from "~/utils/supabase";
 import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
@@ -129,6 +135,10 @@ export function useNotifications() {
   const hydrate = () => {
     if (hydrated.value || typeof window === "undefined") return;
     store.value = readPersistedState();
+    const cachedChats = readCachedChatsSnapshot<ChatSummaryRow>();
+    if (cachedChats.length > 0 && chatsSnapshot.value.length === 0) {
+      chatsSnapshot.value = cachedChats;
+    }
     hydrated.value = true;
   };
 
@@ -377,17 +387,28 @@ export function useNotifications() {
 
   async function syncChats(): Promise<void> {
     if (syncChatsPromise) return syncChatsPromise;
+    hydrate();
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      chatsLoaded.value = true;
+      if (chatsSnapshot.value.length === 0) {
+        chatsError.value = "You are currently offline.";
+      }
+      return;
+    }
     syncChatsPromise = (async () => {
       try {
         const res = await apiPost<{ chats: ChatSummaryRow[] }>("/api/chats/list", {
           anonToken: getAnonToken() || undefined,
         });
         chatsSnapshot.value = res.chats;
+        writeCachedChatsSnapshot(res.chats);
         chatsError.value = null;
         reconcileUnreadFromChats(res.chats);
       } catch (e) {
         if (chatsSnapshot.value.length === 0) {
-          chatsError.value = e instanceof Error ? e.message : "Could not reach server. Retrying…";
+          chatsError.value = sanitizeErrorMessage(e, "Could not sync chats right now.", {
+            offlineMessage: "You are currently offline.",
+          });
         }
       } finally {
         chatsLoaded.value = true;
@@ -399,6 +420,7 @@ export function useNotifications() {
 
   async function syncPendingRequests(): Promise<void> {
     if (syncRequestsPromise) return syncRequestsPromise;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     syncRequestsPromise = (async () => {
       try {
         const res = await apiPost<{ requests: unknown[] }>("/api/contacts/list-requests", {
@@ -529,6 +551,7 @@ export function useNotifications() {
       };
       persist();
       chatsSnapshot.value = chatsSnapshot.value.filter((c) => c.id !== evt.chatId);
+      writeCachedChatsSnapshot(chatsSnapshot.value);
       void syncChats();
       return;
     }
@@ -591,6 +614,7 @@ export function useNotifications() {
       } catch {
         // ignore
       }
+      clearCachedChatsSnapshot();
     }
   }
 
@@ -658,10 +682,10 @@ export function useNotifications() {
         if (fallbackTimer) {
           clearInterval(fallbackTimer);
         }
-        // Only poll frequently if Realtime is not connected; when connected, run a light 45s safety reconcile.
+        // Only poll frequently if Realtime is not connected and device is online
         fallbackTimer = setInterval(
           () => {
-            if (!realtimeConnected.value) {
+            if (!realtimeConnected.value && navigator.onLine !== false) {
               void syncAll();
             }
           },
