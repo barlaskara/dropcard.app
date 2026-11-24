@@ -12,6 +12,8 @@ export interface MatchedCandidate {
   score: number;
   rotation: number;
   bitmap?: Uint8Array;
+  scanSource?: "paper" | "qr";
+  chatId?: string;
   location?: {
     lat?: number;
     lng?: number;
@@ -19,4 +21,12 @@ export interface MatchedCandidate {
     distanceM?: number | null;
     locationLabel?: string | null;
   };
+}
+
+export interface ScannedContactInfo {
+  shortId: string;
+  displayName: string | null;
+  mine: boolean;
+  status: "idle" | "pending" | "connected";
+  chatId: string | null;
 }

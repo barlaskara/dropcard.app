@@ -1,16 +1,34 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
-import { ArrowRight, HelpCircle, KeyRound, PenTool, QrCode, Upload, WifiOff } from "lucide-vue-next";
+import {
+  ArrowRight,
+  HelpCircle,
+  KeyRound,
+  Loader2,
+  MessagesSquare,
+  PenTool,
+  QrCode,
+  RotateCcw,
+  Upload,
+  WifiOff,
+} from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import DrawCodeScannerView from "~/components/drawcode/DrawCodeScannerView.vue";
 import MarkerGuide from "~/components/drawcode/MarkerGuide.vue";
+import ScanContactCard from "~/components/drawcode/ScanContactCard.vue";
 import ScanLocationGateCard from "~/components/drawcode/ScanLocationGateCard.vue";
 import ScanMatchedCard from "~/components/drawcode/ScanMatchedCard.vue";
 import ScanNoMatchCard from "~/components/drawcode/ScanNoMatchCard.vue";
-import type { LocationGateInfo, MatchedCandidate } from "~/components/drawcode/scanTypes";
+import type {
+  LocationGateInfo,
+  MatchedCandidate,
+  ScannedContactInfo,
+} from "~/components/drawcode/scanTypes";
 import { useCamera } from "~/composables/useCamera";
+import { initDeviceIdentity, useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { getCurrentCoords } from "~/composables/useGeolocation";
+import { useNotifications } from "~/composables/useNotifications";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useVisionWorker } from "~/composables/useVisionWorker";
 import { useVisionLoop } from "~/composables/useVisionLoop";
@@ -30,13 +48,16 @@ import {
 } from "~~/shared/qr/decodeQr";
 import {
   bytesToHex,
+  hexToBytes,
   packBitmap,
+  unpackBitmap,
   playMatchSound,
   triggerHaptic,
   HAPTIC_PATTERNS,
   type MarkerDetectionResult,
 } from "~~/shared/drawcode";
 import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
+import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
 
 useSeoMeta({
   title: "Scan Slip or QR — Dropnote",
@@ -44,8 +65,31 @@ useSeoMeta({
     "Scan a hand-drawn Paper Slip (4 corner markers ○ + 3 ●) or any Dropnote QR code in one viewfinder.",
 });
 
-type ScanStatus = "scanning" | "location_gate" | "matched" | "no_match";
+type ScanStatus =
+  | "scanning"
+  | "resolving_qr"
+  | "contact_scanned"
+  | "location_gate"
+  | "matched"
+  | "no_match"
+  | "qr_error";
 type ScanMode = "qr" | "paper";
+
+interface ResolveQrResp {
+  kind: "note" | "contact";
+  mine: boolean;
+  locationLocked?: boolean;
+  radiusM?: number | null;
+  locationLabel?: string | null;
+  displayName: string | null;
+  message: string | null;
+  label: string | null;
+  doodleHex: string | null;
+  expiresAt: string | null;
+  shortId?: string;
+  existingChatId?: string | null;
+  requestPending?: boolean;
+}
 
 interface MatchDrawCodeResp {
   matched: boolean;
@@ -63,6 +107,8 @@ interface MatchDrawCodeResp {
 const route = useRoute();
 const scanMode = ref<ScanMode>(route.query.mode === "qr" ? "qr" : "paper");
 const isOnline = useOnlineStatus();
+const { ready: deviceReady } = useDeviceIdentity();
+const { syncChats, syncPendingRequests } = useNotifications();
 
 const {
   videoRef,
@@ -98,6 +144,11 @@ const isBurstActive = ref(false);
 const showGuide = ref(false);
 const fileScanError = ref<string | null>(null);
 const matchedCandidate = ref<MatchedCandidate | null>(null);
+const scannedContact = ref<ScannedContactInfo | null>(null);
+const contactConnecting = ref(false);
+const contactError = ref<string | null>(null);
+const qrError = ref<string | null>(null);
+const qrErrorOffline = ref(false);
 const locationGate = ref<LocationGateInfo | null>(null);
 const geoError = ref<string | null>(null);
 const isVerifyingGeo = ref(false);
@@ -112,6 +163,7 @@ let lastQrScanAt = 0;
 let handledQr = false;
 let userCoords: { lat: number; lng: number } | null = null;
 let lastQueryHex: { hex: string; orientationUncertain: boolean } | null = null;
+let lastQrShortId: string | null = null;
 let wasLocked = false;
 let burstCooldownTimer: ReturnType<typeof setTimeout> | null = null;
 let mounted = true;
@@ -164,6 +216,132 @@ function switchScanMode(next: ScanMode) {
   handleResetScan();
 }
 
+async function resolveScannedQrNoteOrContact(rawShortId: string) {
+  const cleanId = rawShortId.trim();
+  if (!cleanId) {
+    handleResetScan();
+    return;
+  }
+
+  lastQrShortId = cleanId;
+  lastQueryHex = null;
+  fileScanError.value = null;
+  qrError.value = null;
+  qrErrorOffline.value = false;
+  contactError.value = null;
+  scannedContact.value = null;
+  matchedCandidate.value = null;
+  locationGate.value = null;
+  scanStatus.value = "resolving_qr";
+
+  if (!isOnline.value) {
+    qrErrorOffline.value = true;
+    qrError.value = "You are currently offline — connect to open this QR code.";
+    scanStatus.value = "qr_error";
+    return;
+  }
+
+  try {
+    if (!deviceReady.value) {
+      await initDeviceIdentity().catch(() => {});
+    }
+
+    const res = await apiPost<ResolveQrResp>("/api/contacts/resolve", {
+      shortId: cleanId,
+      anonToken: getAnonToken() || undefined,
+    });
+
+    if (!mounted || scanStatus.value !== "resolving_qr") return;
+
+    const resolvedShortId = res.shortId || cleanId;
+    lastQrShortId = resolvedShortId;
+
+    if (res.kind === "contact") {
+      scannedContact.value = {
+        shortId: resolvedShortId,
+        displayName: res.displayName,
+        mine: res.mine,
+        status: res.existingChatId
+          ? "connected"
+          : res.requestPending
+            ? "pending"
+            : "idle",
+        chatId: res.existingChatId ?? null,
+      };
+      scanStatus.value = "contact_scanned";
+      return;
+    }
+
+    let bitmap: Uint8Array | undefined;
+    if (res.doodleHex) {
+      try {
+        bitmap = unpackBitmap(hexToBytes(res.doodleHex), 64);
+      } catch {
+        bitmap = undefined;
+      }
+    }
+
+    const noteTitle =
+      normalizeNoteLabel(res.label) || `Note · ${resolvedShortId.toUpperCase()}`;
+
+    if (res.locationLocked) {
+      matchedCandidate.value = {
+        codeId: resolvedShortId,
+        title: "Location-Pinned Note",
+        score: 1,
+        rotation: 0,
+        bitmap,
+        scanSource: "qr",
+        location: {
+          radiusM: res.radiusM ?? 300,
+          distanceM: null,
+          locationLabel: res.locationLabel ?? null,
+        },
+      };
+      locationGate.value = {
+        reason: "location_required",
+        radiusM: res.radiusM ?? 300,
+        distanceM: null,
+        locationLabel: res.locationLabel ?? null,
+      };
+      scanStatus.value = "location_gate";
+      return;
+    }
+
+    matchedCandidate.value = {
+      codeId: resolvedShortId,
+      title: noteTitle,
+      message:
+        res.message?.trim() ||
+        (res.existingChatId ? "Conversation ready — open the chat below." : undefined),
+      score: 1,
+      rotation: 0,
+      bitmap,
+      scanSource: "qr",
+      chatId: res.existingChatId ?? undefined,
+      location: res.radiusM
+        ? {
+            radiusM: res.radiusM,
+            distanceM: null,
+            locationLabel: res.locationLabel ?? null,
+          }
+        : undefined,
+    };
+    scanStatus.value = "matched";
+  } catch (err: unknown) {
+    if (!mounted || scanStatus.value !== "resolving_qr") return;
+    const isOffline =
+      !isOnline.value ||
+      isNetworkOfflineError(err) ||
+      (err instanceof ApiClientError && err.isOffline);
+    qrErrorOffline.value = isOffline;
+    qrError.value = isOffline
+      ? "You are currently offline — connect to open this QR code."
+      : sanitizeErrorMessage(err, "This QR code has expired or is no longer available.");
+    scanStatus.value = "qr_error";
+  }
+}
+
 function routeToQrTarget(target: ScannedQrTarget) {
   if (handledQr) return;
   handledQr = true;
@@ -180,8 +358,7 @@ function routeToQrTarget(target: ScannedQrTarget) {
     toast.success("Space QR detected");
     void navigateTo({ path: `/join/${target.poolId}`, query: target.search });
   } else if (target.kind === "note") {
-    toast.success("Dropnote QR detected");
-    void navigateTo(`/n/${target.shortId}`);
+    void resolveScannedQrNoteOrContact(target.shortId);
   }
 }
 
@@ -429,11 +606,18 @@ const { videoDims } = useVisionLoop({
 function handleResetScan() {
   handledQr = false;
   matchedCandidate.value = null;
+  scannedContact.value = null;
+  contactConnecting.value = false;
+  contactError.value = null;
+  qrError.value = null;
+  qrErrorOffline.value = false;
   locationGate.value = null;
   geoError.value = null;
   claimError.value = null;
   fileScanError.value = null;
   detection.value = null;
+  lastQueryHex = null;
+  lastQrShortId = null;
   noMatchFrames = 0;
   wasLocked = false;
   isBurstInProgress = false;
@@ -442,8 +626,58 @@ function handleResetScan() {
   scanStatus.value = "scanning";
 }
 
+async function handleSendContactRequest() {
+  if (!scannedContact.value || contactConnecting.value) return;
+  if (!isOnline.value) {
+    contactError.value = "You are currently offline. Connect to add this contact.";
+    return;
+  }
+
+  contactConnecting.value = true;
+  contactError.value = null;
+
+  try {
+    if (!deviceReady.value) {
+      await initDeviceIdentity().catch(() => {});
+    }
+
+    const res = await apiPost<{ status: "connected" | "pending"; chatId: string | null }>(
+      "/api/contacts/request",
+      {
+        shortId: scannedContact.value.shortId,
+        anonToken: getAnonToken() || undefined,
+      },
+    );
+
+    if (!mounted || !scannedContact.value) return;
+
+    if (res.status === "connected" && res.chatId) {
+      scannedContact.value = {
+        ...scannedContact.value,
+        status: "connected",
+        chatId: res.chatId,
+      };
+      toast.success("Contact added! Open the chat anytime.");
+      void syncChats();
+      return;
+    }
+
+    scannedContact.value = {
+      ...scannedContact.value,
+      status: "pending",
+      chatId: null,
+    };
+    toast.success("Contact request sent!");
+    void syncPendingRequests();
+  } catch (err: unknown) {
+    contactError.value = sanitizeErrorMessage(err, "Could not send connect request.");
+  } finally {
+    contactConnecting.value = false;
+  }
+}
+
 async function handleVerifyLocation() {
-  if (!matchedCandidate.value || !lastQueryHex) return;
+  if (!matchedCandidate.value || (!lastQueryHex && !lastQrShortId)) return;
 
   isVerifyingGeo.value = true;
   geoError.value = null;
@@ -451,6 +685,33 @@ async function handleVerifyLocation() {
   try {
     const coords = await getCurrentCoords({ maximumAge: 15000 });
     userCoords = coords;
+
+    if (lastQrShortId && matchedCandidate.value.scanSource === "qr") {
+      const claimRes = await apiPost<{ chatId?: string }>("/api/sparks/claim", {
+        shortId: lastQrShortId,
+        anonToken: getAnonToken(),
+        lat: coords.lat,
+        lng: coords.lng,
+      });
+      if (claimRes?.chatId) {
+        matchedCandidate.value = {
+          ...matchedCandidate.value,
+          chatId: claimRes.chatId,
+          location: matchedCandidate.value.location
+            ? {
+                ...matchedCandidate.value.location,
+                distanceM: 0,
+              }
+            : undefined,
+        };
+        locationGate.value = null;
+        scanStatus.value = "matched";
+        void syncChats();
+        return;
+      }
+    }
+
+    if (!lastQueryHex) return;
 
     const res = await apiPost<MatchDrawCodeResp>("/api/sparks/match", {
       queryHex: lastQueryHex.hex,
@@ -542,6 +803,10 @@ async function handleUploadFile(e: Event) {
 
 async function handleOpenAnonymousThread() {
   if (!matchedCandidate.value?.codeId || claimingThread.value) return;
+  if (matchedCandidate.value.chatId) {
+    void navigateTo(`/chat/${matchedCandidate.value.chatId}`);
+    return;
+  }
   claimError.value = null;
   claimingThread.value = true;
 
@@ -553,6 +818,7 @@ async function handleOpenAnonymousThread() {
       lng: userCoords?.lng ?? null,
     });
     if (res?.chatId) {
+      void syncChats();
       void navigateTo(`/chat/${res.chatId}`);
       return;
     }
@@ -792,6 +1058,76 @@ const scannerStatusLabel = computed(() => {
             {{ fileScanError }}
           </div>
         </template>
+
+        <div
+          v-if="scanStatus === 'resolving_qr'"
+          class="surface-card space-y-4 p-8 text-center"
+        >
+          <Loader2 class="mx-auto size-8 animate-spin text-primary" aria-hidden="true" />
+          <div class="space-y-1">
+            <h2 class="font-display text-lg font-bold text-foreground">Opening Dropnote QR…</h2>
+            <p class="text-xs text-muted-foreground">
+              Checking Note or Profile details for this code.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="theme-motion inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+            @click="handleResetScan"
+          >
+            <RotateCcw class="size-3.5" aria-hidden="true" />
+            <span>Cancel</span>
+          </button>
+        </div>
+
+        <ScanContactCard
+          v-if="scanStatus === 'contact_scanned' && scannedContact"
+          :contact="scannedContact"
+          :busy="contactConnecting"
+          :error="contactError"
+          @connect="handleSendContactRequest"
+          @reset="handleResetScan"
+        />
+
+        <div
+          v-if="scanStatus === 'qr_error'"
+          class="surface-card space-y-4 border-2 border-border p-6 text-center"
+        >
+          <div class="space-y-1.5">
+            <p class="text-xs font-bold uppercase tracking-wider text-primary">
+              {{ qrErrorOffline ? "Offline" : "QR unavailable" }}
+            </p>
+            <h2 class="font-display text-lg font-bold text-foreground">
+              {{ qrError || "Could not open this QR code." }}
+            </h2>
+          </div>
+
+          <div class="space-y-2">
+            <button
+              v-if="qrErrorOffline && lastQrShortId"
+              type="button"
+              class="theme-motion flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-xs font-bold text-primary-foreground shadow-soft"
+              @click="resolveScannedQrNoteOrContact(lastQrShortId)"
+            >
+              <span>Try Again</span>
+            </button>
+            <NuxtLink
+              to="/chats"
+              class="theme-motion flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+            >
+              <MessagesSquare class="size-3.5" aria-hidden="true" />
+              <span>Go to Chats</span>
+            </NuxtLink>
+            <button
+              type="button"
+              class="theme-motion flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+              @click="handleResetScan"
+            >
+              <RotateCcw class="size-3.5" aria-hidden="true" />
+              <span>Scan Another QR</span>
+            </button>
+          </div>
+        </div>
 
         <ScanLocationGateCard
           v-if="scanStatus === 'location_gate' && matchedCandidate && locationGate"

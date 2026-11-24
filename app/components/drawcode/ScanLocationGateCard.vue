@@ -30,7 +30,13 @@ const distText = computed(() =>
     <div class="flex items-center justify-between gap-2 border-b border-border pb-3">
       <span class="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-500 dark:text-amber-400">
         <MapPin class="size-4" aria-hidden="true" />
-        <span>Location Lock ({{ Math.round(candidate.score * 100) }}% Shape Match)</span>
+        <span>
+          {{
+            candidate.scanSource === "qr"
+              ? "Location Lock (Note QR)"
+              : `Location Lock (${Math.round(candidate.score * 100)}% Shape Match)`
+          }}
+        </span>
       </span>
       <span class="font-mono text-[11px] text-muted-foreground tabular-nums">
         Within {{ gate.radiusM >= 1000 ? `${gate.radiusM / 1000} km` : `${gate.radiusM} m` }}
@@ -44,8 +50,8 @@ const distText = computed(() =>
       <p class="text-xs leading-relaxed text-muted-foreground">
         {{
           gate.reason === "out_of_range" && distText
-            ? `This drawing matched, but you are about ${distText} away. Move within ${gate.radiusM} m${spotName} to reveal its secret note.`
-            : `Drawing matched! Verify your GPS location within ${gate.radiusM} m${spotName} to unlock this secret note.`
+            ? `You are about ${distText} away. Move within ${gate.radiusM} m${spotName} to reveal its secret note.`
+            : `${candidate.scanSource === "qr" ? "Note QR scanned!" : "Drawing matched!"} Verify your GPS location within ${gate.radiusM} m${spotName} to unlock this secret note.`
         }}
       </p>
     </div>
@@ -82,7 +88,7 @@ const distText = computed(() =>
         @click="emit('reset')"
       >
         <RotateCcw class="size-3.5" aria-hidden="true" />
-        <span>Scan Another Slip</span>
+        <span>{{ candidate.scanSource === "qr" ? "Scan Another QR" : "Scan Another Slip" }}</span>
       </button>
     </div>
   </div>

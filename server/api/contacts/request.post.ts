@@ -14,10 +14,12 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "This device isn't set up yet." });
   }
 
+  const cleanId = data.shortId.trim();
+  const variants = Array.from(new Set([cleanId, cleanId.toLowerCase(), cleanId.toUpperCase()]));
   const { data: qr } = await supabaseAdmin
     .from("qr_codes")
     .select("id, kind, owner_device_id, owner_id")
-    .eq("short_id", data.shortId)
+    .in("short_id", variants)
     .eq("kind", "contact")
     .maybeSingle();
   if (!qr?.owner_device_id) {

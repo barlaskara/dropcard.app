@@ -411,6 +411,15 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
         </div>
       </template>
 
+      <div v-if="resolved" class="mt-4 text-center">
+        <NuxtLink
+          to="/chats"
+          class="inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+        >
+          Go to Chats
+        </NuxtLink>
+      </div>
+
       <p v-if="resolved" class="text-center text-[11px] text-ink-dim mt-6 leading-relaxed">
         {{
           isMyContactCode

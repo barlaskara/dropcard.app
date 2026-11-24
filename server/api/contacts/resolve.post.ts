@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
   const { data: qr } = await supabaseAdmin
     .from("qr_codes")
     .select(
-      "id, kind, message, label, doodle_hex, owner_device_id, owner_anon_token, owner_id, expires_at, locked, short_id, lat, lng, radius_m",
+      "id, kind, message, label, doodle_hex, owner_device_id, owner_anon_token, owner_id, expires_at, locked, short_id, lat, lng, radius_m, location_label",
     )
     .in("short_id", variants)
     .maybeSingle();
@@ -34,6 +34,24 @@ export default defineEventHandler(async (event) => {
       (!!identity.userId && qr.owner_id === identity.userId);
     const isLocationPinned = qr.lat != null && qr.lng != null && qr.radius_m != null;
 
+    let existingChatId: string | null = null;
+    if (identity.anonToken || identity.deviceId || identity.userId) {
+      const { data: existingChats } = await supabaseAdmin
+        .from("chats")
+        .select(
+          "id, kind, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, expires_at, last_activity_at",
+        )
+        .eq("qr_code_id", qr.id);
+      const nowMs = Date.now();
+      for (const c of existingChats ?? []) {
+        if (isChatExpired(c, nowMs)) continue;
+        if (slotFor(c, identity) !== null) {
+          existingChatId = c.id;
+          break;
+        }
+      }
+    }
+
     // Privacy: do not reveal the secret note body of a location-pinned note to non-owners before GPS verification
     return {
       kind,
@@ -43,8 +61,12 @@ export default defineEventHandler(async (event) => {
       expiresAt: qr.expires_at ?? null,
       mine,
       locationLocked: !mine && isLocationPinned,
+      radiusM: isLocationPinned ? qr.radius_m : null,
+      locationLabel: isLocationPinned ? (qr.location_label ?? null) : null,
       displayName: null,
       shortId: qr.short_id,
+      existingChatId,
+      requestPending: false,
     };
   }
 
@@ -58,6 +80,23 @@ export default defineEventHandler(async (event) => {
       .maybeSingle();
     displayName = p?.first_name ?? null;
   }
+
+  let existingChatId: string | null = null;
+  let requestPending = false;
+  if (!mine && identity.deviceId && qr.owner_device_id) {
+    existingChatId = await findContactChat(identity.deviceId, qr.owner_device_id);
+    if (!existingChatId) {
+      const { data: pendingReq } = await supabaseAdmin
+        .from("contact_requests")
+        .select("id")
+        .eq("from_device", identity.deviceId)
+        .eq("to_device", qr.owner_device_id)
+        .eq("status", "pending")
+        .maybeSingle();
+      requestPending = Boolean(pendingReq);
+    }
+  }
+
   return {
     kind,
     message: null,
@@ -66,6 +105,11 @@ export default defineEventHandler(async (event) => {
     expiresAt: null,
     mine,
     locationLocked: false,
+    radiusM: null,
+    locationLabel: null,
     displayName,
+    shortId: qr.short_id,
+    existingChatId,
+    requestPending,
   };
 });

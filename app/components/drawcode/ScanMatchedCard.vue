@@ -5,6 +5,8 @@ import {
   Loader2,
   Lock,
   MapPin,
+  MessageCircle,
+  MessagesSquare,
   RotateCcw,
   Sparkles,
 } from "lucide-vue-next";
@@ -34,10 +36,20 @@ const emit = defineEmits<{
     <div class="flex items-center justify-between gap-2 border-b border-border pb-3">
       <span class="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-500 dark:text-emerald-400">
         <CheckCircle2 class="size-4" aria-hidden="true" />
-        <span>Matched ({{ Math.round(candidate.score * 100) }}%)</span>
+        <span>
+          {{
+            candidate.scanSource === "qr"
+              ? "Note QR Scanned"
+              : `Matched (${Math.round(candidate.score * 100)}%)`
+          }}
+        </span>
       </span>
       <span class="font-mono text-[11px] text-muted-foreground tabular-nums">
-        Angle {{ candidate.rotation }}° · 48h ephemeral
+        {{
+          candidate.scanSource === "qr"
+            ? "QR · 48h ephemeral"
+            : `Angle ${candidate.rotation}° · 48h ephemeral`
+        }}
       </span>
     </div>
 
@@ -67,7 +79,7 @@ const emit = defineEmits<{
         <h2 class="truncate font-display text-lg font-bold text-foreground">
           {{ candidate.title }}
         </h2>
-        <p class="font-mono text-xs text-muted-foreground">{{ candidate.codeId }}</p>
+        <p class="font-mono text-xs uppercase text-muted-foreground">{{ candidate.codeId }}</p>
         <p
           v-if="candidate.location?.radiusM"
           class="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-500 dark:text-emerald-400"
@@ -82,7 +94,7 @@ const emit = defineEmits<{
       </div>
     </div>
 
-    <div class="rounded-2xl border border-border bg-secondary/70 p-4">
+    <div v-if="candidate.message" class="rounded-2xl border border-border bg-secondary/70 p-4">
       <div class="mb-1 flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
         <Lock class="size-3 text-primary" aria-hidden="true" />
         <span>Secret Note</span>
@@ -100,7 +112,17 @@ const emit = defineEmits<{
     </div>
 
     <div class="space-y-2">
+      <NuxtLink
+        v-if="candidate.chatId"
+        :to="`/chat/${candidate.chatId}`"
+        class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-bold text-primary-foreground shadow-soft active:scale-[0.98]"
+      >
+        <MessageCircle class="size-4" aria-hidden="true" />
+        <span>Open Chat</span>
+        <ArrowRight class="size-4" aria-hidden="true" />
+      </NuxtLink>
       <button
+        v-else
         type="button"
         :disabled="claiming"
         class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-bold text-primary-foreground shadow-soft disabled:opacity-60 active:scale-[0.98]"
@@ -111,10 +133,19 @@ const emit = defineEmits<{
           <span>Opening Chat…</span>
         </template>
         <template v-else>
+          <MessageCircle class="size-4" aria-hidden="true" />
           <span>Open Chat to Reply (48h)</span>
           <ArrowRight class="size-4" aria-hidden="true" />
         </template>
       </button>
+
+      <NuxtLink
+        to="/chats"
+        class="theme-motion flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+      >
+        <MessagesSquare class="size-3.5" aria-hidden="true" />
+        <span>Go to Chats</span>
+      </NuxtLink>
 
       <button
         type="button"
@@ -122,7 +153,7 @@ const emit = defineEmits<{
         @click="emit('reset')"
       >
         <RotateCcw class="size-3.5" aria-hidden="true" />
-        <span>Scan Another Slip</span>
+        <span>{{ candidate.scanSource === "qr" ? "Scan Another QR" : "Scan Another Slip" }}</span>
       </button>
     </div>
   </div>
