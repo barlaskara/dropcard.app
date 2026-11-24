@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
 import { Palette, Check } from "lucide-vue-next";
+import { useMobileKeyboard } from "~/composables/useMobileKeyboard";
 import { useTheme } from "~/composables/useTheme";
 import type { ThemeName } from "~~/shared/matchbox/types";
 
 const { theme, themes, initTheme, selectTheme } = useTheme();
+const { isKeyboardOpen, viewportOffsetTop } = useMobileKeyboard();
 const open = ref(false);
 
 onMounted(() => {
@@ -18,7 +20,10 @@ function pick(id: ThemeName) {
 </script>
 
 <template>
-  <div class="fixed top-3.5 right-4 z-50 print:hidden">
+  <div
+    class="fixed top-3.5 right-4 z-50 print:hidden"
+    :style="isKeyboardOpen && viewportOffsetTop > 0 ? { top: `${viewportOffsetTop + 14}px` } : undefined"
+  >
     <button
       type="button"
       title="Switch theme"

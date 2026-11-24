@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted, nextTick } from "vue";
-import { ArrowUp, Clock, Lock, MapPin, Pencil, PenTool, QrCode, WifiOff } from "lucide-vue-next";
+import { ArrowLeft, ArrowUp, Clock, Lock, MapPin, Pencil, PenTool, QrCode, WifiOff } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
@@ -30,6 +30,7 @@ import { useAnonToken } from "~/composables/useAnonToken";
 import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { useMobileKeyboard } from "~/composables/useMobileKeyboard";
 import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import {
@@ -91,6 +92,7 @@ const { state: matchboxState } = useMatchbox();
 const anonToken = useAnonToken();
 const { authed } = useAuthed();
 const isOnline = useOnlineStatus();
+const { isKeyboardOpen, viewportHeight, viewportOffsetTop, syncViewport } = useMobileKeyboard();
 const { ready: deviceReady } = useDeviceIdentity();
 const { setActiveChat, markChatRead, syncChats } = useNotifications();
 
@@ -187,12 +189,82 @@ async function handleSaveEditedNote() {
   }
 }
 
-const bottomRef = ref<HTMLDivElement | null>(null);
+const messagesContainerRef = ref<HTMLDivElement | null>(null);
+const inputRef = ref<HTMLInputElement | null>(null);
+const isInputFocused = ref(false);
+const shouldStickToBottom = ref(true);
 let channelRef: ReturnType<ReturnType<typeof getSupabaseClient>["channel"]> | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let clockTimer: ReturnType<typeof setInterval> | null = null;
+let focusScrollTimer: ReturnType<typeof setTimeout> | null = null;
+let resizeObserver: ResizeObserver | null = null;
 let queuedRealtimeMsgs: Msg[] = [];
 let alive = true;
+
+const chatContainerStyle = computed(() => {
+  if (viewportHeight.value !== null && (isKeyboardOpen.value || viewportOffsetTop.value > 0)) {
+    return {
+      top: `${viewportOffsetTop.value}px`,
+      height: `${viewportHeight.value}px`,
+    };
+  }
+  return {
+    top: "0px",
+    height: "100dvh",
+  };
+});
+
+function scrollToBottom(behavior: ScrollBehavior = "auto") {
+  void nextTick(() => {
+    const run = () => {
+      const el = messagesContainerRef.value;
+      if (!el) return;
+      if (behavior === "smooth") {
+        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      } else {
+        el.scrollTop = el.scrollHeight;
+      }
+    };
+    if (typeof requestAnimationFrame !== "undefined") {
+      requestAnimationFrame(run);
+    } else {
+      run();
+    }
+  });
+}
+
+function handleMessagesScroll() {
+  const el = messagesContainerRef.value;
+  if (!el) return;
+  const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+  shouldStickToBottom.value = distFromBottom < 80;
+}
+
+function handleInputFocus() {
+  isInputFocused.value = true;
+  shouldStickToBottom.value = true;
+  syncViewport();
+  if (typeof window !== "undefined" && window.scrollY > 0) {
+    window.scrollTo(0, 0);
+  }
+  scrollToBottom("auto");
+  if (focusScrollTimer) clearTimeout(focusScrollTimer);
+  focusScrollTimer = setTimeout(() => {
+    focusScrollTimer = null;
+    if (!alive) return;
+    syncViewport();
+    if (typeof window !== "undefined" && window.scrollY > 0) {
+      window.scrollTo(0, 0);
+    }
+    if (isInputFocused.value || shouldStickToBottom.value) {
+      scrollToBottom("auto");
+    }
+  }, 220);
+}
+
+function handleInputBlur() {
+  isInputFocused.value = false;
+}
 
 const doodleBitmap = computed(() => {
   const hex = state.value?.chat.doodle_hex;
@@ -545,12 +617,43 @@ watch(
   { immediate: true },
 );
 
+watch(messagesContainerRef, (el, _prev, onCleanup) => {
+  if (resizeObserver) {
+    resizeObserver.disconnect();
+    resizeObserver = null;
+  }
+  if (!el || typeof ResizeObserver === "undefined") return;
+  resizeObserver = new ResizeObserver(() => {
+    if (isInputFocused.value || isKeyboardOpen.value || shouldStickToBottom.value) {
+      scrollToBottom("auto");
+    }
+  });
+  resizeObserver.observe(el);
+  onCleanup(() => {
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+  });
+});
+
+watch(isKeyboardOpen, (open) => {
+  if (open && (isInputFocused.value || shouldStickToBottom.value)) {
+    if (typeof window !== "undefined" && window.scrollY > 0) {
+      window.scrollTo(0, 0);
+    }
+    scrollToBottom("auto");
+  }
+});
+
 watch(
   () => state.value?.messages.length,
-  () => {
-    void nextTick(() => {
-      bottomRef.value?.scrollIntoView({ behavior: "smooth" });
-    });
+  (len, prev) => {
+    if (!len) return;
+    if (!prev) {
+      shouldStickToBottom.value = true;
+      scrollToBottom("auto");
+    } else if (shouldStickToBottom.value || isInputFocused.value) {
+      scrollToBottom("smooth");
+    }
   },
 );
 
@@ -559,6 +662,11 @@ onUnmounted(() => {
   setActiveChat(null);
   if (pollTimer) clearInterval(pollTimer);
   if (clockTimer) clearInterval(clockTimer);
+  if (focusScrollTimer) clearTimeout(focusScrollTimer);
+  if (resizeObserver) {
+    resizeObserver.disconnect();
+    resizeObserver = null;
+  }
 });
 
 async function handleSend() {
@@ -741,261 +849,302 @@ function isSecretNoteMessage(m: Msg, idx: number) {
     </div>
   </AppShell>
 
-  <AppShell v-else :title="peerLabel" :subtitle="headerSubtitle" :back="{ to: '/chats' }">
-    <template #right>
-      <div class="flex items-center gap-1.5">
-        <button
-          v-if="state.chat.kind === 'note' && !waitingForJoin"
-          type="button"
-          :title="
-            state.chat.my_keep
-              ? 'Waiting for them — tap to undo'
-              : state.chat.their_keep
-                ? 'They want to keep this chat — tap to agree'
-                : 'Keep this chat permanently if both agree'
-          "
-          :class="
-            cn(
-              'theme-motion rounded-xl px-2.5 py-1.5 text-xs font-semibold',
+  <div
+    v-else
+    class="fixed inset-x-0 flex flex-col overflow-hidden bg-background text-foreground print:static print:h-auto print:overflow-visible"
+    :style="chatContainerStyle"
+  >
+    <!-- 1. Pinned Chat Header -->
+    <header class="z-20 shrink-0 border-b border-border bg-background/90 backdrop-blur-md print:hidden">
+      <div class="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 pt-3.5 pb-3 pr-16">
+        <NuxtLink
+          to="/chats"
+          class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl px-2 text-sm text-muted-foreground hover:bg-secondary hover:text-foreground"
+        >
+          <ArrowLeft class="size-4" aria-hidden="true" />
+          <span class="sr-only sm:not-sr-only">Back</span>
+        </NuxtLink>
+        <div class="min-w-0 flex-1">
+          <h1 class="truncate font-display text-lg font-bold leading-tight text-foreground">
+            {{ peerLabel }}
+          </h1>
+          <p v-if="headerSubtitle" class="truncate text-xs text-muted-foreground">
+            {{ headerSubtitle }}
+          </p>
+        </div>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <button
+            v-if="state.chat.kind === 'note' && !waitingForJoin"
+            type="button"
+            :title="
               state.chat.my_keep
-                ? 'border border-border bg-secondary text-muted-foreground'
+                ? 'Waiting for them — tap to undo'
                 : state.chat.their_keep
-                  ? 'animate-pulse bg-primary text-primary-foreground'
-                  : 'border border-border bg-secondary text-foreground hover:bg-secondary/80',
-            )
-          "
-          @click="handleKeepToggle"
-        >
-          {{ state.chat.my_keep ? "Keep ✓" : state.chat.their_keep ? "Accept Keep" : "Keep" }}
-        </button>
-
-        <button
-          v-if="state.chat.kind === 'note' && state.role === 'a' && state.chat.short_id"
-          type="button"
-          class="grid size-8 place-items-center rounded-xl border border-border bg-secondary text-muted-foreground hover:text-foreground"
-          :title="state.chat.doodle_hex ? 'Show Paper DrawCode & QR' : 'Show Slip QR'"
-          :aria-label="state.chat.doodle_hex ? 'Show Paper DrawCode & QR' : 'Show Slip QR'"
-          @click="slipModalOpen = true"
-        >
-          <PenTool v-if="state.chat.doodle_hex" class="size-4" aria-hidden="true" />
-          <QrCode v-else class="size-4" aria-hidden="true" />
-        </button>
-
-        <SafetyButton compact @click="safetyOpen = true" />
-      </div>
-    </template>
-
-    <div class="space-y-4 pb-24">
-      <SafetySheet
-        :open="safetyOpen"
-        :target-id="chatId"
-        target-kind="thread"
-        :target-label="peerLabel"
-        @close="safetyOpen = false"
-        @blocked="
-          removeCachedChat(chatId);
-          navigateTo('/chats');
-        "
-      />
-
-      <div
-        v-if="!isOnline"
-        class="surface-card flex items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-foreground"
-      >
-        <div class="flex items-center gap-2">
-          <WifiOff class="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
-          <span>Offline — viewing saved messages. Reconnect to send replies.</span>
-        </div>
-        <button
-          type="button"
-          class="theme-motion min-h-8 shrink-0 rounded-lg border border-border bg-background px-2.5 text-[11px] font-semibold text-foreground"
-          @click="loadChat"
-        >
-          Retry
-        </button>
-      </div>
-
-      <div v-if="state.chat.radius_m" class="flex flex-wrap items-center gap-2">
-        <span class="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-          <MapPin class="size-3 text-primary" aria-hidden="true" />
-          <span>
-            {{ state.chat.location_label ? `${state.chat.location_label} · ` : "" }}
-            {{
-              state.chat.radius_m >= 1000
-                ? `${state.chat.radius_m / 1000} km`
-                : `${state.chat.radius_m} m`
-            }}
-          </span>
-        </span>
-      </div>
-
-      <div
-        v-if="waitingForJoin"
-        class="surface-card space-y-3 border-amber-500/30 bg-amber-500/5 p-4 text-xs"
-      >
-        <div class="flex items-center gap-2 font-semibold text-amber-500 dark:text-amber-400">
-          <Clock class="size-4 shrink-0" aria-hidden="true" />
-          <span>Pending Note · Waiting for the other party to join</span>
-        </div>
-        <p class="leading-relaxed text-muted-foreground">
-          {{
-            doodleBitmap
-              ? "Hand out your paper slip or show this Paper DrawCode. As soon as someone scans it, they join this chat automatically."
-              : "Show the QR code or share the link. As soon as someone scans it, they join this chat automatically."
-          }}
-        </p>
-        <div v-if="doodleBitmap" class="py-1">
-          <DrawCodeSlipFrame :bitmap="doodleBitmap" class="max-w-[180px]" />
-        </div>
-        <div v-if="state.chat.short_id" class="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            class="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
-            @click="slipModalOpen = true"
-          >
-            <PenTool v-if="doodleBitmap" class="size-3.5" aria-hidden="true" />
-            <QrCode v-else class="size-3.5" aria-hidden="true" />
-            <span>
-              {{ doodleBitmap ? "Expand Paper DrawCode / QR" : "Show shareable QR & link" }}
-            </span>
-          </button>
-          <button
-            v-if="state.role === 'a'"
-            type="button"
-            class="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
-            @click="openEditNoteModal"
-          >
-            <Pencil class="size-3.5" aria-hidden="true" />
-            <span>Edit Secret Note</span>
-          </button>
-        </div>
-      </div>
-
-      <MatchOfferBanner
-        v-if="activePool && !waitingForJoin"
-        :pool="activePool"
-        :context-id="chatId"
-      />
-
-      <div class="space-y-2.5">
-        <p
-          v-if="state.messages.length === 0"
-          class="py-10 text-center text-xs text-muted-foreground"
-        >
-          {{
-            waitingForJoin
-              ? "Leave a message now or wait until they scan and join."
-              : "No messages yet. Say hello."
-          }}
-        </p>
-        <div
-          v-for="(m, idx) in state.messages"
-          :key="m.id"
-          :class="
-            cn(
-              'max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm',
-              m.sender_slot === state.role
-                ? 'ml-auto rounded-br-md bg-primary font-medium text-primary-foreground'
-                : 'rounded-bl-md border border-border bg-card text-card-foreground',
-            )
-          "
-        >
-          <span
-            v-if="isSecretNoteMessage(m, idx)"
+                  ? 'They want to keep this chat — tap to agree'
+                  : 'Keep this chat permanently if both agree'
+            "
             :class="
               cn(
-                'mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider',
-                m.sender_slot === state.role ? 'text-primary-foreground/80' : 'text-primary',
+                'theme-motion min-h-9 rounded-xl px-2.5 py-1.5 text-xs font-semibold',
+                state.chat.my_keep
+                  ? 'border border-border bg-secondary text-muted-foreground'
+                  : state.chat.their_keep
+                    ? 'animate-pulse bg-primary text-primary-foreground'
+                    : 'border border-border bg-secondary text-foreground hover:bg-secondary/80',
               )
             "
+            @click="handleKeepToggle"
           >
-            <span class="inline-flex items-center gap-1">
-              <Lock class="size-2.5" aria-hidden="true" />
-              <span>Secret note</span>
+            {{ state.chat.my_keep ? "Keep ✓" : state.chat.their_keep ? "Accept Keep" : "Keep" }}
+          </button>
+
+          <button
+            v-if="state.chat.kind === 'note' && state.role === 'a' && state.chat.short_id"
+            type="button"
+            class="grid size-9 place-items-center rounded-xl border border-border bg-secondary text-muted-foreground hover:text-foreground"
+            :title="state.chat.doodle_hex ? 'Show Paper DrawCode & QR' : 'Show Slip QR'"
+            :aria-label="state.chat.doodle_hex ? 'Show Paper DrawCode & QR' : 'Show Slip QR'"
+            @click="slipModalOpen = true"
+          >
+            <PenTool v-if="state.chat.doodle_hex" class="size-4" aria-hidden="true" />
+            <QrCode v-else class="size-4" aria-hidden="true" />
+          </button>
+
+          <SafetyButton compact @click="safetyOpen = true" />
+        </div>
+      </div>
+    </header>
+
+    <!-- 2. Dynamic Scrollable Message Container -->
+    <div
+      ref="messagesContainerRef"
+      class="min-h-0 flex-1 overflow-y-auto overscroll-contain print:overflow-visible"
+      @scroll.passive="handleMessagesScroll"
+    >
+      <div class="mx-auto w-full max-w-4xl space-y-4 px-4 py-4">
+        <div
+          v-if="!isOnline"
+          class="surface-card flex items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-foreground"
+        >
+          <div class="flex items-center gap-2">
+            <WifiOff class="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+            <span>Offline — viewing saved messages. Reconnect to send replies.</span>
+          </div>
+          <button
+            type="button"
+            class="theme-motion min-h-9 shrink-0 rounded-lg border border-border bg-background px-3 text-[11px] font-semibold text-foreground"
+            @click="handleRetryOfflineChat"
+          >
+            Retry
+          </button>
+        </div>
+
+        <div v-if="state.chat.radius_m" class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+            <MapPin class="size-3 text-primary" aria-hidden="true" />
+            <span>
+              {{ state.chat.location_label ? `${state.chat.location_label} · ` : "" }}
+              {{
+                state.chat.radius_m >= 1000
+                  ? `${state.chat.radius_m / 1000} km`
+                  : `${state.chat.radius_m} m`
+              }}
             </span>
+          </span>
+        </div>
+
+        <div
+          v-if="waitingForJoin"
+          class="surface-card space-y-3 border-amber-500/30 bg-amber-500/5 p-4 text-xs"
+        >
+          <div class="flex items-center gap-2 font-semibold text-amber-500 dark:text-amber-400">
+            <Clock class="size-4 shrink-0" aria-hidden="true" />
+            <span>Pending Note · Waiting for the other party to join</span>
+          </div>
+          <p class="leading-relaxed text-muted-foreground">
+            {{
+              doodleBitmap
+                ? "Hand out your paper slip or show this Paper DrawCode. As soon as someone scans it, they join this chat automatically."
+                : "Show the QR code or share the link. As soon as someone scans it, they join this chat automatically."
+            }}
+          </p>
+          <div v-if="doodleBitmap" class="py-1">
+            <DrawCodeSlipFrame :bitmap="doodleBitmap" class="max-w-[180px]" />
+          </div>
+          <div v-if="state.chat.short_id" class="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
+              @click="slipModalOpen = true"
+            >
+              <PenTool v-if="doodleBitmap" class="size-3.5" aria-hidden="true" />
+              <QrCode v-else class="size-3.5" aria-hidden="true" />
+              <span>
+                {{ doodleBitmap ? "Expand Paper DrawCode / QR" : "Show shareable QR & link" }}
+              </span>
+            </button>
             <button
               v-if="state.role === 'a'"
               type="button"
-              class="ml-2 opacity-80 hover:opacity-100"
-              title="Edit secret note"
+              class="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
               @click="openEditNoteModal"
             >
-              <Pencil class="size-3" aria-hidden="true" />
+              <Pencil class="size-3.5" aria-hidden="true" />
+              <span>Edit Secret Note</span>
             </button>
-          </span>
-          <p class="text-pretty leading-relaxed">{{ m.body }}</p>
-          <span
+          </div>
+        </div>
+
+        <MatchOfferBanner
+          v-if="activePool && !waitingForJoin"
+          :pool="activePool"
+          :context-id="chatId"
+        />
+
+        <div class="space-y-2.5">
+          <p
+            v-if="state.messages.length === 0"
+            class="py-10 text-center text-xs text-muted-foreground"
+          >
+            {{
+              waitingForJoin
+                ? "Leave a message now or wait until they scan and join."
+                : "No messages yet. Say hello."
+            }}
+          </p>
+          <div
+            v-for="(m, idx) in state.messages"
+            :key="m.id"
             :class="
               cn(
-                'mt-1 block text-[10px] tabular-nums',
-                m.sender_slot === state.role ? 'text-primary-foreground/70' : 'text-muted-foreground',
+                'max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm',
+                m.sender_slot === state.role
+                  ? 'ml-auto rounded-br-md bg-primary font-medium text-primary-foreground'
+                  : 'rounded-bl-md border border-border bg-card text-card-foreground',
               )
             "
           >
-            {{ clockTime(new Date(m.created_at).getTime()) }}
+            <span
+              v-if="isSecretNoteMessage(m, idx)"
+              :class="
+                cn(
+                  'mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider',
+                  m.sender_slot === state.role ? 'text-primary-foreground/80' : 'text-primary',
+                )
+              "
+            >
+              <span class="inline-flex items-center gap-1">
+                <Lock class="size-2.5" aria-hidden="true" />
+                <span>Secret note</span>
+              </span>
+              <button
+                v-if="state.role === 'a'"
+                type="button"
+                class="ml-2 opacity-80 hover:opacity-100"
+                title="Edit secret note"
+                @click="openEditNoteModal"
+              >
+                <Pencil class="size-3" aria-hidden="true" />
+              </button>
+            </span>
+            <p class="text-pretty leading-relaxed">{{ m.body }}</p>
+            <span
+              :class="
+                cn(
+                  'mt-1 block text-[10px] tabular-nums',
+                  m.sender_slot === state.role ? 'text-primary-foreground/70' : 'text-muted-foreground',
+                )
+              "
+            >
+              {{ clockTime(new Date(m.created_at).getTime()) }}
+            </span>
+          </div>
+        </div>
+
+        <div
+          v-if="state.suggestSync && !dismissedSync"
+          class="surface-card flex items-center justify-between gap-3 px-4 py-3"
+        >
+          <span class="text-xs text-muted-foreground">
+            {{ authed ? "Link this chat to your email account?" : "Access this chat on other devices?" }}
           </span>
-        </div>
-        <div ref="bottomRef" />
-      </div>
-
-      <div
-        v-if="state.suggestSync && !dismissedSync"
-        class="surface-card flex items-center justify-between gap-3 px-4 py-3"
-      >
-        <span class="text-xs text-muted-foreground">
-          {{ authed ? "Link this chat to your email account?" : "Access this chat on other devices?" }}
-        </span>
-        <div class="flex shrink-0 items-center gap-2">
-          <button
-            v-if="authed"
-            type="button"
-            class="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
-            @click="handleBindAnon"
-          >
-            Link
-          </button>
-          <button
-            v-else
-            type="button"
-            class="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
-            @click="navigateTo({ path: '/auth', query: { next: `/chat/${chatId}` } })"
-          >
-            Sign in
-          </button>
-          <button
-            type="button"
-            class="text-xs text-muted-foreground hover:text-foreground"
-            @click="dismissSyncBanner"
-          >
-            Dismiss
-          </button>
+          <div class="flex shrink-0 items-center gap-2">
+            <button
+              v-if="authed"
+              type="button"
+              class="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+              @click="handleBindAnon"
+            >
+              Link
+            </button>
+            <button
+              v-else
+              type="button"
+              class="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+              @click="navigateTo({ path: '/auth', query: { next: `/chat/${chatId}` } })"
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              class="text-xs text-muted-foreground hover:text-foreground"
+              @click="dismissSyncBanner"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       </div>
-
-      <form
-        class="fixed bottom-[76px] left-0 right-0 z-20 px-4 md:bottom-24"
-        @submit.prevent="handleSend"
-      >
-        <div class="surface-card mx-auto flex max-w-md gap-2 bg-card/95 p-2 shadow-lift backdrop-blur-xl">
-          <input
-            v-model="draft"
-            type="text"
-            maxlength="500"
-            :disabled="!isOnline"
-            :placeholder="isOnline ? 'Write a message…' : 'Offline — reconnect to reply'"
-            class="flex-1 border-0 bg-transparent px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-60"
-          />
-          <button
-            type="submit"
-            :disabled="!isOnline || sending || !draft.trim()"
-            class="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
-            aria-label="Send"
-          >
-            <ArrowUp class="size-4" :stroke-width="3" />
-          </button>
-        </div>
-      </form>
     </div>
+
+    <!-- 3. Docked Message Composer -->
+    <form
+      :class="
+        cn(
+          'z-20 shrink-0 border-t border-border/60 bg-background/95 px-4 pt-2 backdrop-blur-xl print:hidden',
+          isKeyboardOpen
+            ? 'pb-[max(0.5rem,env(safe-area-inset-bottom))]'
+            : 'pb-[calc(max(0.65rem,env(safe-area-inset-bottom))+4.5rem)] md:pb-24',
+        )
+      "
+      @submit.prevent="handleSend"
+    >
+      <div class="surface-card mx-auto flex max-w-md items-center gap-2 bg-card/95 p-1.5 shadow-soft">
+        <input
+          ref="inputRef"
+          v-model="draft"
+          type="text"
+          maxlength="500"
+          enterkeyhint="send"
+          :disabled="!isOnline"
+          :placeholder="isOnline ? 'Write a message…' : 'Offline — reconnect to reply'"
+          class="min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-60 sm:text-sm"
+          @focus="handleInputFocus"
+          @blur="handleInputBlur"
+        />
+        <button
+          type="submit"
+          :disabled="!isOnline || sending || !draft.trim()"
+          class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
+          aria-label="Send"
+          @mousedown.prevent
+        >
+          <ArrowUp class="size-4" :stroke-width="3" />
+        </button>
+      </div>
+    </form>
+
+    <SafetySheet
+      :open="safetyOpen"
+      :target-id="chatId"
+      target-kind="thread"
+      :target-label="peerLabel"
+      @close="safetyOpen = false"
+      @blocked="
+        removeCachedChat(chatId);
+        navigateTo('/chats');
+      "
+    />
 
     <SparkCodeModal
       v-if="state.chat.short_id"
@@ -1017,7 +1166,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       <div class="space-y-1">
         <h3 class="font-display text-base font-bold text-foreground">Edit Secret Note</h3>
         <p class="text-xs text-muted-foreground">
-          Update the secret note revealed when someone unlocks your Note.
+          Update the secret note revealed when someone unlocks this Note.
         </p>
       </div>
       <div class="space-y-1.5">
@@ -1026,7 +1175,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           rows="4"
           maxlength="280"
           placeholder="Write your secret note…"
-          class="w-full resize-none rounded-xl border border-border bg-background p-3 text-sm text-foreground outline-none focus:border-primary placeholder:text-muted-foreground/60"
+          class="w-full resize-none rounded-xl border border-border bg-background p-3 text-base text-foreground outline-none focus:border-primary placeholder:text-muted-foreground/60 sm:text-sm"
         />
         <div class="flex justify-between text-[11px] text-muted-foreground tabular-nums">
           <span>Max 280 characters</span>
@@ -1051,5 +1200,5 @@ function isSecretNoteMessage(m: Msg, idx: number) {
         </button>
       </div>
     </BaseModal>
-  </AppShell>
+  </div>
 </template>

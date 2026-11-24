@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { WifiOff } from "lucide-vue-next";
+import { useMobileKeyboard } from "~/composables/useMobileKeyboard";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 
 const route = useRoute();
 const isOnline = useOnlineStatus();
+const { isKeyboardOpen } = useMobileKeyboard();
 const isChatThread = computed(() => route.path.startsWith("/chat/"));
 </script>
 
 <template>
   <div
-    v-if="!isOnline"
+    v-if="!isOnline && !isKeyboardOpen"
     role="status"
     aria-live="polite"
     :class="[

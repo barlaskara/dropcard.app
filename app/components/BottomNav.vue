@@ -2,12 +2,14 @@
 import { computed } from "vue";
 import { Flame, Lock, ScanLine, MessagesSquare, UserRound, Radar } from "lucide-vue-next";
 import { useAuthed } from "~/composables/useAuthed";
+import { useMobileKeyboard } from "~/composables/useMobileKeyboard";
 import { useNotifications } from "~/composables/useNotifications";
 import { cn } from "~~/shared/utils";
 
 const route = useRoute();
 const { chatNavBadgeCount } = useNotifications();
 const { authed, ready: authReady } = useAuthed();
+const { isKeyboardOpen } = useMobileKeyboard();
 
 const items = computed(() => [
   { to: "/", label: "Drop", icon: Flame, exact: true, badge: 0, primary: false, locked: false },
@@ -50,6 +52,8 @@ function formatBadge(count: number): string {
 
 <template>
   <nav
+    v-show="!isKeyboardOpen"
+    :aria-hidden="isKeyboardOpen ? 'true' : undefined"
     aria-label="Primary navigation"
     class="fixed bottom-0 inset-x-0 z-40 border-t border-border bg-background/90 backdrop-blur-xl px-4 py-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] md:bottom-4 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-[32rem] md:rounded-2xl md:border md:shadow-lift md:py-2.5 print:hidden"
   >
