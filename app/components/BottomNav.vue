@@ -78,7 +78,7 @@ function formatBadge(count: number): string {
           v-if="item.primary"
           :to="item.to"
           class="relative flex min-w-[3.25rem] flex-col items-center gap-1 px-2"
-          aria-label="Scan a slip"
+          aria-label="Scan DropCode or QR"
         >
           <span class="-mt-5 grid size-11 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-lift ring-4 ring-background transition-transform active:scale-95">
             <component :is="item.icon" class="size-5" :stroke-width="2.5" aria-hidden="true" />

@@ -134,8 +134,13 @@ const {
   grabBurstFrames,
 } = useCamera();
 
-const { isReady: isWorkerReady, initWorker, processFrame, processBurstSnapshots } =
-  useVisionWorker();
+const {
+  isReady: isWorkerReady,
+  initWorker,
+  waitUntilReady,
+  processFrame,
+  processBurstSnapshots,
+} = useVisionWorker();
 const { requestLock, releaseLock } = useWakeLock();
 
 const scanStatus = ref<ScanStatus>("scanning");
@@ -143,6 +148,7 @@ const detection = ref<MarkerDetectionResult | null>(null);
 const isBurstActive = ref(false);
 const showGuide = ref(false);
 const fileScanError = ref<string | null>(null);
+const isUploadingFile = ref(false);
 const matchedCandidate = ref<MatchedCandidate | null>(null);
 const scannedContact = ref<ScannedContactInfo | null>(null);
 const contactConnecting = ref(false);
@@ -490,7 +496,7 @@ const { videoDims } = useVisionLoop({
   videoRef,
   grabFrame,
   intervalMs: 1000 / 12,
-  shouldSkipFrame: () => isBurstInProgress || handledQr,
+  shouldSkipFrame: () => isBurstInProgress || handledQr || isUploadingFile.value,
   onFrame: async (frame, { dims, isStale }) => {
     if (scanMode.value === "qr") {
       const now = Date.now();
@@ -763,6 +769,7 @@ async function handleUploadFile(e: Event) {
   if (!file) return;
 
   fileScanError.value = null;
+  isUploadingFile.value = true;
   try {
     const { imageData } = await loadImageFileAsImageData(file);
 
@@ -777,6 +784,13 @@ async function handleUploadFile(e: Event) {
       }
       fileScanError.value =
         "No Dropnote QR code detected in this photo. Switch to DropCode if scanning a hand-drawn slip.";
+      return;
+    }
+
+    const workerReady = await waitUntilReady(6000);
+    if (!workerReady) {
+      fileScanError.value =
+        "Camera vision engine is still loading — please try again in a moment.";
       return;
     }
 
@@ -799,6 +813,7 @@ async function handleUploadFile(e: Event) {
   } catch (err: unknown) {
     fileScanError.value = sanitizeErrorMessage(err, "Failed to process image file.");
   } finally {
+    isUploadingFile.value = false;
     input.value = "";
   }
 }

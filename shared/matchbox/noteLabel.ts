@@ -4,7 +4,7 @@
 export function normalizeNoteLabel(label: string | null | undefined): string | null {
   if (!label) return null;
   return label
-    .replace(/^Spark Slip\b/i, "Note Slip")
+    .replace(/^(?:Spark|Note) Slip\b/i, "DropCode")
     .replace(/^Spark\s*#/i, "Note #")
     .replace(/^Matched Spark$/i, "Matched Note")
     .replace(/^Pending Spark$/i, "Pending Note")

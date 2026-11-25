@@ -1,5 +1,6 @@
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
+import { getActiveNuxtApp, runInNuxtContext } from "~/utils/nuxt-context";
 import {
   ensureDeviceSession,
   rotateDeviceSession,
@@ -68,7 +69,8 @@ export function rotateDeviceIdentity(): Promise<string | null> {
   if (typeof window === "undefined") return Promise.resolve(null);
   if (inflightRotate) return inflightRotate;
 
-  const { deviceId, ready } = useDeviceIdentity();
+  const nuxtApp = getActiveNuxtApp();
+  const { deviceId, ready } = runInNuxtContext(() => useDeviceIdentity(), nuxtApp);
   deviceId.value = null;
   ready.value = false;
 
@@ -96,10 +98,12 @@ export function bindCurrentDeviceToAccount(): Promise<string | null> {
   if (typeof window === "undefined") return Promise.resolve(null);
   if (inflightBind) return inflightBind;
 
+  const nuxtApp = getActiveNuxtApp();
+  const { deviceId } = runInNuxtContext(() => useDeviceIdentity(), nuxtApp);
+
   inflightBind = (async () => {
-    const { deviceId } = useDeviceIdentity();
     if (!deviceId.value) {
-      await initDeviceIdentity(true);
+      await runInNuxtContext(() => initDeviceIdentity(true), nuxtApp);
     }
 
     try {
@@ -108,7 +112,7 @@ export function bindCurrentDeviceToAccount(): Promise<string | null> {
         { anonToken: getAnonToken() || undefined },
       );
       if (res?.requiresRotation) {
-        const freshId = await rotateDeviceIdentity();
+        const freshId = await runInNuxtContext(() => rotateDeviceIdentity(), nuxtApp);
         if (freshId) {
           const retry = await apiPost<{ ok: boolean; deviceId: string | null }>("/api/chats/bind", {
             anonToken: getAnonToken() || undefined,
@@ -120,7 +124,7 @@ export function bindCurrentDeviceToAccount(): Promise<string | null> {
       }
     } catch (err) {
       if (getErrorStatusCode(err) === 409) {
-        const freshId = await rotateDeviceIdentity();
+        const freshId = await runInNuxtContext(() => rotateDeviceIdentity(), nuxtApp);
         if (freshId) {
           const retry = await apiPost<{ ok: boolean; deviceId: string | null }>("/api/chats/bind", {
             anonToken: getAnonToken() || undefined,
@@ -133,12 +137,12 @@ export function bindCurrentDeviceToAccount(): Promise<string | null> {
     }
 
     try {
-      await useNotifications().syncAll();
+      await runInNuxtContext(() => useNotifications().syncAll(), nuxtApp);
     } catch {
       // ignore
     }
     try {
-      const matchbox = useMatchbox();
+      const matchbox = runInNuxtContext(() => useMatchbox(), nuxtApp);
       await Promise.all([matchbox.syncAccountBalance(), matchbox.syncPools()]);
     } catch {
       // ignore

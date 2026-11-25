@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Mail, Lock, KeyRound, ArrowLeft, RefreshCw, ShieldCheck, Eye, EyeOff, WifiOff } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { getSupabaseClient } from "~/utils/supabase";
+import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { bindCurrentDeviceToAccount } from "~/composables/useDeviceIdentity";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
@@ -88,12 +89,13 @@ function startCooldown(seconds = 45) {
 async function finishSignedIn() {
   if (finishingSignIn) return;
   finishingSignIn = true;
+  const nuxtApp = getActiveNuxtApp();
   try {
-    await bindCurrentDeviceToAccount();
+    await runInNuxtContext(() => bindCurrentDeviceToAccount(), nuxtApp);
   } catch {
     /* non-fatal */
   }
-  await navigateTo(safeNext.value);
+  await safeNavigateTo(safeNext.value, undefined, nuxtApp);
 }
 
 onMounted(() => {

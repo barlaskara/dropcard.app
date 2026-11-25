@@ -102,13 +102,19 @@ const {
   grabBurstFrames,
 } = useCamera();
 
-const { isReady: isWorkerReady, initWorker, processFrame, processBurstSnapshots } =
-  useVisionWorker();
+const {
+  isReady: isWorkerReady,
+  initWorker,
+  waitUntilReady,
+  processFrame,
+  processBurstSnapshots,
+} = useVisionWorker();
 const { requestLock, releaseLock } = useWakeLock();
 
 const detection = ref<MarkerDetectionResult | null>(null);
 const holdProgress = ref(0);
 const isCapturingManual = ref(false);
+const isUploadingFile = ref(false);
 
 let steadyFrames = 0;
 let wasLocked = false;
@@ -384,7 +390,7 @@ const { videoDims } = useVisionLoop({
   videoRef,
   grabFrame,
   intervalMs: 100,
-  shouldSkipFrame: () => isCapturing || isAutoCapturing,
+  shouldSkipFrame: () => isCapturing || isAutoCapturing || isUploadingFile.value,
   onFrame: async (frame, { dims, isStale }) => {
     const res = await processFrame(frame, false, true, 64);
     if (isStale() || stage.value !== "capture" || !res) return;
@@ -471,9 +477,16 @@ async function handleFileUpload(e: Event) {
   consistencyError.value = null;
   complexityError.value = null;
   duplicateError.value = null;
+  isUploadingFile.value = true;
 
   try {
     const { imageData } = await loadImageFileAsImageData(file);
+    const workerReady = await waitUntilReady(6000);
+    if (!workerReady) {
+      error.value = "Camera vision engine is still loading — please try again in a moment.";
+      return;
+    }
+
     const res = await processFrame(imageData, true, false, 64);
 
     if (res?.detection?.found && res.normalization?.success && res.normalization.bitmap) {
@@ -498,6 +511,7 @@ async function handleFileUpload(e: Event) {
   } catch (err: unknown) {
     error.value = sanitizeErrorMessage(err, "Failed to process photo.");
   } finally {
+    isUploadingFile.value = false;
     input.value = "";
   }
 }

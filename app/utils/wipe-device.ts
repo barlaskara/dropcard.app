@@ -1,5 +1,6 @@
 import { clearAnonToken } from "./anon";
 import { clearDeviceIdentityStorage } from "./device-identity";
+import { getActiveNuxtApp, runInNuxtContext } from "./nuxt-context";
 import { getSupabaseClient } from "./supabase";
 import { createInitialState } from "~~/shared/matchbox/seed";
 import { useAuthed } from "~/composables/useAuthed";
@@ -44,6 +45,7 @@ async function clearAndDeleteIdentityIndexedDb(): Promise<void> {
  */
 export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean }): Promise<void> {
   if (typeof window === "undefined") return;
+  const nuxtApp = getActiveNuxtApp();
 
   clearAnonToken();
 
@@ -65,37 +67,39 @@ export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean
 
   await clearDeviceIdentityStorage();
 
-  try {
-    const { deviceId, ready } = useDeviceIdentity();
-    deviceId.value = null;
-    ready.value = false;
-  } catch {
-    // ignore
-  }
+  runInNuxtContext(() => {
+    try {
+      const { deviceId, ready } = useDeviceIdentity();
+      deviceId.value = null;
+      ready.value = false;
+    } catch {
+      // ignore
+    }
 
-  try {
-    const matchbox = useMatchbox();
-    const preservedTheme = options?.preserveTheme ? matchbox.state.value.theme : undefined;
-    matchbox.setRemoteBalance(null);
-    matchbox.setRemoteAvatar("cartoon", null);
-    matchbox.state.value = createInitialState(preservedTheme);
-  } catch {
-    // ignore composable reset errors outside Nuxt context
-  }
+    try {
+      const matchbox = useMatchbox();
+      const preservedTheme = options?.preserveTheme ? matchbox.state.value.theme : undefined;
+      matchbox.setRemoteBalance(null);
+      matchbox.setRemoteAvatar("cartoon", null);
+      matchbox.state.value = createInitialState(preservedTheme);
+    } catch {
+      // ignore composable reset errors outside Nuxt context
+    }
 
-  try {
-    const { resetNotifications } = useNotifications();
-    resetNotifications();
-  } catch {
-    // ignore
-  }
+    try {
+      const { resetNotifications } = useNotifications();
+      resetNotifications();
+    } catch {
+      // ignore
+    }
 
-  try {
-    const pendingCount = usePendingRequestCount();
-    pendingCount.value = 0;
-  } catch {
-    // ignore
-  }
+    try {
+      const pendingCount = usePendingRequestCount();
+      pendingCount.value = 0;
+    } catch {
+      // ignore
+    }
+  }, nuxtApp);
 }
 
 /**
@@ -105,6 +109,7 @@ export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean
  */
 export async function wipeAllDeviceData(): Promise<void> {
   if (typeof window === "undefined") return;
+  const nuxtApp = getActiveNuxtApp();
 
   try {
     if ("serviceWorker" in navigator) {
@@ -162,43 +167,45 @@ export async function wipeAllDeviceData(): Promise<void> {
 
   await clearAndDeleteIdentityIndexedDb();
 
-  try {
-    const { session } = useAuthed();
-    session.value = null;
-  } catch {
-    // ignore
-  }
+  runInNuxtContext(() => {
+    try {
+      const { session } = useAuthed();
+      session.value = null;
+    } catch {
+      // ignore
+    }
 
-  try {
-    const { deviceId, ready } = useDeviceIdentity();
-    deviceId.value = null;
-    ready.value = false;
-  } catch {
-    // ignore
-  }
+    try {
+      const { deviceId, ready } = useDeviceIdentity();
+      deviceId.value = null;
+      ready.value = false;
+    } catch {
+      // ignore
+    }
 
-  try {
-    const matchbox = useMatchbox();
-    matchbox.setRemoteBalance(null);
-    matchbox.setRemoteAvatar("cartoon", null);
-    matchbox.state.value = createInitialState();
-    const { resetTheme } = useTheme();
-    resetTheme();
-  } catch {
-    // ignore composable reset errors outside Nuxt context
-  }
+    try {
+      const matchbox = useMatchbox();
+      matchbox.setRemoteBalance(null);
+      matchbox.setRemoteAvatar("cartoon", null);
+      matchbox.state.value = createInitialState();
+      const { resetTheme } = useTheme();
+      resetTheme();
+    } catch {
+      // ignore composable reset errors outside Nuxt context
+    }
 
-  try {
-    const { resetNotifications } = useNotifications();
-    resetNotifications();
-  } catch {
-    // ignore
-  }
+    try {
+      const { resetNotifications } = useNotifications();
+      resetNotifications();
+    } catch {
+      // ignore
+    }
 
-  try {
-    const pendingCount = usePendingRequestCount();
-    pendingCount.value = 0;
-  } catch {
-    // ignore
-  }
+    try {
+      const pendingCount = usePendingRequestCount();
+      pendingCount.value = 0;
+    } catch {
+      // ignore
+    }
+  }, nuxtApp);
 }

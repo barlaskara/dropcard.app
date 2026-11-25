@@ -27,6 +27,7 @@ import { useSignOut } from "~/composables/useSignOut";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import { getSupabaseClient } from "~/utils/supabase";
 import { wipeAllDeviceData } from "~/utils/wipe-device";
 
@@ -58,10 +59,10 @@ const deletingAccount = ref(false);
 const deleteAccountError = ref<string | null>(null);
 
 watch(
-  authed,
-  (isAuthed) => {
+  [authed, signingOut],
+  ([isAuthed, isSigningOut]) => {
     if (!isAuthed) {
-      if (signingOut.value) return;
+      if (isSigningOut) return;
       email.value = "";
       hasPassword.value = false;
       return;
@@ -166,6 +167,7 @@ async function handleDeleteAccount() {
 
   deletingAccount.value = true;
   deleteAccountError.value = null;
+  const nuxtApp = getActiveNuxtApp();
   setManualAuthTransition(true);
   try {
     const wasAuthed = authed.value;
@@ -181,7 +183,7 @@ async function handleDeleteAccount() {
       });
     }
 
-    await wipeAllDeviceData();
+    await runInNuxtContext(() => wipeAllDeviceData(), nuxtApp);
     deleteAccountOpen.value = false;
     email.value = "";
     hasPassword.value = false;
@@ -191,8 +193,8 @@ async function handleDeleteAccount() {
         ? "Your account and all data have been permanently deleted."
         : "Your anonymous device data and browser cache have been deleted.",
     );
-    await navigateTo("/");
-    void rotateDeviceIdentity().catch(() => {});
+    await safeNavigateTo("/", undefined, nuxtApp);
+    void runInNuxtContext(() => rotateDeviceIdentity(), nuxtApp).catch(() => {});
   } catch (e) {
     deleteAccountError.value = sanitizeErrorMessage(
       e,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from "vue";
+import { ref, watch, onMounted, onUnmounted, useId } from "vue";
 import {
   CheckCircle2,
   Loader2,
@@ -51,6 +51,8 @@ const isDropdownOpen = ref(false);
 const hasSearched = ref(false);
 const activeIndex = ref(-1);
 
+const searchInputId = useId();
+const spotHintInputId = useId();
 const containerRef = ref<HTMLDivElement | null>(null);
 let requestId = 0;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -220,7 +222,7 @@ function handleKeyDown(e: KeyboardEvent) {
 
       <div ref="containerRef" class="relative space-y-1">
         <label
-          for="osm-location-search"
+          :for="searchInputId"
           class="flex items-center justify-between text-[11px] font-medium text-muted-foreground"
         >
           <span>Or search address / place</span>
@@ -233,7 +235,7 @@ function handleKeyDown(e: KeyboardEvent) {
             aria-hidden="true"
           />
           <input
-            id="osm-location-search"
+            :id="searchInputId"
             v-model="query"
             type="text"
             autocomplete="off"
@@ -334,11 +336,11 @@ function handleKeyDown(e: KeyboardEvent) {
       </div>
 
       <div class="space-y-1">
-        <label for="spark-spot-hint" class="block text-[11px] font-medium text-muted-foreground">
+        <label :for="spotHintInputId" class="block text-[11px] font-medium text-muted-foreground">
           Spot label shown to scanners (optional)
         </label>
         <input
-          id="spark-spot-hint"
+          :id="spotHintInputId"
           v-model="locationLabel"
           type="text"
           maxlength="60"

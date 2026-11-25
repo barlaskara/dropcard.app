@@ -7,6 +7,7 @@ import {
   isSessionExpiredError,
   sanitizeErrorMessage,
 } from "./sanitize-error";
+import { getActiveNuxtApp } from "./nuxt-context";
 import { reportNetworkOffline, reportNetworkOnline } from "~/composables/useOnlineStatus";
 
 function wrapApiError(err: unknown): ApiClientError {
@@ -29,11 +30,9 @@ function wrapApiError(err: unknown): ApiClientError {
 }
 
 async function getFetcher() {
-  try {
-    const nuxtApp = useNuxtApp();
-    if (nuxtApp?.$api) return nuxtApp.$api;
-  } catch {
-    // outside Nuxt setup context
+  const nuxtApp = getActiveNuxtApp();
+  if (nuxtApp && "$api" in nuxtApp && typeof (nuxtApp as { $api?: typeof $fetch }).$api === "function") {
+    return (nuxtApp as { $api: typeof $fetch }).$api;
   }
   return $fetch;
 }

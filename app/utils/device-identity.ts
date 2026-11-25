@@ -182,6 +182,9 @@ export function ensureDeviceSession(api: DeviceApi): Promise<string | null> {
  */
 export async function rotateDeviceSession(api: DeviceApi): Promise<string | null> {
   if (typeof window === "undefined") return null;
+  if (inflight) {
+    await inflight.catch(() => {});
+  }
   await clearDeviceIdentityStorage();
   clearAnonToken();
   getAnonToken();

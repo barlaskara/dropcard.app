@@ -307,6 +307,18 @@ export function useVisionWorker() {
     });
   }
 
+  async function waitUntilReady(timeoutMs = 6000): Promise<boolean> {
+    if (typeof window === "undefined") return false;
+    if (!worker) initWorker();
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (isReady.value && !isBusy.value) return true;
+      if (error.value && !isLoading.value && !isReady.value) return false;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    return isReady.value && !isBusy.value;
+  }
+
   onUnmounted(() => {
     if (worker) {
       worker.terminate();
@@ -325,6 +337,7 @@ export function useVisionWorker() {
     workerLatency,
     isBusy,
     initWorker,
+    waitUntilReady,
     processFrame,
     normalizeCorners,
     processBurstSnapshots,

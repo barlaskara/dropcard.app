@@ -138,7 +138,7 @@ const HOW_IT_WORKS_STEPS = [
           <div class="space-y-1">
             <h3 class="font-display text-base font-bold text-foreground">How Dropnote works</h3>
             <p class="text-xs text-muted-foreground">
-              Three steps from physical slip or screen QR to live chat.
+              Three steps from hand-drawn DropCode or screen QR to live chat.
             </p>
           </div>
 

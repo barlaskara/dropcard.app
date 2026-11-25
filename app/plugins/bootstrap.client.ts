@@ -1,4 +1,5 @@
 import { watch } from "vue";
+import { registerActiveNuxtApp } from "~/utils/nuxt-context";
 import { clearUserBrowserCaches } from "~/utils/wipe-device";
 import { getOrCreateCryptoIdentity, saveCryptoIdentity } from "~~/shared/identity/identity";
 import { useMatchbox } from "~/composables/useMatchbox";
@@ -28,6 +29,7 @@ export default defineNuxtPlugin((nuxtApp) => {
   const boot = () => {
     if (booted) return;
     booted = true;
+    registerActiveNuxtApp(nuxtApp);
     nuxtApp.runWithContext(() => {
       // 1. Register Service Worker once & warm offline shell/page caches once per session
       if ("serviceWorker" in navigator) {
@@ -36,8 +38,8 @@ export default defineNuxtPlugin((nuxtApp) => {
           .then((reg) => {
             if (!navigator.onLine || !reg.active) return;
             try {
-              if (!window.sessionStorage.getItem("dn_sw_warmed_v2")) {
-                window.sessionStorage.setItem("dn_sw_warmed_v2", "1");
+              if (!window.sessionStorage.getItem("dn_sw_warmed_v3")) {
+                window.sessionStorage.setItem("dn_sw_warmed_v3", "1");
                 reg.active.postMessage({ type: "WARM_CACHE" });
               }
             } catch {
@@ -131,8 +133,8 @@ export default defineNuxtPlugin((nuxtApp) => {
               try {
                 await clearUserBrowserCaches({ preserveTheme: true });
                 await mintFreshCryptoHandle();
-                await rotateDeviceIdentity();
-                const boundId = await bindCurrentDeviceToAccount();
+                await nuxtApp.runWithContext(() => rotateDeviceIdentity());
+                const boundId = await nuxtApp.runWithContext(() => bindCurrentDeviceToAccount());
                 if (boundId) {
                   adoptedBindingKey = `${boundId}:${uId}`;
                 }
@@ -155,7 +157,7 @@ export default defineNuxtPlugin((nuxtApp) => {
               try {
                 await clearUserBrowserCaches({ preserveTheme: true });
                 await mintFreshCryptoHandle();
-                await rotateDeviceIdentity();
+                await nuxtApp.runWithContext(() => rotateDeviceIdentity());
               } catch {
                 // ignore
               } finally {

@@ -236,7 +236,7 @@ const chatSections = computed(() => [
   {
     key: "pending",
     title: `Pending Notes (${pendingNotes.value.length})`,
-    desc: "Created and waiting for the other person to scan your slip or QR to join.",
+    desc: "Created and waiting for the other person to scan your DropCode or QR to join.",
     rows: pendingNotes.value,
   },
 ]);

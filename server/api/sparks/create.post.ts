@@ -100,7 +100,7 @@ export default defineEventHandler(async (event) => {
     .from("qr_codes")
     .insert({
       short_id: shortId,
-      label: data.label ?? `Note Slip #${shortId}`,
+      label: data.label ?? (data.doodleHex ? `DropCode #${shortId}` : `Note #${shortId}`),
       message: data.message,
       claim_limit: data.claimLimit,
       owner_anon_token: identity.anonToken,

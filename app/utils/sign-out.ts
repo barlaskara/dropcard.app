@@ -1,5 +1,6 @@
 import { toast } from "vue-sonner";
 import { apiPost } from "~/utils/api";
+import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import { getSupabaseClient } from "~/utils/supabase";
 import { clearUserBrowserCaches } from "~/utils/wipe-device";
 import {
@@ -29,8 +30,11 @@ export function signOutAndRotateDevice(options?: SignOutOptions): Promise<void> 
   if (typeof window === "undefined") return Promise.resolve();
   if (inflightSignOut) return inflightSignOut;
 
-  const signingOut = useState<boolean>("dn-signing-out", () => false);
-  const signOutStage = useState<string>("dn-sign-out-stage", () => "");
+  const nuxtApp = getActiveNuxtApp();
+  const signingOut = runInNuxtContext(() => useState<boolean>("dn-signing-out", () => false), nuxtApp);
+  const signOutStage = runInNuxtContext(() => useState<string>("dn-sign-out-stage", () => ""), nuxtApp);
+  const authedState = runInNuxtContext(() => useAuthed(), nuxtApp);
+  const matchbox = runInNuxtContext(() => useMatchbox(), nuxtApp);
 
   signingOut.value = true;
   signOutStage.value = "Signing out…";
@@ -67,8 +71,7 @@ export function signOutAndRotateDevice(options?: SignOutOptions): Promise<void> 
       }
 
       try {
-        const { session } = useAuthed();
-        session.value = null;
+        authedState.session.value = null;
       } catch {
         // ignore
       }
@@ -81,13 +84,13 @@ export function signOutAndRotateDevice(options?: SignOutOptions): Promise<void> 
         const freshCrypto = await getOrCreateCryptoIdentity();
         const normalized = { ...freshCrypto, anonymity: freshCrypto.anonymity ?? 0.15 };
         saveCryptoIdentity(normalized);
-        useMatchbox().completeOnboarding(normalized);
+        matchbox.completeOnboarding(normalized);
       } catch {
         // bootstrap watcher will also ensure crypto onboarding
       }
 
       // Register a brand-new anonymous device keypair & token on the server
-      await rotateDeviceIdentity().catch(() => {});
+      await runInNuxtContext(() => rotateDeviceIdentity(), nuxtApp).catch(() => {});
 
       const message = options?.reasonToast ?? "Signed out — now using anonymous device mode";
       if (message) {
@@ -95,7 +98,7 @@ export function signOutAndRotateDevice(options?: SignOutOptions): Promise<void> 
       }
 
       if (options?.redirectTo !== null) {
-        await navigateTo(options?.redirectTo ?? "/");
+        await safeNavigateTo(options?.redirectTo ?? "/", undefined, nuxtApp);
       }
     } finally {
       setManualAuthTransition(false);

@@ -26,7 +26,12 @@ const emit = defineEmits<{
 
 const bitmapBytes = computed(() => {
   const hex = props.bitmapHex || props.packedHex;
-  return hex ? hexToBytes(hex) : null;
+  if (!hex) return null;
+  try {
+    return hexToBytes(hex);
+  } catch {
+    return null;
+  }
 });
 
 function handlePrint() {

@@ -2,6 +2,7 @@ import { computed, watch } from "vue";
 import { toast } from "vue-sonner";
 import { apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
+import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import {
   clearCachedChatsSnapshot,
   readCachedChatsSnapshot,
@@ -120,6 +121,8 @@ let syncChatsPromise: Promise<void> | null = null;
 let syncRequestsPromise: Promise<void> | null = null;
 
 export function useNotifications() {
+  const nuxtApp = getActiveNuxtApp();
+  const { ready: deviceReady } = useDeviceIdentity();
   const store = useState<PersistedNotificationState>("dn-notifications-store", () =>
     emptyPersistedState(),
   );
@@ -303,7 +306,7 @@ export function useNotifications() {
       });
       n.onclick = () => {
         window.focus();
-        void navigateTo(url);
+        void safeNavigateTo(url, undefined, nuxtApp);
       };
     } catch {
       // ignore system notification errors
@@ -392,7 +395,7 @@ export function useNotifications() {
   async function syncChats(): Promise<void> {
     if (syncChatsPromise) return syncChatsPromise;
     hydrate();
-    if (!useDeviceIdentity().ready.value) return;
+    if (!deviceReady.value) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       chatsLoaded.value = true;
       if (chatsSnapshot.value.length === 0) {
@@ -425,7 +428,7 @@ export function useNotifications() {
 
   async function syncPendingRequests(): Promise<void> {
     if (syncRequestsPromise) return syncRequestsPromise;
-    if (!useDeviceIdentity().ready.value) return;
+    if (!deviceReady.value) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     syncRequestsPromise = (async () => {
       try {
@@ -479,10 +482,10 @@ export function useNotifications() {
           setManualAuthTransition(true);
           try {
             const { wipeAllDeviceData } = await import("~/utils/wipe-device");
-            await wipeAllDeviceData();
+            await runInNuxtContext(() => wipeAllDeviceData(), nuxtApp);
             toast.info("This Dropnote account was permanently deleted.");
-            await navigateTo("/");
-            await rotateDeviceIdentity().catch(() => {});
+            await safeNavigateTo("/", undefined, nuxtApp);
+            await runInNuxtContext(() => rotateDeviceIdentity(), nuxtApp).catch(() => {});
           } finally {
             setManualAuthTransition(false);
           }
@@ -538,7 +541,7 @@ export function useNotifications() {
           description: evt.body,
           action: {
             label: "Open",
-            onClick: () => void navigateTo(evt.url),
+            onClick: () => void safeNavigateTo(evt.url, undefined, nuxtApp),
           },
         });
       }
@@ -559,7 +562,7 @@ export function useNotifications() {
           description: evt.body,
           action: {
             label: "View",
-            onClick: () => void navigateTo("/chats"),
+            onClick: () => void safeNavigateTo("/chats", undefined, nuxtApp),
           },
         });
       }
@@ -587,7 +590,7 @@ export function useNotifications() {
     // Actionable event notifications: note_claimed, contact_accepted, mutual_hi, chat_keep, space_removed
     if (evt.type === "space_removed" && evt.spaceId) {
       try {
-        useMatchbox().markSpacesRemoved([evt.spaceId], false);
+        runInNuxtContext(() => useMatchbox(), nuxtApp).markSpacesRemoved([evt.spaceId], false);
       } catch {
         // ignore if matchbox store not yet hydrated
       }
@@ -616,7 +619,7 @@ export function useNotifications() {
             label: "Open",
             onClick: () => {
               markEventRead(evt.id);
-              void navigateTo(evt.url);
+              void safeNavigateTo(evt.url, undefined, nuxtApp);
             },
           },
         });
@@ -742,7 +745,7 @@ export function useNotifications() {
           if (msg?.kind === "push-received") {
             void syncAll();
           } else if (msg?.kind === "navigate" && msg.url) {
-            void navigateTo(msg.url);
+            void safeNavigateTo(msg.url, undefined, nuxtApp);
           }
         };
       } catch {
@@ -756,7 +759,7 @@ export function useNotifications() {
         if (msg?.kind === "push-received") {
           void syncAll();
         } else if (msg?.kind === "navigate" && msg.url) {
-          void navigateTo(msg.url);
+          void safeNavigateTo(msg.url, undefined, nuxtApp);
         }
       });
     }

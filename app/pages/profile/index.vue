@@ -120,10 +120,10 @@ const radarSummaryLine = computed(() => {
 });
 
 watch(
-  authed,
-  (isAuthed) => {
+  [authed, signingOut],
+  ([isAuthed, isSigningOut]) => {
     if (!isAuthed) {
-      if (signingOut.value) return;
+      if (isSigningOut) return;
       email.value = "";
       firstName.value = "";
       ageInput.value = "";

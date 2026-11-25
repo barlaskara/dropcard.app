@@ -15,8 +15,14 @@ export function useWakeLock() {
           sentinel = null;
           isLocked.value = false;
         });
-      } catch (err) {
-        console.warn("Wake lock request error:", err);
+      } catch (err: unknown) {
+        const name =
+          typeof err === "object" && err !== null && "name" in err
+            ? String((err as { name?: unknown }).name)
+            : "";
+        if (name !== "NotAllowedError" && name !== "AbortError") {
+          console.warn("Wake lock request error:", err);
+        }
       }
     }
   }
