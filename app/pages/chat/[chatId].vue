@@ -90,11 +90,14 @@ const chatId = computed(() => String(route.params.chatId || ""));
 
 const { state: matchboxState } = useMatchbox();
 const anonToken = useAnonToken();
-const { authed } = useAuthed();
+const { authed, ready: authReady } = useAuthed();
 const isOnline = useOnlineStatus();
 const { isKeyboardOpen, viewportHeight, viewportOffsetTop, syncViewport } = useMobileKeyboard();
-const { ready: deviceReady } = useDeviceIdentity();
+const { ready: deviceReady, anonSupported } = useDeviceIdentity();
 const { setActiveChat, markChatRead, syncChats } = useNotifications();
+const blockedByEmailGate = computed(
+  () => authReady.value && deviceReady.value && !anonSupported.value && !authed.value,
+);
 
 const SYNC_DISMISSED_KEY = "matchbox.sync_dismissed_chats.v1";
 
@@ -380,7 +383,7 @@ function hydrateCachedChat(id: string): boolean {
 
 async function loadChat() {
   const id = chatId.value;
-  if (!UUID_RE.test(id)) return;
+  if (!UUID_RE.test(id) || blockedByEmailGate.value) return;
   loadingChat.value = true;
   try {
     const res = await apiPost<ChatState>("/api/chats/get", {
@@ -457,13 +460,13 @@ watch(
 );
 
 watch(
-  [chatId, deviceReady, anonToken, realtimeActive],
-  ([id, ready]) => {
+  [chatId, deviceReady, anonToken, realtimeActive, blockedByEmailGate],
+  ([id, ready, _tok, _rt, gated]) => {
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
     }
-    if (!UUID_RE.test(id) || !ready) return;
+    if (!UUID_RE.test(id) || !ready || gated) return;
     void loadChat();
     // Only poll when Supabase Realtime is not actively subscribed and device is online
     if (!realtimeActive.value) {
@@ -476,7 +479,13 @@ watch(
 );
 
 watch(isOnline, (online, prev) => {
-  if (online && prev === false && UUID_RE.test(chatId.value) && deviceReady.value) {
+  if (
+    online &&
+    prev === false &&
+    UUID_RE.test(chatId.value) &&
+    deviceReady.value &&
+    !blockedByEmailGate.value
+  ) {
     void loadChat();
   }
 });
@@ -496,9 +505,9 @@ async function handleRetryOfflineChat() {
 }
 
 watch(
-  [chatId, deviceReady, authed],
-  ([id, ready, isAuthed], _prev, onCleanup) => {
-    if (!UUID_RE.test(id) || !ready) return;
+  [chatId, deviceReady, authed, blockedByEmailGate],
+  ([id, ready, isAuthed, gated], _prev, onCleanup) => {
+    if (!UUID_RE.test(id) || !ready || gated) return;
     const supabase = getSupabaseClient();
 
     const appendIncoming = (row: Msg | undefined) => {

@@ -21,6 +21,7 @@ import { useAuthed } from "~/composables/useAuthed";
 import {
   rotateDeviceIdentity,
   setManualAuthTransition,
+  useDeviceIdentity,
 } from "~/composables/useDeviceIdentity";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useSignOut } from "~/composables/useSignOut";
@@ -40,6 +41,7 @@ useSeoMeta({
 });
 
 const { authed, session, ready: authReady } = useAuthed();
+const { anonSupported } = useDeviceIdentity();
 const isOnline = useOnlineStatus();
 const { signingOut, signOutStage, signOut } = useSignOut();
 
@@ -293,7 +295,11 @@ async function handleDeleteAccount() {
             aria-live="polite"
             class="rounded-xl border border-border bg-surface-2 px-3 py-2 text-xs text-muted-foreground"
           >
-            Signing out — please wait while we detach this browser and rotate your anonymous device…
+            {{
+              anonSupported
+                ? "Signing out — please wait while we detach this browser and rotate your anonymous device…"
+                : "Signing out — please wait while we detach this browser…"
+            }}
           </p>
         </section>
 

@@ -120,7 +120,7 @@ async function handleCreateQrNote() {
     }>("/api/sparks/create", {
       message: trimmed,
       claimLimit: claimLimit.value,
-      anonToken: token,
+      anonToken: token || undefined,
       lat: activeLat ?? null,
       lng: activeLng ?? null,
       radiusM: activeRadius ?? null,

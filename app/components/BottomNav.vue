@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { Flame, Lock, ScanLine, MessagesSquare, UserRound, Radar } from "lucide-vue-next";
 import { useAuthed } from "~/composables/useAuthed";
+import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMobileKeyboard } from "~/composables/useMobileKeyboard";
 import { useNotifications } from "~/composables/useNotifications";
 import { cn } from "~~/shared/utils";
@@ -9,7 +10,12 @@ import { cn } from "~~/shared/utils";
 const route = useRoute();
 const { chatNavBadgeCount } = useNotifications();
 const { authed, ready: authReady } = useAuthed();
+const { anonSupported, ready: deviceReady } = useDeviceIdentity();
 const { isKeyboardOpen } = useMobileKeyboard();
+
+const emailRequired = computed(
+  () => authReady.value && deviceReady.value && !anonSupported.value && !authed.value,
+);
 
 const items = computed(() => [
   {
@@ -20,7 +26,7 @@ const items = computed(() => [
     matchPrefixes: ["/drop"],
     badge: 0,
     primary: false,
-    locked: false,
+    locked: emailRequired.value,
   },
   {
     to: "/radar",
@@ -32,7 +38,15 @@ const items = computed(() => [
     primary: false,
     locked: authReady.value && !authed.value,
   },
-  { to: "/scan", label: "Scan", icon: ScanLine, exact: false, badge: 0, primary: true, locked: false },
+  {
+    to: "/scan",
+    label: "Scan",
+    icon: ScanLine,
+    exact: false,
+    badge: 0,
+    primary: true,
+    locked: emailRequired.value,
+  },
   {
     to: "/chats",
     label: "Chats",
@@ -40,9 +54,17 @@ const items = computed(() => [
     exact: false,
     badge: chatNavBadgeCount.value,
     primary: false,
-    locked: false,
+    locked: emailRequired.value,
   },
-  { to: "/profile", label: "Profile", icon: UserRound, exact: false, badge: 0, primary: false, locked: false },
+  {
+    to: "/profile",
+    label: "Profile",
+    icon: UserRound,
+    exact: false,
+    badge: 0,
+    primary: false,
+    locked: emailRequired.value,
+  },
 ]);
 
 function isActive(to: string, exact: boolean, matchPrefixes?: string[]) {

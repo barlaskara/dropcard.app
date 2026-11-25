@@ -2,7 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 
 const THEME_INIT_SCRIPT = `(function(){try{var raw=localStorage.getItem('matchbox-theme')||localStorage.getItem('matchbox_theme');var map={night:{cls:'theme-night dark',bg:'#09090b',id:'night'},dark:{cls:'theme-night dark',bg:'#09090b',id:'night'},ember:{cls:'theme-ember dark',bg:'#120d10',id:'ember'},brutal:{cls:'theme-brutal dark',bg:'#16132a',id:'brutal'},paper:{cls:'theme-paper light',bg:'#fafaf9',id:'paper'},light:{cls:'theme-paper light',bg:'#fafaf9',id:'paper'},mint:{cls:'theme-mint light',bg:'#f2f8f6',id:'mint'},playful:{cls:'theme-playful light',bg:'#fff7ed',id:'playful'},editorial:{cls:'theme-editorial light',bg:'#fbf8f3',id:'editorial'}};var cfg=map[raw]||map.playful;var r=document.documentElement;r.classList.remove('dark','light','theme-night','theme-ember','theme-paper','theme-mint','theme-brutal','theme-playful','theme-editorial');cfg.cls.split(' ').forEach(function(c){r.classList.add(c);});r.dataset.theme=cfg.id;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',cfg.bg);}catch(e){}})();`;
 
-const UUID_POLYFILL_SCRIPT = `(function(){try{var w=window;if(!w)return;if(!w.crypto){w.crypto=w.msCrypto||{};}var c=w.crypto;if(!c.randomUUID){var p=function(){if(c.getRandomValues){var b=new Uint8Array(16);c.getRandomValues(b);b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;var h=[];for(var i=0;i<16;i++){var s=b[i].toString(16);h.push(s.length===1?'0'+s:s);}return h[0]+h[1]+h[2]+h[3]+'-'+h[4]+h[5]+'-'+h[6]+h[7]+'-'+h[8]+h[9]+'-'+h[10]+h[11]+h[12]+h[13]+h[14]+h[15];}return'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(ch){var r=(Math.random()*16)|0;return(ch==='x'?r:(r&3)|8).toString(16);});};try{c.randomUUID=p;}catch(e1){try{Object.defineProperty(c,'randomUUID',{value:p,writable:true,configurable:true,enumerable:true});}catch(e2){}}if(w.Crypto&&w.Crypto.prototype&&!w.Crypto.prototype.randomUUID){try{w.Crypto.prototype.randomUUID=p;}catch(e3){try{Object.defineProperty(w.Crypto.prototype,'randomUUID',{value:p,writable:true,configurable:true,enumerable:true});}catch(e4){}}}}}catch(e){}})();`;
+const UUID_POLYFILL_SCRIPT = `(function(){try{var w=window;if(!w)return;if(!w.crypto){w.crypto=w.msCrypto||{};}var c=w.crypto;if(typeof c.randomUUID!=='function'){w.__dnLegacyBrowser=true;var p=function(){if(c.getRandomValues){var b=new Uint8Array(16);c.getRandomValues(b);b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;var h=[];for(var i=0;i<16;i++){var s=b[i].toString(16);h.push(s.length===1?'0'+s:s);}return h[0]+h[1]+h[2]+h[3]+'-'+h[4]+h[5]+'-'+h[6]+h[7]+'-'+h[8]+h[9]+'-'+h[10]+h[11]+h[12]+h[13]+h[14]+h[15];}return'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(ch){var r=(Math.random()*16)|0;return(ch==='x'?r:(r&3)|8).toString(16);});};try{c.randomUUID=p;}catch(e1){try{Object.defineProperty(c,'randomUUID',{value:p,writable:true,configurable:true,enumerable:true});}catch(e2){}}if(w.Crypto&&w.Crypto.prototype&&!w.Crypto.prototype.randomUUID){try{w.Crypto.prototype.randomUUID=p;}catch(e3){try{Object.defineProperty(w.Crypto.prototype,'randomUUID',{value:p,writable:true,configurable:true,enumerable:true});}catch(e4){}}}}}catch(e){}})();`;
 
 export default defineNuxtConfig({
   compatibilityDate: "2025-07-15",
@@ -14,6 +14,9 @@ export default defineNuxtConfig({
     plugins: [tailwindcss()],
     server: {
       hmr: false,
+    },
+    build: {
+      target: ["es2020", "safari13", "chrome87", "firefox78", "edge88"],
     },
     worker: {
       format: "es",

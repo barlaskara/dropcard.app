@@ -584,7 +584,7 @@ export function createMockSupabaseClient() {
             error: { message: "User already registered", code: "user_already_exists" },
           };
         }
-        const id = crypto.randomUUID();
+        const id = generateUuid();
         const acc: MockAccount = {
           id,
           email: cleanEmail,

@@ -37,7 +37,11 @@ async function handleRetry() {
 </script>
 
 <template>
-  <AppShell title="Offline" subtitle="Cached views &amp; local tools stay ready">
+  <AppShell
+    title="Offline"
+    subtitle="Cached views &amp; local tools stay ready"
+    :allow-unauthenticated="true"
+  >
     <div class="space-y-4">
       <section
         v-if="mounted && isOnline"

@@ -25,6 +25,7 @@ import type {
   MatchedCandidate,
   ScannedContactInfo,
 } from "~/components/drawcode/scanTypes";
+import { useAuthed } from "~/composables/useAuthed";
 import { useCamera } from "~/composables/useCamera";
 import { initDeviceIdentity, useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { getCurrentCoords } from "~/composables/useGeolocation";
@@ -107,7 +108,11 @@ interface MatchDrawCodeResp {
 const route = useRoute();
 const scanMode = ref<ScanMode>(route.query.mode === "qr" ? "qr" : "dropcode");
 const isOnline = useOnlineStatus();
-const { ready: deviceReady } = useDeviceIdentity();
+const { authed, ready: authReady } = useAuthed();
+const { ready: deviceReady, anonSupported } = useDeviceIdentity();
+const canUseScanner = computed(
+  () => deviceReady.value && (anonSupported.value || (authReady.value && authed.value)),
+);
 const { syncChats, syncPendingRequests } = useNotifications();
 
 const {
@@ -174,13 +179,18 @@ let wasLocked = false;
 let burstCooldownTimer: ReturnType<typeof setTimeout> | null = null;
 let mounted = true;
 
+function startScannerHardware() {
+  if (!canUseScanner.value || scanStatus.value !== "scanning") return;
+  handledQr = false;
+  initWorker();
+  void startCamera();
+  void requestLock();
+}
+
 onMounted(() => {
   mounted = true;
-  initWorker();
-  if (scanStatus.value === "scanning") {
-    handledQr = false;
-    void startCamera();
-    void requestLock();
+  if (canUseScanner.value && scanStatus.value === "scanning") {
+    startScannerHardware();
   }
 });
 
@@ -194,11 +204,18 @@ onUnmounted(() => {
   void releaseLock();
 });
 
+watch(canUseScanner, (allowed) => {
+  if (allowed && scanStatus.value === "scanning") {
+    startScannerHardware();
+  } else if (!allowed) {
+    stopCamera();
+    void releaseLock();
+  }
+});
+
 watch(scanStatus, (st) => {
   if (st === "scanning") {
-    handledQr = false;
-    void startCamera();
-    void requestLock();
+    startScannerHardware();
   } else {
     stopCamera();
     void releaseLock();
@@ -397,7 +414,7 @@ async function tryRemoteMatch(
       orientationUncertain,
       lat: userCoords?.lat ?? null,
       lng: userCoords?.lng ?? null,
-      anonToken: getAnonToken(),
+      anonToken: getAnonToken() || undefined,
     });
 
     if (!mounted || scanStatus.value !== "scanning" || scanMode.value !== "dropcode") return "offline";
@@ -697,7 +714,7 @@ async function handleVerifyLocation() {
     if (lastQrShortId && matchedCandidate.value.scanSource === "qr") {
       const claimRes = await apiPost<{ chatId?: string }>("/api/sparks/claim", {
         shortId: lastQrShortId,
-        anonToken: getAnonToken(),
+        anonToken: getAnonToken() || undefined,
         lat: coords.lat,
         lng: coords.lng,
       });
@@ -726,7 +743,7 @@ async function handleVerifyLocation() {
       orientationUncertain: lastQueryHex.orientationUncertain,
       lat: coords.lat,
       lng: coords.lng,
-      anonToken: getAnonToken(),
+      anonToken: getAnonToken() || undefined,
     });
     if (!res.matched) {
       scanStatus.value = "no_match";
@@ -830,7 +847,7 @@ async function handleOpenAnonymousThread() {
   try {
     const res = await apiPost<{ chatId?: string }>("/api/sparks/claim", {
       shortId: matchedCandidate.value.codeId,
-      anonToken: getAnonToken(),
+      anonToken: getAnonToken() || undefined,
       lat: userCoords?.lat ?? null,
       lng: userCoords?.lng ?? null,
     });
@@ -870,7 +887,7 @@ async function handleClaimByCode(rawCode: string) {
       role?: "a" | "b";
     }>("/api/sparks/claim", {
       shortId: code,
-      anonToken: getAnonToken(),
+      anonToken: getAnonToken() || undefined,
       lat: coords?.lat ?? null,
       lng: coords?.lng ?? null,
     });

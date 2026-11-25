@@ -5,18 +5,42 @@ import { safeRandomUUID } from "./uuid";
  * Persisted in localStorage so closing/reopening the tab keeps the user in the same chat.
  */
 const STORAGE_KEY = "matchbox.anon_token";
+let anonDisabled = false;
+
+export function setAnonIdentityDisabled(disabled: boolean): void {
+  anonDisabled = disabled;
+  if (disabled) {
+    clearAnonToken();
+  }
+}
+
+export function isAnonIdentityDisabled(): boolean {
+  return anonDisabled;
+}
 
 export function getAnonToken(): string {
   if (typeof window === "undefined") return "";
-  let token = window.localStorage.getItem(STORAGE_KEY);
-  if (!token) {
-    token = safeRandomUUID() + "." + safeRandomUUID();
-    window.localStorage.setItem(STORAGE_KEY, token);
+  if (anonDisabled) {
+    clearAnonToken();
+    return "";
   }
-  return token;
+  try {
+    let token = window.localStorage.getItem(STORAGE_KEY);
+    if (!token) {
+      token = safeRandomUUID() + "." + safeRandomUUID();
+      window.localStorage.setItem(STORAGE_KEY, token);
+    }
+    return token;
+  } catch {
+    return "";
+  }
 }
 
 export function clearAnonToken() {
   if (typeof window === "undefined") return;
-  window.localStorage.removeItem(STORAGE_KEY);
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
 }

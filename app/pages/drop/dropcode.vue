@@ -12,7 +12,9 @@ import DropConfirmedView from "~/components/drawcode/DropConfirmedView.vue";
 import { apiGet, apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { useAuthed } from "~/composables/useAuthed";
 import { useCamera } from "~/composables/useCamera";
+import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useGeolocation, type GeoCoords } from "~/composables/useGeolocation";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useVisionWorker } from "~/composables/useVisionWorker";
@@ -131,12 +133,23 @@ const createdDrop = ref<{
   chatId?: string | null;
 } | null>(null);
 
+const { authed, ready: authReady } = useAuthed();
+const { anonSupported, ready: deviceReady } = useDeviceIdentity();
+const canUseStudio = computed(
+  () => deviceReady.value && (anonSupported.value || (authReady.value && authed.value)),
+);
+
+function startCaptureHardware() {
+  if (!canUseStudio.value || stage.value !== "capture") return;
+  initWorker();
+  void startCamera();
+  void requestLock();
+}
+
 onMounted(() => {
   mounted = true;
-  initWorker();
-  if (stage.value === "capture") {
-    void startCamera();
-    void requestLock();
+  if (canUseStudio.value && stage.value === "capture") {
+    startCaptureHardware();
   }
 });
 
@@ -146,10 +159,18 @@ onUnmounted(() => {
   void releaseLock();
 });
 
+watch(canUseStudio, (allowed) => {
+  if (allowed && stage.value === "capture") {
+    startCaptureHardware();
+  } else if (!allowed) {
+    stopCamera();
+    void releaseLock();
+  }
+});
+
 watch(stage, (st) => {
   if (st === "capture") {
-    void startCamera();
-    void requestLock();
+    startCaptureHardware();
   } else {
     stopCamera();
     void releaseLock();
@@ -556,7 +577,7 @@ async function handleFinalDrop() {
     }>("/api/sparks/create", {
       message: trimmed,
       claimLimit: claimLimit.value,
-      anonToken: token,
+      anonToken: token || undefined,
       doodleHex: doodleHex.value,
       ...(doodleVariantsHex.value.length > 0
         ? { doodleVariantsHex: doodleVariantsHex.value }

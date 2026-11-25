@@ -16,6 +16,9 @@ const props = withDefaults(
   },
 );
 
+import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
+
+const { anonSupported } = useDeviceIdentity();
 const route = useRoute();
 const authTarget = computed(() => {
   const raw = props.nextPath || route.fullPath || "/radar";
@@ -73,6 +76,7 @@ const authTarget = computed(() => {
       </NuxtLink>
 
       <NuxtLink
+        v-if="anonSupported"
         to="/"
         class="theme-motion flex min-h-10 w-full items-center justify-center rounded-xl border border-border bg-secondary text-xs font-medium text-secondary-foreground hover:bg-secondary/80"
       >

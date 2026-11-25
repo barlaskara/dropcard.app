@@ -26,6 +26,7 @@ import PushNotificationsCard from "~/components/matchbox/PushNotificationsCard.v
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
+import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useSignOut } from "~/composables/useSignOut";
 import { getSupabaseClient } from "~/utils/supabase";
 import { getAnonToken } from "~/utils/anon";
@@ -65,6 +66,7 @@ const {
 const identity = computed(() => state.value.identity);
 const { copyText } = useCopyFeedback();
 const { authed, session, ready: authReady } = useAuthed();
+const { anonSupported } = useDeviceIdentity();
 const { signingOut, signOutStage, signOut } = useSignOut();
 
 const avatarEditorOpen = ref(false);
@@ -258,7 +260,9 @@ async function handleAvatarSave(patch: {
         ? signOutStage || 'Signing out…'
         : authed && email
           ? `Signed in · ${email}`
-          : 'Anonymous · On this device'
+          : anonSupported
+            ? 'Anonymous · On this device'
+            : 'Email sign-in required on this browser'
     "
   >
     <div class="space-y-4">
@@ -520,7 +524,11 @@ async function handleAvatarSave(patch: {
           aria-live="polite"
           class="text-center text-[11px] text-muted-foreground"
         >
-          Please wait while we detach this browser and prepare a fresh anonymous identity…
+          {{
+            anonSupported
+              ? "Please wait while we detach this browser and prepare a fresh anonymous identity…"
+              : "Please wait while we detach this browser and sign you out…"
+          }}
         </p>
       </div>
     </div>

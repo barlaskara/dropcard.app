@@ -29,15 +29,13 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  const deviceId = identity.deviceId;
-  const anonToken = identity.anonToken;
+  let deviceId = identity.deviceId;
+  let anonToken = identity.anonToken;
 
   if (!deviceId) {
-    throw createError({
-      statusCode: 409,
-      statusMessage: "Device session is initializing. Try again.",
-      data: { requiresRotation: true },
-    });
+    const emailDev = await ensureEmailDeviceForUser(event, userId);
+    deviceId = emailDev.deviceId;
+    anonToken = anonToken ?? emailDev.anonToken;
   }
 
   // Verify the current device is unbound or already owned by this exact userId
