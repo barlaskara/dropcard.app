@@ -8,6 +8,7 @@ import {
   ChevronUp,
   Copy,
   KeyRound,
+  Loader2,
   LogOut,
   Mail,
   QrCode,
@@ -25,10 +26,11 @@ import PushNotificationsCard from "~/components/matchbox/PushNotificationsCard.v
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
+import { useSignOut } from "~/composables/useSignOut";
 import { getSupabaseClient } from "~/utils/supabase";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
-import { signOutAndRotateDevice } from "~/utils/sign-out";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { saveCryptoIdentity } from "~~/shared/identity/identity";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
 import {
@@ -63,6 +65,7 @@ const {
 const identity = computed(() => state.value.identity);
 const { copyText } = useCopyFeedback();
 const { authed, session, ready: authReady } = useAuthed();
+const { signingOut, signOutStage, signOut } = useSignOut();
 
 const avatarEditorOpen = ref(false);
 const qrOpen = ref(false);
@@ -120,6 +123,7 @@ watch(
   authed,
   (isAuthed) => {
     if (!isAuthed) {
+      if (signingOut.value) return;
       email.value = "";
       firstName.value = "";
       ageInput.value = "";
@@ -173,13 +177,19 @@ function copyHandle() {
 }
 
 async function handleSignOut() {
-  email.value = "";
-  firstName.value = "";
-  ageInput.value = "";
-  photoUrl.value = null;
-  avatarMode.value = "cartoon";
-  gender.value = "";
-  await signOutAndRotateDevice();
+  if (signingOut.value) return;
+  try {
+    await signOut();
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not sign out right now."));
+  } finally {
+    email.value = "";
+    firstName.value = "";
+    ageInput.value = "";
+    photoUrl.value = null;
+    avatarMode.value = "cartoon";
+    gender.value = "";
+  }
 }
 
 async function handleAvatarSave(patch: {
@@ -243,7 +253,13 @@ async function handleAvatarSave(patch: {
 <template>
   <AppShell
     title="Profile"
-    :subtitle="authed && email ? `Signed in · ${email}` : 'Anonymous · On this device'"
+    :subtitle="
+      signingOut
+        ? signOutStage || 'Signing out…'
+        : authed && email
+          ? `Signed in · ${email}`
+          : 'Anonymous · On this device'
+    "
   >
     <div class="space-y-4">
       <!-- 1. Unified Identity & Avatar Hero -->
@@ -295,7 +311,14 @@ async function handleAvatarSave(patch: {
               </span>
               <span aria-hidden="true">·</span>
               <span
-                v-if="authed"
+                v-if="signingOut"
+                class="inline-flex items-center gap-1 font-medium text-primary"
+              >
+                <Loader2 class="size-3 animate-spin" aria-hidden="true" />
+                {{ signOutStage || "Signing out…" }}
+              </span>
+              <span
+                v-else-if="authed"
                 class="inline-flex items-center gap-1 font-medium text-emerald-500"
               >
                 <ShieldCheck class="size-3" aria-hidden="true" />
@@ -357,7 +380,11 @@ async function handleAvatarSave(patch: {
             <div class="flex items-center justify-between gap-3">
               <dt class="text-muted-foreground">Account</dt>
               <dd class="text-foreground">
-                {{ authed ? "Email-backed · Multi-device" : "Anonymous · This device only" }}
+                {{
+                  authed || signingOut
+                    ? "Email-backed · Multi-device"
+                    : "Anonymous · This device only"
+                }}
               </dd>
             </div>
           </dl>
@@ -390,7 +417,7 @@ async function handleAvatarSave(patch: {
       </section>
 
       <!-- 3. Anonymous Sign-In Prompt -->
-      <section v-if="authReady && !authed" class="surface-card space-y-3 p-5">
+      <section v-if="authReady && !authed && !signingOut" class="surface-card space-y-3 p-5">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0 space-y-1">
             <p class="text-sm font-semibold text-foreground">Sign in with Email</p>
@@ -410,7 +437,13 @@ async function handleAvatarSave(patch: {
       </section>
 
       <!-- 4. Dedicated Profile Section Routes -->
-      <nav aria-label="Profile sections" class="surface-card divide-y divide-border overflow-hidden">
+      <nav
+        aria-label="Profile sections"
+        :class="[
+          'surface-card divide-y divide-border overflow-hidden transition-opacity',
+          signingOut ? 'pointer-events-none opacity-60' : '',
+        ]"
+      >
         <NuxtLink
           to="/profile/radar"
           class="theme-motion flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-surface-2"
@@ -438,7 +471,7 @@ async function handleAvatarSave(patch: {
             <span class="block text-sm font-semibold text-foreground">Account</span>
             <span class="block truncate text-xs text-muted-foreground">
               {{
-                authed
+                authed || signingOut
                   ? `${email || "Email verified"} · Password, sign out & delete account`
                   : "Sign in or delete anonymous device & local data"
               }}
@@ -464,20 +497,32 @@ async function handleAvatarSave(patch: {
         </NuxtLink>
       </nav>
 
-      <div class="space-y-3">
+      <div :class="['space-y-3 transition-opacity', signingOut ? 'pointer-events-none opacity-60' : '']">
         <PWAInstallButton variant="card" />
         <PushNotificationsCard variant="card" />
       </div>
 
-      <button
-        v-if="authed"
-        type="button"
-        class="surface-card theme-motion flex min-h-12 w-full items-center justify-center gap-2 text-xs font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground"
-        @click="handleSignOut"
-      >
-        <LogOut class="size-3.5" aria-hidden="true" />
-        <span>Sign out</span>
-      </button>
+      <div v-if="authed || signingOut" class="space-y-2">
+        <button
+          type="button"
+          :disabled="signingOut"
+          :aria-busy="signingOut"
+          class="surface-card theme-motion flex min-h-12 w-full items-center justify-center gap-2 text-xs font-semibold text-foreground hover:border-primary/40 disabled:cursor-wait disabled:opacity-80"
+          @click="handleSignOut"
+        >
+          <Loader2 v-if="signingOut" class="size-4 animate-spin text-primary" aria-hidden="true" />
+          <LogOut v-else class="size-4 text-muted-foreground" aria-hidden="true" />
+          <span>{{ signingOut ? signOutStage || "Signing out…" : "Sign out" }}</span>
+        </button>
+        <p
+          v-if="signingOut"
+          role="status"
+          aria-live="polite"
+          class="text-center text-[11px] text-muted-foreground"
+        >
+          Please wait while we detach this browser and prepare a fresh anonymous identity…
+        </p>
+      </div>
     </div>
 
     <!-- Single Unified Avatar Studio Sheet -->

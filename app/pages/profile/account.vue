@@ -23,10 +23,10 @@ import {
   setManualAuthTransition,
 } from "~/composables/useDeviceIdentity";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
+import { useSignOut } from "~/composables/useSignOut";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
-import { signOutAndRotateDevice } from "~/utils/sign-out";
 import { getSupabaseClient } from "~/utils/supabase";
 import { wipeAllDeviceData } from "~/utils/wipe-device";
 
@@ -40,6 +40,7 @@ useSeoMeta({
 
 const { authed, session, ready: authReady } = useAuthed();
 const isOnline = useOnlineStatus();
+const { signingOut, signOutStage, signOut } = useSignOut();
 
 const email = ref("");
 const hasPassword = ref(false);
@@ -60,6 +61,7 @@ watch(
   authed,
   (isAuthed) => {
     if (!isAuthed) {
+      if (signingOut.value) return;
       email.value = "";
       hasPassword.value = false;
       return;
@@ -82,9 +84,15 @@ watch(
 );
 
 async function handleSignOut() {
-  email.value = "";
-  hasPassword.value = false;
-  await signOutAndRotateDevice();
+  if (signingOut.value || deletingAccount.value) return;
+  try {
+    await signOut();
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not sign out right now."));
+  } finally {
+    email.value = "";
+    hasPassword.value = false;
+  }
 }
 
 async function handleSavePassword() {
@@ -229,7 +237,7 @@ async function handleDeleteAccount() {
       </div>
 
       <!-- Signed-out view: compact Sign in card + clear explanation -->
-      <section v-if="!authed" class="surface-card flex flex-wrap items-center justify-between gap-3 p-5">
+      <section v-if="!authed && !signingOut" class="surface-card flex flex-wrap items-center justify-between gap-3 p-5">
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex items-center gap-2">
             <Mail class="size-4 shrink-0 text-primary" aria-hidden="true" />
@@ -251,30 +259,44 @@ async function handleDeleteAccount() {
 
       <template v-else>
         <!-- 1. Signed-In Email & Sign Out -->
-        <section class="surface-card flex flex-wrap items-center justify-between gap-3 p-5">
-          <div class="min-w-0 flex-1 space-y-1">
-            <div class="flex items-center gap-2">
-              <ShieldCheck class="size-4 shrink-0 text-emerald-500" aria-hidden="true" />
-              <span class="text-sm font-semibold text-foreground">Email-backed account</span>
+        <section class="surface-card space-y-3 p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex items-center gap-2">
+                <ShieldCheck class="size-4 shrink-0 text-emerald-500" aria-hidden="true" />
+                <span class="text-sm font-semibold text-foreground">Email-backed account</span>
+              </div>
+              <p class="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+                <Mail class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="truncate">{{ email || "Email verified" }}</span>
+              </p>
             </div>
-            <p class="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-              <Mail class="size-3.5 shrink-0" aria-hidden="true" />
-              <span class="truncate">{{ email || "Email verified" }}</span>
-            </p>
+
+            <button
+              type="button"
+              :disabled="signingOut || deletingAccount"
+              :aria-busy="signingOut"
+              class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-4 text-xs font-semibold text-foreground hover:bg-surface-2/80 disabled:cursor-wait disabled:opacity-75"
+              @click="handleSignOut"
+            >
+              <Loader2 v-if="signingOut" class="size-3.5 animate-spin text-primary" aria-hidden="true" />
+              <LogOut v-else class="size-3.5" aria-hidden="true" />
+              <span>{{ signingOut ? signOutStage || "Signing out…" : "Sign out" }}</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-4 text-xs font-semibold text-foreground hover:bg-surface-2/80"
-            @click="handleSignOut"
+          <p
+            v-if="signingOut"
+            role="status"
+            aria-live="polite"
+            class="rounded-xl border border-border bg-surface-2 px-3 py-2 text-xs text-muted-foreground"
           >
-            <LogOut class="size-3.5" aria-hidden="true" />
-            <span>Sign out</span>
-          </button>
+            Signing out — please wait while we detach this browser and rotate your anonymous device…
+          </p>
         </section>
 
         <!-- 2. Set / Change Password (Collapsible Dropdown) -->
-        <section class="surface-card overflow-hidden">
+        <section :class="['surface-card overflow-hidden transition-opacity', signingOut ? 'pointer-events-none opacity-60' : '']">
           <button
             type="button"
             :aria-expanded="showPasswordSection"
@@ -409,7 +431,7 @@ async function handleDeleteAccount() {
       </template>
 
       <!-- 3. Delete Account / Anonymous Device Danger Zone (always visible) -->
-      <section class="surface-card flex flex-wrap items-center justify-between gap-3 border-destructive/30 bg-destructive/5 p-5">
+      <section :class="['surface-card flex flex-wrap items-center justify-between gap-3 border-destructive/30 bg-destructive/5 p-5 transition-opacity', signingOut ? 'pointer-events-none opacity-60' : '']">
         <div class="min-w-0 flex-1 space-y-1">
           <p class="text-sm font-semibold text-destructive">Delete account &amp; all data</p>
           <p class="text-xs leading-relaxed text-muted-foreground">
@@ -423,7 +445,8 @@ async function handleDeleteAccount() {
         </div>
         <button
           type="button"
-          class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive/15 px-4 text-xs font-semibold text-destructive hover:bg-destructive/25"
+          :disabled="signingOut || deletingAccount"
+          class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive/15 px-4 text-xs font-semibold text-destructive hover:bg-destructive/25 disabled:opacity-50"
           @click="openDeleteAccountModal"
         >
           <Trash2 class="size-3.5" aria-hidden="true" />

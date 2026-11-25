@@ -107,6 +107,7 @@ app/
 │   ├── useMobileKeyboard.ts        # visualViewport keyboard detector for mobile chat
 │   ├── useNotifications.ts         # Realtime inbox, unread state, account_deleted handler
 │   ├── useOnlineStatus.ts          # navigator.onLine + health check verifier
+│   ├── useSignOut.ts               # Shared reactive sign-out progress & stage state
 │   └── useCamera.ts / useVisionLoop.ts / useVisionWorker.ts
 ├── pages/
 │   ├── index.vue                   # Drop Studio (Paper Slip consensus & Quick QR)
