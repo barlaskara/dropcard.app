@@ -128,11 +128,19 @@ export async function signChallenge(deviceId: string, nonce: string): Promise<st
 
 export function getStoredDeviceId(): string | null {
   if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(DEVICE_ID_KEY);
+  try {
+    return window.localStorage.getItem(DEVICE_ID_KEY);
+  } catch {
+    return null;
+  }
 }
 
 function setStoredDeviceId(id: string) {
-  window.localStorage.setItem(DEVICE_ID_KEY, id);
+  try {
+    window.localStorage.setItem(DEVICE_ID_KEY, id);
+  } catch {
+    // ignore restricted storage errors
+  }
 }
 
 export function detectPlatform(): string {
@@ -270,7 +278,11 @@ async function run(api: DeviceApi): Promise<string | null> {
         }
         if (challenge.unknown) {
           // Device record was pruned or retired; mint a clean replacement
-          window.localStorage.removeItem(DEVICE_ID_KEY);
+          try {
+            window.localStorage.removeItem(DEVICE_ID_KEY);
+          } catch {
+            // ignore
+          }
           storedId = null;
         }
       } catch {

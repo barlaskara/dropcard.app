@@ -60,7 +60,14 @@ export const UNSUPPORTED_BROWSER_GUARD_SCRIPT = `(function () {
         if (iosMaj < 15 || (iosMaj === 15 && iosMin < 4)) {
           unsupported = true;
           isIos = true;
-          detected = "iOS " + iosMaj + "." + iosMin + " Safari";
+          var iosBrowser = /CriOS\\//i.test(ua)
+            ? "Chrome"
+            : /FxiOS\\//i.test(ua)
+              ? "Firefox"
+              : /EdgiOS\\//i.test(ua)
+                ? "Edge"
+                : "Safari";
+          detected = iosBrowser + " on iOS " + iosMaj + "." + iosMin;
         }
       }
     }
@@ -163,9 +170,9 @@ export const UNSUPPORTED_BROWSER_GUARD_SCRIPT = `(function () {
     // Inject self-contained CSS 2/3 stylesheet so the page never depends on Tailwind v4
     var css =
       "#__nuxt{display:none!important;}" +
-      "html,body{margin:0;padding:0;background:#fff7ed;color:#1c1917;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;}" +
-      "#dn-unsupported-root{min-height:100vh;box-sizing:border-box;padding:24px 16px;display:flex;align-items:center;justify-content:center;}" +
-      ".dn-ub-card{width:100%;max-width:460px;background:#ffffff;border:1px solid #e7e5e4;border-radius:20px;padding:24px;box-sizing:border-box;box-shadow:0 10px 30px rgba(28,25,23,0.08);}" +
+      "html,body{margin:0!important;padding:0!important;background:#fff7ed!important;color:#1c1917!important;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif!important;-webkit-font-smoothing:antialiased;}" +
+      "#dn-unsupported-root{position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;overflow:auto;-webkit-overflow-scrolling:touch;background:#fff7ed;color:#1c1917;box-sizing:border-box;padding:24px 16px;display:flex;}" +
+      ".dn-ub-card{width:100%;max-width:460px;margin:auto;background:#ffffff;border:1px solid #e7e5e4;border-radius:20px;padding:24px;box-sizing:border-box;box-shadow:0 10px 30px rgba(28,25,23,0.08);}" +
       ".dn-ub-brand{font-size:12px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#ea580c;margin:0 0 8px 0;}" +
       ".dn-ub-title{font-size:22px;line-height:1.25;font-weight:700;margin:0 0 10px 0;color:#1c1917;}" +
       ".dn-ub-copy{font-size:14px;line-height:1.55;color:#57534e;margin:0 0 14px 0;}" +
