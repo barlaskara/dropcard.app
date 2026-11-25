@@ -34,7 +34,7 @@ const HOW_IT_WORKS_STEPS = [
   {
     num: "01",
     title: "Create a DropCode or QR",
-    body: "Draw 4 corner markers on any paper and capture with your camera, or generate an instant Quick QR.",
+    body: "On any paper draw 4 corner markers and your free doodle/art piece in the middle, and capture with your camera — or generate an instant Quick QR.",
   },
   {
     num: "02",
