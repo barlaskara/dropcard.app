@@ -65,43 +65,63 @@ const HOW_IT_WORKS_STEPS = [
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
       <!-- Primary Orientation & Two-Path Entry -->
       <div class="space-y-5 lg:col-span-7">
-        <section class="surface-card space-y-5 p-6 sm:p-7">
-          <div class="space-y-2">
+        <section class="surface-card space-y-4 p-5 sm:p-6">
+          <div class="space-y-1">
             <h2
-              class="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl [text-wrap:balance]"
+              class="font-display text-lg font-bold tracking-tight text-foreground sm:text-xl [text-wrap:balance]"
             >
               Leave a note. Start a private 48h chat.
             </h2>
-            <p class="max-w-lg text-sm leading-relaxed text-muted-foreground">
-              Hand-draw a scannable <strong class="font-semibold text-foreground">DropCode</strong> on
-              paper or share a <strong class="font-semibold text-foreground">Quick QR</strong> — no
-              account or printer required.
+            <p class="max-w-lg text-xs leading-relaxed text-muted-foreground">
+              Scan a <strong class="font-semibold text-foreground">DropCode</strong> or
+              <strong class="font-semibold text-foreground">QR</strong> you received, or leave a
+              note of your own — no account or printer required.
             </p>
           </div>
 
-          <button
-            type="button"
-            class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 text-sm font-bold text-primary-foreground shadow-lift hover:opacity-95 active:scale-[0.99]"
-            @click="modePickerOpen = true"
-          >
-            <span>Drop a Note</span>
-            <ArrowRight class="size-4 shrink-0" aria-hidden="true" />
-          </button>
-
-          <div class="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-foreground">Received a DropCode or QR?</p>
-              <p class="text-xs text-muted-foreground">
-                Point your camera to unlock a note or connect in person.
-              </p>
-            </div>
+          <div class="grid grid-cols-1 gap-3">
             <NuxtLink
               to="/scan"
-              class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 text-xs font-bold text-primary hover:bg-primary/15"
+              class="theme-motion group flex min-h-[4.75rem] w-full items-center gap-3.5 rounded-2xl bg-primary p-4 text-left text-primary-foreground shadow-lift hover:opacity-95 active:scale-[0.99]"
             >
-              <ScanLine class="size-4 shrink-0" aria-hidden="true" />
-              <span>Scan Note</span>
+              <span
+                class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-foreground/15 text-primary-foreground"
+              >
+                <ScanLine class="size-5" aria-hidden="true" />
+              </span>
+              <span class="min-w-0 flex-1 space-y-0.5">
+                <span class="block text-sm font-bold">Scan Note</span>
+                <span class="block text-xs text-primary-foreground/85">
+                  Received a DropCode or QR? Open camera to unlock
+                </span>
+              </span>
+              <ArrowRight
+                class="size-4 shrink-0 transition-transform group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
             </NuxtLink>
+
+            <button
+              type="button"
+              class="theme-motion group flex min-h-[4.75rem] w-full items-center gap-3.5 rounded-2xl border border-primary/35 bg-primary/8 p-4 text-left text-foreground hover:border-primary hover:bg-primary/12 active:scale-[0.99]"
+              @click="modePickerOpen = true"
+            >
+              <span
+                class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"
+              >
+                <PenTool class="size-5" aria-hidden="true" />
+              </span>
+              <span class="min-w-0 flex-1 space-y-0.5">
+                <span class="block text-sm font-bold text-foreground">Drop a Note</span>
+                <span class="block text-xs text-muted-foreground">
+                  Draw a DropCode on paper or share a Quick QR
+                </span>
+              </span>
+              <ArrowRight
+                class="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </button>
           </div>
         </section>
 
