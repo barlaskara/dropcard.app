@@ -1,3 +1,5 @@
+import { safeRandomUUID } from "./uuid";
+
 /**
  * Anonymous browser identity for Matchbox.
  * Persisted in localStorage so closing/reopening the tab keeps the user in the same chat.
@@ -8,7 +10,7 @@ export function getAnonToken(): string {
   if (typeof window === "undefined") return "";
   let token = window.localStorage.getItem(STORAGE_KEY);
   if (!token) {
-    token = crypto.randomUUID() + "." + crypto.randomUUID();
+    token = safeRandomUUID() + "." + safeRandomUUID();
     window.localStorage.setItem(STORAGE_KEY, token);
   }
   return token;
