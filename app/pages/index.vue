@@ -70,55 +70,53 @@ const HOW_IT_WORKS_STEPS = [
             <h2
               class="font-display text-lg font-bold tracking-tight text-foreground sm:text-xl [text-wrap:balance]"
             >
-              Leave a note. Start a private 48h chat.
+              Scan a DropCode or Drop a Note
             </h2>
             <p class="max-w-lg text-xs leading-relaxed text-muted-foreground">
-              Scan a <strong class="font-semibold text-foreground">DropCode</strong> or
-              <strong class="font-semibold text-foreground">QR</strong> you received, or leave a
-              note of your own — no account or printer required.
+              Unlock a note you received or leave one of your own — no account or printer required.
             </p>
           </div>
 
           <div class="grid grid-cols-1 gap-3">
             <NuxtLink
               to="/scan"
-              class="theme-motion group flex min-h-[4.75rem] w-full items-center gap-3.5 rounded-2xl bg-primary p-4 text-left text-primary-foreground shadow-lift hover:opacity-95 active:scale-[0.99]"
+              class="theme-motion group flex min-h-[4.75rem] w-full items-center gap-3.5 rounded-2xl border border-primary/35 bg-primary/8 p-4 text-left text-foreground hover:border-primary hover:bg-primary/12 active:scale-[0.99]"
             >
               <span
-                class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-foreground/15 text-primary-foreground"
+                class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"
               >
                 <ScanLine class="size-5" aria-hidden="true" />
               </span>
               <span class="min-w-0 flex-1 space-y-0.5">
-                <span class="block text-sm font-bold">Scan Note</span>
-                <span class="block text-xs text-primary-foreground/85">
+                <span class="block text-sm font-bold text-foreground">Scan Note</span>
+                <span class="block text-xs text-muted-foreground">
                   Received a DropCode or QR? Open camera to unlock
                 </span>
               </span>
               <ArrowRight
-                class="size-4 shrink-0 transition-transform group-hover:translate-x-0.5"
+                class="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5"
                 aria-hidden="true"
               />
             </NuxtLink>
 
             <button
               type="button"
-              class="theme-motion group flex min-h-[4.75rem] w-full items-center gap-3.5 rounded-2xl border border-primary/35 bg-primary/8 p-4 text-left text-foreground hover:border-primary hover:bg-primary/12 active:scale-[0.99]"
+              class="theme-motion group flex min-h-[4.75rem] w-full items-center gap-3.5 rounded-2xl bg-primary p-4 text-left text-primary-foreground shadow-lift hover:opacity-95 active:scale-[0.99]"
               @click="modePickerOpen = true"
             >
               <span
-                class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"
+                class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-foreground/15 text-primary-foreground"
               >
                 <PenTool class="size-5" aria-hidden="true" />
               </span>
               <span class="min-w-0 flex-1 space-y-0.5">
-                <span class="block text-sm font-bold text-foreground">Drop a Note</span>
-                <span class="block text-xs text-muted-foreground">
-                  Draw a DropCode on paper or share a Quick QR
+                <span class="block text-sm font-bold">Drop a Note</span>
+                <span class="block text-xs text-primary-foreground/85">
+                  Start a private 48h chat via DropCode or Quick QR
                 </span>
               </span>
               <ArrowRight
-                class="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5"
+                class="size-4 shrink-0 transition-transform group-hover:translate-x-0.5"
                 aria-hidden="true"
               />
             </button>
