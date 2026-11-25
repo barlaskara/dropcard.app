@@ -53,10 +53,10 @@ import {
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
-  title: "Radar — Dropnote",
+  title: "Radar — DropNote",
   description:
     "Discover live visitors across all your active Spaces with Swiss-grade privacy, coarse ~1.1 km GPS grid, gender & age filters, and blind mutual His on dropnote.ch.",
-  ogTitle: "Radar — Dropnote",
+  ogTitle: "Radar — DropNote",
   ogDescription: "Multi-Space live Radar with symmetric visibility and Swiss-grade privacy.",
 });
 

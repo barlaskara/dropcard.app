@@ -43,10 +43,10 @@ import {
 import { useMatchbox } from "~/composables/useMatchbox";
 
 useSeoMeta({
-  title: "Profile & Identity — Dropnote",
+  title: "Profile & Identity — DropNote",
   description:
     "Your anonymous on-device identity, unified Avatar Studio, personal add-me QR, Hi & Direct Message balances, and profile hubs on dropnote.ch.",
-  ogTitle: "Profile & Identity — Dropnote",
+  ogTitle: "Profile & Identity — DropNote",
   ogDescription: "Anonymous on-device identity, unified Avatar Studio, and profile settings.",
 });
 
@@ -557,7 +557,7 @@ async function handleAvatarSave(patch: {
       <div class="space-y-1">
         <h2 class="font-display text-lg font-bold">Scan to Add Me</h2>
         <p class="text-xs text-muted-foreground">
-          Let someone scan this in person with Dropnote Scan or their phone camera.
+          Let someone scan this in person with DropNote Scan or their phone camera.
         </p>
       </div>
       <MyContactCode embedded />

@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Dropnote",
-  "short_name": "Dropnote",
+  "name": "DropNote",
+  "short_name": "DropNote",
   "description": "Swiss-grade privacy and anonymity at dropnote.ch. Local notes and ephemeral Spaces.",
   "start_url": "/",
   "scope": "/",

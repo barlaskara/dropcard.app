@@ -11,10 +11,10 @@ import { timeAgo } from "~~/shared/matchbox/time";
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
-  title: "Settings — Dropnote",
+  title: "Settings — DropNote",
   description:
     "Theme selection and honest notes about Swiss-grade privacy, anonymity, and cryptographic on-device security on dropnote.ch.",
-  ogTitle: "Settings — Dropnote",
+  ogTitle: "Settings — DropNote",
   ogDescription: "Themes, Swiss-grade privacy notes, and cryptographic security on dropnote.ch.",
 });
 

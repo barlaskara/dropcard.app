@@ -74,7 +74,7 @@ export default defineEventHandler(async (event) => {
       event: {
         id: `msg-${inserted.id}`,
         type: "chat_message",
-        title: "New message on Dropnote",
+        title: "New message on DropNote",
         body: data.body.slice(0, 140),
         url: `/chat/${chat.id}`,
         createdAt: inserted.created_at,
@@ -92,7 +92,7 @@ export default defineEventHandler(async (event) => {
       deviceIds: [targetDeviceId],
       userIds: [targetUserId],
       payload: {
-        title: "New message on Dropnote",
+        title: "New message on DropNote",
         body: "You received a new private message — tap to open.",
         url: `/chat/${chat.id}`,
         tag: `chat-${chat.id}`,

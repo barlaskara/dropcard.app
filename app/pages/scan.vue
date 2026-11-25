@@ -60,9 +60,9 @@ import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
 import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
 
 useSeoMeta({
-  title: "Scan DropCode or QR — Dropnote",
+  title: "Scan DropCode or QR — DropNote",
   description:
-    "Scan a hand-drawn DropCode (4 corner markers ○ + 3 ●) or any Dropnote QR code in one viewfinder.",
+    "Scan a hand-drawn DropCode (4 corner markers ○ + 3 ●) or any DropNote QR code in one viewfinder.",
 });
 
 type ScanStatus =
@@ -783,7 +783,7 @@ async function handleUploadFile(e: Event) {
         }
       }
       fileScanError.value =
-        "No Dropnote QR code detected in this photo. Switch to DropCode if scanning a hand-drawn slip.";
+        "No DropNote QR code detected in this photo. Switch to DropCode if scanning a hand-drawn slip.";
       return;
     }
 
@@ -896,7 +896,7 @@ async function handleClaimByCode(rawCode: string) {
 
 const scannerStatusLabel = computed(() => {
   if (scanMode.value === "qr") {
-    return "Point at any Dropnote QR code";
+    return "Point at any DropNote QR code";
   }
   return isBurstActive.value
     ? "Capturing sharp burst…"
@@ -1082,7 +1082,7 @@ const scannerStatusLabel = computed(() => {
         >
           <Loader2 class="mx-auto size-8 animate-spin text-primary" aria-hidden="true" />
           <div class="space-y-1">
-            <h2 class="font-display text-lg font-bold text-foreground">Opening Dropnote QR…</h2>
+            <h2 class="font-display text-lg font-bold text-foreground">Opening DropNote QR…</h2>
             <p class="text-xs text-muted-foreground">
               Checking Note or Profile details for this code.
             </p>

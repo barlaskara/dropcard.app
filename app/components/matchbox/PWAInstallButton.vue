@@ -33,7 +33,7 @@ function handleTrigger() {
           v-if="isInstallable || isIOS || isAndroid"
           type="button"
           class="theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/12 px-2.5 text-xs font-semibold text-primary hover:bg-primary/20"
-          title="Install Dropnote as an app"
+          title="Install DropNote as an app"
           @click="handleTrigger"
         >
           <Download class="size-3.5" aria-hidden="true" />
@@ -48,9 +48,9 @@ function handleTrigger() {
               <Smartphone class="size-4" aria-hidden="true" />
             </span>
             <div class="min-w-0">
-              <p class="text-sm font-semibold text-foreground">Install Dropnote App</p>
+              <p class="text-sm font-semibold text-foreground">Install DropNote App</p>
               <p class="text-xs text-muted-foreground">
-                Add Dropnote to your home screen for instant scanning &amp; push alerts.
+                Add DropNote to your home screen for instant scanning &amp; push alerts.
               </p>
             </div>
           </div>
@@ -84,7 +84,7 @@ function handleTrigger() {
 
       <BaseModal
         :open="showInstallGuide"
-        label="Install Dropnote App on Android or iOS"
+        label="Install DropNote App on Android or iOS"
         variant="sheet"
         panel-class="max-w-md space-y-4 p-6"
         @close="showInstallGuide = false"
@@ -99,9 +99,9 @@ function handleTrigger() {
         </button>
 
         <div class="space-y-1">
-          <h3 class="font-display text-lg font-bold">Install Dropnote App</h3>
+          <h3 class="font-display text-lg font-bold">Install DropNote App</h3>
           <p class="text-xs leading-relaxed text-muted-foreground">
-            Install Dropnote on Android or iOS for full-screen scanning, offline support, and push
+            Install DropNote on Android or iOS for full-screen scanning, offline support, and push
             notifications:
           </p>
         </div>
@@ -114,7 +114,7 @@ function handleTrigger() {
             <ol class="space-y-2 text-xs text-foreground">
               <li class="flex items-center gap-2.5">
                 <MoreVertical class="size-4 shrink-0 text-primary" aria-hidden="true" />
-                <span>1. Open Dropnote in Chrome and tap the <strong>⋮</strong> menu icon.</span>
+                <span>1. Open DropNote in Chrome and tap the <strong>⋮</strong> menu icon.</span>
               </li>
               <li class="flex items-center gap-2.5">
                 <Download class="size-4 shrink-0 text-primary" aria-hidden="true" />
@@ -130,7 +130,7 @@ function handleTrigger() {
             <ol class="space-y-2 text-xs text-foreground">
               <li class="flex items-center gap-2.5">
                 <Share class="size-4 shrink-0 text-primary" aria-hidden="true" />
-                <span>1. Open Dropnote in Safari and tap the <strong>Share</strong> icon in the toolbar.</span>
+                <span>1. Open DropNote in Safari and tap the <strong>Share</strong> icon in the toolbar.</span>
               </li>
               <li class="flex items-center gap-2.5">
                 <PlusSquare class="size-4 shrink-0 text-primary" aria-hidden="true" />

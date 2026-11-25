@@ -22,9 +22,9 @@ import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { POOL_CATEGORY_LABELS, type PoolCategory, type PoolOffer } from "~~/shared/matchbox/types";
 
 useSeoMeta({
-  title: "Join Space — Dropnote",
+  title: "Join Space — DropNote",
   description:
-    "Check in to a local Dropnote venue, festival, party, or campus Space with your signed-in account.",
+    "Check in to a local DropNote venue, festival, party, or campus Space with your signed-in account.",
 });
 
 const route = useRoute();

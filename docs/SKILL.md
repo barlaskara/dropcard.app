@@ -1,17 +1,17 @@
 ---
 name: dropnote-agent
-description: Operational runbook and skill for AI agents developing, debugging, and extending Dropnote (dropnote.ch). Covers anonymous & multi-device account invariants, DrawCode computer vision rules, 6-digit short_id handling, offline PWA caching & error sanitization, mobile keyboard chat layout, Nuxt 4 + Nitro architecture, and Supabase/mock-db parity.
+description: Operational runbook and skill for AI agents developing, debugging, and extending DropNote (dropnote.ch). Covers anonymous & multi-device account invariants, DrawCode computer vision rules, 6-digit short_id handling, offline PWA caching & error sanitization, mobile keyboard chat layout, Nuxt 4 + Nitro architecture, and Supabase/mock-db parity.
 ---
 
-# Dropnote Agent Skill & Runbook
+# DropNote Agent Skill & Runbook
 
-This skill defines the architectural conventions, domain and security invariants, computer-vision parameters, and development/verification runbooks for AI agents working in the **Dropnote** codebase.
+This skill defines the architectural conventions, domain and security invariants, computer-vision parameters, and development/verification runbooks for AI agents working in the **DropNote** codebase.
 
 ---
 
 ## 1. Project Overview & Tech Stack
 
-Dropnote (`dropnote.ch`) is an offline-capable progressive web app connecting physical paper doodles ("DrawCodes"), instant QR slips, permanent Personal Contact QRs, localized Radar & hosted Spaces, and ephemeral 48-hour chats.
+DropNote (`dropnote.ch`) is an offline-capable progressive web app connecting physical paper doodles ("DrawCodes"), instant QR slips, permanent Personal Contact QRs, localized Radar & hosted Spaces, and ephemeral 48-hour chats.
 
 - **Frontend**: Nuxt 4 (`app/`), Vue 3 (`<script setup lang="ts">`), Tailwind CSS v4 (`@import "tailwindcss";` with 7 built-in themes).
 - **Backend / API**: Nuxt Nitro server engine (`server/api/*`, `server/utils/*`) with Zod body validation (`readValidatedBodySafe`).

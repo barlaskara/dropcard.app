@@ -14,7 +14,7 @@ definePageMeta({
 });
 
 useSeoMeta({
-  title: "Dropnote · Sign in",
+  title: "DropNote · Sign in",
   robots: "noindex",
 });
 
@@ -513,7 +513,7 @@ function goBackToEmail() {
       <p class="text-sm text-muted-foreground">
         {{
           alreadyHasPassword
-            ? "Your email is verified. Set a new password now if you'd like to reset it, or continue straight to Dropnote."
+            ? "Your email is verified. Set a new password now if you'd like to reset it, or continue straight to DropNote."
             : "Set a password now so you can sign in with your password next time without waiting for an email code."
         }}
       </p>
@@ -731,7 +731,7 @@ function goBackToEmail() {
 
     <header class="mb-7">
       <p class="mb-2 font-display text-xs font-semibold uppercase tracking-[0.22em] text-primary">
-        Dropnote Account
+        DropNote Account
       </p>
       <h1 class="mb-2.5 font-display text-3xl font-bold text-foreground">
         {{ tab === "code" ? "Sign in with a code." : passwordMode === "signin" ? "Welcome back." : "Create account." }}

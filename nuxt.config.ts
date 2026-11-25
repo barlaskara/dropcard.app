@@ -51,7 +51,7 @@ export default defineNuxtConfig({
       htmlAttrs: {
         lang: "en",
       },
-      title: "Dropnote — Swiss-grade private connections",
+      title: "DropNote — Swiss-grade private connections",
       meta: [
         { charset: "utf-8" },
         {
@@ -63,9 +63,9 @@ export default defineNuxtConfig({
           content:
             "Swiss-grade privacy and anonymity at dropnote.ch. Drop a note, scan a slip, or check into local Spaces — zero account required for notes, ephemeral by design.",
         },
-        { property: "og:site_name", content: "Dropnote" },
+        { property: "og:site_name", content: "DropNote" },
         { property: "og:type", content: "website" },
-        { property: "og:title", content: "Dropnote — Swiss-grade private connections" },
+        { property: "og:title", content: "DropNote — Swiss-grade private connections" },
         {
           property: "og:description",
           content:
@@ -74,7 +74,7 @@ export default defineNuxtConfig({
         { name: "twitter:card", content: "summary_large_image" },
         { name: "apple-mobile-web-app-capable", content: "yes" },
         { name: "apple-mobile-web-app-status-bar-style", content: "default" },
-        { name: "apple-mobile-web-app-title", content: "Dropnote" },
+        { name: "apple-mobile-web-app-title", content: "DropNote" },
       ],
       link: [
         { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },

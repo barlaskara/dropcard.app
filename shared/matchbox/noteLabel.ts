@@ -8,5 +8,5 @@ export function normalizeNoteLabel(label: string | null | undefined): string | n
     .replace(/^Spark\s*#/i, "Note #")
     .replace(/^Matched Spark$/i, "Matched Note")
     .replace(/^Pending Spark$/i, "Pending Note")
-    .replace(/^Dropnote Spark$/i, "Dropnote Note");
+    .replace(/^DropNote Spark$/i, "DropNote Note");
 }

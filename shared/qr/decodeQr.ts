@@ -64,7 +64,7 @@ export type ScannedQrTarget =
   | { kind: "note"; shortId: string };
 
 /**
- * Parses any Dropnote QR payload (full URL or path) into a clean in-app target.
+ * Parses any DropNote QR payload (full URL or path) into a clean in-app target.
  * Supports `/join/<spaceId>`, `/s/<shortId>`, and `/n/<shortId>`.
  */
 export function parseScannedQrPayload(raw: string): ScannedQrTarget | null {

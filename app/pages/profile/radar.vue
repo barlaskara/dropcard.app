@@ -18,10 +18,10 @@ import type { AvatarCustomConfig } from "~~/shared/identity/types";
 import type { GenderOption, RadarBalance } from "~~/shared/matchbox/types";
 
 useSeoMeta({
-  title: "Radar Profile — Dropnote",
+  title: "Radar Profile — DropNote",
   description:
     "Customize the name, age, gender, bio, interests, and avatar shown on your Radar discovery card on dropnote.ch.",
-  ogTitle: "Radar Profile — Dropnote",
+  ogTitle: "Radar Profile — DropNote",
   ogDescription: "Edit your Radar discovery card, bio, interests, and avatar on dropnote.ch.",
 });
 

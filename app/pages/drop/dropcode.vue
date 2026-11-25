@@ -34,7 +34,7 @@ import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
-  title: "DropCode Capture — Dropnote",
+  title: "DropCode Capture — DropNote",
   description:
     "Capture your hand-drawn 4-corner DropCode in a fixed camera studio with optional GPS or OpenStreetMap Location Lock on dropnote.ch.",
 });

@@ -32,10 +32,10 @@ import { getSupabaseClient } from "~/utils/supabase";
 import { wipeAllDeviceData } from "~/utils/wipe-device";
 
 useSeoMeta({
-  title: "Account — Dropnote",
+  title: "Account — DropNote",
   description:
-    "Manage your verified email, set or change your account password, sign out, or permanently delete your Dropnote account or anonymous device data.",
-  ogTitle: "Account — Dropnote",
+    "Manage your verified email, set or change your account password, sign out, or permanently delete your DropNote account or anonymous device data.",
+  ogTitle: "Account — DropNote",
   ogDescription: "Email sign-in, password management, and account deletion on dropnote.ch.",
 });
 

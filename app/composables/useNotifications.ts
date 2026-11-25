@@ -483,7 +483,7 @@ export function useNotifications() {
           try {
             const { wipeAllDeviceData } = await import("~/utils/wipe-device");
             await runInNuxtContext(() => wipeAllDeviceData(), nuxtApp);
-            toast.info("This Dropnote account was permanently deleted.");
+            toast.info("This DropNote account was permanently deleted.");
             await safeNavigateTo("/", undefined, nuxtApp);
             await runInNuxtContext(() => rotateDeviceIdentity(), nuxtApp).catch(() => {});
           } finally {

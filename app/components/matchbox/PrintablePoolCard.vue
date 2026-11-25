@@ -46,7 +46,7 @@ function printCard() {
     <div class="mx-auto rounded-2xl border border-border bg-card p-5 text-center text-card-foreground shadow-lift print:max-w-md print:border-2 print:border-zinc-900 print:bg-white print:text-black print:shadow-none">
       <div class="space-y-1">
         <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-primary print:text-zinc-700">
-          Dropnote · {{ categoryLabel }}
+          DropNote · {{ categoryLabel }}
         </p>
         <h3 class="font-display text-2xl font-bold tracking-tight">{{ pool.name }}</h3>
         <p class="mx-auto max-w-xs text-xs text-muted-foreground print:text-zinc-600">

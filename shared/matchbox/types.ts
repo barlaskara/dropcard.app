@@ -202,7 +202,7 @@ export type ReportReason =
 export const REPORT_REASONS: { id: ReportReason; label: string; hint: string }[] = [
   { id: "harassment", label: "Harassment or threats", hint: "Aggressive, hostile or intimidating messages." },
   { id: "sexual-content", label: "Unwanted sexual content", hint: "Explicit messages or images you did not ask for." },
-  { id: "spam", label: "Spam or scam", hint: "Selling, links, or an attempt to move you off Dropnote." },
+  { id: "spam", label: "Spam or scam", hint: "Selling, links, or an attempt to move you off DropNote." },
   { id: "impersonation", label: "Pretending to be someone else", hint: "Claiming an identity that isn't theirs." },
   { id: "other", label: "Something else", hint: "Tell us in your own words." },
 ];

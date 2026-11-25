@@ -11,10 +11,10 @@ import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus"
 import type { MatchPool } from "~~/shared/matchbox/types";
 
 useSeoMeta({
-  title: "Spaces — Dropnote",
+  title: "Spaces — DropNote",
   description:
     "Manage your checked-in Spaces, pause or resume symmetric presence, and check in by QR or Space code on dropnote.ch.",
-  ogTitle: "Spaces — Dropnote",
+  ogTitle: "Spaces — DropNote",
   ogDescription: "Manage checked-in Spaces and symmetric visibility on dropnote.ch.",
 });
 

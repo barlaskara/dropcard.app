@@ -1,8 +1,8 @@
-# Dropnote
+# DropNote
 
 **Swiss-grade, zero-account, privacy-first icebreakers connecting paper doodles, QR notes, shared spaces, and local radar.**
 
-Dropnote (`dropnote.ch`, codebase under the Matchbox engine) is an installable offline-ready Progressive Web App (PWA) built with **Vue 3**, **Nuxt 4**, **Tailwind CSS v4**, **Supabase**, and the **DrawCode** computer-vision engine. Anyone starts immediately with a silent on-device cryptographic identity—no signup walls, phone numbers, or app store downloads.
+DropNote (`dropnote.ch`, codebase under the Matchbox engine) is an installable offline-ready Progressive Web App (PWA) built with **Vue 3**, **Nuxt 4**, **Tailwind CSS v4**, **Supabase**, and the **DrawCode** computer-vision engine. Anyone starts immediately with a silent on-device cryptographic identity—no signup walls, phone numbers, or app store downloads.
 
 ---
 
@@ -15,7 +15,7 @@ Turn any physical napkin, sticky note, or quick digital QR into a secret **48-ho
 - **6-Digit Backup Code**: Every note receives a human-readable 6-digit numeric code (`short_id`, e.g. `#481923`) on printable cards and confirmation screens. If camera scanning fails due to lighting, entering this 6-digit code unlocks and claims the note instantly.
 - **Secret Note Editing**: Owners can edit their secret note message anytime from `/chat/[chatId]`, `/chats`, or `/n/[shortId]`, propagating immediately to active threads.
 - **Quick QR / Link (`/drop/qr`)**: Create an instant digital QR note & shareable link with optional GPS / OpenStreetMap Location Lock when no paper is handy.
-- **Universal Scanner (`/scan`)**: One viewfinder & photo upload flow decodes both hand-drawn DropCodes (`360°`) and Dropnote QR codes (`/join/...`, `/n/...`), with direct **Open Chat** and **Go to Chats** actions after scanning a Note or Profile QR (`ScanMatchedCard.vue`, `ScanContactCard.vue`).
+- **Universal Scanner (`/scan`)**: One viewfinder & photo upload flow decodes both hand-drawn DropCodes (`360°`) and DropNote QR codes (`/join/...`, `/n/...`), with direct **Open Chat** and **Go to Chats** actions after scanning a Note or Profile QR (`ScanMatchedCard.vue`, `ScanContactCard.vue`).
 
 ### 2. Mobile-First Chat & Virtual Keyboard Layout (`/chat/[chatId]`)
 - **Pinned Header + Dynamic Scroll Region**: Uses `interactive-widget=resizes-content` combined with `useMobileKeyboard()` (`visualViewport` height/offsetTop + `100dvh`) so opening the mobile virtual keyboard shrinks only the scrollable messages area while keeping the header pinned and auto-scrolling to the latest message.

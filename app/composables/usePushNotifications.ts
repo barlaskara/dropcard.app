@@ -180,7 +180,7 @@ export function usePushNotifications() {
       if ("serviceWorker" in navigator && Notification.permission === "granted") {
         const reg = await getReadyServiceWorker();
         if (reg) {
-          await reg.showNotification("Dropnote Notifications Ready", {
+          await reg.showNotification("DropNote Notifications Ready", {
             body: "You'll see instant alerts when new messages arrive.",
             icon: "/icon-192.png",
             badge: "/icon-192.png",

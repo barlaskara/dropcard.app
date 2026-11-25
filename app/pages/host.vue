@@ -12,10 +12,10 @@ import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus"
 import type { MatchPool } from "~~/shared/matchbox/types";
 
 useSeoMeta({
-  title: "Host Mode — Dropnote",
+  title: "Host Mode — DropNote",
   description:
     "Manage your hosted QR Spaces, print table cards, track live visitors, and edit matched-pair perks on dropnote.ch.",
-  ogTitle: "Host Mode — Dropnote",
+  ogTitle: "Host Mode — DropNote",
   ogDescription: "Host QR Spaces and matched-pair perks on dropnote.ch.",
 });
 

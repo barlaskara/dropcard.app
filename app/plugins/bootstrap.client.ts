@@ -52,7 +52,7 @@ export default defineNuxtPlugin((nuxtApp) => {
       // 2. Capture PWA install prompt
       initPWAInstall();
 
-      // 3. Hydrate local Dropnote state, theme preference, persistence watcher, and pool/reconcile intervals
+      // 3. Hydrate local DropNote state, theme preference, persistence watcher, and pool/reconcile intervals
       const matchbox = useMatchbox();
       matchbox.hydrateAndStartSync();
       const { initTheme } = useTheme();

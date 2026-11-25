@@ -117,7 +117,7 @@ export default defineEventHandler(async (event) => {
       deviceIds: [peer.id],
       userIds: [peer.user_id],
       payload: {
-        title: "You're connected on Dropnote!",
+        title: "You're connected on DropNote!",
         body: data.note.slice(0, 120),
         url: `/chat/${chatId}`,
         tag: `chat-${chatId}`,

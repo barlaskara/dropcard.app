@@ -1,12 +1,12 @@
-# Dropnote Architecture & Design Guide
+# DropNote Architecture & Design Guide
 
-This document describes the Nuxt 4 + Nitro + Supabase application architecture, anonymous/email device lifecycle, offline PWA caching, DrawCode vision/QR pipeline, mobile chat layout, and design conventions of **Dropnote**.
+This document describes the Nuxt 4 + Nitro + Supabase application architecture, anonymous/email device lifecycle, offline PWA caching, DrawCode vision/QR pipeline, mobile chat layout, and design conventions of **DropNote**.
 
 ---
 
 ## 1. User Journey & Wayfinding
 
-Dropnote lets newcomers start immediately with zero signup walls or blocking onboarding modals:
+DropNote lets newcomers start immediately with zero signup walls or blocking onboarding modals:
 
 1. **Silent Identity Boot (`app/plugins/bootstrap.client.ts`)**
    - Hydrates `useMatchbox()`, registers `/sw-push.js`, generates an on-device **Ed25519 + X25519** cryptographic identity (`getOrCreateCryptoIdentity`) with zero blocking modal, initializes Supabase auth (`initAuthed()`), and verifies/registers an **ECDSA P-256** non-extractable WebCrypto device session (`initDeviceIdentity()`) backed by an `HttpOnly` signed `mb_device` cookie.
@@ -24,7 +24,7 @@ Dropnote lets newcomers start immediately with zero signup walls or blocking onb
 
 ## 2. Anonymous Device & Email Account Lifecycle
 
-Dropnote balances anonymous local usage with optional multi-device email accounts while strictly isolating identities:
+DropNote balances anonymous local usage with optional multi-device email accounts while strictly isolating identities:
 
 1. **Server Resolution (`server/utils/identity.ts`, `server/utils/server-utils.ts`)**
    - `resolveIdentity()` validates the signed `mb_device` cookie and optional Supabase `Authorization: Bearer` JWT.

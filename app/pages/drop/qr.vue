@@ -12,7 +12,7 @@ import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
-  title: "Quick QR / Link — Dropnote",
+  title: "Quick QR / Link — DropNote",
   description:
     "Create an instant screen QR and shareable link backed by an anonymous 48h chat with optional GPS or OpenStreetMap Location Lock.",
 });

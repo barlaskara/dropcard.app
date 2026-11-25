@@ -11,10 +11,10 @@ import { useMatchbox } from "~/composables/useMatchbox";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 
 useSeoMeta({
-  title: "Create Space — Dropnote",
+  title: "Create Space — DropNote",
   description:
     "Create a hosted QR Space for your café, festival, party, or campus event with optional matched-pair perks on dropnote.ch.",
-  ogTitle: "Create Space — Dropnote",
+  ogTitle: "Create Space — DropNote",
   ogDescription: "Create a QR venue or event Space on dropnote.ch.",
 });
 

@@ -1,4 +1,4 @@
-/* Dropnote Service Worker — Offline App Shell Caching + Push & Notifications */
+/* DropNote Service Worker — Offline App Shell Caching + Push & Notifications */
 
 const CACHE_VERSION = "v3";
 const SHELL_CACHE = `dropnote-shell-${CACHE_VERSION}`;
@@ -217,7 +217,7 @@ async function handleNavigateRequest(request, url) {
     if (cachedRoot) return cachedRoot;
 
     return new Response(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline — Dropnote</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:#09090b;color:#fafaf9}main{max-width:360px;text-align:center;border:1px solid #27272a;border-radius:20px;padding:28px;background:#18181b}h1{font-size:20px;margin:0 0 8px}p{font-size:14px;color:#a1a1aa;margin:0 0 20px;line-height:1.5}button{border:0;border-radius:12px;padding:12px 18px;font-weight:600;cursor:pointer;background:#fb7185;color:#09090b}</style></head><body><main><h1>You are currently offline</h1><p>Reconnect to the internet and reload to continue.</p><button onclick="location.reload()">Try again</button></main></body></html>`,
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline — DropNote</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:#09090b;color:#fafaf9}main{max-width:360px;text-align:center;border:1px solid #27272a;border-radius:20px;padding:28px;background:#18181b}h1{font-size:20px;margin:0 0 8px}p{font-size:14px;color:#a1a1aa;margin:0 0 20px;line-height:1.5}button{border:0;border-radius:12px;padding:12px 18px;font-weight:600;cursor:pointer;background:#fb7185;color:#09090b}</style></head><body><main><h1>You are currently offline</h1><p>Reconnect to the internet and reload to continue.</p><button onclick="location.reload()">Try again</button></main></body></html>`,
       {
         status: 503,
         headers: { "Content-Type": "text/html; charset=utf-8" },
@@ -311,7 +311,7 @@ self.addEventListener("push", (event) => {
   if (!event.data) return;
 
   let payload = {
-    title: "Dropnote",
+    title: "DropNote",
     body: "You have a new message",
     url: "/chats",
     tag: "dropnote-chat",

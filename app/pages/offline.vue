@@ -7,8 +7,8 @@ import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 
 useSeoMeta({
-  title: "Offline — Dropnote",
-  description: "Dropnote offline status and available cached features.",
+  title: "Offline — DropNote",
+  description: "DropNote offline status and available cached features.",
   robots: "noindex",
 });
 
@@ -49,7 +49,7 @@ async function handleRetry() {
         <div class="space-y-1.5">
           <h2 class="font-display text-xl font-bold text-foreground">You&apos;re back online</h2>
           <p class="mx-auto max-w-sm text-sm text-muted-foreground">
-            Your connection is restored. All Dropnote features including Radar, Spaces, and live sync
+            Your connection is restored. All DropNote features including Radar, Spaces, and live sync
             are ready.
           </p>
         </div>

@@ -41,7 +41,7 @@ import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
 import { countdown, timeAgo } from "~~/shared/matchbox/time";
 
 useSeoMeta({
-  title: "Chats — Dropnote",
+  title: "Chats — DropNote",
   robots: "noindex",
 });
 
@@ -377,7 +377,7 @@ const chatSections = computed(() => [
             class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
           >
             <ScanLine class="size-3.5" aria-hidden="true" />
-            <span>Scan Slip</span>
+            <span>Scan a DropCode</span>
           </NuxtLink>
         </div>
       </div>

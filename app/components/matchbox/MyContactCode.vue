@@ -85,7 +85,7 @@ async function share() {
   }
   try {
     await navigator.share({
-      title: "Add me on Dropnote",
+      title: "Add me on DropNote",
       text: "Scan to connect",
       url: url.value,
     });

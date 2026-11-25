@@ -17,7 +17,7 @@ import MarkerGuide from "~/components/drawcode/MarkerGuide.vue";
 import { useNotifications } from "~/composables/useNotifications";
 
 useSeoMeta({
-  title: "Drop a Note — Dropnote",
+  title: "Drop a Note — DropNote",
   description:
     "Create a hand-drawn DropCode or Quick QR Note to open an anonymous 48h chat with Swiss-grade privacy on dropnote.ch.",
 });
@@ -70,7 +70,7 @@ const HOW_IT_WORKS_STEPS = [
             <h2
               class="font-display text-lg font-bold tracking-tight text-foreground sm:text-xl [text-wrap:balance]"
             >
-              Scan a DropCode or Drop a Note
+              Scan a DropCode <em class="text-primary">or Drop a Note</em>
             </h2>
             <p class="max-w-lg text-xs leading-relaxed text-muted-foreground">
               Unlock a note you received or leave one of your own — no account or printer required.
@@ -154,7 +154,7 @@ const HOW_IT_WORKS_STEPS = [
       <aside class="lg:col-span-5">
         <section class="surface-card space-y-4 p-5 sm:p-6">
           <div class="space-y-1">
-            <h3 class="font-display text-base font-bold text-foreground">How Dropnote works</h3>
+            <h3 class="font-display text-base font-bold text-foreground">How DropNote works</h3>
             <p class="text-xs text-muted-foreground">
               Three steps from hand-drawn DropCode or screen QR to live chat.
             </p>

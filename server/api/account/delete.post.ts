@@ -259,7 +259,7 @@ export default defineEventHandler(async (event) => {
       id: `account-deleted-${userId}-${Date.now()}`,
       type: "account_deleted",
       title: "Account deleted",
-      body: "This Dropnote account was permanently deleted.",
+      body: "This DropNote account was permanently deleted.",
       url: "/",
       createdAt: new Date().toISOString(),
       senderDeviceId: identity.deviceId,
