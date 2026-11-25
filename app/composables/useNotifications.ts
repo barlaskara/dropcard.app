@@ -10,7 +10,11 @@ import {
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { getSupabaseClient } from "~/utils/supabase";
 import { useAuthed } from "~/composables/useAuthed";
-import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
+import {
+  rotateDeviceIdentity,
+  setManualAuthTransition,
+  useDeviceIdentity,
+} from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { usePendingRequestCount } from "~/composables/usePendingRequestCount";
 import {
@@ -388,6 +392,7 @@ export function useNotifications() {
   async function syncChats(): Promise<void> {
     if (syncChatsPromise) return syncChatsPromise;
     hydrate();
+    if (!useDeviceIdentity().ready.value) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       chatsLoaded.value = true;
       if (chatsSnapshot.value.length === 0) {
@@ -420,6 +425,7 @@ export function useNotifications() {
 
   async function syncPendingRequests(): Promise<void> {
     if (syncRequestsPromise) return syncRequestsPromise;
+    if (!useDeviceIdentity().ready.value) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     syncRequestsPromise = (async () => {
       try {
@@ -464,6 +470,26 @@ export function useNotifications() {
     if (!evt?.id || !evt?.type) return;
     if (markEventProcessed(evt.id)) return;
     hydrate();
+
+    if (evt.type === "account_deleted") {
+      if (!currentUserId || !evt.senderUserId || evt.senderUserId !== currentUserId) return;
+      if (currentDeviceId && evt.senderDeviceId && evt.senderDeviceId === currentDeviceId) return;
+      if (typeof window !== "undefined") {
+        void (async () => {
+          setManualAuthTransition(true);
+          try {
+            const { wipeAllDeviceData } = await import("~/utils/wipe-device");
+            await wipeAllDeviceData();
+            toast.info("This Dropnote account was permanently deleted.");
+            await navigateTo("/");
+            await rotateDeviceIdentity().catch(() => {});
+          } finally {
+            setManualAuthTransition(false);
+          }
+        })();
+      }
+      return;
+    }
 
     const isFromSelfDevice =
       Boolean(currentDeviceId && evt.senderDeviceId && evt.senderDeviceId === currentDeviceId) ||

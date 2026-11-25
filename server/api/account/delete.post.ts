@@ -3,6 +3,7 @@ import { z } from "zod";
 import { cleanupPoolArtifacts } from "../../utils/cleanup";
 import { DEVICE_COOKIE } from "../../utils/device-session";
 import { resolveIdentity } from "../../utils/identity";
+import { broadcastInboxNotification } from "../../utils/realtime";
 import { supabaseAdmin } from "../../utils/supabase";
 
 const schema = z.object({
@@ -250,7 +251,23 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  // 9. Clear device session cookie
+  // 9. Notify any other concurrently signed-in devices of this user to wipe & rotate
+  void broadcastInboxNotification({
+    deviceIds: ownedDeviceList.filter((id) => id !== identity.deviceId),
+    userIds: [userId],
+    event: {
+      id: `account-deleted-${userId}-${Date.now()}`,
+      type: "account_deleted",
+      title: "Account deleted",
+      body: "This Dropnote account was permanently deleted.",
+      url: "/",
+      createdAt: new Date().toISOString(),
+      senderDeviceId: identity.deviceId,
+      senderUserId: userId,
+    },
+  }).catch(() => {});
+
+  // 10. Clear device session cookie
   deleteCookie(event, DEVICE_COOKIE, { path: "/" });
 
   return {

@@ -35,7 +35,9 @@ export default defineEventHandler(async (event) => {
     return { status: "ignored" as const, chatId: null };
   }
 
-  const chatId = await acceptRequest(req.id);
+  const chatId = await acceptRequest(req.id, {
+    accepterDeviceId: identity.deviceId,
+  });
 
   void broadcastInboxNotification({
     deviceIds: [req.from_device],

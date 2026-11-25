@@ -6,7 +6,8 @@ export type NotificationEventType =
   | "mutual_hi"
   | "chat_keep"
   | "chat_removed"
-  | "space_removed";
+  | "space_removed"
+  | "account_deleted";
 
 export interface ChatRealtimeMessage {
   id: string;

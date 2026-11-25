@@ -4,9 +4,8 @@ import { z } from "zod";
 import { Mail, Lock, KeyRound, ArrowLeft, RefreshCw, ShieldCheck, Eye, EyeOff, WifiOff } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { getSupabaseClient } from "~/utils/supabase";
-import { getAnonToken } from "~/utils/anon";
-import { apiPost } from "~/utils/api";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { bindCurrentDeviceToAccount } from "~/composables/useDeviceIdentity";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 
 definePageMeta({
@@ -90,7 +89,7 @@ async function finishSignedIn() {
   if (finishingSignIn) return;
   finishingSignIn = true;
   try {
-    await apiPost("/api/chats/bind", { anonToken: getAnonToken() || undefined });
+    await bindCurrentDeviceToAccount();
   } catch {
     /* non-fatal */
   }

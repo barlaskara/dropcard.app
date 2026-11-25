@@ -57,9 +57,10 @@ export default defineEventHandler(async (event) => {
 
   // Permission check: only the owner can edit their secret note
   const isOwner =
-    qrRow.owner_anon_token === anonToken ||
-    (identity.deviceId != null && qrRow.owner_device_id === identity.deviceId) ||
-    (identity.userId != null && qrRow.owner_id === identity.userId);
+    qrRow.owner_id != null
+      ? Boolean(identity.userId && qrRow.owner_id === identity.userId)
+      : qrRow.owner_anon_token === anonToken ||
+        (identity.deviceId != null && qrRow.owner_device_id === identity.deviceId);
 
   if (!isOwner) {
     throw createError({

@@ -17,40 +17,29 @@ import {
 } from "lucide-vue-next";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
-import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
-import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import { useAuthed } from "~/composables/useAuthed";
-import { initDeviceIdentity } from "~/composables/useDeviceIdentity";
-import { useMatchbox } from "~/composables/useMatchbox";
-import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
+import {
+  rotateDeviceIdentity,
+  setManualAuthTransition,
+} from "~/composables/useDeviceIdentity";
+import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { signOutAndRotateDevice } from "~/utils/sign-out";
 import { getSupabaseClient } from "~/utils/supabase";
 import { wipeAllDeviceData } from "~/utils/wipe-device";
 
 useSeoMeta({
   title: "Account — Dropnote",
   description:
-    "Manage your verified email, set or change your account password, sign out, or permanently delete your Dropnote account.",
+    "Manage your verified email, set or change your account password, sign out, or permanently delete your Dropnote account or anonymous device data.",
   ogTitle: "Account — Dropnote",
   ogDescription: "Email sign-in, password management, and account deletion on dropnote.ch.",
 });
 
-const { setRemoteBalance, setRemoteAvatar } = useMatchbox();
 const { authed, session, ready: authReady } = useAuthed();
 const isOnline = useOnlineStatus();
-const retrying = ref(false);
-
-async function retryConnection() {
-  if (retrying.value) return;
-  retrying.value = true;
-  try {
-    await checkConnection();
-  } finally {
-    retrying.value = false;
-  }
-}
 
 const email = ref("");
 const hasPassword = ref(false);
@@ -93,18 +82,9 @@ watch(
 );
 
 async function handleSignOut() {
-  try {
-    const supabase = getSupabaseClient();
-    await supabase.auth.signOut({ scope: "local" });
-    email.value = "";
-    hasPassword.value = false;
-    setRemoteBalance(null);
-    setRemoteAvatar("cartoon", null);
-    toast.success("Signed out — now using anonymous device mode");
-    await navigateTo("/");
-  } catch (e) {
-    toast.error(sanitizeErrorMessage(e, "Could not sign out right now."));
-  }
+  email.value = "";
+  hasPassword.value = false;
+  await signOutAndRotateDevice();
 }
 
 async function handleSavePassword() {
@@ -172,31 +152,49 @@ function openDeleteAccountModal() {
 async function handleDeleteAccount() {
   if (deletingAccount.value) return;
   if (deleteConfirmText.value.trim().toUpperCase() !== "DELETE") {
-    deleteAccountError.value = "Type DELETE to confirm permanent account deletion.";
+    deleteAccountError.value = "Type DELETE to confirm permanent deletion.";
     return;
   }
 
   deletingAccount.value = true;
   deleteAccountError.value = null;
+  setManualAuthTransition(true);
   try {
-    await apiPost("/api/account/delete", {
-      confirm: "DELETE",
-      anonToken: getAnonToken() || undefined,
-    });
+    const wasAuthed = authed.value;
+    if (wasAuthed) {
+      await apiPost("/api/account/delete", {
+        confirm: "DELETE",
+        anonToken: getAnonToken() || undefined,
+      });
+    } else if (isOnline.value) {
+      await apiPost("/api/device/delete", {
+        confirm: "DELETE",
+        anonToken: getAnonToken() || undefined,
+      });
+    }
+
     await wipeAllDeviceData();
     deleteAccountOpen.value = false;
     email.value = "";
     hasPassword.value = false;
-    toast.success("Your account and all data have been permanently deleted.");
+
+    toast.success(
+      wasAuthed
+        ? "Your account and all data have been permanently deleted."
+        : "Your anonymous device data and browser cache have been deleted.",
+    );
     await navigateTo("/");
-    void initDeviceIdentity();
+    void rotateDeviceIdentity().catch(() => {});
   } catch (e) {
     deleteAccountError.value = sanitizeErrorMessage(
       e,
-      "Could not delete account. Please try again.",
+      authed.value
+        ? "Could not delete account. Please try again."
+        : "Could not delete anonymous device data. Please try again.",
     );
   } finally {
     deletingAccount.value = false;
+    setManualAuthTransition(false);
   }
 }
 </script>
@@ -207,28 +205,13 @@ async function handleDeleteAccount() {
     subtitle="Email, password & account deletion"
     :back="{ to: '/profile', label: 'Profile' }"
   >
-    <OfflineFallbackCard
-      v-if="!isOnline && (!authReady || !authed)"
-      title="You are currently offline"
-      description="Managing account settings, passwords, and deletion requires an internet connection."
-      :retrying="retrying"
-      @retry="retryConnection"
-    />
-
     <div
-      v-else-if="!authReady"
+      v-if="!authReady"
       class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
     >
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
       <span>Checking session…</span>
     </div>
-
-    <RadarAuthGate
-      v-else-if="!authed"
-      title="Sign in to manage Account"
-      description="Sign in with your email to set or change your password, sign out, or permanently delete your Dropnote account."
-      next-path="/profile/account"
-    />
 
     <div v-else class="space-y-4">
       <div
@@ -237,172 +220,205 @@ async function handleDeleteAccount() {
       >
         <WifiOff class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
         <p class="leading-relaxed">
-          You&apos;re offline — updating your password or permanently deleting your account requires an internet connection.
+          {{
+            authed
+              ? "You're offline — updating your password or permanently deleting your account requires an internet connection."
+              : "You're offline — signing in requires a connection, though you can still clear local browser data below."
+          }}
         </p>
       </div>
-      <!-- 1. Signed-In Email & Sign Out -->
-      <section class="surface-card flex flex-wrap items-center justify-between gap-3 p-5">
+
+      <!-- Signed-out view: compact Sign in card + clear explanation -->
+      <section v-if="!authed" class="surface-card flex flex-wrap items-center justify-between gap-3 p-5">
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex items-center gap-2">
-            <ShieldCheck class="size-4 shrink-0 text-emerald-500" aria-hidden="true" />
-            <span class="text-sm font-semibold text-foreground">Email-backed account</span>
+            <Mail class="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <span class="text-sm font-semibold text-foreground">Anonymous device mode</span>
           </div>
-          <p class="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-            <Mail class="size-3.5 shrink-0" aria-hidden="true" />
-            <span class="truncate">{{ email || "Email verified" }}</span>
+          <p class="text-xs leading-relaxed text-muted-foreground">
+            Sign in with your email to sync chats across devices, set a password, or manage your email account.
           </p>
         </div>
 
-        <button
-          type="button"
-          class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-4 text-xs font-semibold text-foreground hover:bg-surface-2/80"
-          @click="handleSignOut"
+        <NuxtLink
+          :to="{ path: '/auth', query: { next: '/profile/account' } }"
+          class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
         >
-          <LogOut class="size-3.5" aria-hidden="true" />
-          <span>Sign out</span>
-        </button>
+          <Mail class="size-3.5" aria-hidden="true" />
+          <span>Sign in</span>
+        </NuxtLink>
       </section>
 
-      <!-- 2. Set / Change Password (Collapsible Dropdown) -->
-      <section class="surface-card overflow-hidden">
-        <button
-          type="button"
-          :aria-expanded="showPasswordSection"
-          class="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2"
-          @click="
-            showPasswordSection = !showPasswordSection;
-            passwordError = null;
-          "
-        >
-          <div class="min-w-0">
+      <template v-else>
+        <!-- 1. Signed-In Email & Sign Out -->
+        <section class="surface-card flex flex-wrap items-center justify-between gap-3 p-5">
+          <div class="min-w-0 flex-1 space-y-1">
             <div class="flex items-center gap-2">
-              <Lock class="size-4 shrink-0 text-primary" aria-hidden="true" />
-              <span class="text-sm font-semibold text-foreground">
-                {{ hasPassword ? "Change Password" : "Set Password" }}
-              </span>
+              <ShieldCheck class="size-4 shrink-0 text-emerald-500" aria-hidden="true" />
+              <span class="text-sm font-semibold text-foreground">Email-backed account</span>
             </div>
-            <p class="truncate text-xs text-muted-foreground">
-              {{
-                hasPassword
-                  ? "Update your email & password sign-in credential"
-                  : "Add a password so you can sign in without waiting for an email code"
-              }}
+            <p class="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+              <Mail class="size-3.5 shrink-0" aria-hidden="true" />
+              <span class="truncate">{{ email || "Email verified" }}</span>
             </p>
           </div>
-          <ChevronUp
-            v-if="showPasswordSection"
-            class="size-4 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <ChevronDown v-else class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        </button>
 
-        <form
-          v-if="showPasswordSection"
-          class="space-y-3 border-t border-border p-4"
-          @submit.prevent="handleSavePassword"
-        >
-          <div v-if="hasPassword" class="space-y-1">
-            <label
-              for="account-current-password"
-              class="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
-            >
-              Current password
-            </label>
-            <input
-              id="account-current-password"
-              v-model="currentPassword"
-              :type="showPasswordInputs ? 'text' : 'password'"
-              autocomplete="current-password"
-              required
-              placeholder="Enter current password"
-              class="min-h-11 w-full rounded-xl border border-border bg-surface-2 px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+          <button
+            type="button"
+            class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-4 text-xs font-semibold text-foreground hover:bg-surface-2/80"
+            @click="handleSignOut"
+          >
+            <LogOut class="size-3.5" aria-hidden="true" />
+            <span>Sign out</span>
+          </button>
+        </section>
+
+        <!-- 2. Set / Change Password (Collapsible Dropdown) -->
+        <section class="surface-card overflow-hidden">
+          <button
+            type="button"
+            :aria-expanded="showPasswordSection"
+            class="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2"
+            @click="
+              showPasswordSection = !showPasswordSection;
+              passwordError = null;
+            "
+          >
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <Lock class="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span class="text-sm font-semibold text-foreground">
+                  {{ hasPassword ? "Change Password" : "Set Password" }}
+                </span>
+              </div>
+              <p class="truncate text-xs text-muted-foreground">
+                {{
+                  hasPassword
+                    ? "Update your email & password sign-in credential"
+                    : "Add a password so you can sign in without waiting for an email code"
+                }}
+              </p>
+            </div>
+            <ChevronUp
+              v-if="showPasswordSection"
+              class="size-4 shrink-0 text-muted-foreground"
+              aria-hidden="true"
             />
-          </div>
+            <ChevronDown v-else class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </button>
 
-          <div class="space-y-1">
-            <label
-              for="account-new-password"
-              class="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
-            >
-              {{ hasPassword ? "New password" : "Password" }}
-            </label>
-            <div class="relative">
+          <form
+            v-if="showPasswordSection"
+            class="space-y-3 border-t border-border p-4"
+            @submit.prevent="handleSavePassword"
+          >
+            <div v-if="hasPassword" class="space-y-1">
+              <label
+                for="account-current-password"
+                class="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+              >
+                Current password
+              </label>
               <input
-                id="account-new-password"
-                v-model="newPassword"
+                id="account-current-password"
+                v-model="currentPassword"
+                :type="showPasswordInputs ? 'text' : 'password'"
+                autocomplete="current-password"
+                required
+                placeholder="Enter current password"
+                class="min-h-11 w-full rounded-xl border border-border bg-surface-2 px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+              />
+            </div>
+
+            <div class="space-y-1">
+              <label
+                for="account-new-password"
+                class="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+              >
+                {{ hasPassword ? "New password" : "Password" }}
+              </label>
+              <div class="relative">
+                <input
+                  id="account-new-password"
+                  v-model="newPassword"
+                  :type="showPasswordInputs ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  required
+                  minlength="8"
+                  placeholder="At least 8 characters"
+                  class="min-h-11 w-full rounded-xl border border-border bg-surface-2 pr-10 pl-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                />
+                <button
+                  type="button"
+                  class="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:text-foreground"
+                  :aria-label="showPasswordInputs ? 'Hide passwords' : 'Show passwords'"
+                  @click="showPasswordInputs = !showPasswordInputs"
+                >
+                  <EyeOff v-if="showPasswordInputs" class="size-4" aria-hidden="true" />
+                  <Eye v-else class="size-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label
+                for="account-confirm-password"
+                class="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+              >
+                Confirm {{ hasPassword ? "new " : "" }}password
+              </label>
+              <input
+                id="account-confirm-password"
+                v-model="confirmNewPassword"
                 :type="showPasswordInputs ? 'text' : 'password'"
                 autocomplete="new-password"
                 required
                 minlength="8"
-                placeholder="At least 8 characters"
-                class="min-h-11 w-full rounded-xl border border-border bg-surface-2 pr-10 pl-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                placeholder="Re-enter password"
+                class="min-h-11 w-full rounded-xl border border-border bg-surface-2 px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
               />
-              <button
-                type="button"
-                class="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:text-foreground"
-                :aria-label="showPasswordInputs ? 'Hide passwords' : 'Show passwords'"
-                @click="showPasswordInputs = !showPasswordInputs"
-              >
-                <EyeOff v-if="showPasswordInputs" class="size-4" aria-hidden="true" />
-                <Eye v-else class="size-4" aria-hidden="true" />
-              </button>
             </div>
-          </div>
 
-          <div class="space-y-1">
-            <label
-              for="account-confirm-password"
-              class="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+            <p
+              v-if="passwordError"
+              class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive"
             >
-              Confirm {{ hasPassword ? "new " : "" }}password
-            </label>
-            <input
-              id="account-confirm-password"
-              v-model="confirmNewPassword"
-              :type="showPasswordInputs ? 'text' : 'password'"
-              autocomplete="new-password"
-              required
-              minlength="8"
-              placeholder="Re-enter password"
-              class="min-h-11 w-full rounded-xl border border-border bg-surface-2 px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-            />
-          </div>
+              {{ passwordError }}
+            </p>
 
-          <p
-            v-if="passwordError"
-            class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-          >
-            {{ passwordError }}
-          </p>
+            <button
+              type="submit"
+              :disabled="savingPassword"
+              class="min-h-11 w-full rounded-xl bg-primary font-display text-sm font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
+            >
+              {{
+                savingPassword
+                  ? "Saving…"
+                  : hasPassword
+                    ? "Update Password"
+                    : "Set Password"
+              }}
+            </button>
 
-          <button
-            type="submit"
-            :disabled="savingPassword"
-            class="min-h-11 w-full rounded-xl bg-primary font-display text-sm font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
-          >
-            {{
-              savingPassword
-                ? "Saving…"
-                : hasPassword
-                  ? "Update Password"
-                  : "Set Password"
-            }}
-          </button>
+            <p v-if="hasPassword" class="text-[11px] leading-relaxed text-muted-foreground">
+              Forgot your current password? Sign out and sign back in using a 6-digit email code to
+              set a new password.
+            </p>
+          </form>
+        </section>
+      </template>
 
-          <p v-if="hasPassword" class="text-[11px] leading-relaxed text-muted-foreground">
-            Forgot your current password? Sign out and sign back in using a 6-digit email code to
-            set a new password.
-          </p>
-        </form>
-      </section>
-
-      <!-- 3. Delete Account Danger Zone -->
+      <!-- 3. Delete Account / Anonymous Device Danger Zone (always visible) -->
       <section class="surface-card flex flex-wrap items-center justify-between gap-3 border-destructive/30 bg-destructive/5 p-5">
         <div class="min-w-0 flex-1 space-y-1">
           <p class="text-sm font-semibold text-destructive">Delete account &amp; all data</p>
           <p class="text-xs leading-relaxed text-muted-foreground">
-            Permanently deletes your account, chats, Notes, hosted Spaces, and all on-device data.
+            <template v-if="authed">
+              Permanently deletes your account, chats, contacts, Notes, hosted Spaces, and all on-device data.
+            </template>
+            <template v-else>
+              Deletes this anonymous browser identity and its local chats, contacts, Notes, and cache. Signing out already switched you to a fresh anonymous identity, so any email-backed account, chats, and contacts stay safe on the server.
+            </template>
           </p>
         </div>
         <button
@@ -411,15 +427,15 @@ async function handleDeleteAccount() {
           @click="openDeleteAccountModal"
         >
           <Trash2 class="size-3.5" aria-hidden="true" />
-          <span>Delete account</span>
+          <span>{{ authed ? "Delete account" : "Delete device data" }}</span>
         </button>
       </section>
     </div>
 
-    <!-- Permanent Account Deletion Confirmation Modal -->
+    <!-- Permanent Account / Anonymous Device Deletion Confirmation Modal -->
     <BaseModal
       :open="deleteAccountOpen"
-      label="Delete account permanently"
+      :label="authed ? 'Delete account permanently' : 'Delete anonymous device data permanently'"
       variant="sheet"
       backdrop-class="bg-black/70 backdrop-blur-sm"
       panel-class="max-w-md space-y-4 p-5"
@@ -431,19 +447,38 @@ async function handleDeleteAccount() {
           <AlertTriangle class="size-5" aria-hidden="true" />
         </span>
         <div class="space-y-1">
-          <h2 class="font-display text-lg font-bold text-foreground">Delete your account?</h2>
+          <h2 class="font-display text-lg font-bold text-foreground">
+            {{ authed ? "Delete your account?" : "Delete anonymous device & data?" }}
+          </h2>
           <p class="text-xs leading-relaxed text-muted-foreground">
-            This action is immediate and permanent. Everything owned by your account will be erased:
+            {{
+              authed
+                ? "This action is immediate and permanent. Everything owned by your account will be erased:"
+                : "You are currently in anonymous device mode. This permanently deletes all data created under this anonymous browser identity:"
+            }}
           </p>
         </div>
       </div>
 
-      <ul class="space-y-1 rounded-xl border border-border bg-surface-2 p-3 text-xs text-muted-foreground">
+      <ul
+        v-if="authed"
+        class="space-y-1 rounded-xl border border-border bg-surface-2 p-3 text-xs text-muted-foreground"
+      >
         <li>• Your Supabase account, email login &amp; Radar profile</li>
         <li>• All chats, messages, and contact requests</li>
         <li>• All dropped Notes &amp; personal QR codes</li>
         <li>• All hosted Spaces (visitors checked out automatically)</li>
         <li>• All local keys, cached chats &amp; state on this device</li>
+      </ul>
+
+      <ul
+        v-else
+        class="space-y-1 rounded-xl border border-border bg-surface-2 p-3 text-xs text-muted-foreground"
+      >
+        <li>• All anonymous chats, messages, and contact requests on this device</li>
+        <li>• All anonymous Notes &amp; personal QR codes linked to this device</li>
+        <li>• All browser storage, cached chats, and cryptographic keys</li>
+        <li>• Email-backed accounts stay safe — sign in first if you want to permanently delete an email account</li>
       </ul>
 
       <div class="space-y-1.5">
@@ -479,7 +514,15 @@ async function handleDeleteAccount() {
           @click="handleDeleteAccount"
         >
           <Trash2 class="size-4" aria-hidden="true" />
-          <span>{{ deletingAccount ? "Deleting everything…" : "Permanently delete account" }}</span>
+          <span>
+            {{
+              deletingAccount
+                ? "Deleting everything…"
+                : authed
+                  ? "Permanently delete account"
+                  : "Permanently delete device data"
+            }}
+          </span>
         </button>
         <button
           type="button"

@@ -29,9 +29,10 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 404, statusMessage: "That code doesn't exist any more." });
     }
     const mine =
-      (!!identity.deviceId && qr.owner_device_id === identity.deviceId) ||
-      (!!identity.anonToken && qr.owner_anon_token === identity.anonToken) ||
-      (!!identity.userId && qr.owner_id === identity.userId);
+      qr.owner_id != null
+        ? Boolean(identity.userId && qr.owner_id === identity.userId)
+        : (Boolean(identity.deviceId) && qr.owner_device_id === identity.deviceId) ||
+          (Boolean(identity.anonToken) && qr.owner_anon_token === identity.anonToken);
     const isLocationPinned = qr.lat != null && qr.lng != null && qr.radius_m != null;
 
     let existingChatId: string | null = null;
@@ -70,7 +71,12 @@ export default defineEventHandler(async (event) => {
     };
   }
 
-  const mine = !!identity.deviceId && qr.owner_device_id === identity.deviceId;
+  const mine =
+    qr.owner_id != null
+      ? Boolean(identity.userId && qr.owner_id === identity.userId) ||
+        (Boolean(identity.deviceId) && qr.owner_device_id === identity.deviceId && identity.userId === qr.owner_id)
+      : Boolean(identity.deviceId) && qr.owner_device_id === identity.deviceId;
+
   let displayName: string | null = null;
   if (qr.owner_id) {
     const { data: p } = await supabaseAdmin
@@ -83,17 +89,32 @@ export default defineEventHandler(async (event) => {
 
   let existingChatId: string | null = null;
   let requestPending = false;
-  if (!mine && identity.deviceId && qr.owner_device_id) {
-    existingChatId = await findContactChat(identity.deviceId, qr.owner_device_id);
+  if (!mine && (identity.deviceId || identity.userId) && (qr.owner_device_id || qr.owner_id)) {
+    existingChatId = await findContactChat(identity.deviceId, qr.owner_device_id, {
+      userX: identity.userId,
+      userY: qr.owner_id,
+    });
     if (!existingChatId) {
-      const { data: pendingReq } = await supabaseAdmin
-        .from("contact_requests")
-        .select("id")
-        .eq("from_device", identity.deviceId)
-        .eq("to_device", qr.owner_device_id)
-        .eq("status", "pending")
-        .maybeSingle();
-      requestPending = Boolean(pendingReq);
+      if (identity.userId && qr.owner_id) {
+        const { data: pendingByUser } = await supabaseAdmin
+          .from("contact_requests")
+          .select("id")
+          .eq("from_user", identity.userId)
+          .eq("to_user", qr.owner_id)
+          .eq("status", "pending")
+          .maybeSingle();
+        requestPending = Boolean(pendingByUser);
+      }
+      if (!requestPending && identity.deviceId && qr.owner_device_id) {
+        const { data: pendingReq } = await supabaseAdmin
+          .from("contact_requests")
+          .select("id")
+          .eq("from_device", identity.deviceId)
+          .eq("to_device", qr.owner_device_id)
+          .eq("status", "pending")
+          .maybeSingle();
+        requestPending = Boolean(pendingReq);
+      }
     }
   }
 

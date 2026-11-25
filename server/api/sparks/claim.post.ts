@@ -38,9 +38,10 @@ export default defineEventHandler(async (event) => {
   }
 
   const isOwner =
-    qr.owner_anon_token === anonToken ||
-    (identity.deviceId != null && qr.owner_device_id === identity.deviceId) ||
-    (identity.userId != null && qr.owner_id === identity.userId);
+    qr.owner_id != null
+      ? Boolean(identity.userId && qr.owner_id === identity.userId)
+      : qr.owner_anon_token === anonToken ||
+        (identity.deviceId != null && qr.owner_device_id === identity.deviceId);
 
   if (!isOwner && qr.lat != null && qr.lng != null && qr.radius_m != null) {
     if (data.lat == null || data.lng == null) {

@@ -1,4 +1,5 @@
 import { clearAnonToken } from "./anon";
+import { clearDeviceIdentityStorage } from "./device-identity";
 import { getSupabaseClient } from "./supabase";
 import { createInitialState } from "~~/shared/matchbox/seed";
 import { useAuthed } from "~/composables/useAuthed";
@@ -21,45 +22,8 @@ const LOCAL_KEYS_TO_REMOVE = [
 ];
 
 async function clearAndDeleteIdentityIndexedDb(): Promise<void> {
+  await clearDeviceIdentityStorage();
   if (typeof indexedDB === "undefined") return;
-
-  // Clear the object store first and close the handle so key material is gone even if deleteDatabase is blocked
-  await new Promise<void>((resolve) => {
-    try {
-      const openReq = indexedDB.open("matchbox-identity", 1);
-      openReq.onupgradeneeded = () => {
-        if (!openReq.result.objectStoreNames.contains("keys")) {
-          openReq.result.createObjectStore("keys");
-        }
-      };
-      openReq.onsuccess = () => {
-        const db = openReq.result;
-        try {
-          if (db.objectStoreNames.contains("keys")) {
-            const tx = db.transaction("keys", "readwrite");
-            tx.objectStore("keys").clear();
-            tx.oncomplete = () => {
-              db.close();
-              resolve();
-            };
-            tx.onerror = () => {
-              db.close();
-              resolve();
-            };
-          } else {
-            db.close();
-            resolve();
-          }
-        } catch {
-          db.close();
-          resolve();
-        }
-      };
-      openReq.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
 
   await new Promise<void>((resolve) => {
     try {
@@ -71,6 +35,67 @@ async function clearAndDeleteIdentityIndexedDb(): Promise<void> {
       resolve();
     }
   });
+}
+
+/**
+ * Clears all user-specific local browser caches (auth tokens optional, notifications,
+ * offline chat message caches, Radar history/presence) while allowing sign-out flows
+ * to preserve UI theme preference.
+ */
+export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean }): Promise<void> {
+  if (typeof window === "undefined") return;
+
+  clearAnonToken();
+
+  try {
+    const keysToRemove = [
+      "matchbox.chat_messages.v1",
+      "matchbox.anon_token",
+      "matchbox.device_id",
+      "matchbox_crypto_identity_v2",
+      "dropnote.notifications.v1",
+      "dropnote.chats_snapshot.v1",
+    ];
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore localStorage errors
+  }
+
+  await clearDeviceIdentityStorage();
+
+  try {
+    const { deviceId, ready } = useDeviceIdentity();
+    deviceId.value = null;
+    ready.value = false;
+  } catch {
+    // ignore
+  }
+
+  try {
+    const matchbox = useMatchbox();
+    const preservedTheme = options?.preserveTheme ? matchbox.state.value.theme : undefined;
+    matchbox.setRemoteBalance(null);
+    matchbox.setRemoteAvatar("cartoon", null);
+    matchbox.state.value = createInitialState(preservedTheme);
+  } catch {
+    // ignore composable reset errors outside Nuxt context
+  }
+
+  try {
+    const { resetNotifications } = useNotifications();
+    resetNotifications();
+  } catch {
+    // ignore
+  }
+
+  try {
+    const pendingCount = usePendingRequestCount();
+    pendingCount.value = 0;
+  } catch {
+    // ignore
+  }
 }
 
 /**
@@ -95,7 +120,7 @@ export async function wipeAllDeviceData(): Promise<void> {
 
   try {
     const supabase = getSupabaseClient();
-    await supabase.auth.signOut().catch(() => {});
+    await supabase.auth.signOut({ scope: "local" }).catch(() => {});
   } catch {
     // ignore signout errors
   }

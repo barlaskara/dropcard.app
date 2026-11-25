@@ -26,8 +26,12 @@ export default defineEventHandler(async (event) => {
   const expiredInList: NonNullable<typeof rows> = [];
   for (const r of rows ?? []) {
     if (isChatExpired(r, nowMs)) {
-      expiredInList.push(r);
-    } else {
+      if (slotFor(r, identity) !== null) {
+        expiredInList.push(r);
+      }
+      continue;
+    }
+    if (slotFor(r, identity) !== null) {
       list.push(r);
     }
   }

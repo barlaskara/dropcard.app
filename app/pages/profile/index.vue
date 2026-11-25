@@ -28,7 +28,7 @@ import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { getSupabaseClient } from "~/utils/supabase";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
-import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { signOutAndRotateDevice } from "~/utils/sign-out";
 import { saveCryptoIdentity } from "~~/shared/identity/identity";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
 import {
@@ -173,22 +173,13 @@ function copyHandle() {
 }
 
 async function handleSignOut() {
-  try {
-    const supabase = getSupabaseClient();
-    await supabase.auth.signOut({ scope: "local" });
-    email.value = "";
-    firstName.value = "";
-    ageInput.value = "";
-    photoUrl.value = null;
-    avatarMode.value = "cartoon";
-    gender.value = "";
-    setRemoteBalance(null);
-    setRemoteAvatar("cartoon", null);
-    toast.success("Signed out — now using anonymous device mode");
-    await navigateTo("/");
-  } catch (e) {
-    toast.error(sanitizeErrorMessage(e, "Could not sign out right now."));
-  }
+  email.value = "";
+  firstName.value = "";
+  ageInput.value = "";
+  photoUrl.value = null;
+  avatarMode.value = "cartoon";
+  gender.value = "";
+  await signOutAndRotateDevice();
 }
 
 async function handleAvatarSave(patch: {
@@ -449,7 +440,7 @@ async function handleAvatarSave(patch: {
               {{
                 authed
                   ? `${email || "Email verified"} · Password, sign out & delete account`
-                  : "Sign in, set password & manage your account"
+                  : "Sign in or delete anonymous device & local data"
               }}
             </span>
           </span>

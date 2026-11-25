@@ -1,11 +1,15 @@
 import { watch } from "vue";
-import { toast } from "vue-sonner";
-import { apiPost } from "~/utils/api";
-import { getAnonToken } from "~/utils/anon";
+import { clearUserBrowserCaches } from "~/utils/wipe-device";
 import { getOrCreateCryptoIdentity, saveCryptoIdentity } from "~~/shared/identity/identity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { useTheme } from "~/composables/useTheme";
-import { initDeviceIdentity, useDeviceIdentity } from "~/composables/useDeviceIdentity";
+import {
+  bindCurrentDeviceToAccount,
+  initDeviceIdentity,
+  isManualAuthTransition,
+  rotateDeviceIdentity,
+  useDeviceIdentity,
+} from "~/composables/useDeviceIdentity";
 import { initAuthed, useAuthed } from "~/composables/useAuthed";
 import { initPWAInstall } from "~/composables/usePWAInstall";
 import { useNotifications } from "~/composables/useNotifications";
@@ -73,7 +77,7 @@ export default defineNuxtPlugin((nuxtApp) => {
         { immediate: true },
       );
 
-      // 5. Boot optional Supabase auth session + cryptographic device session + auto-adopt
+      // 5. Boot optional Supabase auth session + cryptographic device session + account isolation
       initAuthed();
       void initDeviceIdentity();
 
@@ -92,15 +96,82 @@ export default defineNuxtPlugin((nuxtApp) => {
       const { deviceId, ready: deviceReady } = useDeviceIdentity();
       const { authed, session, ready: authReady } = useAuthed();
       let adoptedBindingKey: string | null = null;
+      let previousUserId: string | null = null;
+      let switchingAccount = false;
+
+      const mintFreshCryptoHandle = async () => {
+        try {
+          const freshCrypto = await getOrCreateCryptoIdentity();
+          const normalized = { ...freshCrypto, anonymity: freshCrypto.anonymity ?? 0.15 };
+          saveCryptoIdentity(normalized);
+          matchbox.completeOnboarding(normalized);
+        } catch {
+          // watcher above will retry onboarding
+        }
+      };
 
       watch(
         [deviceReady, authReady, authed, deviceId, () => session.value?.user?.id ?? null],
         ([isReady, isAuthReady, isAuthed, dId, uId]) => {
-          if (!isReady || !isAuthReady || !isAuthed || !dId || !uId) return;
+          if (!isAuthReady) return;
+
+          if (isManualAuthTransition()) {
+            previousUserId = uId;
+            adoptedBindingKey = null;
+            return;
+          }
+
+          // Case A: Direct switch from one email account to another without logging out first
+          if (previousUserId && uId && previousUserId !== uId) {
+            previousUserId = uId;
+            adoptedBindingKey = null;
+            if (switchingAccount) return;
+            switchingAccount = true;
+            void (async () => {
+              try {
+                await clearUserBrowserCaches({ preserveTheme: true });
+                await mintFreshCryptoHandle();
+                await rotateDeviceIdentity();
+                const boundId = await bindCurrentDeviceToAccount();
+                if (boundId) {
+                  adoptedBindingKey = `${boundId}:${uId}`;
+                }
+              } catch {
+                adoptedBindingKey = null;
+              } finally {
+                switchingAccount = false;
+              }
+            })();
+            return;
+          }
+
+          // Case B: Passive / cross-tab sign-out -> rotate this browser to a fresh anonymous identity
+          if (previousUserId && !uId) {
+            previousUserId = null;
+            adoptedBindingKey = null;
+            if (switchingAccount) return;
+            switchingAccount = true;
+            void (async () => {
+              try {
+                await clearUserBrowserCaches({ preserveTheme: true });
+                await mintFreshCryptoHandle();
+                await rotateDeviceIdentity();
+              } catch {
+                // ignore
+              } finally {
+                switchingAccount = false;
+              }
+            })();
+            return;
+          }
+
+          previousUserId = uId;
+
+          if (switchingAccount || !isReady || !isAuthed || !dId || !uId) return;
           const bindingKey = `${dId}:${uId}`;
           if (adoptedBindingKey === bindingKey) return;
           adoptedBindingKey = bindingKey;
-          apiPost("/api/chats/bind", { anonToken: getAnonToken() || undefined }).catch(() => {
+          void bindCurrentDeviceToAccount().catch(() => {
             adoptedBindingKey = null;
           });
         },

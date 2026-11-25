@@ -28,7 +28,7 @@ import {
 import { getSupabaseClient } from "~/utils/supabase";
 import { useAnonToken } from "~/composables/useAnonToken";
 import { useAuthed } from "~/composables/useAuthed";
-import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
+import { bindCurrentDeviceToAccount, useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { useMobileKeyboard } from "~/composables/useMobileKeyboard";
 import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
@@ -753,8 +753,9 @@ async function handleBindAnon() {
     return;
   }
   try {
-    await apiPost("/api/chats/bind", { anonToken: anonToken.value || undefined });
-    window.location.reload();
+    await bindCurrentDeviceToAccount();
+    await loadChat();
+    toast.success("Chat linked to your account");
   } catch (e) {
     toast.error(sanitizeErrorMessage(e, "Could not link chat right now."));
   }

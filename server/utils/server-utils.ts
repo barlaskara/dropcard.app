@@ -46,12 +46,20 @@ export type ChatSlots = {
 };
 
 export function slotFor(chat: ChatSlots, identity: Identity): "a" | "b" | null {
-  if (identity.deviceId && chat.device_a === identity.deviceId) return "a";
-  if (identity.deviceId && chat.device_b === identity.deviceId) return "b";
-  if (identity.userId && chat.participant_a_id === identity.userId) return "a";
-  if (identity.userId && chat.participant_b_id === identity.userId) return "b";
-  if (identity.anonToken && chat.anon_token_a === identity.anonToken) return "a";
-  if (identity.anonToken && chat.anon_token_b === identity.anonToken) return "b";
+  if (chat.participant_a_id != null) {
+    if (identity.userId && chat.participant_a_id === identity.userId) return "a";
+  } else {
+    if (identity.deviceId && chat.device_a === identity.deviceId) return "a";
+    if (identity.anonToken && chat.anon_token_a === identity.anonToken) return "a";
+  }
+
+  if (chat.participant_b_id != null) {
+    if (identity.userId && chat.participant_b_id === identity.userId) return "b";
+  } else {
+    if (identity.deviceId && chat.device_b === identity.deviceId) return "b";
+    if (identity.anonToken && chat.anon_token_b === identity.anonToken) return "b";
+  }
+
   return null;
 }
 

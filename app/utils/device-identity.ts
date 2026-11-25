@@ -8,7 +8,7 @@
  *
  * An Android wrapper can implement the same protocol with the Keystore.
  */
-import { getAnonToken } from "./anon";
+import { clearAnonToken, getAnonToken } from "./anon";
 
 const DB_NAME = "matchbox-identity";
 const STORE = "keys";
@@ -47,6 +47,52 @@ function idbSet(key: string, value: unknown): Promise<void> {
         tx.onerror = () => reject(tx.error);
       }),
   );
+}
+
+export async function clearDeviceIdentityStorage(): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(DEVICE_ID_KEY);
+  } catch {
+    // ignore
+  }
+  if (typeof indexedDB === "undefined") return;
+  await new Promise<void>((resolve) => {
+    try {
+      const openReq = indexedDB.open(DB_NAME, 1);
+      openReq.onupgradeneeded = () => {
+        if (!openReq.result.objectStoreNames.contains(STORE)) {
+          openReq.result.createObjectStore(STORE);
+        }
+      };
+      openReq.onsuccess = () => {
+        const db = openReq.result;
+        try {
+          if (db.objectStoreNames.contains(STORE)) {
+            const tx = db.transaction(STORE, "readwrite");
+            tx.objectStore(STORE).clear();
+            tx.oncomplete = () => {
+              db.close();
+              resolve();
+            };
+            tx.onerror = () => {
+              db.close();
+              resolve();
+            };
+          } else {
+            db.close();
+            resolve();
+          }
+        } catch {
+          db.close();
+          resolve();
+        }
+      };
+      openReq.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
 }
 
 export async function getOrCreateKeyPair(): Promise<CryptoKeyPair> {
@@ -97,8 +143,13 @@ export function detectPlatform(): string {
   return standalone ? "pwa" : "web";
 }
 
-type DeviceApi = {
-  getDeviceIdentity: () => Promise<{ deviceId: string | null; hasSession: boolean }>;
+export type DeviceApi = {
+  getDeviceIdentity: () => Promise<{
+    deviceId: string | null;
+    hasSession: boolean;
+    requiresRotation?: boolean;
+    deviceMismatch?: boolean;
+  }>;
   registerDevice: (args: {
     data: { publicKeyJwk: JsonWebKey; platform?: string; legacyAnonToken?: string };
   }) => Promise<{ deviceId: string; nonce: string }>;
@@ -125,8 +176,57 @@ export function ensureDeviceSession(api: DeviceApi): Promise<string | null> {
   return inflight;
 }
 
+/**
+ * Forces rotation to a brand-new anonymous device keypair & anonymous token,
+ * registering a fresh unbound device on the server.
+ */
+export async function rotateDeviceSession(api: DeviceApi): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  await clearDeviceIdentityStorage();
+  clearAnonToken();
+  getAnonToken();
+  inflight = runFresh(api).finally(() => {
+    inflight = null;
+  });
+  return inflight;
+}
+
+async function registerAndVerifyFresh(api: DeviceApi): Promise<string | null> {
+  const pair = await getOrCreateKeyPair();
+  const publicKeyJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  const reg = await api.registerDevice({
+    data: {
+      publicKeyJwk,
+      platform: detectPlatform(),
+      legacyAnonToken: getAnonToken() || undefined,
+    },
+  });
+  const signature = await signChallenge(reg.deviceId, reg.nonce);
+  await api.verifyDeviceChallenge({
+    data: { deviceId: reg.deviceId, nonce: reg.nonce, signature },
+  });
+  setStoredDeviceId(reg.deviceId);
+  return reg.deviceId;
+}
+
+async function runFresh(api: DeviceApi): Promise<string | null> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    try {
+      await getOrCreateKeyPair();
+    } catch {
+      // ignore offline
+    }
+    return null;
+  }
+  try {
+    return await registerAndVerifyFresh(api);
+  } catch {
+    return getStoredDeviceId();
+  }
+}
+
 async function run(api: DeviceApi): Promise<string | null> {
-  const storedId = getStoredDeviceId();
+  let storedId = getStoredDeviceId();
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     try {
       await getOrCreateKeyPair();
@@ -138,12 +238,23 @@ async function run(api: DeviceApi): Promise<string | null> {
 
   try {
     const current = await api.getDeviceIdentity();
+    if (current.requiresRotation) {
+      await clearDeviceIdentityStorage();
+      clearAnonToken();
+      getAnonToken();
+      return await registerAndVerifyFresh(api);
+    }
+
+    if (current.deviceMismatch) {
+      return null;
+    }
+
     if (current.hasSession && current.deviceId) {
       setStoredDeviceId(current.deviceId);
       return current.deviceId;
     }
 
-    const pair = await getOrCreateKeyPair();
+    await getOrCreateKeyPair();
 
     // Returning device with a key but no cookie → re-prove it.
     if (storedId) {
@@ -157,6 +268,11 @@ async function run(api: DeviceApi): Promise<string | null> {
           setStoredDeviceId(storedId);
           return storedId;
         }
+        if (challenge.unknown) {
+          // Device record was pruned or retired; mint a clean replacement
+          window.localStorage.removeItem(DEVICE_ID_KEY);
+          storedId = null;
+        }
       } catch {
         // Stale/revoked device or offline — fall through carefully.
         if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -165,23 +281,8 @@ async function run(api: DeviceApi): Promise<string | null> {
       }
     }
 
-    // First launch (or revoked device) → register this key.
-    const publicKeyJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
-    const reg = await api.registerDevice({
-      data: {
-        publicKeyJwk,
-        platform: detectPlatform(),
-        // Carry the pre-upgrade anonymous token so existing notes and
-        // chats stay attached to this identity.
-        legacyAnonToken: getAnonToken() || undefined,
-      },
-    });
-    const signature = await signChallenge(reg.deviceId, reg.nonce);
-    await api.verifyDeviceChallenge({
-      data: { deviceId: reg.deviceId, nonce: reg.nonce, signature },
-    });
-    setStoredDeviceId(reg.deviceId);
-    return reg.deviceId;
+    // First launch (or pruned/retired device) → register this key.
+    return await registerAndVerifyFresh(api);
   } catch {
     return storedId;
   }
