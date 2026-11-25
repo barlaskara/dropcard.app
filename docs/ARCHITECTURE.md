@@ -1,54 +1,83 @@
-# Matchbox Architecture & Design Guide
+# Dropnote Architecture & Design Guide
 
-This document describes the application architecture, state lifecycle, vision/QR pipeline, Host Mode workflow, and visual design conventions of **Matchbox**.
+This document describes the Nuxt 4 + Nitro + Supabase application architecture, anonymous/email device lifecycle, offline PWA caching, DrawCode vision/QR pipeline, mobile chat layout, and design conventions of **Dropnote**.
 
 ---
 
 ## 1. User Journey & Wayfinding
 
-Matchbox lets newcomers start immediately with zero signup walls or blocking onboarding modals:
+Dropnote lets newcomers start immediately with zero signup walls or blocking onboarding modals:
 
-1. **Silent Identity Boot (`OnboardingGate.tsx`)**
-   - Automatically generates an on-device **Ed25519 + X25519** identity keypair (with CSPRNG fallback) and handle (`MB-XXXX-XXX`) on first mount—no multi-step modal gate required.
-2. **Primary Loop (`BottomNav.tsx`)**
-   - Five primary destinations: **Drop (`/`)**, **Radar (`/radar`)**, centered **Scan (`/scan`)**, **Chats (`/chats`)**, and **Profile (`/profile`)**.
-   - On mobile (`< 768px`), renders as a thumb-zone bottom bar; on desktop (`md:`), renders as a centered floating dock while routes expand via `AppShell`.
-3. **Simplified Cross-Mode Flow**
-   - **Drop (`/`)**: Defaults to **Paper Slip** (DrawCode 3–5× consensus) since people rarely carry printers, with a **Quick QR / Link** segmented option on the same page. Every Spark/Drop creates a **pending chat** (`waiting_for_join`) inside **Chats (`/chats`)**.
-   - **Scan (`/scan`)**: Universal live viewfinder + photo upload that detects both standard Matchbox QR codes (`/join/...`, `/n/...`, `/pair/...`, `/scan/...`) and hand-drawn Paper DrawCodes.
-   - **Radar (`/radar`)**: Displays real checked-in peers (`listSpacePeers`), sends blind Hi's (`sendSpaceHi`) that create real mutual chats, and includes an inline **Edit presence** panel.
-   - **Profile (`/profile`)**: Focused on **Avatar Studio**, personal **Share QR** (`MyContactCode` -> `/n/$shortId`), **Hi/Match counters**, **Link Another Device (`/pair`)**, **Settings (`/settings`)**, optional **Cloud Sync**, and **Multi-Device Recovery**.
-
----
-
-## 2. State Management & Persistence (`src/lib/matchbox/store.tsx`)
-
-`MatchboxProvider` manages client-first state persisted to `localStorage` (`matchbox.state.v2`), syncs real presence & pools with Supabase (`spaces.functions.ts`), and runs a background **reconciliation loop** every 15 seconds:
-
-- **Hi Refunds**: `HiRecord` entries in `"sent"` state older than `24h` (`HI_REFUND_MS`) transition to `"refunded"`, restoring balance toward `HI_ALLOWANCE (10)`.
-- **Match Expiry & Promotion**: Silent `"active"` matches older than `48h` (`MATCH_EXPIRY_MS`) expire cleanly, promoting `"pending"` matches when active count drops below `MAX_ACTIVE_MATCHES (5)`.
-- **48h Anonymous Chat Auto-Burn**: Ephemeral chats expire cleanly after 48 hours unless saved by both participants / backed by an account.
-- **Real Pool & Presence Sync**: `pools: MatchPool[]` syncs live visitor counts, Host Mode coupons (`updatePoolOffer`, `redeemMatchOffer`), and real peer presence (`checkInHostedPool`, `listSpacePeers`, `sendSpaceHi`) across Supabase.
+1. **Silent Identity Boot (`app/plugins/bootstrap.client.ts`)**
+   - Hydrates `useMatchbox()`, registers `/sw-push.js`, generates an on-device **Ed25519 + X25519** cryptographic identity (`getOrCreateCryptoIdentity`) with zero blocking modal, initializes Supabase auth (`initAuthed()`), and verifies/registers an **ECDSA P-256** non-extractable WebCrypto device session (`initDeviceIdentity()`) backed by an `HttpOnly` signed `mb_device` cookie.
+2. **Primary Navigation (`app/components/BottomNav.vue`)**
+   - Five destinations: **Drop (`/`)**, **Radar (`/radar`)**, centered **Scan (`/scan`)**, **Chats (`/chats`)**, and **Profile (`/profile`)**.
+   - Shows live unread + pending-request badge counts on **Chats**, a lock hint on **Radar** when signed out, and automatically hides while the mobile virtual keyboard is open (`useMobileKeyboard`).
+   - Remains visible and functional even on offline fallback states (`OfflineFallbackCard.vue`).
+3. **Post-Scan & Conversation Flow (`/scan` -> `/chat/[chatId]` & `/chats`)**
+   - Scanning a Note QR, Paper DrawCode, or Profile Contact QR (`app/pages/scan.vue`, `ScanMatchedCard.vue`, `ScanContactCard.vue`) presents direct actions to **Open Chat**, **Add Contact & Connect**, or **Go to Chats** so users can navigate immediately to newly unlocked threads or accepted contacts.
+   - Public links (`/n/[shortId]`) resolve Notes and personal Contact QRs cleanly with sanitized offline/expired fallbacks.
 
 ---
 
-## 3. Universal Scan & DrawCode Vision Pipeline
+## 2. Anonymous Device & Email Account Lifecycle
+
+Dropnote balances anonymous local usage with optional multi-device email accounts while strictly isolating identities:
+
+1. **Server Resolution (`server/utils/identity.ts`, `server/utils/server-utils.ts`)**
+   - `resolveIdentity()` validates the signed `mb_device` cookie and optional Supabase `Authorization: Bearer` JWT.
+   - **Strict Ownership Boundary**: If a cookie references an email-owned device (`devices.user_id != null`) and the caller is signed in as a different user—or sends no auth header when signed out—access is denied (`deviceMismatch: true`, `requiresRotation: true`, HTTP `409`), never leaking email-owned threads or QR codes to another account or anonymous session.
+   - Once a chat slot (`participant_a_id` / `participant_b_id`) or QR (`owner_id`) is bound to an account, `slotFor()` and QR/contact endpoints require a matching authenticated `identity.userId` (stale `anonToken` values can never re-claim bound data).
+2. **Multi-Device Sync & Bounded Consolidation (`server/api/chats/bind.post.ts`, `server/utils/device-consolidation.ts`)**
+   - Signing in binds the browser's current unbound device and anonymous chats/Notes/requests/Spaces to `userId`.
+   - Up to **`5` active devices** (seen within 30 days) remain linked concurrently so phones, tablets, and desktops stay synced in real time via `userInboxChannelName(userId)`.
+   - Excess (>5) or stale (>30d) devices are retired safely via `migrateDevicesIntoTarget()`, which transfers chats, QRs, deduplicated `contact_requests` (`contact_requests_pair_pending`), hosted Spaces, offer redemptions, and Radar 24h Hi/DM cooldown logs **before** deleting retired device rows.
+   - `reconcileContactQrsForUser()` keeps a single canonical Contact QR per account while avoiding `qr_codes_contact_per_device` unique constraint conflicts.
+3. **Independent Per-Device Sign-Out (`app/utils/sign-out.ts`, `server/api/device/logout-session.post.ts`)**
+   - Signing out unsubscribes Web Push on that browser, calls `POST /api/device/logout-session` (clears `mb_device`, removes only that browser's push subscription/Space check-in, and retires the device row only if another active device remains on the account—otherwise preserves server data intact), clears user-scoped browser caches (`clearUserBrowserCaches`), mints a new local crypto display handle, and rotates to a fresh anonymous WebCrypto device (`rotateDeviceIdentity()`).
+   - `bootstrap.client.ts` also watches for cross-tab sign-outs or direct email-to-email switches and performs automatic cache isolation + device rotation.
+4. **Account & Anonymous Data Deletion (`app/pages/profile/account.vue`, `server/api/account/delete.post.ts`, `server/api/device/delete.post.ts`)**
+   - **Signed In**: Calls `POST /api/account/delete` (requiring `"DELETE"` confirmation), broadcasts `"account_deleted"` over `userInboxChannelName` + other active devices so concurrent tabs/devices auto-wipe via `useNotifications.ts`, removes the Supabase user and all owned data, and wipes local browser state (`wipeAllDeviceData()`).
+   - **Signed Out**: **Delete account & all data** remains accessible in anonymous mode (`POST /api/device/delete`), wiping only strictly anonymous device records (`user_id IS NULL`) and local browser caches while leaving any email-backed accounts/chats/contacts safe on the server.
+
+---
+
+## 3. Offline PWA, Caching & Error Sanitization
+
+- **Service Worker (`public/sw-push.js`)**:
+  - `SHELL_CACHE` (`dropnote-shell-v2`): Precaches icons, manifest, and OpenCV vision assets (`/opencv/opencv.js`, `/opencv/opencv.wasm`).
+  - `PAGES_CACHE` (`dropnote-pages-v2`): Network-first caching for key routes (`/`, `/scan`, `/chats`, `/profile`, `/profile/account`, `/profile/radar`, `/settings`, `/offline`, `/radar`, `/spaces`, `/host`) with `/offline` and HTML fallbacks.
+  - `ASSETS_CACHE` (`dropnote-assets-v2`): Cache-first for content-hashed `/_nuxt/*` bundles & fonts, stale-while-revalidate for dynamic chunks.
+  - Same-origin `/api/*` GET requests return a structured JSON `503` offline payload rather than throwing raw browser errors.
+- **Client Offline Caches (`app/utils/chat-cache.ts`, `app/composables/useOnlineStatus.ts`)**:
+  - Persists decrypted chat summaries (`dropnote.chats_snapshot.v1`) and thread histories (`matchbox.chat_messages.v1`) locally so saved conversations open cleanly offline (`app/pages/chat/[chatId].vue`).
+- **Sanitized Errors (`app/utils/sanitize-error.ts`)**:
+  - Client utilities (`apiPost`, `apiGet`) and pages wrap errors in `ApiClientError` and `sanitizeErrorMessage()`, stripping raw `FetchError`, URLs (`/api/...`), HTTP statuses, and stack traces before rendering any toast or inline alert.
+
+---
+
+## 4. Mobile Chat Virtual Keyboard Layout (`app/pages/chat/[chatId].vue`, `app/composables/useMobileKeyboard.ts`)
+
+- `nuxt.config.ts` sets `interactive-widget=resizes-content` in the viewport meta tag.
+- `app/pages/chat/[chatId].vue` mounts as a fixed full-viewport flex column (`top: viewportOffsetTop`, `height: viewportHeight || 100dvh`):
+  1. **Pinned Header**: Non-scrolling `shrink-0` header stays anchored at the top when the software keyboard opens.
+  2. **Dynamic Message Container**: `min-h-0 flex-1 overflow-y-auto` shrinks cleanly to fit remaining height; a `ResizeObserver` + `focus` handler keeps scroll pinned to the newest message when the user is near the bottom or actively typing.
+  3. **Keyboard-Aware Composer & BottomNav**: `BottomNav.vue` hides when `isKeyboardOpen` is true and the composer collapses its extra bottom nav clearance.
+
+---
+
+## 5. Universal Scan & DrawCode Vision Pipeline
 
 Shared between **Drop (`/`)** and **Scan (`/scan`)**:
 
-- **Hardware Management (`useCamera` + `useWakeLock`)**:
-  - Cameras open explicitly on user tap on Drop (`/`), and start cleanly on Scan (`/scan`) with immediate cleanup (`stopCamera()`, `releaseLock()`) on unmount.
-  - `DrawCodeScannerView` provides a unified 4:3 viewfinder and HUD (Torch, Camera Flip, Auto-Zoom toggle, Auto/Manual capture toggle).
-- **Universal QR + DrawCode Detection (`decodeQr.ts` + `vision.worker.ts`)**:
-  - Live frames and uploaded images first check for Matchbox QR payloads (`decodeQrFromVideo` / `decodeQrFromImageData` via `jsqr` + `parseScannedQrPayload`) and immediately route to `/join/$poolId`, `/n/$shortId`, `/pair/$code`, or `/scan/$slotId`.
-  - Simultaneously runs the off-thread DrawCode vision worker (`useVisionLoop` + `vision.worker.ts`) to detect the **Top-Left Donut (`○`)** and **3 Solid Corner Circles (`●`)** and warp perspective into a `64×64` binary matrix.
-- **Paper Registration Consensus (`index.tsx`)**:
-  - Captures `3–5` normalized variants, computes majority-vote consensus (`averageBitmaps`), enforces `>= 0.85` (`CONSISTENCY_THRESHOLD`) and `5%–60%` ink bounds, prevents duplicates, optionally pins GPS coordinates, and creates a pending chat (`sparks.functions.ts`).
+- **Hardware Management (`app/composables/useCamera.ts`, `useWakeLock.ts`)**: Explicit camera start/stop lifecycle with torch, flip, and auto-zoom disabled by default (`autoZoomEnabled: false`).
+- **Off-Thread Vision (`app/workers/vision.worker.ts`, `shared/drawcode/*`)**: Detects the Top-Left Donut (`○`) or Solid Square (`■`) plus 3 Solid Circles (`●`), validates approximate square quad constraints (`detectMarkers.ts`), warps into a `64×64` binary matrix (`normalize.ts`), and matches via dilated morphological similarity (`0.30 * exact + 0.70 * dilated`, `ACCEPT_THRESHOLD = 0.78`, `CONSISTENCY_THRESHOLD = 0.82`).
+- **QR Decoding (`shared/qr/decodeQr.ts`)**: Uses `jsqr` on live camera frames and uploaded photos to route `/join/[poolId]` and `/n/[shortId]` targets.
 
 ---
 
-## 4. Design System & Theme Contract (`src/styles.css` & `src/lib/theme.ts`)
+## 6. Design System & Theme Contract (`app/assets/css/main.css` & `app/utils/theme.ts`)
 
-- **7 Built-In Palettes**: `night`, `ember`, `brutal` (dark) and `paper`, `mint`, `playful`, `editorial` (light), synchronized across `<ThemeToggle />`, `/settings`, `MatchboxProvider`, and pre-hydration `<HeadContent />`.
-- **Semantic Surfaces**: Components use semantic tokens (`bg-background`, `bg-card`, `bg-secondary`, `bg-surface`, `bg-surface-2`, `border-border`, `text-foreground`, `text-muted-foreground`, `bg-primary`) so both dark and light themes preserve high contrast.
-- **Metadata & Restraint**: Static metadata uses plain inline typography (`·`) rather than decorative pill stacks; interactive toggles use accessible `>= 40px` touch targets.
+- **7 Built-In Palettes**: `night`, `ember`, `brutal` (dark) and `paper`, `mint`, `playful`, `editorial` (light), applied pre-hydration via inline script in `nuxt.config.ts` and persisted via `matchbox-theme`.
+- **Semantic Surfaces**: Components use Tailwind CSS v4 tokens (`surface-card`, `bg-background`, `bg-card`, `bg-secondary`, `bg-surface`, `bg-surface-2`, `border-border`, `text-foreground`, `text-muted-foreground`, `bg-primary`).
+- **Accessibility & Restraint**: Minimum `40px–44px` (`min-h-10` / `min-h-11`) touch targets for interactive controls; static metadata uses clean inline typography without decorative pill stacks.

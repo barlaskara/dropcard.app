@@ -15,17 +15,30 @@ export default defineEventHandler(async (event) => {
       .select("id, short_id")
       .eq("kind", "contact")
       .eq("owner_id", identity.userId)
+      .order("created_at", { ascending: true })
+      .limit(1)
       .maybeSingle();
     if (userCode) return { shortId: userCode.short_id };
   }
 
   const { data: existing } = await supabaseAdmin
     .from("qr_codes")
-    .select("id, short_id")
+    .select("id, short_id, owner_id")
     .eq("kind", "contact")
     .eq("owner_device_id", identity.deviceId)
     .maybeSingle();
-  if (existing) return { shortId: existing.short_id };
+  if (existing) {
+    if (identity.userId && existing.owner_id == null) {
+      await supabaseAdmin
+        .from("qr_codes")
+        .update({ owner_id: identity.userId })
+        .eq("id", existing.id)
+        .is("owner_id", null);
+    }
+    if (!existing.owner_id || existing.owner_id === identity.userId) {
+      return { shortId: existing.short_id };
+    }
+  }
 
   let shortId = makeShortId(7);
   for (let i = 0; i < 5; i++) {

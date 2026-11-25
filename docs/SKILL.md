@@ -1,70 +1,85 @@
 ---
-name: matchbox-agent
-description: Comprehensive operational guide and skill for AI agents developing, debugging, and extending Matchbox. Covers DrawCode computer vision algorithms, 6-digit short_id codes, secret note editing, scanning thresholds, camera overlays, Nuxt 4 architecture, Supabase schema, and runbooks.
+name: dropnote-agent
+description: Operational runbook and skill for AI agents developing, debugging, and extending Dropnote (dropnote.ch). Covers anonymous & multi-device account invariants, DrawCode computer vision rules, 6-digit short_id handling, offline PWA caching & error sanitization, mobile keyboard chat layout, Nuxt 4 + Nitro architecture, and Supabase/mock-db parity.
 ---
 
-# Matchbox Agent Skill & Runbook
+# Dropnote Agent Skill & Runbook
 
-This skill document defines the architectural conventions, domain invariants, computer-vision guidelines, and development runbooks for AI agents working in the **Matchbox** codebase.
+This skill defines the architectural conventions, domain and security invariants, computer-vision parameters, and development/verification runbooks for AI agents working in the **Dropnote** codebase.
 
 ---
 
 ## 1. Project Overview & Tech Stack
 
-Matchbox is an ephemeral, privacy-first progressive web app connecting physical paper doodles ("DrawCodes"), instant QR slips, localized radar matching, and anonymous chats.
+Dropnote (`dropnote.ch`) is an offline-capable progressive web app connecting physical paper doodles ("DrawCodes"), instant QR slips, permanent Personal Contact QRs, localized Radar & hosted Spaces, and ephemeral 48-hour chats.
 
-- **Frontend**: Nuxt 4 (`app/` directory), Vue 3 (`<script setup lang="ts">`), Tailwind CSS v4 with 7 built-in themes.
-- **Backend / API**: Nuxt Nitro server engine (`server/api/*`, `server/utils/*`).
-- **Computer Vision**: Client-side Web Worker (`app/workers/vision.worker.ts`) using OpenCV.js for real-time marker detection, perspective normalization, and bitmapped DrawCode extraction.
-- **Persistence**: Supabase (PostgreSQL) with anonymous device-based cryptography (`Ed25519` + `X25519`) and an in-memory mock database fallback (`shared/supabase/mock-db.ts`) for offline and preview development.
+- **Frontend**: Nuxt 4 (`app/`), Vue 3 (`<script setup lang="ts">`), Tailwind CSS v4 (`@import "tailwindcss";` with 7 built-in themes).
+- **Backend / API**: Nuxt Nitro server engine (`server/api/*`, `server/utils/*`) with Zod body validation (`readValidatedBodySafe`).
+- **Computer Vision**: Client-side Web Worker (`app/workers/vision.worker.ts`) using OpenCV.js (`public/opencv/`) + `jsqr` (`shared/qr/decodeQr.ts`).
+- **Persistence**: Supabase (PostgreSQL + Auth + Realtime + Storage) paired with non-extractable WebCrypto `ECDSA P-256` device sessions (`mb_device` HttpOnly cookie) and an in-memory mock database fallback (`shared/supabase/mock-db.ts`) when live Supabase credentials are absent.
 
 ---
 
-## 2. Invariants & Critical Conventions
+## 2. Domain & Security Invariants
 
-### A. The 6-Digit Code & `short_id`
-1. **Single Source of Truth**: The `short_id` column in the `qr_codes` table is the **only** identifier used for short URLs (`/n/:shortId`), QR codes, and 6-digit numeric claim/approval codes.
-2. **NO Redundant DB Columns**: Do **NOT** create or add `code`, `approval_code`, or extra columns to `qr_codes`. The 6-digit code *is* `short_id`.
-3. **Generation**: Generated using `make6DigitCode()` from [server-utils.ts](file:///Users/barlas/Documents/OpenSourceSetups/remix-drawcode-matchbox/remix-match-drawcode-aquare/server/utils/server-utils.ts) (which yields a 6-digit string from `100000` to `999999`).
-4. **Queries**: When looking up notes by code, use case-insensitive `.ilike("short_id", code)` or `.eq("short_id", code)` (after `.trim()`).
-5. **Fallback Flow**: When computer-vision scanning fails or lighting is poor, users can enter the 6-digit code directly in the scanner UI (`ScanNoMatchCard.vue` / `scan.vue`) to claim the note and unlock the chat.
+### A. Anonymous Device & Email Account Lifecycle (CRITICAL)
+1. **Strict Ownership Boundary (`server/utils/identity.ts`, `server/utils/server-utils.ts`)**:
+   - `resolveIdentity()` **must deny** access (`deviceId: null`, `anonToken: null`, `deviceMismatch: true`) whenever a `mb_device` cookie belongs to an email (`devices.user_id != null`) that does not match the caller's verified Supabase `userId`, or when `!hasAuthHeader` on an owned device (`requiresRotation: true`).
+   - In `slotFor(chat, identity)`: once `participant_a_id` or `participant_b_id` is non-null, **only** matching `identity.userId` grants access to that slot—never fall back to `anonToken` or `deviceId`.
+   - For QR ownership (`qr_codes.owner_id != null`), `contacts/resolve.post.ts`, `contacts/request.post.ts`, `sparks/claim.post.ts`, and `sparks/update.post.ts` require matching `identity.userId`.
+2. **Multi-Device Consolidation Without Data Loss (`server/utils/device-consolidation.ts`, `server/api/chats/bind.post.ts`)**:
+   - Up to **`5` active devices** seen within **30 days** stay concurrently linked per `userId` (synced via `userInboxChannelName(userId)`).
+   - **Never delete** retired/stale/excess devices before calling `migrateDevicesIntoTarget({ userId, targetDeviceId, sourceDeviceIds })`. It transfers chats, Note QRs, Contact QRs, deduplicated `contact_requests`, Spaces, offer redemptions, and merges Radar presence + 24h Hi/DM cooldown logs (`mergePresenceMeta`) *first* to avoid `ON DELETE CASCADE` loss.
+   - Always delete duplicate `kind = 'contact'` rows in `reconcileContactQrsForUser()` **before** updating `owner_device_id` on the canonical Contact QR to prevent violating unique index `qr_codes_contact_per_device`.
+   - Deduplicate pending `contact_requests` against `contact_requests_pair_pending` and delete self-directed rows before updating `from_device`/`to_device`.
+3. **Per-Device Sign-Out, Account Switching & Rotation**:
+   - Sign-out always routes through `signOutAndRotateDevice()` (`app/utils/sign-out.ts`), calling `POST /api/device/logout-session` while Bearer is still attached, clearing user caches (`clearUserBrowserCaches`), minting a fresh crypto display identity, and rotating to a fresh anonymous device (`rotateDeviceIdentity()`).
+   - Wrap manual sign-out / delete flows in `setManualAuthTransition(true/false)` so `app/plugins/bootstrap.client.ts` does not double-rotate concurrently.
+   - `rotateDeviceIdentity()` must remain single-flight.
+4. **Account & Anonymous Deletion**:
+   - Signed-in deletion (`POST /api/account/delete`) broadcasts `"account_deleted"` to `userInboxChannelName` + sibling active devices before returning so other tabs/devices wipe cleanly via `useNotifications.ts`.
+   - Signed-out deletion (`POST /api/device/delete`) rejects signed-in callers (`400`) or email-owned device cookies (`403`) and only deletes strictly unbound records (`devices.user_id IS NULL`, `qr_codes.owner_id IS NULL`, `spaces.host_id IS NULL`, and chat slots where `participant_x_id IS NULL`).
+   - Always keep **Delete account & all data** visible in `app/pages/profile/account.vue` in both signed-in and signed-out states, clearly explaining anonymous vs email-backed scope.
 
-### B. Secret Note Editing
-1. **Owner-Only Endpoint**: `POST /api/sparks/update` allows the note creator to edit their secret note message.
-2. **Identification**: Accepts `{ shortId, chatId, message, anonToken }`.
-3. **Ownership Check**: Verifies that the requester's `anonToken`, `deviceId`, or `userId` matches the note's `owner_anon_token`, `owner_device_id`, or `owner_id`.
-4. **Propagation**: Updates both `qr_codes.message` and the opening message (`sender_slot: 'a'`) in all existing chat conversations linked to that note.
+### B. Offline PWA Caching & Error Sanitization (CRITICAL)
+1. **No Raw Errors in UI**:
+   - Every user-visible error string from API/network calls must pass through `sanitizeErrorMessage()` (`app/utils/sanitize-error.ts`) or `ApiClientError`. Never surface stack traces, `FetchError`, `/api/...` paths, or raw fetch messages.
+2. **Service Worker (`public/sw-push.js`)**:
+   - Keep `APP_SHELL_ASSETS` and `KEY_ROUTES` updated whenever new primary routes or static OpenCV/PWA assets are added, and bump `CACHE_VERSION` when changing cache schemas so `activate` purges old caches.
+   - All `/api/*` GET failures return sanitized JSON `503`.
+3. **Offline Navigation & Cache Hygiene**:
+   - Network-dependent screens use `OfflineFallbackCard.vue` (`checkConnection()` retry) while leaving `BottomNav.vue` mounted and usable.
+   - Offline chat history (`app/utils/chat-cache.ts`) must always be cleared on sign-out, account switch, or device wipe (`clearUserBrowserCaches`, `wipeAllDeviceData`).
 
-### C. DrawCode Marker & Shape Constraints
-1. **Paper Slip Topology**:
-   - Exactly 4 corner markers:
-     - **Top-Left**: Hollow Donut (`○`) or Solid Square (`■`).
-     - **Remaining 3 Corners**: Solid Circles (`●`).
-   - Center area: Freeform user doodle or drawing.
-2. **Approximate Square Constraint**:
-   - Marker combinations must form an approximate quadrilateral square rather than arbitrary polygons, skewed trapezoids, or random shapes.
-   - Checked in [detectMarkers.ts](file:///Users/barlas/Documents/OpenSourceSetups/remix-drawcode-matchbox/remix-match-drawcode-aquare/shared/drawcode/detectMarkers.ts):
-     - **Corner Angles**: Each internal angle must be within tolerance of 90° (`maxCos <= cos(50°)`).
-     - **Opposite Side Parallelism**: Angle between opposite sides must satisfy `parCos >= cos(38°)`.
-     - **Diagonal Ratio**: Ratio of the two diagonals must be `>= 0.58`.
-     - **Squareness**: Aspect ratio of width to height must be `>= 0.50`.
-     - **Taper / Trapezoid Rejection**: Ratio of opposing side lengths must be `>= 0.46`.
-3. **Viewfinder Corner Guidance**:
-   - Viewfinder HUD [DetectionOverlay.vue](file:///Users/barlas/Documents/OpenSourceSetups/remix-drawcode-matchbox/remix-match-drawcode-aquare/app/components/drawcode/DetectionOverlay.vue) displays red circular target markers at the corners of the camera guide area.
-   - The user is instructed to align their paper's corner markers with these red corner guides.
-   - Candidate ranking gives proximity preference to markers positioned near the frame corners.
-4. **Camera Zoom Stability**:
-   - Auto-zoom is disabled by default (`autoZoomEnabled: false` in [useCamera.ts](file:///Users/barlas/Documents/OpenSourceSetups/remix-drawcode-matchbox/remix-match-drawcode-aquare/app/composables/useCamera.ts)) to prevent erratic focal shifts while the user aligns their slip.
+### C. Mobile Chat Virtual Keyboard Layout
+- Keep `interactive-widget=resizes-content` in `nuxt.config.ts`.
+- In `app/pages/chat/[chatId].vue`, drive the fixed chat shell from `useMobileKeyboard()` (`viewportHeight`, `viewportOffsetTop`, `isKeyboardOpen`) + `100dvh` fallback:
+  - Header remains `shrink-0` and pinned.
+  - Only `messagesContainerRef` (`min-h-0 flex-1 overflow-y-auto`) resizes and auto-scrolls when focused/resized (`ResizeObserver` + `shouldStickToBottom`).
+  - `BottomNav.vue` hides via `v-show="!isKeyboardOpen"` while the keyboard is active.
 
-### D. Scoring & Matching Thresholds
-Found in [config.ts](file:///Users/barlas/Documents/OpenSourceSetups/remix-drawcode-matchbox/remix-match-drawcode-aquare/shared/drawcode/config.ts) and [similarity.ts](file:///Users/barlas/Documents/OpenSourceSetups/remix-drawcode-matchbox/remix-match-drawcode-aquare/shared/drawcode/similarity.ts):
-- `ACCEPT_THRESHOLD = 0.78`: Minimum score required to accept a match.
-- `MARGIN_THRESHOLD = 0.08`: Minimum score difference between best candidate and second-best candidate.
-- `CONSISTENCY_THRESHOLD = 0.82`: Multi-frame consensus agreement threshold (requires 3–5 frames matching `>= 0.82`).
-- `DUPLICATE_REJECT_THRESHOLD = 0.72`: Threshold above which a new drop is rejected as a duplicate of an existing nearby slip.
-- `ROTATION_CHECK_THRESHOLD = 0.95`: Threshold above which candidate rotations are evaluated.
-- **Score Blend**: `exactScore * 0.30 + dilatedScore * 0.70` (favors dilated morphological overlap to tolerate hand-drawn ink variations).
-- **Consensus Bitmaps**: `averageBitmaps` threshold set to `0.50`.
+### D. The 6-Digit Code & `short_id`
+1. **Single Source of Truth**: `qr_codes.short_id` is the **only** identifier used for short URLs (`/n/:shortId`), QR codes, and 6-digit numeric claim/approval codes. Do **not** add redundant `code` or `approval_code` columns.
+2. **Generation & Lookup**: Generated using `make6DigitCode()` in `server/utils/server-utils.ts` (`100000`–`999999`). Query via case-insensitive `.ilike("short_id", code)` or `.eq("short_id", code)`.
+3. **Post-Scan Navigation**: After scanning a Note QR, Paper DrawCode, or Profile Contact QR (`app/pages/scan.vue`, `ScanMatchedCard.vue`, `ScanContactCard.vue`, `app/pages/n/[shortId].vue`), keep direct navigation links to `/chat/[chatId]` and `/chats` available.
+
+### E. Secret Note Editing
+- Endpoint: `POST /api/sparks/update` (`{ shortId, chatId, message, anonToken }`).
+- Ownership check verifies `owner_id` (matching `identity.userId` when bound) or unbound `owner_device_id` / `owner_anon_token`, and updates both `qr_codes.message` and existing opening `messages` (`sender_slot: 'a'`).
+
+### F. DrawCode Marker, Geometry & Scoring Constraints
+- **Paper Slip Topology**: Top-Left hollow Donut (`○`) or Solid Square (`■`), plus 3 Solid Circles (`●`) in the other corners, enclosing a center doodle.
+- **Approximate Square Constraint (`shared/drawcode/detectMarkers.ts`)**:
+  - Corner angles: `maxCos <= cos(50°)`
+  - Opposite side parallelism: `parCos >= cos(38°)`
+  - Diagonal ratio: `>= 0.58`
+  - Squareness: `>= 0.50`
+  - Taper / trapezoid rejection: `>= 0.46`
+  - Viewfinder HUD (`app/components/drawcode/DetectionOverlay.vue`) draws red corner targets; candidate ranking rewards `cornerProxBonus`.
+  - Auto-zoom is disabled by default (`autoZoomEnabled: false` in `useCamera.ts`).
+- **Thresholds (`shared/drawcode/config.ts`, `shared/drawcode/similarity.ts`)**:
+  - `ACCEPT_THRESHOLD = 0.78`, `MARGIN_THRESHOLD = 0.08`, `CONSISTENCY_THRESHOLD = 0.82`, `DUPLICATE_REJECT_THRESHOLD = 0.72`, `ROTATION_CHECK_THRESHOLD = 0.95`.
+  - Score blend: `exactScore * 0.30 + dilatedScore * 0.70`; consensus `averageBitmaps` threshold `0.50`.
 
 ---
 
@@ -73,82 +88,82 @@ Found in [config.ts](file:///Users/barlas/Documents/OpenSourceSetups/remix-drawc
 ```text
 app/
 ├── components/
+│   ├── BottomNav.vue               # Persistent nav (badges, lock icon, hides when keyboard opens)
 │   ├── drawcode/
-│   │   ├── DetectionOverlay.vue      # Viewfinder HUD: red corner markers, bounding box, status
-│   │   ├── DrawCodeScannerView.vue   # Unified camera stream + photo upload viewer
-│   │   ├── DropConfirmedView.vue     # Post-creation summary with 6-digit code display
-│   │   ├── DropConsensusStrip.vue    # Visual 3-5 frame consensus progress strip
-│   │   ├── PrintableDropCard.vue     # Printable paper slip template showing code
-│   │   ├── ScanNoMatchCard.vue       # Unmatched scan card with 6-digit manual entry input
-│   │   └── SparkCodeDisplay.vue      # Reusable badge showing "#<shortId>"
-│   └── matchbox/                     # AppShell, Radar, Spaces, Profile, Auth components
+│   │   ├── DetectionOverlay.vue    # Viewfinder HUD: red corner targets, quad box, status
+│   │   ├── DrawCodeScannerView.vue # Unified camera + photo upload frame
+│   │   ├── DropConfirmedView.vue   # Post-drop summary with 6-digit code & QR
+│   │   ├── ScanContactCard.vue     # Post-scan Contact QR actions (Connect / Open Chat / Chats)
+│   │   ├── ScanMatchedCard.vue     # Post-scan Note/DrawCode actions (Open Chat / Chats)
+│   │   └── ScanNoMatchCard.vue     # Fallback 6-digit manual code entry
+│   └── matchbox/
+│       ├── AppShell.vue            # Page header & layout shell
+│       ├── MyContactCode.vue       # Personal Contact QR (/n/:shortId), reloads on identity swap
+│       ├── OfflineFallbackCard.vue # Sanitized offline recovery UI
+│       └── OfflineIndicator.vue    # Persistent offline banner
 ├── composables/
-│   ├── useCamera.ts                  # MediaDevices controller (torch, flip, manual/auto zoom)
-│   ├── useVisionLoop.ts              # Frame pump sending video frames to Web Worker
-│   └── useDeviceIdentity.ts          # On-device Ed25519/X25519 keypair and handle
+│   ├── useAuthed.ts                # Reactive Supabase auth session
+│   ├── useDeviceIdentity.ts        # Single-flight device init, rotation & account bind
+│   ├── useMobileKeyboard.ts        # visualViewport keyboard detector for mobile chat
+│   ├── useNotifications.ts         # Realtime inbox, unread state, account_deleted handler
+│   ├── useOnlineStatus.ts          # navigator.onLine + health check verifier
+│   └── useCamera.ts / useVisionLoop.ts / useVisionWorker.ts
 ├── pages/
-│   ├── index.vue                     # Spark Drop: Paper Slip multi-scan consensus & Quick QR
-│   ├── scan.vue                      # Universal Scanner: DrawCode + QR payload router + code fallback
-│   ├── chats.vue                     # List of active & pending chats (with Edit Note option)
-│   ├── chat/[chatId].vue             # Real-time chat view (with secret note modal edit)
-│   ├── n/[shortId].vue               # Public claim/view page for a single Spark Slip or Contact QR
-│   └── radar.vue                     # Local Bluetooth/presence peer radar & blind Hi's
-└── workers/
-    └── vision.worker.ts              # Off-thread OpenCV.js worker (thresholding, warp, extraction)
+│   ├── index.vue                   # Drop Studio (Paper Slip consensus & Quick QR)
+│   ├── scan.vue                    # Universal QR + DrawCode scanner + 6-digit fallback
+│   ├── chats.vue                   # Active & pending chats list + pending contact requests
+│   ├── chat/[chatId].vue           # Real-time mobile-keyboard-optimized chat thread
+│   ├── n/[shortId].vue             # Public Note / Personal Contact QR landing view
+│   ├── offline.vue                 # Cached PWA offline fallback page
+│   ├── auth.vue                    # 6-digit email OTP & password sign-in
+│   └── profile/account.vue         # Email/password management, sign-out & anonymous/email deletion
+├── plugins/
+│   └── bootstrap.client.ts         # SW registration, crypto boot, cross-account switch isolation
+└── utils/
+    ├── api.ts                      # Auth-aware $fetch wrapper emitting ApiClientError
+    ├── chat-cache.ts               # Offline localStorage message & chat summary cache
+    ├── device-identity.ts          # WebCrypto ECDSA P-256 IndexedDB session & rotation
+    ├── sanitize-error.ts           # Network/API error sanitizer (hides URLs & internals)
+    ├── sign-out.ts                 # Shared signOutAndRotateDevice() flow
+    └── wipe-device.ts              # clearUserBrowserCaches() & wipeAllDeviceData()
 
 server/
 ├── api/
-│   ├── sparks/
-│   │   ├── create.post.ts            # Creates spark: 6-digit shortId, stores doodleHex, initializes chat
-│   │   ├── claim.post.ts             # Claims spark by short_id, joins chat, enforces limits
-│   │   └── update.post.ts            # Owner-only edit of secret note text
-│   └── contacts/
-│       └── resolve.post.ts           # Resolves /n/:shortId into note or contact payload
+│   ├── account/delete.post.ts      # Permanent email account erase + multi-device broadcast
+│   ├── chats/{bind,get,list,send}.post.ts
+│   ├── contacts/{my-code,resolve,request,respond,keep,list-requests,remove}.post.ts
+│   ├── device/{register,challenge,verify,identity,logout-session,delete}.post.ts
+│   └── sparks/{create,match,claim,update}.post.ts
 └── utils/
-    ├── server-utils.ts               # make6DigitCode(), makeShortId(), distance calculations
-    ├── identity.ts                   # requireIdentity(), resolveIdentity()
-    └── supabase.ts                   # Supabase admin client and mock-db fallback switcher
+    ├── identity.ts                 # resolveIdentity() & requireIdentity() strict boundaries
+    ├── device-consolidation.ts     # migrateDevicesIntoTarget() & reconcileContactQrsForUser()
+    ├── contacts.ts                 # findContactChat(), acceptRequest(), popDmOpeningNote()
+    ├── server-utils.ts             # slotFor(), make6DigitCode(), makeShortId(), haversineMeters()
+    └── supabase.ts                 # supabaseAdmin client + mock-db fallback
 
 shared/
-└── drawcode/
-    ├── bitmap.ts                     # Hex <-> binary conversions, bit packing, complexity gates
-    ├── config.ts                     # Grid sizes (64x64/128x128), scan thresholds, tolerances
-    ├── detectMarkers.ts              # 4-corner marker detection, contour analysis, square geometry filter
-    ├── geo.ts                        # Haversine distance, duplicate check within radius
-    ├── normalize.ts                  # Perspective transform warp into canonical matrix
-    ├── similarity.ts                 # Bitwise Jaccard similarity with shift & dilation
-    └── thinning.ts                   # Zhang-Suen morphological skeletonization
+├── drawcode/*                      # Bitmap packing, config, detectMarkers, geo, normalize, similarity, thinning
+├── matchbox/*                      # Types, pool helpers, notification events
+├── qr/decodeQr.ts                  # jsqr decoder + target parser
+└── supabase/mock-db.ts             # In-memory query builder mimicking PostgREST
 ```
 
 ---
 
 ## 4. Key Developer Runbooks
 
-### Runbook 1: Adjusting Marker Detection & Square Constraints
-- **Where**: `shared/drawcode/detectMarkers.ts`.
-- **Key Function**: `filterAndOrderMarkers()`.
-- **Guidelines**:
-  - Keep internal angles relaxed around 90° (`maxCos <= cos(50°)`) to allow for hand-drawn perspective tilt.
-  - Keep parallelism tolerant (`parCos >= cos(38°)`) to accommodate non-perpendicular camera angles.
-  - Maintain diagonal ratio (`diagRatio >= 0.58`) and squareness (`squareness >= 0.50`) to reject non-quadrilateral shapes while tolerating phone tilt.
-  - Ensure candidate sorting prioritizes proximity to corners: `cornerProxBonus`.
+### Runbook 1: Modifying Identity, Auth, or Multi-Device Endpoints
+- Always pass mutations through `resolveIdentity()` or `requireIdentity()` and check `identity.requiresRotation` / `409`.
+- Never trust client-supplied `anonToken` alone if the target `chat`, `qr_code`, or `device` already has a non-null `participant_*_id` / `owner_id` / `user_id`.
+- Before deleting any `devices` row belonging to an email account (unless deleting the entire email account), migrate its rows via `migrateDevicesIntoTarget()`.
+- Verify every query operator added against `shared/supabase/mock-db.ts` (`.eq`, `.neq`, `.is`, `.in`, `.or`, `.order`, `.limit`, `.single`, `.maybeSingle`, `.delete`, `.update`).
 
-### Runbook 2: Modifying Note Creation or Claiming Logic
-- **Where**: `server/api/sparks/create.post.ts`, `server/api/sparks/claim.post.ts`, `server/api/sparks/update.post.ts`.
-- **Guidelines**:
-  - Always use `make6DigitCode()` for generating `shortId`.
-  - Always query `qr_codes` table via `short_id`.
-  - Do not alter or add migration files that introduce redundant columns for codes; use the existing `short_id`.
-  - In `update.post.ts`, verify the caller's identity matches `owner_anon_token`, `owner_device_id`, or `owner_id`.
+### Runbook 2: Adjusting Marker Detection & Scan Fallbacks
+- Marker constraints live in `shared/drawcode/detectMarkers.ts` (`filterAndOrderMarkers()`). Preserve relaxed hand-drawn angle/parallelism tolerances and corner proximity sorting (`cornerProxBonus`).
+- Backup 6-digit claims route through `POST /api/sparks/claim` with `{ shortId, anonToken }` and navigate directly to `/chat/:chatId`.
 
-### Runbook 3: Adding or Modifying Scan Fallbacks
-- **Where**: `app/components/drawcode/ScanNoMatchCard.vue` and `app/pages/scan.vue`.
-- **Guidelines**:
-  - When scanning fails after repeated attempts or the user manually expands the fallback, provide an input field for the 6-digit code.
-  - Route the entered code to `POST /api/sparks/claim` with `{ shortId: enteredCode, anonToken }`.
-  - On success, navigate to `/chat/:chatId`.
-
-### Runbook 4: Testing & Verification
-- **Development Server**: `npm run dev` (starts on port 3000).
-- **TypeScript Verification**: Run `npm run typecheck` or verify file compilation. Note that Nuxt auto-imports globals (`defineEventHandler`, `readBody`, `createError`, `supabaseAdmin`, `requireIdentity`), which resolve in the Nuxt context.
-- **Mock Database**: When running without live Supabase credentials, `shared/supabase/mock-db.ts` acts as an in-memory database. Ensure any query operations added to endpoints are supported by the mock DB methods (`eq`, `ilike`, `in`, `is`, `order`, `limit`, `single`, `maybeSingle`).
+### Runbook 3: Testing & Verification
+- **Dev Server**: `npm run dev` (runs on port `3000`).
+- **Type Check**: `npm run typecheck` (`vue-tsc --noEmit`).
+- **Lint**: `npm run lint` (`eslint app server shared`).
+- **Build**: `npm run build` (must succeed cleanly before shipping).
