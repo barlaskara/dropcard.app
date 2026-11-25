@@ -19,7 +19,7 @@ const emit = defineEmits<{
 <template>
   <BaseModal
     :open="open"
-    :label="doodleHex ? 'Paper DrawCode & QR' : 'Note QR Code'"
+    :label="doodleHex ? 'DropCode & QR' : 'Note QR Code'"
     variant="sheet"
     panel-class="max-h-[90vh] overflow-y-auto p-5 space-y-4"
     @close="emit('close')"
@@ -27,10 +27,10 @@ const emit = defineEmits<{
     <div class="flex items-center justify-between gap-3">
       <div>
         <p class="font-display text-base font-bold text-foreground">
-          {{ doodleHex ? "Paper DrawCode & QR" : "Note QR Code" }}
+          {{ doodleHex ? "DropCode & QR" : "Note QR Code" }}
         </p>
         <p class="text-xs text-muted-foreground">
-          Show this slip or QR so someone nearby can scan and join.
+          Show this DropCode or QR so someone nearby can scan and join.
         </p>
       </div>
       <button
@@ -57,7 +57,7 @@ const emit = defineEmits<{
         @click="emit('close')"
       >
         <ExternalLink class="size-3.5" aria-hidden="true" />
-        <span>Open full slip page</span>
+        <span>Open full Note page</span>
       </NuxtLink>
       <button
         type="button"

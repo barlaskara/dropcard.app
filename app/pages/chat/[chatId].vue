@@ -903,8 +903,8 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             v-if="state.chat.kind === 'note' && state.role === 'a' && state.chat.short_id"
             type="button"
             class="grid size-9 place-items-center rounded-xl border border-border bg-secondary text-muted-foreground hover:text-foreground"
-            :title="state.chat.doodle_hex ? 'Show Paper DrawCode & QR' : 'Show Slip QR'"
-            :aria-label="state.chat.doodle_hex ? 'Show Paper DrawCode & QR' : 'Show Slip QR'"
+            :title="state.chat.doodle_hex ? 'Show DropCode & QR' : 'Show Note QR'"
+            :aria-label="state.chat.doodle_hex ? 'Show DropCode & QR' : 'Show Note QR'"
             @click="slipModalOpen = true"
           >
             <PenTool v-if="state.chat.doodle_hex" class="size-4" aria-hidden="true" />
@@ -965,7 +965,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           <p class="leading-relaxed text-muted-foreground">
             {{
               doodleBitmap
-                ? "Hand out your paper slip or show this Paper DrawCode. As soon as someone scans it, they join this chat automatically."
+                ? "Hand out your physical DropCode or show it below. As soon as someone scans it, they join this chat automatically."
                 : "Show the QR code or share the link. As soon as someone scans it, they join this chat automatically."
             }}
           </p>
@@ -981,7 +981,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
               <PenTool v-if="doodleBitmap" class="size-3.5" aria-hidden="true" />
               <QrCode v-else class="size-3.5" aria-hidden="true" />
               <span>
-                {{ doodleBitmap ? "Expand Paper DrawCode / QR" : "Show shareable QR & link" }}
+                {{ doodleBitmap ? "Expand DropCode / QR" : "Show shareable QR & link" }}
               </span>
             </button>
             <button

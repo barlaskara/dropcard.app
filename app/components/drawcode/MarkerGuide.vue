@@ -72,7 +72,7 @@ defineExpose({
         </div>
         <div class="min-w-0">
           <p class="truncate font-display text-xs font-bold tracking-wide text-foreground">
-            Paper Slip Guide ·
+            DropCode Guide ·
             <span class="font-mono text-primary">4 Corners (○ + 3 ●)</span>
           </p>
           <p class="truncate text-[11px] text-muted-foreground">
@@ -92,7 +92,7 @@ defineExpose({
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-300 pb-2.5">
           <span class="flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-zinc-700">
             <FileText class="size-3.5 text-zinc-900" aria-hidden="true" />
-            Physical Slip Format
+            Physical DropCode Format
           </span>
           <span class="font-mono text-[10px] font-semibold text-emerald-800">
             {{ activeStyle.badge }} · 1:1 Scannable
@@ -170,7 +170,7 @@ defineExpose({
 
       <div class="flex items-center gap-1.5 border-t border-border pt-2.5 text-[11px] text-muted-foreground">
         <Sparkles class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-        <span>Draw your 4-corner slip first, then point the camera or upload a photo.</span>
+        <span>Draw your 4-corner DropCode first, then point the camera or upload a photo.</span>
       </div>
     </div>
   </div>

@@ -14,10 +14,10 @@ const emit = defineEmits<{
   <div class="surface-card space-y-3 p-4">
     <div class="flex items-start justify-between gap-3">
       <div class="space-y-1">
-        <p class="text-xs font-bold text-foreground">How Paper Notes work</p>
+        <p class="text-xs font-bold text-foreground">How DropCodes work</p>
         <p class="text-xs leading-relaxed text-muted-foreground">
-          Draw a quick paper slip, capture it here, and hand it over — no printer needed. Every
-          Note immediately creates a <strong class="text-foreground">Pending Chat</strong>.
+          Draw a quick DropCode, capture it here, and hand it over — no printer needed. Every
+          DropCode immediately creates a <strong class="text-foreground">Pending Chat</strong>.
         </p>
       </div>
       <button
@@ -40,10 +40,10 @@ const emit = defineEmits<{
         doodle inside.
       </li>
       <li>
-        Tap <strong class="text-foreground">Open Camera</strong> to capture
+        Align your drawing inside the camera frame to capture
         <strong class="text-foreground">3–5 scans</strong> for consensus.
       </li>
-      <li>Attach a short note and hand the slip to someone nearby to scan.</li>
+      <li>Attach a short note and hand the DropCode to someone nearby to scan.</li>
     </ol>
 
     <div class="flex flex-wrap gap-3 border-t border-border pt-2.5 text-xs font-semibold">

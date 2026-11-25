@@ -31,7 +31,7 @@ function handleSubmitCode() {
         Drawing Not Recognized
       </h2>
       <p class="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
-        Camera markers locked, but couldn't verify this exact doodle. You can scan again or use the 6-digit code on the slip.
+        Camera markers locked, but couldn't verify this exact doodle. You can scan again or use the 6-digit DropCode on the note.
       </p>
     </div>
 
@@ -44,7 +44,7 @@ function handleSubmitCode() {
         </span>
       </div>
       <p class="text-[11px] text-muted-foreground leading-snug">
-        Every paper slip or note has a 6-digit code printed or written on it (e.g. #749201).
+        Every DropCode or note has a 6-digit code printed or written on it (e.g. #749201).
       </p>
       <form class="flex items-center gap-2" @submit.prevent="handleSubmitCode">
         <input

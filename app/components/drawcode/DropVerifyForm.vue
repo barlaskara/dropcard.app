@@ -122,7 +122,7 @@ const emit = defineEmits<{
         v-model="message"
         rows="3"
         maxlength="200"
-        placeholder="Write something short for whoever scans this slip…"
+        placeholder="Write something short for whoever scans this DropCode…"
         class="w-full resize-none rounded-2xl border border-border bg-background p-3 text-sm text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/60"
       />
       <div class="flex justify-between text-[11px] text-muted-foreground tabular-nums">
@@ -161,7 +161,7 @@ const emit = defineEmits<{
       :geo-coords="geoCoords"
       :geo-source="geoSource"
       :geo-error="geoError"
-      description="Require scanners to be physically nearby to unlock this slip."
+      description="Require scanners to be physically nearby via GPS or OpenStreetMap to unlock this DropCode."
       @toggle-pin-location="emit('togglePinLocation')"
       @request-gps="emit('refreshGeo')"
       @select-osm-location="(c, l) => emit('selectOsmLocation', c, l)"

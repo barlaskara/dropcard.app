@@ -60,9 +60,9 @@ import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
 import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
 
 useSeoMeta({
-  title: "Scan Slip or QR — Dropnote",
+  title: "Scan DropCode or QR — Dropnote",
   description:
-    "Scan a hand-drawn Paper Slip (4 corner markers ○ + 3 ●) or any Dropnote QR code in one viewfinder.",
+    "Scan a hand-drawn DropCode (4 corner markers ○ + 3 ●) or any Dropnote QR code in one viewfinder.",
 });
 
 type ScanStatus =
@@ -73,7 +73,7 @@ type ScanStatus =
   | "matched"
   | "no_match"
   | "qr_error";
-type ScanMode = "qr" | "paper";
+type ScanMode = "qr" | "dropcode";
 
 interface ResolveQrResp {
   kind: "note" | "contact";
@@ -105,7 +105,7 @@ interface MatchDrawCodeResp {
 }
 
 const route = useRoute();
-const scanMode = ref<ScanMode>(route.query.mode === "qr" ? "qr" : "paper");
+const scanMode = ref<ScanMode>(route.query.mode === "qr" ? "qr" : "dropcode");
 const isOnline = useOnlineStatus();
 const { ready: deviceReady } = useDeviceIdentity();
 const { syncChats, syncPendingRequests } = useNotifications();
@@ -204,8 +204,10 @@ watch(scanStatus, (st) => {
 watch(
   () => route.query.mode,
   (mode) => {
-    if (mode === "paper" || mode === "qr") {
-      switchScanMode(mode);
+    if (mode === "dropcode" || mode === "paper") {
+      switchScanMode("dropcode");
+    } else if (mode === "qr") {
+      switchScanMode("qr");
     }
   },
 );
@@ -369,7 +371,7 @@ async function tryRemoteMatch(
 ): Promise<"matched" | "offline" | "miss"> {
   if (!isOnline.value) {
     fileScanError.value =
-      "You are currently offline — connect to the internet to verify and open this Paper Slip.";
+      "You are currently offline — connect to the internet to verify and open this DropCode.";
     return "offline";
   }
 
@@ -392,7 +394,7 @@ async function tryRemoteMatch(
       anonToken: getAnonToken(),
     });
 
-    if (!mounted || scanStatus.value !== "scanning" || scanMode.value !== "paper") return "offline";
+    if (!mounted || scanStatus.value !== "scanning" || scanMode.value !== "dropcode") return "offline";
     if (!res.matched) return "miss";
     if (res.status === "unlocked" && !res.shortId) return "miss";
 
@@ -449,7 +451,7 @@ async function tryRemoteMatch(
   } catch (e) {
     if (!isOnline.value || isNetworkOfflineError(e) || (e instanceof ApiClientError && e.isOffline)) {
       fileScanError.value =
-        "You are currently offline — connect to the internet to verify and open this Paper Slip.";
+        "You are currently offline — connect to the internet to verify and open this DropCode.";
       return "offline";
     }
     return "miss";
@@ -518,7 +520,7 @@ const { videoDims } = useVisionLoop({
     }
 
     const res = await processFrame(frame, true, true, 64);
-    if (isStale() || scanStatus.value !== "scanning" || scanMode.value !== "paper" || handledQr || !res) return;
+    if (isStale() || scanStatus.value !== "scanning" || scanMode.value !== "dropcode" || handledQr || !res) return;
 
     detection.value = res.detection;
     void adjustAutoZoom(res.detection?.corners || null, dims.width || 640, dims.height || 480);
@@ -558,7 +560,7 @@ const { videoDims } = useVisionLoop({
         if (
           isStale() ||
           scanStatus.value !== "scanning" ||
-          scanMode.value !== "paper" ||
+          scanMode.value !== "dropcode" ||
           !mounted ||
           handledQr
         ) {
@@ -577,7 +579,7 @@ const { videoDims } = useVisionLoop({
           if (
             !isStale() &&
             scanStatus.value === "scanning" &&
-            scanMode.value === "paper" &&
+            scanMode.value === "dropcode" &&
             mounted &&
             burstRes.success &&
             burstRes.bestResult?.bitmap
@@ -774,7 +776,7 @@ async function handleUploadFile(e: Event) {
         }
       }
       fileScanError.value =
-        "No Dropnote QR code detected in this photo. Switch to Paper Slip if scanning a hand-drawn slip.";
+        "No Dropnote QR code detected in this photo. Switch to DropCode if scanning a hand-drawn slip.";
       return;
     }
 
@@ -792,7 +794,7 @@ async function handleUploadFile(e: Event) {
       }
     } else {
       fileScanError.value =
-        "No 4-corner paper slip markers (○ or ■ top-left + 3 solid dots ●) detected in this photo.";
+        "No 4-corner DropCode markers (○ or ■ top-left + 3 solid dots ●) detected in this photo.";
     }
   } catch (err: unknown) {
     fileScanError.value = sanitizeErrorMessage(err, "Failed to process image file.");
@@ -884,8 +886,8 @@ const scannerStatusLabel = computed(() => {
   return isBurstActive.value
     ? "Capturing sharp burst…"
     : detection.value?.found
-      ? "Matching against live Notes…"
-      : "Point at 4-corner Paper Slip (○ + 3 ●)";
+      ? "Matching against live DropCodes…"
+      : "Point at 4-corner DropCode (○ + 3 ●)";
 });
 </script>
 
@@ -895,7 +897,7 @@ const scannerStatusLabel = computed(() => {
     :subtitle="
       scanMode === 'qr'
         ? 'Scan Space, Contact, or Quick Note QR codes'
-        : 'Scan hand-drawn 4-corner Paper Slips'
+        : 'Scan hand-drawn 4-corner DropCodes'
     "
   >
     <template #right>
@@ -907,7 +909,7 @@ const scannerStatusLabel = computed(() => {
             ? 'border-primary/40 bg-primary/15 text-primary'
             : 'border-border bg-secondary text-secondary-foreground hover:bg-secondary/80',
         ]"
-        title="Paper Slip Guide"
+        title="DropCode Guide"
         @click="showGuide = !showGuide"
       >
         <HelpCircle class="size-3.5" aria-hidden="true" />
@@ -923,11 +925,11 @@ const scannerStatusLabel = computed(() => {
         >
           <WifiOff class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
           <p class="leading-relaxed">
-            You&apos;re offline — camera detection for QR codes and Paper Slips works locally, and you can connect to unlock a matched Note.
+            You&apos;re offline — camera detection for QR codes and DropCodes works locally, and you can connect to unlock a matched Note.
           </p>
         </div>
 
-        <!-- Paper Slip Scan / QR Scan Switch -->
+        <!-- DropCode Scan / QR Scan Switch -->
         <div
           role="tablist"
           aria-label="Scan mode"
@@ -936,17 +938,17 @@ const scannerStatusLabel = computed(() => {
           <button
             type="button"
             role="tab"
-            :aria-selected="scanMode === 'paper'"
+            :aria-selected="scanMode === 'dropcode'"
             :class="[
               'theme-motion flex min-h-11 items-center justify-center gap-2 rounded-xl text-xs font-semibold',
-              scanMode === 'paper'
+              scanMode === 'dropcode'
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-foreground/80 hover:text-foreground',
             ]"
-            @click="switchScanMode('paper')"
+            @click="switchScanMode('dropcode')"
           >
             <PenTool class="size-4" aria-hidden="true" />
-            <span>Paper Slip</span>
+            <span>DropCode</span>
           </button>
           <button
             type="button"
@@ -973,7 +975,7 @@ const scannerStatusLabel = computed(() => {
             :is-video-ready="isVideoReady"
             :camera-error="Boolean(cameraError)"
             :camera-error-message="cameraErrorMessage"
-            :detection="scanMode === 'paper' ? detection : null"
+            :detection="scanMode === 'dropcode' ? detection : null"
             :video-width="videoDims.width"
             :video-height="videoDims.height"
             :status-label="scannerStatusLabel"
@@ -983,7 +985,7 @@ const scannerStatusLabel = computed(() => {
             :has-zoom="hasZoom"
             :current-zoom="currentZoom"
             :is-auto-zoom-enabled="isAutoZoomEnabled"
-            :show-guide-markers="scanMode === 'paper'"
+            :show-guide-markers="scanMode === 'dropcode'"
             @retry-camera="startCamera()"
             @switch-camera="switchCamera()"
             @toggle-torch="toggleTorch()"
@@ -1000,7 +1002,7 @@ const scannerStatusLabel = computed(() => {
           <label class="theme-motion flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-secondary">
             <Upload class="size-4 text-primary" aria-hidden="true" />
             <span>
-              {{ scanMode === "qr" ? "Upload Photo of QR Code" : "Upload Photo of Paper Slip" }}
+              {{ scanMode === "qr" ? "Upload Photo of QR Code" : "Upload Photo of DropCode" }}
             </span>
             <input type="file" accept="image/*" hidden @change="handleUploadFile" />
           </label>
@@ -1014,7 +1016,7 @@ const scannerStatusLabel = computed(() => {
             >
               <span class="flex items-center gap-2">
                 <KeyRound class="size-4 text-primary" aria-hidden="true" />
-                <span>Have a 6-digit slip code?</span>
+                <span>Have a 6-digit DropCode?</span>
               </span>
               <span class="text-xs font-bold text-primary">
                 {{ showDirectCodeInput ? "Hide" : "Enter Code →" }}
@@ -1045,8 +1047,8 @@ const scannerStatusLabel = computed(() => {
           </div>
 
           <div class="surface-card flex items-center justify-between gap-3 p-3.5 text-xs text-muted-foreground">
-            <span>Reads paper slips, quick Notes, contact QRs, and venue posters.</span>
-            <NuxtLink to="/" class="shrink-0 font-semibold text-primary hover:underline">
+            <span>Reads DropCodes, quick Notes, contact QRs, and venue posters.</span>
+            <NuxtLink to="/drop/dropcode" class="shrink-0 font-semibold text-primary hover:underline">
               Drop one →
             </NuxtLink>
           </div>

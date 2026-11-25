@@ -68,7 +68,7 @@ async function handleShare() {
         <MessageCircle class="size-4 shrink-0 text-primary" aria-hidden="true" />
         <span>
           <strong>Pending chat opened.</strong> Waiting for someone to scan this
-          {{ hex ? "slip" : "QR" }} and join.
+          {{ hex ? "DropCode" : "QR" }} and join.
         </span>
       </div>
       <button
@@ -85,7 +85,7 @@ async function handleShare() {
       v-if="hex"
       :short-id="shortId"
       :bitmap-hex="hex"
-      title="Hand-Drawn Note"
+      title="DropCode Note"
       :message="message"
     />
 

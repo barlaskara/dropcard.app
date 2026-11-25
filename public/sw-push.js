@@ -1,6 +1,6 @@
 /* Dropnote Service Worker — Offline App Shell Caching + Push & Notifications */
 
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 const SHELL_CACHE = `dropnote-shell-${CACHE_VERSION}`;
 const PAGES_CACHE = `dropnote-pages-${CACHE_VERSION}`;
 const ASSETS_CACHE = `dropnote-assets-${CACHE_VERSION}`;
@@ -20,6 +20,8 @@ const APP_SHELL_ASSETS = [
 
 const KEY_ROUTES = [
   "/",
+  "/drop/dropcode",
+  "/drop/qr",
   "/scan",
   "/chats",
   "/profile",

@@ -85,7 +85,7 @@ async function handleRetry() {
           </p>
           <ul class="space-y-1 text-xs leading-relaxed text-muted-foreground">
             <li>• Read previously opened Chats &amp; saved messages</li>
-            <li>• Launch camera to capture or inspect Paper Slips &amp; QRs</li>
+            <li>• Launch camera to capture or inspect DropCodes &amp; QRs</li>
             <li>• Manage your on-device cryptographic identity, Avatar &amp; Themes</li>
           </ul>
         </section>
@@ -97,7 +97,7 @@ async function handleRetry() {
           </p>
           <ul class="space-y-1 text-xs leading-relaxed text-muted-foreground">
             <li>• Sending new messages &amp; syncing live replies</li>
-            <li>• Publishing new Notes or unlocking scanned Paper Slips</li>
+            <li>• Publishing new Notes or unlocking scanned DropCodes</li>
             <li>• Live Radar discovery, Spaces check-in &amp; email sign-in</li>
           </ul>
         </section>

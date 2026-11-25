@@ -61,14 +61,14 @@ Dropnote (`dropnote.ch`) is an offline-capable progressive web app connecting ph
 ### D. The 6-Digit Code & `short_id`
 1. **Single Source of Truth**: `qr_codes.short_id` is the **only** identifier used for short URLs (`/n/:shortId`), QR codes, and 6-digit numeric claim/approval codes. Do **not** add redundant `code` or `approval_code` columns.
 2. **Generation & Lookup**: Generated using `make6DigitCode()` in `server/utils/server-utils.ts` (`100000`–`999999`). Query via case-insensitive `.ilike("short_id", code)` or `.eq("short_id", code)`.
-3. **Post-Scan Navigation**: After scanning a Note QR, Paper DrawCode, or Profile Contact QR (`app/pages/scan.vue`, `ScanMatchedCard.vue`, `ScanContactCard.vue`, `app/pages/n/[shortId].vue`), keep direct navigation links to `/chat/[chatId]` and `/chats` available.
+3. **Post-Scan Navigation**: After scanning a Note QR, DropCode, or Profile Contact QR (`app/pages/scan.vue`, `ScanMatchedCard.vue`, `ScanContactCard.vue`, `app/pages/n/[shortId].vue`), keep direct navigation links to `/chat/[chatId]` and `/chats` available.
 
 ### E. Secret Note Editing
 - Endpoint: `POST /api/sparks/update` (`{ shortId, chatId, message, anonToken }`).
 - Ownership check verifies `owner_id` (matching `identity.userId` when bound) or unbound `owner_device_id` / `owner_anon_token`, and updates both `qr_codes.message` and existing opening `messages` (`sender_slot: 'a'`).
 
-### F. DrawCode Marker, Geometry & Scoring Constraints
-- **Paper Slip Topology**: Top-Left hollow Donut (`○`) or Solid Square (`■`), plus 3 Solid Circles (`●`) in the other corners, enclosing a center doodle.
+### F. DropCode Marker, Geometry & Scoring Constraints
+- **DropCode Topology**: Top-Left hollow Donut (`○`) or Solid Square (`■`), plus 3 Solid Circles (`●`) in the other corners, enclosing a center doodle.
 - **Approximate Square Constraint (`shared/drawcode/detectMarkers.ts`)**:
   - Corner angles: `maxCos <= cos(50°)`
   - Opposite side parallelism: `parCos >= cos(38°)`
@@ -110,8 +110,11 @@ app/
 │   ├── useSignOut.ts               # Shared reactive sign-out progress & stage state
 │   └── useCamera.ts / useVisionLoop.ts / useVisionWorker.ts
 ├── pages/
-│   ├── index.vue                   # Drop Studio (Paper Slip consensus & Quick QR)
-│   ├── scan.vue                    # Universal QR + DrawCode scanner + 6-digit fallback
+│   ├── index.vue                   # Guided Drop Hub (3-step overview, Mode Picker & Scan CTA)
+│   ├── drop/
+│   │   ├── dropcode.vue            # Standalone DropCode Studio (auto-camera, consensus & GPS/OSM lock)
+│   │   └── qr.vue                  # Standalone Quick QR / Link Note creator (with GPS/OSM lock)
+│   ├── scan.vue                    # Universal QR + DropCode scanner + 6-digit fallback
 │   ├── chats.vue                   # Active & pending chats list + pending contact requests
 │   ├── chat/[chatId].vue           # Real-time mobile-keyboard-optimized chat thread
 │   ├── n/[shortId].vue             # Public Note / Personal Contact QR landing view

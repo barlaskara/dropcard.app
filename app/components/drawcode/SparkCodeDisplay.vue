@@ -69,7 +69,7 @@ async function handleShare() {
         @click="mode = 'paper'"
       >
         <PenTool class="size-3.5 text-primary" aria-hidden="true" />
-        <span>Paper DrawCode</span>
+        <span>DropCode</span>
       </button>
       <button
         type="button"
@@ -92,8 +92,8 @@ async function handleShare() {
       v-if="mode === 'paper' && doodleHex"
       :short-id="shortId"
       :bitmap-hex="doodleHex"
-      :title="title || 'Hand-Drawn Note'"
-      :message="message || 'Scan this Paper DrawCode to open our 48h chat.'"
+      :title="title || 'DropCode Note'"
+      :message="message || 'Scan this DropCode to open our 48h chat.'"
     />
 
     <div v-else class="surface-card flex flex-col items-center gap-4 p-5 text-center">

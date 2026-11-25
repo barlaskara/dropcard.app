@@ -425,7 +425,7 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
           isMyContactCode
             ? "This is your personal code. Anyone who scans it asks to become a contact — no countdown once you accept."
             : resolved?.doodleHex
-              ? "Show the Paper DrawCode (or switch to QR Code). Anyone who scans joins an anonymous 48h chat."
+              ? "Show this DropCode (or switch to QR Code). Anyone who scans joins an anonymous 48h chat."
               : "Show this screen, or share the link. Anyone who scans joins an anonymous chat."
         }}
       </p>

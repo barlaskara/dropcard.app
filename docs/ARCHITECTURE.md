@@ -11,11 +11,13 @@ Dropnote lets newcomers start immediately with zero signup walls or blocking onb
 1. **Silent Identity Boot (`app/plugins/bootstrap.client.ts`)**
    - Hydrates `useMatchbox()`, registers `/sw-push.js`, generates an on-device **Ed25519 + X25519** cryptographic identity (`getOrCreateCryptoIdentity`) with zero blocking modal, initializes Supabase auth (`initAuthed()`), and verifies/registers an **ECDSA P-256** non-extractable WebCrypto device session (`initDeviceIdentity()`) backed by an `HttpOnly` signed `mb_device` cookie.
 2. **Primary Navigation (`app/components/BottomNav.vue`)**
-   - Five destinations: **Drop (`/`)**, **Radar (`/radar`)**, centered **Scan (`/scan`)**, **Chats (`/chats`)**, and **Profile (`/profile`)**.
+   - Five destinations: **Drop (`/`, `/drop/*`)**, **Radar (`/radar`)**, centered **Scan (`/scan`)**, **Chats (`/chats`)**, and **Profile (`/profile`)**.
    - Shows live unread + pending-request badge counts on **Chats**, a lock hint on **Radar** when signed out, and automatically hides while the mobile virtual keyboard is open (`useMobileKeyboard`).
    - Remains visible and functional even on offline fallback states (`OfflineFallbackCard.vue`).
-3. **Post-Scan & Conversation Flow (`/scan` -> `/chat/[chatId]` & `/chats`)**
-   - Scanning a Note QR, Paper DrawCode, or Profile Contact QR (`app/pages/scan.vue`, `ScanMatchedCard.vue`, `ScanContactCard.vue`) presents direct actions to **Open Chat**, **Add Contact & Connect**, or **Go to Chats** so users can navigate immediately to newly unlocked threads or accepted contacts.
+3. **Guided Drop & Post-Scan Flow (`/` → `/drop/dropcode` | `/drop/qr`, `/scan` → `/chat/[chatId]` & `/chats`)**
+   - Home (`/`) presents a compact 3-step overview, header DropCode Guide drawer, a single **Drop a Note** CTA opening the mode picker (`DropCode` vs `Quick QR / Link`), and a **Scan Note** link (`/scan`).
+   - `/drop/dropcode` auto-starts the camera inside a fixed viewfinder alongside Optional GPS / OpenStreetMap Location Lock; `/drop/qr` handles standalone Quick QR creation.
+   - Scanning a Note QR, DropCode, or Profile Contact QR (`app/pages/scan.vue`, `ScanMatchedCard.vue`, `ScanContactCard.vue`) presents direct actions to **Open Chat**, **Add Contact & Connect**, or **Go to Chats** so users can navigate immediately to newly unlocked threads or accepted contacts.
    - Public links (`/n/[shortId]`) resolve Notes and personal Contact QRs cleanly with sanitized offline/expired fallbacks.
 
 ---
@@ -45,9 +47,9 @@ Dropnote balances anonymous local usage with optional multi-device email account
 ## 3. Offline PWA, Caching & Error Sanitization
 
 - **Service Worker (`public/sw-push.js`)**:
-  - `SHELL_CACHE` (`dropnote-shell-v2`): Precaches icons, manifest, and OpenCV vision assets (`/opencv/opencv.js`, `/opencv/opencv.wasm`).
-  - `PAGES_CACHE` (`dropnote-pages-v2`): Network-first caching for key routes (`/`, `/scan`, `/chats`, `/profile`, `/profile/account`, `/profile/radar`, `/settings`, `/offline`, `/radar`, `/spaces`, `/host`) with `/offline` and HTML fallbacks.
-  - `ASSETS_CACHE` (`dropnote-assets-v2`): Cache-first for content-hashed `/_nuxt/*` bundles & fonts, stale-while-revalidate for dynamic chunks.
+  - `SHELL_CACHE` (`dropnote-shell-v3`): Precaches icons, manifest, and OpenCV vision assets (`/opencv/opencv.js`, `/opencv/opencv.wasm`).
+  - `PAGES_CACHE` (`dropnote-pages-v3`): Network-first caching for key routes (`/`, `/drop/dropcode`, `/drop/qr`, `/scan`, `/chats`, `/profile`, `/profile/account`, `/profile/radar`, `/settings`, `/offline`, `/radar`, `/spaces`, `/host`) with `/offline` and HTML fallbacks.
+  - `ASSETS_CACHE` (`dropnote-assets-v3`): Cache-first for content-hashed `/_nuxt/*` bundles & fonts, stale-while-revalidate for dynamic chunks.
   - Same-origin `/api/*` GET requests return a structured JSON `503` offline payload rather than throwing raw browser errors.
 - **Client Offline Caches (`app/utils/chat-cache.ts`, `app/composables/useOnlineStatus.ts`)**:
   - Persists decrypted chat summaries (`dropnote.chats_snapshot.v1`) and thread histories (`matchbox.chat_messages.v1`) locally so saved conversations open cleanly offline (`app/pages/chat/[chatId].vue`).
@@ -66,9 +68,9 @@ Dropnote balances anonymous local usage with optional multi-device email account
 
 ---
 
-## 5. Universal Scan & DrawCode Vision Pipeline
+## 5. Universal Scan & DropCode Vision Pipeline
 
-Shared between **Drop (`/`)** and **Scan (`/scan`)**:
+Shared between **DropCode Studio (`/drop/dropcode`)** and **Scan (`/scan`)**:
 
 - **Hardware Management (`app/composables/useCamera.ts`, `useWakeLock.ts`)**: Explicit camera start/stop lifecycle with torch, flip, and auto-zoom disabled by default (`autoZoomEnabled: false`).
 - **Off-Thread Vision (`app/workers/vision.worker.ts`, `shared/drawcode/*`)**: Detects the Top-Left Donut (`○`) or Solid Square (`■`) plus 3 Solid Circles (`●`), validates approximate square quad constraints (`detectMarkers.ts`), warps into a `64×64` binary matrix (`normalize.ts`), and matches via dilated morphological similarity (`0.30 * exact + 0.70 * dilated`, `ACCEPT_THRESHOLD = 0.78`, `CONSISTENCY_THRESHOLD = 0.82`).

@@ -8,13 +8,14 @@ Dropnote (`dropnote.ch`, codebase under the Matchbox engine) is an installable o
 
 ## Core Experiences & User Flows
 
-### 1. Drop a Note (`/` Drop & `/scan` Scan)
+### 1. Drop a Note (`/`, `/drop/dropcode`, `/drop/qr` & `/scan`)
 Turn any physical napkin, sticky note, or quick digital QR into a secret **48-hour** pending chat:
-- **Paper Slip (Default)**: Draw 4 corner markers—a hollow **Donut (`○`)** or **Solid Square (`■`)** in the top-left corner and **3 solid circles (`●`)** in the remaining corners—plus any center doodle. Tap **Open Camera** (or upload a photo) for 3–5× multi-frame consensus (`>= 82%` consistency), attach your secret note, and optionally lock by GPS radius or OpenStreetMap address autocomplete.
-- **6-Digit Backup Code**: Every slip receives a human-readable 6-digit numeric code (`short_id`, e.g. `#481923`) on printable cards and confirmation screens. If camera scanning fails due to lighting, entering this 6-digit code unlocks and claims the note instantly.
+- **Guided Home Hub (`/`)**: Presents a calm 3-step overview, an on-demand 4-corner **DropCode Guide**, a single **Drop a Note** CTA (opening the **DropCode** vs **Quick QR / Link** mode picker), and a **Scan Note** entry for receivers.
+- **DropCode Studio (`/drop/dropcode`)**: Standalone camera-first capture screen that auto-starts in a fixed viewfinder. Draw 4 corner markers—a hollow **Donut (`○`)** or **Solid Square (`■`)** in the top-left corner and **3 solid circles (`●`)** in the remaining corners—plus any center doodle for 3–5× multi-frame consensus (`>= 82%` consistency), configure an optional **GPS or OpenStreetMap Location Lock**, and attach your secret note.
+- **6-Digit Backup Code**: Every note receives a human-readable 6-digit numeric code (`short_id`, e.g. `#481923`) on printable cards and confirmation screens. If camera scanning fails due to lighting, entering this 6-digit code unlocks and claims the note instantly.
 - **Secret Note Editing**: Owners can edit their secret note message anytime from `/chat/[chatId]`, `/chats`, or `/n/[shortId]`, propagating immediately to active threads.
-- **Quick QR / Link**: Create an instant digital QR note & shareable link right on `/` when no paper is handy.
-- **Universal Scanner (`/scan`)**: One viewfinder & photo upload flow decodes both hand-drawn Paper DrawCodes (`360°`) and Dropnote QR codes (`/join/...`, `/n/...`), with direct **Open Chat** and **Go to Chats** actions after scanning a Note or Profile QR (`ScanMatchedCard.vue`, `ScanContactCard.vue`).
+- **Quick QR / Link (`/drop/qr`)**: Create an instant digital QR note & shareable link with optional GPS / OpenStreetMap Location Lock when no paper is handy.
+- **Universal Scanner (`/scan`)**: One viewfinder & photo upload flow decodes both hand-drawn DropCodes (`360°`) and Dropnote QR codes (`/join/...`, `/n/...`), with direct **Open Chat** and **Go to Chats** actions after scanning a Note or Profile QR (`ScanMatchedCard.vue`, `ScanContactCard.vue`).
 
 ### 2. Mobile-First Chat & Virtual Keyboard Layout (`/chat/[chatId]`)
 - **Pinned Header + Dynamic Scroll Region**: Uses `interactive-widget=resizes-content` combined with `useMobileKeyboard()` (`visualViewport` height/offsetTop + `100dvh`) so opening the mobile virtual keyboard shrinks only the scrollable messages area while keeping the header pinned and auto-scrolling to the latest message.
@@ -51,7 +52,7 @@ app/
 │   ├── drawcode/              # DrawCodeScannerView, DetectionOverlay, ScanMatchedCard, ScanContactCard, etc.
 │   └── matchbox/              # AppShell, OfflineFallbackCard, OfflineIndicator, MyContactCode, HostMode, Radar
 ├── composables/               # useMatchbox, useDeviceIdentity, useAuthed, useNotifications, useMobileKeyboard, useOnlineStatus, useCamera, useVisionLoop
-├── pages/                     # Nuxt 4 routes (/, /scan, /chats, /chat/[chatId], /radar, /spaces, /host, /join/[poolId], /n/[shortId], /offline, /auth, /profile/*, /settings)
+├── pages/                     # Nuxt 4 routes (/, /drop/dropcode, /drop/qr, /scan, /chats, /chat/[chatId], /radar, /spaces, /host, /join/[poolId], /n/[shortId], /offline, /auth, /profile/*, /settings)
 ├── plugins/                   # api.ts (Bearer auth header injection), bootstrap.client.ts (SW, crypto onboarding, account isolation & bind)
 ├── utils/                     # api.ts, chat-cache.ts, device-identity.ts, sanitize-error.ts, sign-out.ts, wipe-device.ts
 └── workers/vision.worker.ts   # Off-thread OpenCV.js marker & DrawCode worker

@@ -12,7 +12,16 @@ const { authed, ready: authReady } = useAuthed();
 const { isKeyboardOpen } = useMobileKeyboard();
 
 const items = computed(() => [
-  { to: "/", label: "Drop", icon: Flame, exact: true, badge: 0, primary: false, locked: false },
+  {
+    to: "/",
+    label: "Drop",
+    icon: Flame,
+    exact: true,
+    matchPrefixes: ["/drop"],
+    badge: 0,
+    primary: false,
+    locked: false,
+  },
   {
     to: "/radar",
     label: "Radar",
@@ -38,10 +47,16 @@ const items = computed(() => [
 
 function isActive(to: string, exact: boolean, matchPrefixes?: string[]) {
   const pathname = route.path;
-  if (exact) return pathname === to;
   if (matchPrefixes?.length) {
-    return matchPrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+    if (
+      (exact ? pathname === to : pathname === to || pathname.startsWith(`${to}/`)) ||
+      matchPrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+    ) {
+      return true;
+    }
+    return false;
   }
+  if (exact) return pathname === to;
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
@@ -101,7 +116,7 @@ function formatBadge(count: number): string {
             <component
               :is="item.icon"
               class="size-5"
-              :stroke-width="isActive(item.to, item.exact) ? 2.4 : 2"
+              :stroke-width="isActive(item.to, item.exact, item.matchPrefixes) ? 2.4 : 2"
               aria-hidden="true"
             />
             <span

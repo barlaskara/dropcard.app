@@ -90,7 +90,7 @@ function isSquareMarker(idx: number) {
         rx="12"
       />
 
-      <!-- Guide markers: visible in paper slip mode so user can keep paper markers aligned to corners.
+      <!-- Guide markers: visible in DropCode mode so user can keep corner markers aligned.
            Red when searching, dimmed to 40% opacity once the slip is locked (green overlay takes over). -->
       <g v-if="props.showGuideMarkers !== false" :opacity="isFound ? 0.40 : 0.82">
         <g
@@ -232,7 +232,7 @@ function isSquareMarker(idx: number) {
       class="absolute bottom-3 inset-x-0 flex justify-center pointer-events-none"
     >
       <div class="bg-black/60 backdrop-blur-xs text-white/90 text-[11px] font-mono px-3 py-1 rounded-full border border-white/20">
-        Align paper markers ○ ● ● ● with the 4 corner guides above
+        Align DropCode markers ○ ● ● ● with the 4 corner guides above
       </div>
     </div>
   </div>

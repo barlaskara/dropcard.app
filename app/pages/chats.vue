@@ -516,7 +516,7 @@ const chatSections = computed(() => [
                   >
                     <template v-if="c.doodle_hex">
                       <PenTool class="size-3.5 text-primary" aria-hidden="true" />
-                      <span>Show Paper DrawCode</span>
+                      <span>Show DropCode</span>
                     </template>
                     <template v-else>
                       <QrCode class="size-3.5 text-primary" aria-hidden="true" />

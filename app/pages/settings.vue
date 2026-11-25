@@ -44,8 +44,8 @@ const NOTES: { title: string; body: string }[] = [
     body: "Hosted venue Spaces work via physical QR check-in without requiring GPS. You can be active in multiple Spaces at once, and pausing a Space is symmetric: it immediately hides you from that Space and hides that Space's peers from your Radar until you resume.",
   },
   {
-    title: "DrawCode Hand-Drawn vision standard",
-    body: "DrawCode slips use Donut (Top-Left) and 3 solid circles to lock onto hand-drawn paper notes from any 360° rotation with 3–5x consensus verification.",
+    title: "DropCode Hand-Drawn vision standard",
+    body: "DropCodes use a Donut (Top-Left) or Square and 3 solid circles to lock onto hand-drawn paper notes from any 360° rotation with 3–5x consensus verification.",
   },
   {
     title: "Local abuse prevention",
