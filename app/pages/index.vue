@@ -88,9 +88,9 @@ const HOW_IT_WORKS_STEPS = [
                 <ScanLine class="size-5" aria-hidden="true" />
               </span>
               <span class="min-w-0 flex-1 space-y-0.5">
-                <span class="block text-sm font-bold text-foreground">Scan Note</span>
+                <span class="block text-sm font-bold text-foreground">Scan a DropCode</span>
                 <span class="block text-xs text-muted-foreground">
-                  Received a DropCode or QR? Open camera to unlock
+                  Received a DropCode or QR? Open camera to unlock the Note
                 </span>
               </span>
               <ArrowRight
@@ -112,7 +112,7 @@ const HOW_IT_WORKS_STEPS = [
               <span class="min-w-0 flex-1 space-y-0.5">
                 <span class="block text-sm font-bold">Drop a Note</span>
                 <span class="block text-xs text-primary-foreground/85">
-                  Start a private 48h chat via DropCode or Quick QR
+                  Want to Drop a Note to someone? Create a DropCode and Drop it off!
                 </span>
               </span>
               <ArrowRight
