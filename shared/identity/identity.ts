@@ -52,40 +52,6 @@ export function fingerprint(publicKeyHex: string): string {
 
 const STORAGE_KEY = "matchbox_crypto_identity_v2";
 
-function hashUserIdHex(input: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  let hex = "";
-  for (let round = 0; round < 8; round++) {
-    for (let i = 0; i < input.length; i++) {
-      h1 ^= input.charCodeAt(i) + round;
-      h1 = Math.imul(h1, 0x01000193) >>> 0;
-      h2 ^= (input.charCodeAt(i) << 1) ^ round;
-      h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
-    }
-    hex += h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
-  }
-  return hex.slice(0, 64);
-}
-
-/**
- * Deterministic display identity for email-authenticated users on older browsers
- * that do not support anonymous on-device WebCrypto keypairs.
- */
-export function createEmailAccountIdentity(userId: string): Identity {
-  const publicKeyHex = hashUserIdHex(`sign:${userId}`);
-  const encryptionKeyHex = hashUserIdHex(`enc:${userId}`);
-  return {
-    id: fingerprint(publicKeyHex),
-    publicKeyHex,
-    encryptionKeyHex,
-    algorithm: "Email-Verified",
-    demoFallback: false,
-    createdAt: Date.now(),
-    anonymity: 0.15,
-  };
-}
-
 export async function createIdentity(): Promise<Identity> {
   const signing = await tryGenerate("Ed25519");
   const encryption = await tryGenerate("X25519");

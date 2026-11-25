@@ -12,9 +12,7 @@ import DropConfirmedView from "~/components/drawcode/DropConfirmedView.vue";
 import { apiGet, apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
-import { useAuthed } from "~/composables/useAuthed";
 import { useCamera } from "~/composables/useCamera";
-import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useGeolocation, type GeoCoords } from "~/composables/useGeolocation";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useVisionWorker } from "~/composables/useVisionWorker";
@@ -133,24 +131,11 @@ const createdDrop = ref<{
   chatId?: string | null;
 } | null>(null);
 
-const { authed, ready: authReady } = useAuthed();
-const { anonSupported, ready: deviceReady } = useDeviceIdentity();
-const canUseStudio = computed(
-  () => deviceReady.value && (anonSupported.value || (authReady.value && authed.value)),
-);
-
-function startCaptureHardware() {
-  if (!canUseStudio.value || stage.value !== "capture") return;
+onMounted(() => {
+  mounted = true;
   initWorker();
   void startCamera();
   void requestLock();
-}
-
-onMounted(() => {
-  mounted = true;
-  if (canUseStudio.value && stage.value === "capture") {
-    startCaptureHardware();
-  }
 });
 
 onUnmounted(() => {
@@ -159,18 +144,10 @@ onUnmounted(() => {
   void releaseLock();
 });
 
-watch(canUseStudio, (allowed) => {
-  if (allowed && stage.value === "capture") {
-    startCaptureHardware();
-  } else if (!allowed) {
-    stopCamera();
-    void releaseLock();
-  }
-});
-
 watch(stage, (st) => {
   if (st === "capture") {
-    startCaptureHardware();
+    void startCamera();
+    void requestLock();
   } else {
     stopCamera();
     void releaseLock();

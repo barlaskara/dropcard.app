@@ -2,7 +2,6 @@
 import { computed } from "vue";
 import { Flame, Lock, ScanLine, MessagesSquare, UserRound, Radar } from "lucide-vue-next";
 import { useAuthed } from "~/composables/useAuthed";
-import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMobileKeyboard } from "~/composables/useMobileKeyboard";
 import { useNotifications } from "~/composables/useNotifications";
 import { cn } from "~~/shared/utils";
@@ -10,12 +9,7 @@ import { cn } from "~~/shared/utils";
 const route = useRoute();
 const { chatNavBadgeCount } = useNotifications();
 const { authed, ready: authReady } = useAuthed();
-const { anonSupported, ready: deviceReady } = useDeviceIdentity();
 const { isKeyboardOpen } = useMobileKeyboard();
-
-const emailRequired = computed(
-  () => authReady.value && deviceReady.value && !anonSupported.value && !authed.value,
-);
 
 const items = computed(() => [
   {
@@ -26,7 +20,7 @@ const items = computed(() => [
     matchPrefixes: ["/drop"],
     badge: 0,
     primary: false,
-    locked: emailRequired.value,
+    locked: false,
   },
   {
     to: "/radar",
@@ -45,7 +39,7 @@ const items = computed(() => [
     exact: false,
     badge: 0,
     primary: true,
-    locked: emailRequired.value,
+    locked: false,
   },
   {
     to: "/chats",
@@ -54,7 +48,7 @@ const items = computed(() => [
     exact: false,
     badge: chatNavBadgeCount.value,
     primary: false,
-    locked: emailRequired.value,
+    locked: false,
   },
   {
     to: "/profile",
@@ -63,7 +57,7 @@ const items = computed(() => [
     exact: false,
     badge: 0,
     primary: false,
-    locked: emailRequired.value,
+    locked: false,
   },
 ]);
 

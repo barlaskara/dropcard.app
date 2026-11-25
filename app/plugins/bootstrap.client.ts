@@ -1,18 +1,11 @@
 import { watch } from "vue";
-import { setAnonIdentityDisabled } from "~/utils/anon";
-import { supportsAnonymousDeviceIdentity } from "~/utils/device-identity";
 import { registerActiveNuxtApp } from "~/utils/nuxt-context";
 import { clearUserBrowserCaches } from "~/utils/wipe-device";
-import {
-  createEmailAccountIdentity,
-  getOrCreateCryptoIdentity,
-  saveCryptoIdentity,
-} from "~~/shared/identity/identity";
+import { getOrCreateCryptoIdentity, saveCryptoIdentity } from "~~/shared/identity/identity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { useTheme } from "~/composables/useTheme";
 import {
   bindCurrentDeviceToAccount,
-  ensureEmailDeviceSession,
   initDeviceIdentity,
   isManualAuthTransition,
   rotateDeviceIdentity,
@@ -35,14 +28,12 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   const boot = () => {
     if (booted) return;
+    if ((window as unknown as { __dnUnsupportedBrowser?: boolean }).__dnUnsupportedBrowser) {
+      return;
+    }
     booted = true;
     registerActiveNuxtApp(nuxtApp);
     nuxtApp.runWithContext(() => {
-      const legacyAnonDisabled = !supportsAnonymousDeviceIdentity();
-      if (legacyAnonDisabled) {
-        setAnonIdentityDisabled(true);
-      }
-
       // 1. Register Service Worker once & warm offline shell/page caches once per session
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker
@@ -70,28 +61,12 @@ export default defineNuxtPlugin((nuxtApp) => {
       const { initTheme } = useTheme();
       initTheme();
 
-      // 4. Boot optional Supabase auth session + cryptographic device session + account isolation
-      const { deviceId, ready: deviceReady, anonSupported } = useDeviceIdentity();
-      if (legacyAnonDisabled) {
-        anonSupported.value = false;
-      }
-
-      initAuthed();
-      void initDeviceIdentity();
-
-      const { authed, session, ready: authReady } = useAuthed();
-
-      // Silent on-device cryptographic identity onboarding (modern browsers only)
+      // 4. Silent on-device cryptographic identity onboarding
       let onboardingInFlight = false;
       watch(
-        [
-          matchbox.loaded,
-          () => matchbox.state.value.onboarded,
-          () => matchbox.state.value.identity,
-          anonSupported,
-        ],
-        ([isLoaded, onboarded, identity, canUseAnon]) => {
-          if (!isLoaded || !canUseAnon || (onboarded && identity) || onboardingInFlight) return;
+        [matchbox.loaded, () => matchbox.state.value.onboarded, () => matchbox.state.value.identity],
+        ([isLoaded, onboarded, identity]) => {
+          if (!isLoaded || (onboarded && identity) || onboardingInFlight) return;
           onboardingInFlight = true;
           void getOrCreateCryptoIdentity()
             .then((id) => {
@@ -107,12 +82,12 @@ export default defineNuxtPlugin((nuxtApp) => {
         { immediate: true },
       );
 
+      // 5. Boot optional Supabase auth session + cryptographic device session + account isolation
+      initAuthed();
+      void initDeviceIdentity();
+
       window.addEventListener("online", () => {
-        if (anonSupported.value) {
-          void initDeviceIdentity();
-        } else if (authed.value && !deviceId.value) {
-          void ensureEmailDeviceSession();
-        }
+        void initDeviceIdentity();
         if ("serviceWorker" in navigator) {
           navigator.serviceWorker
             .getRegistration()
@@ -123,12 +98,13 @@ export default defineNuxtPlugin((nuxtApp) => {
         }
       });
 
+      const { authed, session, ready: authReady } = useAuthed();
+      const { deviceId, ready: deviceReady } = useDeviceIdentity();
       let adoptedBindingKey: string | null = null;
       let previousUserId: string | null = null;
       let switchingAccount = false;
 
       const mintFreshCryptoHandle = async () => {
-        if (!anonSupported.value) return;
         try {
           const freshCrypto = await getOrCreateCryptoIdentity();
           const normalized = { ...freshCrypto, anonymity: freshCrypto.anonymity ?? 0.15 };
@@ -139,26 +115,9 @@ export default defineNuxtPlugin((nuxtApp) => {
         }
       };
 
-      const ensureEmailProfileHandle = (uId: string) => {
-        const cur = matchbox.state.value.identity;
-        if (!cur || !matchbox.state.value.onboarded || cur.algorithm === "Email-Verified") {
-          const emailId = createEmailAccountIdentity(uId);
-          const merged = cur
-            ? {
-                ...emailId,
-                avatarConfig: cur.avatarConfig,
-                avatarDataUrl: cur.avatarDataUrl,
-                anonymity: cur.anonymity ?? emailId.anonymity,
-              }
-            : emailId;
-          saveCryptoIdentity(merged);
-          matchbox.completeOnboarding(merged);
-        }
-      };
-
       watch(
-        [deviceReady, authReady, authed, deviceId, () => session.value?.user?.id ?? null, anonSupported],
-        ([isReady, isAuthReady, isAuthed, dId, uId, canUseAnon]) => {
+        [deviceReady, authReady, authed, deviceId, () => session.value?.user?.id ?? null],
+        ([isReady, isAuthReady, isAuthed, dId, uId]) => {
           if (!isAuthReady) return;
 
           if (isManualAuthTransition()) {
@@ -176,13 +135,8 @@ export default defineNuxtPlugin((nuxtApp) => {
             void (async () => {
               try {
                 await clearUserBrowserCaches({ preserveTheme: true });
-                if (canUseAnon) {
-                  await mintFreshCryptoHandle();
-                  await nuxtApp.runWithContext(() => rotateDeviceIdentity());
-                } else {
-                  ensureEmailProfileHandle(uId);
-                  await nuxtApp.runWithContext(() => ensureEmailDeviceSession());
-                }
+                await mintFreshCryptoHandle();
+                await nuxtApp.runWithContext(() => rotateDeviceIdentity());
                 const boundId = await nuxtApp.runWithContext(() => bindCurrentDeviceToAccount());
                 if (boundId) {
                   adoptedBindingKey = `${boundId}:${uId}`;
@@ -196,7 +150,7 @@ export default defineNuxtPlugin((nuxtApp) => {
             return;
           }
 
-          // Case B: Passive / cross-tab sign-out -> rotate on modern browsers, clear only on legacy browsers
+          // Case B: Passive / cross-tab sign-out -> rotate to a clean anonymous device
           if (previousUserId && !uId) {
             previousUserId = null;
             adoptedBindingKey = null;
@@ -205,12 +159,8 @@ export default defineNuxtPlugin((nuxtApp) => {
             void (async () => {
               try {
                 await clearUserBrowserCaches({ preserveTheme: true });
-                if (canUseAnon) {
-                  await mintFreshCryptoHandle();
-                  await nuxtApp.runWithContext(() => rotateDeviceIdentity());
-                } else {
-                  deviceId.value = null;
-                }
+                await mintFreshCryptoHandle();
+                await nuxtApp.runWithContext(() => rotateDeviceIdentity());
               } catch {
                 // ignore
               } finally {
@@ -222,17 +172,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 
           previousUserId = uId;
 
-          if (switchingAccount || !isReady || !isAuthed || !uId) return;
-
-          if (!canUseAnon) {
-            ensureEmailProfileHandle(uId);
-            if (!dId) {
-              void nuxtApp.runWithContext(() => ensureEmailDeviceSession());
-              return;
-            }
-          }
-
-          if (!dId) return;
+          if (switchingAccount || !isReady || !isAuthed || !dId || !uId) return;
           const bindingKey = `${dId}:${uId}`;
           if (adoptedBindingKey === bindingKey) return;
           adoptedBindingKey = bindingKey;

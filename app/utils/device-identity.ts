@@ -162,62 +162,14 @@ export type DeviceApi = {
   }) => Promise<{ deviceId: string }>;
 };
 
-let inflight: Promise<{ deviceId: string | null; anonSupported: boolean }> | null = null;
-
-function isLegacyIosVersion(): boolean {
-  if (typeof navigator === "undefined") return false;
-  const ua = navigator.userAgent || "";
-  const match = /(?:iPhone|iPad|iPod).*?OS (\d+)_(\d+)/i.exec(ua);
-  if (!match) return false;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  if (!Number.isFinite(major)) return false;
-  return major < 15 || (major === 15 && minor < 4);
-}
+let inflight: Promise<string | null> | null = null;
 
 /**
- * Returns false on older browsers (e.g. iOS Safari < 15.4 without native
- * crypto.randomUUID, or browsers without WebCrypto P-256 + IndexedDB).
- * Those devices disable anonymous identity and require email authentication.
+ * Ensures this device has a verified, httpOnly server session.
+ * Safe to call repeatedly; concurrent calls share the same promise.
  */
-export function supportsAnonymousDeviceIdentity(): boolean {
-  if (typeof window === "undefined") return true;
-  if ((window as unknown as { __dnLegacyBrowser?: boolean }).__dnLegacyBrowser) {
-    return false;
-  }
-  if (isLegacyIosVersion()) {
-    return false;
-  }
-  if (typeof window.indexedDB === "undefined") {
-    return false;
-  }
-  const c = window.crypto;
-  if (
-    !c ||
-    typeof c.getRandomValues !== "function" ||
-    !c.subtle ||
-    typeof c.subtle.generateKey !== "function" ||
-    typeof c.subtle.exportKey !== "function" ||
-    typeof c.subtle.sign !== "function"
-  ) {
-    return false;
-  }
-  return true;
-}
-
-/**
- * Ensures this device has a verified, httpOnly server session when anonymous
- * on-device cryptography is supported.
- */
-export function ensureDeviceSession(
-  api: DeviceApi,
-): Promise<{ deviceId: string | null; anonSupported: boolean }> {
-  if (typeof window === "undefined") {
-    return Promise.resolve({ deviceId: null, anonSupported: true });
-  }
-  if (!supportsAnonymousDeviceIdentity()) {
-    return Promise.resolve({ deviceId: null, anonSupported: false });
-  }
+export function ensureDeviceSession(api: DeviceApi): Promise<string | null> {
+  if (typeof window === "undefined") return Promise.resolve(null);
   if (!inflight) {
     inflight = run(api).finally(() => {
       inflight = null;
@@ -237,12 +189,8 @@ export async function rotateDeviceSession(api: DeviceApi): Promise<string | null
   }
   await clearDeviceIdentityStorage();
   clearAnonToken();
-  if (!supportsAnonymousDeviceIdentity()) {
-    return null;
-  }
   getAnonToken();
-  const res = await runFresh(api);
-  return res;
+  return runFresh(api);
 }
 
 async function registerAndVerifyFresh(api: DeviceApi): Promise<string | null> {
@@ -264,9 +212,6 @@ async function registerAndVerifyFresh(api: DeviceApi): Promise<string | null> {
 }
 
 async function runFresh(api: DeviceApi): Promise<string | null> {
-  if (!supportsAnonymousDeviceIdentity()) {
-    return null;
-  }
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     try {
       await getOrCreateKeyPair();
@@ -282,25 +227,15 @@ async function runFresh(api: DeviceApi): Promise<string | null> {
   }
 }
 
-async function run(api: DeviceApi): Promise<{ deviceId: string | null; anonSupported: boolean }> {
-  if (!supportsAnonymousDeviceIdentity()) {
-    return { deviceId: null, anonSupported: false };
-  }
-
+async function run(api: DeviceApi): Promise<string | null> {
   let storedId = getStoredDeviceId();
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     try {
       await getOrCreateKeyPair();
-      return { deviceId: storedId, anonSupported: true };
     } catch {
-      return { deviceId: null, anonSupported: false };
+      // ignore offline
     }
-  }
-
-  try {
-    await getOrCreateKeyPair();
-  } catch {
-    return { deviceId: null, anonSupported: false };
+    return storedId;
   }
 
   try {
@@ -309,16 +244,16 @@ async function run(api: DeviceApi): Promise<{ deviceId: string | null; anonSuppo
       await clearDeviceIdentityStorage();
       clearAnonToken();
       getAnonToken();
-      return { deviceId: await registerAndVerifyFresh(api), anonSupported: true };
+      return await registerAndVerifyFresh(api);
     }
 
     if (current.deviceMismatch) {
-      return { deviceId: null, anonSupported: true };
+      return null;
     }
 
     if (current.hasSession && current.deviceId) {
       setStoredDeviceId(current.deviceId);
-      return { deviceId: current.deviceId, anonSupported: true };
+      return current.deviceId;
     }
 
     // Returning device with a key but no cookie → re-prove it.
@@ -331,7 +266,7 @@ async function run(api: DeviceApi): Promise<{ deviceId: string | null; anonSuppo
             data: { deviceId: storedId, nonce: challenge.nonce, signature },
           });
           setStoredDeviceId(storedId);
-          return { deviceId: storedId, anonSupported: true };
+          return storedId;
         }
         if (challenge.unknown) {
           // Device record was pruned or retired; mint a clean replacement
@@ -341,14 +276,14 @@ async function run(api: DeviceApi): Promise<{ deviceId: string | null; anonSuppo
       } catch {
         // Stale/revoked device or offline — fall through carefully.
         if (typeof navigator !== "undefined" && navigator.onLine === false) {
-          return { deviceId: storedId, anonSupported: true };
+          return storedId;
         }
       }
     }
 
     // First launch (or pruned/retired device) → register this key.
-    return { deviceId: await registerAndVerifyFresh(api), anonSupported: true };
+    return await registerAndVerifyFresh(api);
   } catch {
-    return { deviceId: storedId, anonSupported: true };
+    return storedId;
   }
 }

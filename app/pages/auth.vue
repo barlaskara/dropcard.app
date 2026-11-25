@@ -6,7 +6,7 @@ import { toast } from "vue-sonner";
 import { getSupabaseClient } from "~/utils/supabase";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
-import { bindCurrentDeviceToAccount, useDeviceIdentity } from "~/composables/useDeviceIdentity";
+import { bindCurrentDeviceToAccount } from "~/composables/useDeviceIdentity";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 
 definePageMeta({
@@ -38,7 +38,6 @@ function sanitizeNextPath(raw: unknown): string {
 
 const safeNext = computed(() => sanitizeNextPath(route.query.next));
 
-const { anonSupported } = useDeviceIdentity();
 const isOnline = useOnlineStatus();
 const tab = ref<AuthTab>("code");
 const passwordMode = ref<PasswordMode>("signin");
@@ -740,9 +739,7 @@ function goBackToEmail() {
       <p class="text-sm text-muted-foreground">
         {{
           tab === "code"
-            ? anonSupported
-              ? "We'll email you a 6-digit code to back up your anonymous device identity for multi-device access and unlock Radar & Spaces."
-              : "Anonymous browser mode isn't supported on this device. Sign in with a 6-digit email code to use DropNote."
+            ? "We'll email you a 6-digit code to back up your anonymous device identity for multi-device access and unlock Radar & Spaces."
             : passwordMode === "signin"
               ? "Sign in with your email and password."
               : "Sign up with a password — we'll send a 6-digit code to confirm your email."
@@ -962,11 +959,8 @@ function goBackToEmail() {
     </form>
 
     <p class="mt-6 text-center text-[11px] leading-relaxed text-muted-foreground">
-      {{
-        anonSupported
-          ? "Swiss-grade privacy on dropnote.ch: signing in backs up your anonymous device identity for multi-device access and unlocks Radar, Spaces, and Host Mode."
-          : "Swiss-grade privacy on dropnote.ch: email sign-in gives you full access to DropCodes, Quick QRs, Chats, Radar, and Spaces on this browser."
-      }}
+      Swiss-grade privacy on dropnote.ch: signing in backs up your anonymous device identity for
+      multi-device access and unlocks Radar, Spaces, and Host Mode.
     </p>
   </section>
 </template>

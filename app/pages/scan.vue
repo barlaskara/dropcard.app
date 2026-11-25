@@ -25,7 +25,6 @@ import type {
   MatchedCandidate,
   ScannedContactInfo,
 } from "~/components/drawcode/scanTypes";
-import { useAuthed } from "~/composables/useAuthed";
 import { useCamera } from "~/composables/useCamera";
 import { initDeviceIdentity, useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { getCurrentCoords } from "~/composables/useGeolocation";
@@ -108,11 +107,7 @@ interface MatchDrawCodeResp {
 const route = useRoute();
 const scanMode = ref<ScanMode>(route.query.mode === "qr" ? "qr" : "dropcode");
 const isOnline = useOnlineStatus();
-const { authed, ready: authReady } = useAuthed();
-const { ready: deviceReady, anonSupported } = useDeviceIdentity();
-const canUseScanner = computed(
-  () => deviceReady.value && (anonSupported.value || (authReady.value && authed.value)),
-);
+const { ready: deviceReady } = useDeviceIdentity();
 const { syncChats, syncPendingRequests } = useNotifications();
 
 const {
@@ -179,19 +174,11 @@ let wasLocked = false;
 let burstCooldownTimer: ReturnType<typeof setTimeout> | null = null;
 let mounted = true;
 
-function startScannerHardware() {
-  if (!canUseScanner.value || scanStatus.value !== "scanning") return;
-  handledQr = false;
+onMounted(() => {
+  mounted = true;
   initWorker();
   void startCamera();
   void requestLock();
-}
-
-onMounted(() => {
-  mounted = true;
-  if (canUseScanner.value && scanStatus.value === "scanning") {
-    startScannerHardware();
-  }
 });
 
 onUnmounted(() => {
@@ -204,18 +191,11 @@ onUnmounted(() => {
   void releaseLock();
 });
 
-watch(canUseScanner, (allowed) => {
-  if (allowed && scanStatus.value === "scanning") {
-    startScannerHardware();
-  } else if (!allowed) {
-    stopCamera();
-    void releaseLock();
-  }
-});
-
 watch(scanStatus, (st) => {
   if (st === "scanning") {
-    startScannerHardware();
+    handledQr = false;
+    void startCamera();
+    void requestLock();
   } else {
     stopCamera();
     void releaseLock();

@@ -4,7 +4,6 @@ import { Copy, Printer, Share2, MessageCircle, UserPlus, Check, Pencil } from "l
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import CountdownBadge from "~/components/CountdownBadge.vue";
-import EmailRequiredGate from "~/components/matchbox/EmailRequiredGate.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import QRCodeView from "~/components/matchbox/QRCodeView.vue";
 import SparkCodeDisplay from "~/components/drawcode/SparkCodeDisplay.vue";
@@ -16,7 +15,6 @@ import {
   isNetworkOfflineError,
   sanitizeErrorMessage,
 } from "~/utils/sanitize-error";
-import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { getCurrentCoords } from "~/composables/useGeolocation";
@@ -88,11 +86,7 @@ async function handleSaveEditedNote() {
   }
 }
 
-const { ready, anonSupported } = useDeviceIdentity();
-const { authed, ready: authReady } = useAuthed();
-const requiresEmailGate = computed(
-  () => authReady.value && ready.value && !anonSupported.value && !authed.value,
-);
+const { ready } = useDeviceIdentity();
 
 onMounted(() => {
   url.value = `${window.location.origin}/n/${shortId.value}`;
@@ -151,24 +145,16 @@ async function retryOfflineResolve() {
 }
 
 watch(
-  [ready, authReady, authed, anonSupported, shortId],
-  ([isReady, isAuthReady, isAuthed, canAnon, id]) => {
+  [ready, shortId],
+  ([isReady, id]) => {
     if (!isReady || !id) return;
-    if (isAuthReady && !canAnon && !isAuthed) return;
     void resolveCode(id);
   },
   { immediate: true },
 );
 
 watch(isOnline, (online, prev) => {
-  if (
-    online &&
-    prev === false &&
-    resolved.value === null &&
-    ready.value &&
-    !requiresEmailGate.value &&
-    shortId.value
-  ) {
+  if (online && prev === false && resolved.value === null && ready.value && shortId.value) {
     void resolveCode(shortId.value);
   }
 });
@@ -248,13 +234,9 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
 </script>
 
 <template>
-  <section v-if="requiresEmailGate" class="px-6 pt-16 pb-28">
-    <EmailRequiredGate :next-path="`/n/${shortId}`" />
-  </section>
-
   <!-- Personal contact code opened as a link -->
   <section
-    v-else-if="resolved?.kind === 'contact' && !resolved.mine"
+    v-if="resolved?.kind === 'contact' && !resolved.mine"
     class="px-6 pt-16 pb-28 max-w-md mx-auto"
   >
     <div v-if="sent" class="text-center">

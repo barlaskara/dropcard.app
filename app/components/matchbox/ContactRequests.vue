@@ -5,7 +5,6 @@ import { toast } from "vue-sonner";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { apiPost } from "~/utils/api";
 import { useAnonToken } from "~/composables/useAnonToken";
-import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useNotifications } from "~/composables/useNotifications";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
@@ -34,8 +33,7 @@ const emit = defineEmits<{
 }>();
 
 const anonToken = useAnonToken();
-const { authed } = useAuthed();
-const { ready, anonSupported } = useDeviceIdentity();
+const { ready } = useDeviceIdentity();
 const { pendingRequestsCount, requestsRevision, realtimeConnected, syncPendingRequests } =
   useNotifications();
 const isOnline = useOnlineStatus();
@@ -45,7 +43,7 @@ const busy = ref<string | null>(null);
 let timer: ReturnType<typeof setInterval> | null = null;
 
 async function load() {
-  if (!isOnline.value || (!anonSupported.value && !authed.value)) return;
+  if (!isOnline.value) return;
   const res = await apiPost<{ requests: RequestRow[] }>("/api/contacts/list-requests", {
     anonToken: anonToken.value || undefined,
   });
@@ -54,13 +52,13 @@ async function load() {
 }
 
 watch(
-  [ready, anonToken, requestsRevision, anonSupported, authed],
+  [ready, anonToken, requestsRevision],
   ([isReady]) => {
     if (timer) {
       clearInterval(timer);
       timer = null;
     }
-    if (!isReady || (!anonSupported.value && !authed.value)) return;
+    if (!isReady) return;
     load().catch(() => {});
     if (!realtimeConnected.value) {
       timer = setInterval(() => load().catch(() => {}), 15000);

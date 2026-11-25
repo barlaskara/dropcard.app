@@ -122,8 +122,7 @@ let syncRequestsPromise: Promise<void> | null = null;
 
 export function useNotifications() {
   const nuxtApp = getActiveNuxtApp();
-  const { ready: deviceReady, anonSupported } = useDeviceIdentity();
-  const { authed } = useAuthed();
+  const { ready: deviceReady } = useDeviceIdentity();
   const store = useState<PersistedNotificationState>("dn-notifications-store", () =>
     emptyPersistedState(),
   );
@@ -397,11 +396,6 @@ export function useNotifications() {
     if (syncChatsPromise) return syncChatsPromise;
     hydrate();
     if (!deviceReady.value) return;
-    if (!anonSupported.value && !authed.value) {
-      chatsLoaded.value = true;
-      chatsError.value = null;
-      return;
-    }
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       chatsLoaded.value = true;
       if (chatsSnapshot.value.length === 0) {
@@ -435,7 +429,6 @@ export function useNotifications() {
   async function syncPendingRequests(): Promise<void> {
     if (syncRequestsPromise) return syncRequestsPromise;
     if (!deviceReady.value) return;
-    if (!anonSupported.value && !authed.value) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     syncRequestsPromise = (async () => {
       try {

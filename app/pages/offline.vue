@@ -40,7 +40,6 @@ async function handleRetry() {
   <AppShell
     title="Offline"
     subtitle="Cached views &amp; local tools stay ready"
-    :allow-unauthenticated="true"
   >
     <div class="space-y-4">
       <section
