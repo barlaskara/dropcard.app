@@ -6,7 +6,9 @@ import {
   SupabaseContactRepository,
   SupabaseIdentityRepository,
   SupabaseNoteRepository,
+  SupabasePresenceRepository,
   SupabaseProfileRepository,
+  SupabaseRadarRepository,
   createBackendServices,
   type BackendServices,
   type DeviceCryptoPort,
@@ -139,6 +141,16 @@ export function getBackendServices(): BackendServices {
       serializeDevicePresence,
     });
 
+    const presenceRepo = new SupabasePresenceRepository({
+      supabase: supabaseAdmin,
+    });
+
+    const radarRepo = new SupabaseRadarRepository({
+      supabase: supabaseAdmin,
+      cleanupPoolArtifacts,
+      acceptRequest,
+    });
+
     const deviceCrypto: DeviceCryptoPort = {
       verifySessionToken: (token) => verifyDeviceSession(token ?? undefined),
       mintSessionToken: mintDeviceSession,
@@ -146,14 +158,22 @@ export function getBackendServices(): BackendServices {
         verifyDeviceSignature(jwk as unknown as JsonWebKey, message, sig),
     };
 
+    const configured = hasConfiguredSupabaseAdmin();
+
     _services = createBackendServices({
       realtime,
       pushChannels: [webPushChannel],
-      noteRepo,
-      chatRepo,
-      identityRepo,
-      contactRepo,
-      profileRepo,
+      ...(configured
+        ? {
+            noteRepo,
+            chatRepo,
+            identityRepo,
+            contactRepo,
+            profileRepo,
+            presenceRepo,
+            radarRepo,
+          }
+        : {}),
       deviceCrypto,
       onBackgroundCleanup: () => {
         void maybeRunScheduledCleanup().catch(() => {});

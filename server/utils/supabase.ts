@@ -1,9 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../../shared/supabase/types";
-import { createMockSupabaseClient } from "../../shared/supabase/mock-db";
-
-type RecordedOp = { method: string; args: unknown[] };
-const warnedMissingTables = new Set<string>();
 
 export function isMissingTableError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -19,98 +15,62 @@ export function isMissingTableError(error: unknown): boolean {
   );
 }
 
-function replayMockQuery(
-  mockClient: ReturnType<typeof createMockSupabaseClient>,
-  tableName: string,
-  ops: RecordedOp[],
-) {
-  let builder: any = mockClient.from(tableName);
-  for (const op of ops) {
-    if (typeof builder[op.method] === "function") {
-      builder = builder[op.method](...op.args);
-    }
-  }
-  return builder;
-}
-
-function buildRealQuery(
-  realClient: SupabaseClient<Database>,
-  tableName: string,
-  ops: RecordedOp[],
-) {
-  let builder: any = realClient.from(tableName as never);
-  for (const op of ops) {
-    if (typeof builder[op.method] === "function") {
-      builder = builder[op.method](...op.args);
-    }
-  }
-  return builder;
-}
-
-function wrapQueryBuilder(
-  realClient: SupabaseClient<Database>,
-  mockClient: ReturnType<typeof createMockSupabaseClient>,
-  tableName: string,
-  ops: RecordedOp[] = [],
-): any {
+function createUnconfiguredQueryStub() {
+  const errorResult = {
+    data: null,
+    error: { message: "Supabase is not configured" },
+    count: 0,
+  };
   const target = {};
-  return new Proxy(target, {
+  const proxy: unknown = new Proxy(target, {
     get(_, prop) {
       if (prop === "then") {
-        return (onfulfilled?: (v: any) => any, onrejected?: (r: any) => any) => {
-          const exec = (async () => {
-            const result = await buildRealQuery(realClient, tableName, ops);
-
-            if (result?.error && isMissingTableError(result.error)) {
-              if (!warnedMissingTables.has(tableName)) {
-                warnedMissingTables.add(tableName);
-                console.warn(
-                  `[supabase] Remote table 'public.${tableName}' not found in schema cache; falling back to in-memory store.`,
-                );
-              }
-              return await replayMockQuery(mockClient, tableName, ops);
-            }
-
-            return result;
-          })();
-          return exec.then(onfulfilled, onrejected);
-        };
+        return (onfulfilled?: (v: any) => any, onrejected?: (r: any) => any) =>
+          Promise.resolve(errorResult).then(onfulfilled, onrejected);
       }
-
       if (prop === "catch" || prop === "finally") {
-        const exec = (async () => {
-          const result = await buildRealQuery(realClient, tableName, ops);
-          if (result?.error && isMissingTableError(result.error)) {
-            return await replayMockQuery(mockClient, tableName, ops);
-          }
-          return result;
-        })();
-        return (...args: any[]) => (exec as any)[prop](...args);
+        return (...args: any[]) => (Promise.resolve(errorResult) as any)[prop](...args);
       }
-
       if (typeof prop === "string") {
-        return (...args: unknown[]) =>
-          wrapQueryBuilder(realClient, mockClient, tableName, [
-            ...ops,
-            { method: prop, args },
-          ]);
+        return () => proxy;
       }
-
       return undefined;
     },
   });
+  return proxy;
 }
 
-function createResilientClient(realClient: SupabaseClient<Database>): SupabaseClient<Database> {
-  const mockClient = createMockSupabaseClient();
-  return new Proxy(realClient, {
-    get(target, prop, receiver) {
-      if (prop === "from") {
-        return (tableName: string) => wrapQueryBuilder(realClient, mockClient, tableName);
-      }
-      return Reflect.get(target, prop, receiver);
+function createUnconfiguredSupabaseStub(): SupabaseClient<Database> {
+  const noopChannel = () => {
+    const ch: any = {
+      on: () => ch,
+      subscribe: (cb?: (status: string) => void) => {
+        cb?.("CHANNEL_ERROR");
+        return ch;
+      },
+      send: async () => "error",
+      unsubscribe: async () => "ok",
+    };
+    return ch;
+  };
+
+  return {
+    from: () => createUnconfiguredQueryStub(),
+    rpc: async () => ({
+      data: null,
+      error: { message: "Supabase is not configured" },
+    }),
+    channel: noopChannel,
+    removeChannel: async () => "ok",
+    auth: {
+      admin: {
+        deleteUser: async () => ({
+          data: { user: null },
+          error: { message: "Supabase is not configured" },
+        }),
+      },
     },
-  });
+  } as unknown as SupabaseClient<Database>;
 }
 
 function createSupabaseAdminClient(): SupabaseClient<Database> {
@@ -128,18 +88,16 @@ function createSupabaseAdminClient(): SupabaseClient<Database> {
   );
 
   if (!isConfigured) {
-    return createMockSupabaseClient() as unknown as SupabaseClient<Database>;
+    return createUnconfiguredSupabaseStub();
   }
 
-  const realClient = createClient<Database>(supabaseUrl!, serviceRoleKey!, {
+  return createClient<Database>(supabaseUrl!, serviceRoleKey!, {
     auth: {
       storage: undefined,
       persistSession: false,
       autoRefreshToken: false,
     },
   });
-
-  return createResilientClient(realClient);
 }
 
 let _supabaseAdmin: ReturnType<typeof createSupabaseAdminClient> | undefined;

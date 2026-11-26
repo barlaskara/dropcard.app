@@ -2,7 +2,7 @@ import type { H3Event } from "h3";
 import { getHeader } from "h3";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../../shared/supabase/types";
-import { createMockSupabaseClient } from "../../shared/supabase/mock-db";
+import { supabaseAdmin } from "./supabase";
 
 export interface SupabaseAuthContext {
   supabase: SupabaseClient<Database>;
@@ -56,8 +56,7 @@ export async function requireSupabaseAuth(event: H3Event): Promise<SupabaseAuthC
         statusMessage: "Authentication service is not configured.",
       });
     }
-    const mockClient = createMockSupabaseClient() as unknown as SupabaseClient<Database>;
-    // Only accept explicit mock-dev tokens minted by mock-db in local dev
+    // Only accept explicit mock-dev tokens in unconfigured local dev
     if (!token.startsWith("mock-session-")) {
       throw createError({
         statusCode: 401,
@@ -66,7 +65,7 @@ export async function requireSupabaseAuth(event: H3Event): Promise<SupabaseAuthC
     }
     const userId = token.slice("mock-session-".length, "mock-session-".length + 36) || "mock-authed-user";
     return {
-      supabase: mockClient,
+      supabase: supabaseAdmin,
       userId,
       email: null,
       claims: { sub: userId },

@@ -1,22 +1,13 @@
-import { z } from "zod";
-import { findOwnedSpaceOrNull } from "../../utils/spaces";
-
-const schema = z.object({
-  shortId: safeSpaceSlugSchema,
-  anonToken: safeAnonTokenSchema.optional(),
-});
+import { spaceDeleteInputSchema } from "@dropnote/contracts";
+import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event) => {
   const auth = await requireSupabaseAuth(event);
-  const data = await readValidatedBodySafe(event, schema);
-  const owned = await findOwnedSpaceOrNull(
-    event,
-    data.shortId,
-    auth.userId,
-    data.anonToken,
-    "Only the host of this Space can delete it.",
-  );
-  if (!owned) return { ok: true, checkedOutCount: 0 };
-  const { checkedOutCount } = await cleanupPoolArtifacts(owned.space.id, owned.space.short_id);
-  return { ok: true, checkedOutCount };
+  const data = await readValidatedBodySafe(event, spaceDeleteInputSchema);
+  const identity = await resolveIdentity(event, data.anonToken);
+  try {
+    return await getBackendServices().radar.deleteSpace(auth.userId, identity, data);
+  } catch (err) {
+    handleDomainError(err, event);
+  }
 });

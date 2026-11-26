@@ -1,7 +1,47 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~~/shared/supabase/types";
-import { createMockSupabaseClient } from "~~/shared/supabase/mock-db";
 import { brokeredPreviewStorage } from "./previewAuthStorage";
+
+function createUnconfiguredClientStub(): SupabaseClient<Database> {
+  const err = new Error("Supabase is not configured");
+  const noopChannel = () => {
+    const ch: any = {
+      on: () => ch,
+      subscribe: (cb?: (status: string) => void) => {
+        cb?.("CHANNEL_ERROR");
+        return ch;
+      },
+      send: async () => "error",
+      unsubscribe: async () => "ok",
+    };
+    return ch;
+  };
+
+  return {
+    auth: {
+      getSession: async () => ({ data: { session: null }, error: null }),
+      getUser: async () => ({ data: { user: null }, error: null }),
+      onAuthStateChange: () => ({
+        data: { subscription: { unsubscribe: () => {} } },
+      }),
+      signOut: async () => ({ error: null }),
+      signInWithOtp: async () => ({ data: { user: null, session: null }, error: err }),
+      verifyOtp: async () => ({ data: { user: null, session: null }, error: err }),
+      exchangeCodeForSession: async () => ({ data: { user: null, session: null }, error: err }),
+      signInWithPassword: async () => ({ data: { user: null, session: null }, error: err }),
+      signUp: async () => ({ data: { user: null, session: null }, error: err }),
+      signInWithOAuth: async () => ({ data: { provider: "google", url: "" }, error: err }),
+    },
+    channel: noopChannel,
+    removeChannel: async () => "ok",
+    storage: {
+      from: () => ({
+        upload: async () => ({ data: null, error: err }),
+        createSignedUrl: async () => ({ data: null, error: err }),
+      }),
+    },
+  } as unknown as SupabaseClient<Database>;
+}
 
 function createSupabaseClient(): SupabaseClient<Database> {
   let url: string | undefined;
@@ -41,7 +81,7 @@ function createSupabaseClient(): SupabaseClient<Database> {
   );
 
   if (!isConfigured) {
-    return createMockSupabaseClient() as unknown as SupabaseClient<Database>;
+    return createUnconfiguredClientStub();
   }
 
   return createClient<Database>(url!, key!, {

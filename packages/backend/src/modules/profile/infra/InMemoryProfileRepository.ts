@@ -1,4 +1,9 @@
-import type { AvatarConfigDto } from "@dropnote/contracts";
+import {
+  DEFAULT_MAX_AGE,
+  DEFAULT_MIN_AGE,
+  DEFAULT_RADAR_RADIUS_KM,
+  type AvatarConfigDto,
+} from "@dropnote/contracts";
 import type {
   DeviceAvatarSyncPatch,
   ProfileAccountContext,
@@ -19,13 +24,13 @@ function defaultAccountContext(): ProfileAccountContext {
       activeMatchCount: 0,
     },
     location: null,
-    radiusKm: 25,
+    radiusKm: DEFAULT_RADAR_RADIUS_KM,
     joinedSpaceIds: ["open"],
     activeSpaceIds: ["open"],
     filters: {
       genders: [],
-      minAge: 18,
-      maxAge: 99,
+      minAge: DEFAULT_MIN_AGE,
+      maxAge: DEFAULT_MAX_AGE,
     },
     avatarConfig: null,
     anonymity: 0.2,

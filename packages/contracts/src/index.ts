@@ -6,3 +6,4 @@ export * from "./identity/schemas";
 export * from "./chats/schemas";
 export * from "./contacts/schemas";
 export * from "./profile/schemas";
+export * from "./radar/schemas";

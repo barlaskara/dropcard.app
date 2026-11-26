@@ -1,5 +1,4 @@
 import { supabaseAdmin } from "./supabase";
-import { memoryStore } from "../../shared/supabase/mock-db";
 import { isSafePostgrestValue } from "./server-utils";
 
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
@@ -99,7 +98,7 @@ async function deleteAnonymousDeviceAndCascade(
     return false;
   }
 
-  // Clean dependent tables explicitly as well so both SQL (FK cascade) and mock-db remain consistent.
+  // Clean dependent tables explicitly as well as FK cascades.
   await supabaseAdmin.from("device_challenges").delete().eq("device_id", deviceId);
   await supabaseAdmin.from("pairing_codes").delete().eq("source_device", deviceId);
   await supabaseAdmin
@@ -513,227 +512,6 @@ export async function cleanupPoolArtifacts(
   return { checkedOutCount };
 }
 
-export function cleanupMockStoreExpired(nowMs = Date.now()) {
-  const deletedChatIds = new Set<string>();
-  const touchedQrIds = new Set<string>();
-  const candidateDeviceIds = new Set<string>();
-  const candidateAnonTokens = new Set<string>();
-
-  memoryStore.chats = (memoryStore.chats ?? []).filter((chat) => {
-    if (isChatExpired(chat, nowMs)) {
-      deletedChatIds.add(chat.id);
-      if (chat.qr_code_id) touchedQrIds.add(chat.qr_code_id);
-      if (chat.device_a) candidateDeviceIds.add(chat.device_a);
-      if (chat.device_b) candidateDeviceIds.add(chat.device_b);
-      if (chat.anon_token_a) candidateAnonTokens.add(chat.anon_token_a);
-      if (chat.anon_token_b) candidateAnonTokens.add(chat.anon_token_b);
-      return false;
-    }
-    return true;
-  });
-
-  // Remove messages belonging to deleted chats as well as any orphaned messages
-  const liveChatIds = new Set((memoryStore.chats ?? []).map((c) => c.id));
-  memoryStore.messages = (memoryStore.messages ?? []).filter(
-    (m) => !deletedChatIds.has(m.chat_id) && liveChatIds.has(m.chat_id),
-  );
-
-  const deletedRequestIdsByDevice = new Map<string, Set<string>>();
-  memoryStore.contact_requests = (memoryStore.contact_requests ?? []).filter((cr) => {
-    const orphanedChat = cr.chat_id != null && (deletedChatIds.has(cr.chat_id) || !liveChatIds.has(cr.chat_id));
-    const staleHandled = cr.status !== "pending" && isExpiredIso(cr.updated_at, nowMs - THIRTY_DAYS_MS);
-    const stalePending = cr.status === "pending" && isExpiredIso(cr.created_at, nowMs - THIRTY_DAYS_MS);
-    const orphanedAccepted =
-      cr.status === "accepted" && cr.chat_id == null && isExpiredIso(cr.updated_at, nowMs - TWENTY_FOUR_HOURS_MS);
-    if (orphanedChat || staleHandled || stalePending || orphanedAccepted) {
-      if (cr.from_device && cr.id) {
-        let set = deletedRequestIdsByDevice.get(cr.from_device);
-        if (!set) {
-          set = new Set<string>();
-          deletedRequestIdsByDevice.set(cr.from_device, set);
-        }
-        set.add(cr.id);
-      }
-      return false;
-    }
-    return true;
-  });
-
-  if (deletedRequestIdsByDevice.size > 0) {
-    for (const dev of memoryStore.devices ?? []) {
-      const removeIds = deletedRequestIdsByDevice.get(dev.id);
-      if (!removeIds || typeof dev.label !== "string") continue;
-      try {
-        const parsed = JSON.parse(dev.label);
-        if (parsed && parsed.mb_p === 1 && parsed.dmNotes && typeof parsed.dmNotes === "object") {
-          let changed = false;
-          for (const reqId of removeIds) {
-            if (reqId in parsed.dmNotes) {
-              delete parsed.dmNotes[reqId];
-              changed = true;
-            }
-          }
-          if (changed) {
-            if (Object.keys(parsed.dmNotes).length === 0) {
-              delete parsed.dmNotes;
-            }
-            dev.label = JSON.stringify(parsed);
-          }
-        }
-      } catch {
-        // plain label string
-      }
-    }
-  }
-
-  const activeChatCountByQr = new Map<string, number>();
-  for (const chat of memoryStore.chats ?? []) {
-    if (chat.qr_code_id) {
-      activeChatCountByQr.set(chat.qr_code_id, (activeChatCountByQr.get(chat.qr_code_id) ?? 0) + 1);
-    }
-  }
-
-  memoryStore.qr_codes = (memoryStore.qr_codes ?? []).filter((qr) => {
-    if ((qr.kind ?? "note") !== "note") return true;
-    const remainingChats = activeChatCountByQr.get(qr.id) ?? 0;
-    const expired = isExpiredIso(qr.expires_at, nowMs);
-    const lockedOrExhaustedOrphan =
-      remainingChats === 0 && (Boolean(qr.locked) || (qr.claims_used ?? 0) >= (qr.claim_limit ?? 1));
-    const singleUseTouched =
-      touchedQrIds.has(qr.id) && remainingChats === 0 && (qr.claim_limit ?? 1) <= 1;
-
-    if (expired || lockedOrExhaustedOrphan || singleUseTouched) {
-      if (qr.owner_device_id) candidateDeviceIds.add(qr.owner_device_id);
-      if (qr.owner_anon_token) candidateAnonTokens.add(qr.owner_anon_token);
-      return false;
-    }
-    return true;
-  });
-
-  memoryStore.pairing_codes = (memoryStore.pairing_codes ?? []).filter((pc) => {
-    if (isExpiredIso(pc.expires_at, nowMs)) return false;
-    if (pc.claimed_at && isExpiredIso(pc.claimed_at, nowMs - TWENTY_FOUR_HOURS_MS)) return false;
-    return true;
-  });
-
-  memoryStore.device_challenges = (memoryStore.device_challenges ?? []).filter((dc) => {
-    if (isExpiredIso(dc.expires_at, nowMs)) return false;
-    if (dc.used_at && isExpiredIso(dc.created_at, nowMs - ONE_HOUR_MS)) return false;
-    return true;
-  });
-
-  const deletedSpaceIds = new Set<string>();
-  memoryStore.spaces = (memoryStore.spaces ?? []).filter((s) => {
-    if (s.short_id === "open") return true;
-    const ended = isExpiredIso(s.ends_at, nowMs - ONE_HOUR_MS);
-    const archived = s.active === false && isExpiredIso(s.updated_at, nowMs - SEVEN_DAYS_MS);
-    if (ended || archived) {
-      deletedSpaceIds.add(s.id);
-      return false;
-    }
-    return true;
-  });
-
-  if (deletedSpaceIds.size > 0) {
-    memoryStore.space_offers = (memoryStore.space_offers ?? []).filter(
-      (o) => !deletedSpaceIds.has(o.space_id),
-    );
-    memoryStore.offer_redemptions = (memoryStore.offer_redemptions ?? []).filter(
-      (r) => !deletedSpaceIds.has(r.space_id),
-    );
-  }
-
-  memoryStore.pool_checkins = (memoryStore.pool_checkins ?? []).filter((pc) => {
-    if (deletedSpaceIds.has(pc.space_id)) return false;
-    if (isExpiredIso(pc.last_seen_at, nowMs - TWO_HOURS_MS)) return false;
-    return true;
-  });
-
-  memoryStore.push_subscriptions = (memoryStore.push_subscriptions ?? []).filter(
-    (ps) => Boolean(ps.device_id || ps.user_id),
-  );
-
-  // Delete anonymous devices (`user_id == null`) once all of their associated chats have expired/been removed
-  const deletedDeviceIds = new Set<string>();
-  const deletedAnonTokens = new Set<string>();
-
-  memoryStore.devices = (memoryStore.devices ?? []).filter((dev) => {
-    if (dev.user_id != null) return true;
-
-    const isCandidate =
-      candidateDeviceIds.has(dev.id) ||
-      (dev.legacy_anon_token != null && candidateAnonTokens.has(dev.legacy_anon_token)) ||
-      isExpiredIso(dev.last_seen_at, nowMs - FORTY_EIGHT_HOURS_MS);
-    if (!isCandidate) return true;
-
-    const hasChat = (memoryStore.chats ?? []).some(
-      (c) =>
-        c.device_a === dev.id ||
-        c.device_b === dev.id ||
-        (dev.legacy_anon_token != null &&
-          (c.anon_token_a === dev.legacy_anon_token || c.anon_token_b === dev.legacy_anon_token)),
-    );
-    if (hasChat) return true;
-
-    const hasActiveNote = (memoryStore.qr_codes ?? []).some(
-      (q) =>
-        (q.kind ?? "note") === "note" &&
-        !isExpiredIso(q.expires_at, nowMs) &&
-        (q.owner_device_id === dev.id ||
-          (dev.legacy_anon_token != null && q.owner_anon_token === dev.legacy_anon_token)),
-    );
-    if (hasActiveNote) return true;
-
-    const hasSpace = (memoryStore.spaces ?? []).some((s) => s.host_device_id === dev.id);
-    if (hasSpace) return true;
-
-    const hasPendingReq = (memoryStore.contact_requests ?? []).some(
-      (cr) => cr.status === "pending" && (cr.from_device === dev.id || cr.to_device === dev.id),
-    );
-    if (hasPendingReq) return true;
-
-    deletedDeviceIds.add(dev.id);
-    if (dev.legacy_anon_token) deletedAnonTokens.add(dev.legacy_anon_token);
-    return false;
-  });
-
-  if (deletedDeviceIds.size > 0) {
-    memoryStore.device_challenges = (memoryStore.device_challenges ?? []).filter(
-      (dc) => !deletedDeviceIds.has(dc.device_id),
-    );
-    memoryStore.pairing_codes = (memoryStore.pairing_codes ?? []).filter(
-      (pc) => !deletedDeviceIds.has(pc.source_device),
-    );
-    for (const pc of memoryStore.pairing_codes ?? []) {
-      if (pc.claimed_by_device && deletedDeviceIds.has(pc.claimed_by_device)) {
-        pc.claimed_by_device = null;
-      }
-    }
-    memoryStore.pool_checkins = (memoryStore.pool_checkins ?? []).filter(
-      (pc) => !pc.device_id || !deletedDeviceIds.has(pc.device_id),
-    );
-    memoryStore.push_subscriptions = (memoryStore.push_subscriptions ?? []).filter(
-      (ps) => !ps.device_id || !deletedDeviceIds.has(ps.device_id),
-    );
-    memoryStore.contact_requests = (memoryStore.contact_requests ?? []).filter(
-      (cr) => !deletedDeviceIds.has(cr.from_device) && !deletedDeviceIds.has(cr.to_device),
-    );
-    for (const red of memoryStore.offer_redemptions ?? []) {
-      if (red.redeemed_by_device && deletedDeviceIds.has(red.redeemed_by_device)) {
-        red.redeemed_by_device = null;
-      }
-    }
-    memoryStore.qr_codes = (memoryStore.qr_codes ?? []).filter((q) => {
-      if (q.owner_id != null) return true;
-      if (q.owner_device_id && deletedDeviceIds.has(q.owner_device_id)) return false;
-      if (q.owner_device_id == null && q.owner_anon_token && deletedAnonTokens.has(q.owner_anon_token)) {
-        return false;
-      }
-      return true;
-    });
-  }
-}
-
 async function cleanupExpiredChatsAndDevicesFallback(nowMs = Date.now()) {
   const nowIso = new Date(nowMs).toISOString();
   const staleContactIso = new Date(nowMs - THIRTY_DAYS_MS).toISOString();
@@ -792,8 +570,6 @@ async function cleanupExpiredChatsAndDevicesFallback(nowMs = Date.now()) {
 }
 
 export async function cleanupExpiredChatsAndDevices(nowMs = Date.now()): Promise<void> {
-  cleanupMockStoreExpired(nowMs);
-
   const supabaseUrl =
     process.env.SUPABASE_URL ||
     process.env.NUXT_PUBLIC_SUPABASE_URL ||

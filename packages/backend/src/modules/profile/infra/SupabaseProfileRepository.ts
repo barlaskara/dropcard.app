@@ -1,7 +1,10 @@
-import type {
-  AvatarConfigDto,
-  GenderOptionDto,
-  RadarBalanceDto,
+import {
+  DEFAULT_MAX_AGE,
+  DEFAULT_MIN_AGE,
+  DEFAULT_RADAR_RADIUS_KM,
+  type AvatarConfigDto,
+  type GenderOptionDto,
+  type RadarBalanceDto,
 } from "@dropnote/contracts";
 import { InternalError } from "../../../kernel/errors";
 import type {
@@ -11,10 +14,6 @@ import type {
   ProfileRow,
   ProfileUpsertPatch,
 } from "../ports/ProfileRepository";
-
-const DEFAULT_RADAR_RADIUS_KM = 25;
-const DEFAULT_MIN_AGE = 18;
-const DEFAULT_MAX_AGE = 99;
 
 export interface PresenceMetaSnapshot {
   mb_p: number;

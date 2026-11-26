@@ -24,6 +24,13 @@ import {
   ProfileService,
   type ProfileRepository,
 } from "../modules/profile";
+import {
+  InMemoryPresenceRepository,
+  InMemoryRadarRepository,
+  RadarService,
+  type PresenceRepository,
+  type RadarRepository,
+} from "../modules/radar";
 
 export interface BackendDependencies {
   geocoder?: GeocoderPort;
@@ -34,6 +41,8 @@ export interface BackendDependencies {
   identityRepo?: IdentityRepository;
   contactRepo?: ContactRepository;
   profileRepo?: ProfileRepository;
+  presenceRepo?: PresenceRepository;
+  radarRepo?: RadarRepository;
   deviceCrypto?: DeviceCryptoPort;
   onBackgroundCleanup?: () => void;
 }
@@ -46,6 +55,7 @@ export interface BackendServices {
   identity: IdentityService;
   contacts: ContactService;
   profile: ProfileService;
+  radar: RadarService;
 }
 
 export function createBackendServices(deps: BackendDependencies = {}): BackendServices {
@@ -60,6 +70,8 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
   const identityRepo = deps.identityRepo ?? new InMemoryIdentityRepository();
   const contactRepo = deps.contactRepo ?? new InMemoryContactRepository();
   const profileRepo = deps.profileRepo ?? new InMemoryProfileRepository();
+  const presenceRepo = deps.presenceRepo ?? new InMemoryPresenceRepository();
+  const radarRepo = deps.radarRepo ?? new InMemoryRadarRepository();
   const deviceCrypto = deps.deviceCrypto ?? new InMemoryDeviceCryptoAdapter();
 
   return {
@@ -87,6 +99,12 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
     }),
     profile: new ProfileService({
       repo: profileRepo,
+    }),
+    radar: new RadarService({
+      presence: presenceRepo,
+      radar: radarRepo,
+      notifications,
+      onBackgroundCleanup: deps.onBackgroundCleanup,
     }),
   };
 }

@@ -7,4 +7,5 @@ export * from "./modules/chats";
 export * from "./modules/contacts";
 export * from "./modules/identity";
 export * from "./modules/profile";
+export * from "./modules/radar";
 export * from "./composition/createBackendServices";

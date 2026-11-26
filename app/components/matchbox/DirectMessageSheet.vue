@@ -4,7 +4,7 @@ import { Loader2, Send, X } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
-import { apiPost } from "~/utils/api";
+import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
 import { DM_ALLOWANCE, useMatchbox } from "~/composables/useMatchbox";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
@@ -64,12 +64,7 @@ async function handleSubmit() {
   }
   sending.value = true;
   try {
-    const res = await apiPost<{
-      status: "pending" | "connected";
-      chatId: string | null;
-      requestId: string | null;
-      balance?: RadarBalance;
-    }>("/api/spaces/dm", {
+    const res = await apiClient.radar.dm({
       toDeviceId: props.peer.id,
       note: clean,
       spaceName: props.spaceName,

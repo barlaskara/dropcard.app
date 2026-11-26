@@ -340,4 +340,118 @@ export class NotificationService {
     }
     await Promise.allSettled(tasks);
   }
+
+  async notifyMutualHi(input: {
+    chatId: string;
+    targetDeviceId: string | null;
+    targetUserId: string | null;
+    actorDeviceId: string | null;
+    actorUserId: string | null;
+  }): Promise<void> {
+    if (!input.targetDeviceId && !input.targetUserId) return;
+    const nowMs = this.now();
+    await this.dispatchInboxAndPush({
+      deviceIds: [input.targetDeviceId],
+      userIds: [input.targetUserId],
+      event: {
+        id: `mutual-hi-${input.chatId}`,
+        type: "mutual_hi",
+        title: "It's a mutual Hi!",
+        body: "Someone nearby said Hi back — tap to open your 48h chat.",
+        url: `/chat/${input.chatId}`,
+        createdAt: new Date(nowMs).toISOString(),
+        chatId: input.chatId,
+        senderDeviceId: input.actorDeviceId,
+        senderUserId: input.actorUserId,
+      },
+      pushPayload: {
+        title: "It's a mutual Hi!",
+        body: "Someone nearby said Hi back — tap to open your 48h chat.",
+        url: `/chat/${input.chatId}`,
+        tag: `chat-${input.chatId}`,
+      },
+    });
+  }
+
+  async notifyDmRequest(input: {
+    requestId: string;
+    senderLabel: string;
+    note: string;
+    targetDeviceId: string | null;
+    targetUserId: string | null;
+    actorDeviceId: string | null;
+    actorUserId: string | null;
+  }): Promise<void> {
+    if (!input.targetDeviceId && !input.targetUserId) return;
+    const nowMs = this.now();
+    const body = input.note.slice(0, 120);
+    await this.dispatchInboxAndPush({
+      deviceIds: [input.targetDeviceId],
+      userIds: [input.targetUserId],
+      event: {
+        id: `dm-req-${input.requestId}`,
+        type: "contact_request",
+        title: `Message request from ${input.senderLabel}`,
+        body,
+        url: "/chats",
+        createdAt: new Date(nowMs).toISOString(),
+        requestId: input.requestId,
+        kind: "dm",
+        senderDeviceId: input.actorDeviceId,
+        senderUserId: input.actorUserId,
+      },
+      pushPayload: {
+        title: `Message request from ${input.senderLabel}`,
+        body,
+        url: "/chats",
+        tag: `dm-${input.requestId}`,
+      },
+    });
+  }
+
+  async notifyDmAccepted(input: {
+    requestId: string;
+    chatId: string;
+    note: string;
+    message?: ChatRealtimeMessage | null;
+    targetDeviceId: string | null;
+    targetUserId: string | null;
+    actorDeviceId: string | null;
+    actorUserId: string | null;
+  }): Promise<void> {
+    const tasks: Promise<unknown>[] = [];
+    if (input.message) {
+      tasks.push(this.realtime.broadcastChatMessage(input.chatId, input.message));
+    }
+    if (input.targetDeviceId || input.targetUserId) {
+      const nowMs = this.now();
+      const body = input.note.slice(0, 120);
+      tasks.push(
+        this.dispatchInboxAndPush({
+          deviceIds: [input.targetDeviceId],
+          userIds: [input.targetUserId],
+          event: {
+            id: `dm-accepted-${input.requestId}`,
+            type: "contact_accepted",
+            title: "You're connected!",
+            body,
+            url: `/chat/${input.chatId}`,
+            createdAt: new Date(nowMs).toISOString(),
+            chatId: input.chatId,
+            requestId: input.requestId,
+            kind: "dm",
+            senderDeviceId: input.actorDeviceId,
+            senderUserId: input.actorUserId,
+          },
+          pushPayload: {
+            title: "You're connected on DropNote!",
+            body,
+            url: `/chat/${input.chatId}`,
+            tag: `chat-${input.chatId}`,
+          },
+        }),
+      );
+    }
+    await Promise.allSettled(tasks);
+  }
 }

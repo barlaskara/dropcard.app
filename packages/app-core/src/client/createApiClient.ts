@@ -48,6 +48,30 @@ import type {
   ProfileGetOutput,
   ProfileUpdateInput,
   ProfileUpdateOutput,
+  SpaceCheckinInput,
+  SpaceCheckinOutput,
+  SpaceCheckoutInput,
+  SpaceCheckoutOutput,
+  SpaceCreateInput,
+  SpaceCreateOutput,
+  SpaceDeleteInput,
+  SpaceDeleteOutput,
+  SpaceDmInput,
+  SpaceDmOutput,
+  SpaceHiInput,
+  SpaceHiOutput,
+  SpaceLookupInput,
+  SpaceLookupOutput,
+  SpaceOfferInput,
+  SpaceOfferOutput,
+  SpacePeersInput,
+  SpacePeersOutput,
+  SpaceRedeemInput,
+  SpaceRedeemOutput,
+  SpaceSnapshotInput,
+  SpaceSnapshotOutput,
+  SpaceToggleInput,
+  SpaceToggleOutput,
 } from "@dropnote/contracts";
 import type { HttpTransport } from "../ports/platform";
 
@@ -226,6 +250,80 @@ export function createApiClient(options: ApiClientOptions) {
       update(input: ProfileUpdateInput): Promise<ProfileUpdateOutput> {
         return transport.post<ProfileUpdateOutput>(
           joinUrl(baseUrl, "/api/profile/update"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+    },
+    radar: {
+      checkin(input: SpaceCheckinInput): Promise<SpaceCheckinOutput> {
+        return transport.post<SpaceCheckinOutput>(
+          joinUrl(baseUrl, "/api/spaces/checkin"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      checkout(input: SpaceCheckoutInput): Promise<SpaceCheckoutOutput> {
+        return transport.post<SpaceCheckoutOutput>(
+          joinUrl(baseUrl, "/api/spaces/checkout"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      create(input: SpaceCreateInput): Promise<SpaceCreateOutput> {
+        return transport.post<SpaceCreateOutput>(
+          joinUrl(baseUrl, "/api/spaces/create"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      delete(input: SpaceDeleteInput): Promise<SpaceDeleteOutput> {
+        return transport.post<SpaceDeleteOutput>(
+          joinUrl(baseUrl, "/api/spaces/delete"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      dm(input: SpaceDmInput): Promise<SpaceDmOutput> {
+        return transport.post<SpaceDmOutput>(
+          joinUrl(baseUrl, "/api/spaces/dm"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      hi(input: SpaceHiInput): Promise<SpaceHiOutput> {
+        return transport.post<SpaceHiOutput>(
+          joinUrl(baseUrl, "/api/spaces/hi"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      lookup(input: SpaceLookupInput): Promise<SpaceLookupOutput> {
+        return transport.post<SpaceLookupOutput>(
+          joinUrl(baseUrl, "/api/spaces/lookup"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      offer(input: SpaceOfferInput): Promise<SpaceOfferOutput> {
+        return transport.post<SpaceOfferOutput>(
+          joinUrl(baseUrl, "/api/spaces/offer"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      peers(input: SpacePeersInput): Promise<SpacePeersOutput> {
+        return transport.post<SpacePeersOutput>(
+          joinUrl(baseUrl, "/api/spaces/peers"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      redeem(input: SpaceRedeemInput): Promise<SpaceRedeemOutput> {
+        return transport.post<SpaceRedeemOutput>(
+          joinUrl(baseUrl, "/api/spaces/redeem"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      snapshot(input: SpaceSnapshotInput = {}): Promise<SpaceSnapshotOutput> {
+        return transport.post<SpaceSnapshotOutput>(
+          joinUrl(baseUrl, "/api/spaces/snapshot"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      toggle(input: SpaceToggleInput): Promise<SpaceToggleOutput> {
+        return transport.post<SpaceToggleOutput>(
+          joinUrl(baseUrl, "/api/spaces/toggle"),
           input as unknown as Record<string, unknown>,
         );
       },
