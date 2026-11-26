@@ -1,14 +1,7 @@
-import { z } from "zod";
-
-const schema = z.object({
-  endpoint: safeHttpsUrlSchema,
-  p256dh: z.string().min(8).max(512),
-  auth: z.string().min(4).max(256),
-  anonToken: safeAnonTokenSchema.optional(),
-});
+import { pushSubscribeInputSchema } from "@dropnote/contracts";
 
 export default defineEventHandler(async (event) => {
-  const data = await readValidatedBodySafe(event, schema);
+  const data = await readValidatedBodySafe(event, pushSubscribeInputSchema);
   const identity = await requireIdentity(event, data.anonToken);
 
   const { error } = await supabaseAdmin.from("push_subscriptions").upsert(
@@ -22,6 +15,8 @@ export default defineEventHandler(async (event) => {
     { onConflict: "endpoint" },
   );
 
-  if (error) throw createError({ statusCode: 500, statusMessage: "Could not save push subscription." });
+  if (error) {
+    throw createError({ statusCode: 500, statusMessage: "Could not save push subscription." });
+  }
   return { ok: true as const };
 });

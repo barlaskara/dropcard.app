@@ -48,6 +48,13 @@ import type {
   ProfileGetOutput,
   ProfileUpdateInput,
   ProfileUpdateOutput,
+  PushPublicKeyOutput,
+  PushSubscribeInput,
+  PushSubscribeOutput,
+  PushTestInput,
+  PushTestOutput,
+  PushUnsubscribeInput,
+  PushUnsubscribeOutput,
   SpaceCheckinInput,
   SpaceCheckinOutput,
   SpaceCheckoutInput,
@@ -324,6 +331,29 @@ export function createApiClient(options: ApiClientOptions) {
       toggle(input: SpaceToggleInput): Promise<SpaceToggleOutput> {
         return transport.post<SpaceToggleOutput>(
           joinUrl(baseUrl, "/api/spaces/toggle"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+    },
+    push: {
+      publicKey(): Promise<PushPublicKeyOutput> {
+        return transport.post<PushPublicKeyOutput>(joinUrl(baseUrl, "/api/push/public-key"), {});
+      },
+      subscribe(input: PushSubscribeInput): Promise<PushSubscribeOutput> {
+        return transport.post<PushSubscribeOutput>(
+          joinUrl(baseUrl, "/api/push/subscribe"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      unsubscribe(input: PushUnsubscribeInput): Promise<PushUnsubscribeOutput> {
+        return transport.post<PushUnsubscribeOutput>(
+          joinUrl(baseUrl, "/api/push/unsubscribe"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      test(input: PushTestInput = {}): Promise<PushTestOutput> {
+        return transport.post<PushTestOutput>(
+          joinUrl(baseUrl, "/api/push/test"),
           input as unknown as Record<string, unknown>,
         );
       },

@@ -13,6 +13,9 @@ export default defineConfig({
       "@dropnote/backend": fileURLToPath(
         new URL("./packages/backend/src/index.ts", import.meta.url),
       ),
+      "@dropnote/ui/avatar": fileURLToPath(
+        new URL("./packages/ui/src/utils/avatar.ts", import.meta.url),
+      ),
       "@dropnote/ui/tokens": fileURLToPath(
         new URL("./packages/ui/src/tokens/index.ts", import.meta.url),
       ),

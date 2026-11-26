@@ -1,9 +1,7 @@
-import { z } from "zod";
-
-const schema = z.object({ anonToken: z.string().min(16).max(128).optional() });
+import { pushTestInputSchema } from "@dropnote/contracts";
 
 export default defineEventHandler(async (event) => {
-  const data = await readValidatedBodySafe(event, schema, { allowEmpty: true });
+  const data = await readValidatedBodySafe(event, pushTestInputSchema, { allowEmpty: true });
   const identity = await resolveIdentity(event, data.anonToken);
   if (!identity.deviceId && !identity.userId) {
     throw createError({ statusCode: 400, statusMessage: "Device identity isn't ready yet." });

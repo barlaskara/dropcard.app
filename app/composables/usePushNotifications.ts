@@ -1,5 +1,5 @@
 import { ref, watch, onMounted } from "vue";
-import { apiPost } from "~/utils/api";
+import { apiClient } from "~/adapters/web/apiClient";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { useAnonToken } from "~/composables/useAnonToken";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
@@ -66,7 +66,7 @@ export function usePushNotifications() {
         const p256dh = bufferToBase64Url(existing.getKey("p256dh"));
         const auth = bufferToBase64Url(existing.getKey("auth"));
         if (p256dh && auth) {
-          await apiPost("/api/push/subscribe", {
+          await apiClient.push.subscribe({
             endpoint: existing.endpoint,
             p256dh,
             auth,
@@ -116,7 +116,7 @@ export function usePushNotifications() {
         if (reg) {
           let sub = await reg.pushManager.getSubscription();
           if (!sub) {
-            const { publicKey } = await apiPost<{ publicKey: string }>("/api/push/public-key", {});
+            const { publicKey } = await apiClient.push.publicKey();
             sub = await reg.pushManager.subscribe({
               userVisibleOnly: true,
               applicationServerKey: urlBase64ToUint8Array(publicKey),
@@ -125,7 +125,7 @@ export function usePushNotifications() {
           const p256dh = bufferToBase64Url(sub.getKey("p256dh"));
           const auth = bufferToBase64Url(sub.getKey("auth"));
           if (p256dh && auth) {
-            await apiPost("/api/push/subscribe", {
+            await apiClient.push.subscribe({
               endpoint: sub.endpoint,
               p256dh,
               auth,
@@ -161,7 +161,7 @@ export function usePushNotifications() {
         if (sub) {
           const endpoint = sub.endpoint;
           await sub.unsubscribe();
-          await apiPost("/api/push/unsubscribe", { endpoint }).catch(() => {});
+          await apiClient.push.unsubscribe({ endpoint }).catch(() => {});
         }
       }
       subscribed.value = false;
@@ -173,7 +173,7 @@ export function usePushNotifications() {
   async function sendTestNotification() {
     busy.value = true;
     try {
-      const res = await apiPost<{ sent: number }>("/api/push/test", {
+      const res = await apiClient.push.test({
         anonToken: anonToken.value || undefined,
       });
       if (res.sent > 0) return { ok: true as const, via: "push" as const };

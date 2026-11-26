@@ -69,7 +69,11 @@ describe("@dropnote/app-core createChatCacheStore", () => {
       { id: "c-live", expires_at: new Date(nowMs + 5000).toISOString() },
       { id: "c-old", expires_at: new Date(nowMs - 5000).toISOString() },
     ]);
-    expect(store.readCachedChatsSnapshot().map((c) => c.id)).toEqual(["c-live"]);
+    expect(
+      store
+        .readCachedChatsSnapshot<{ id: string; expires_at?: string | null }>()
+        .map((c) => c.id),
+    ).toEqual(["c-live"]);
 
     store.clearCachedChatsSnapshot();
     expect(store.readCachedChatsSnapshot()).toEqual([]);

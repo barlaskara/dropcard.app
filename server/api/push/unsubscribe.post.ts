@@ -1,12 +1,7 @@
-import { z } from "zod";
-
-const schema = z.object({
-  endpoint: safeHttpsUrlSchema,
-  anonToken: safeAnonTokenSchema.optional(),
-});
+import { pushUnsubscribeInputSchema } from "@dropnote/contracts";
 
 export default defineEventHandler(async (event) => {
-  const data = await readValidatedBodySafe(event, schema);
+  const data = await readValidatedBodySafe(event, pushUnsubscribeInputSchema);
   const identity = await resolveIdentity(event, data.anonToken);
   const orClauses: string[] = [];
   if (isSafePostgrestValue(identity.deviceId)) {

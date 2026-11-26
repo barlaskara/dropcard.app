@@ -930,7 +930,7 @@ export class RadarService {
 
   async sendHi(
     userId: string,
-    actor: Pick<ActorIdentity, "deviceId" | "anonToken">,
+    actor: Pick<ActorIdentity, "deviceId"> & { anonToken?: string | null },
     input: SpaceHiInput,
   ): Promise<SpaceHiOutput> {
     if (!actor.deviceId) {
@@ -1032,7 +1032,7 @@ export class RadarService {
       device_b: peer.id,
       participant_a_id: userId,
       participant_b_id: peer.user_id,
-      anon_token_a: me.legacy_anon_token ?? actor.anonToken,
+      anon_token_a: me.legacy_anon_token ?? actor.anonToken ?? null,
       anon_token_b: peer.legacy_anon_token ?? `device:${peer.id}`,
       bound_at: new Date(nowMs).toISOString(),
     });

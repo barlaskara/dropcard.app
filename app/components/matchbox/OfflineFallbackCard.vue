@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Flame, MessagesSquare, RefreshCw, ScanLine, UserRound, WifiOff } from "lucide-vue-next";
+import { OfflineFallbackCard as UiOfflineFallbackCard } from "@dropnote/ui";
+import { Flame, MessagesSquare, ScanLine, UserRound } from "lucide-vue-next";
 
 withDefaults(
   defineProps<{
@@ -23,40 +24,14 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <section
-    role="status"
-    aria-live="polite"
-    class="surface-card space-y-5 p-6 text-center sm:p-8"
+  <UiOfflineFallbackCard
+    :title="title"
+    :description="description"
+    :retrying="retrying"
+    :show-quick-links="showQuickLinks"
+    @retry="emit('retry')"
   >
-    <div class="mx-auto grid size-14 place-items-center rounded-2xl border border-amber-500/30 bg-amber-500/15 text-amber-500">
-      <WifiOff class="size-7" aria-hidden="true" />
-    </div>
-
-    <div class="space-y-1.5">
-      <h2 class="font-display text-xl font-bold text-foreground">
-        {{ title }}
-      </h2>
-      <p class="mx-auto max-w-sm text-sm leading-relaxed text-muted-foreground">
-        {{ description }}
-      </p>
-    </div>
-
-    <div class="mx-auto flex max-w-xs flex-col gap-2">
-      <button
-        type="button"
-        :disabled="retrying"
-        class="theme-motion inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
-        @click="emit('retry')"
-      >
-        <RefreshCw :class="['size-4', retrying && 'animate-spin']" aria-hidden="true" />
-        <span>{{ retrying ? "Checking connection…" : "Retry connection" }}</span>
-      </button>
-    </div>
-
-    <div v-if="showQuickLinks" class="space-y-2 border-t border-border pt-4 text-left">
-      <p class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-        Available offline
-      </p>
+    <template #quick-links>
       <div class="grid grid-cols-2 gap-2">
         <NuxtLink
           to="/chats"
@@ -87,6 +62,6 @@ const emit = defineEmits<{
           <span class="truncate">Profile &amp; ID</span>
         </NuxtLink>
       </div>
-    </div>
-  </section>
+    </template>
+  </UiOfflineFallbackCard>
 </template>

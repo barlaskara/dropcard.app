@@ -1,0 +1,33 @@
+<script setup lang="ts">
+defineProps<{
+  title: string;
+  subtitle?: string;
+}>();
+</script>
+
+<template>
+  <div class="min-h-screen min-h-dvh bg-background text-foreground">
+    <header class="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur-md print:hidden">
+      <div class="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 pt-3.5 pb-3 pr-16">
+        <slot name="back" />
+        <div class="min-w-0 flex-1">
+          <h1 class="truncate font-display text-lg font-bold leading-tight text-foreground">
+            {{ title }}
+          </h1>
+          <p v-if="subtitle" class="truncate text-xs text-muted-foreground">
+            {{ subtitle }}
+          </p>
+        </div>
+        <div class="flex shrink-0 items-center gap-2">
+          <slot name="right" />
+        </div>
+      </div>
+      <div v-if="$slots.tabs" class="mx-auto w-full max-w-4xl px-4 pb-3">
+        <slot name="tabs" />
+      </div>
+    </header>
+    <main class="mx-auto w-full max-w-4xl px-4 pb-28 pt-5">
+      <slot />
+    </main>
+  </div>
+</template>
