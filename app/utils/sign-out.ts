@@ -1,5 +1,5 @@
 import { toast } from "vue-sonner";
-import { apiPost } from "~/utils/api";
+import { apiClient } from "~/adapters/web/apiClient";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import { getSupabaseClient } from "~/utils/supabase";
 import { clearUserBrowserCaches } from "~/utils/wipe-device";
@@ -57,7 +57,7 @@ export function signOutAndRotateDevice(options?: SignOutOptions): Promise<void> 
       // Detach device session server-side while Supabase Bearer is still attached
       signOutStage.value = "Detaching device…";
       try {
-        await apiPost("/api/device/logout-session", {});
+        await apiClient.identity.logoutSession();
       } catch {
         // continue cleanly even if offline or cookie already expired
       }

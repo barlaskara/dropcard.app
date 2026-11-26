@@ -1,4 +1,24 @@
 import type {
+  AccountDeleteInput,
+  AccountDeleteOutput,
+  ChatGetInput,
+  ChatGetOutput,
+  ChatListInput,
+  ChatListOutput,
+  ChatSendInput,
+  ChatSendOutput,
+  DeviceBindInput,
+  DeviceBindOutput,
+  DeviceChallengeInput,
+  DeviceChallengeOutput,
+  DeviceDeleteInput,
+  DeviceDeleteOutput,
+  DeviceIdentityOutput,
+  DeviceLogoutOutput,
+  DeviceRegisterInput,
+  DeviceRegisterOutput,
+  DeviceVerifyInput,
+  DeviceVerifyOutput,
   LocationReverseInput,
   LocationReverseOutput,
   LocationSearchInput,
@@ -65,6 +85,73 @@ export function createApiClient(options: ApiClientOptions) {
       update(input: NoteUpdateInput): Promise<NoteUpdateOutput> {
         return transport.post<NoteUpdateOutput>(
           joinUrl(baseUrl, "/api/sparks/update"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+    },
+    chats: {
+      list(input: ChatListInput = {}): Promise<ChatListOutput> {
+        return transport.post<ChatListOutput>(
+          joinUrl(baseUrl, "/api/chats/list"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      get(input: ChatGetInput): Promise<ChatGetOutput> {
+        return transport.post<ChatGetOutput>(
+          joinUrl(baseUrl, "/api/chats/get"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      send(input: ChatSendInput): Promise<ChatSendOutput> {
+        return transport.post<ChatSendOutput>(
+          joinUrl(baseUrl, "/api/chats/send"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      bind(input: DeviceBindInput = {}): Promise<DeviceBindOutput> {
+        return transport.post<DeviceBindOutput>(
+          joinUrl(baseUrl, "/api/chats/bind"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+    },
+    identity: {
+      get(): Promise<DeviceIdentityOutput> {
+        return transport.post<DeviceIdentityOutput>(joinUrl(baseUrl, "/api/device/identity"), {});
+      },
+      register(input: DeviceRegisterInput): Promise<DeviceRegisterOutput> {
+        return transport.post<DeviceRegisterOutput>(
+          joinUrl(baseUrl, "/api/device/register"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      challenge(input: DeviceChallengeInput): Promise<DeviceChallengeOutput> {
+        return transport.post<DeviceChallengeOutput>(
+          joinUrl(baseUrl, "/api/device/challenge"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      verify(input: DeviceVerifyInput): Promise<DeviceVerifyOutput> {
+        return transport.post<DeviceVerifyOutput>(
+          joinUrl(baseUrl, "/api/device/verify"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      logoutSession(): Promise<DeviceLogoutOutput> {
+        return transport.post<DeviceLogoutOutput>(
+          joinUrl(baseUrl, "/api/device/logout-session"),
+          {},
+        );
+      },
+      deleteDevice(input: DeviceDeleteInput): Promise<DeviceDeleteOutput> {
+        return transport.post<DeviceDeleteOutput>(
+          joinUrl(baseUrl, "/api/device/delete"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      deleteAccount(input: AccountDeleteInput): Promise<AccountDeleteOutput> {
+        return transport.post<AccountDeleteOutput>(
+          joinUrl(baseUrl, "/api/account/delete"),
           input as unknown as Record<string, unknown>,
         );
       },

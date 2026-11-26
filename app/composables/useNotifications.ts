@@ -1,5 +1,7 @@
 import { computed, watch } from "vue";
 import { toast } from "vue-sonner";
+import type { ChatSummaryDto } from "@dropnote/contracts";
+import { apiClient } from "~/adapters/web/apiClient";
 import { apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
@@ -25,31 +27,7 @@ import {
   type InboxRealtimeEvent,
 } from "~~/shared/matchbox/notifications";
 
-export type ChatSummaryRow = {
-  id: string;
-  kind: "note" | "contact";
-  waiting_for_join: boolean;
-  my_keep: boolean;
-  their_keep: boolean;
-  last_activity_at: string;
-  expires_at: string | null;
-  bound: boolean;
-  opener: string | null;
-  label: string | null;
-  doodle_hex: string | null;
-  radius_m: number | null;
-  location_label: string | null;
-  claim_limit: number | null;
-  claims_used: number | null;
-  peer_name?: string | null;
-  short_id: string | null;
-  role: "a" | "b";
-  message_count: number;
-  last_body: string | null;
-  last_at: string;
-  last_from_me: boolean;
-  incoming_ats?: string[];
-};
+export type ChatSummaryRow = ChatSummaryDto;
 
 type PersistedNotificationState = {
   seeded: boolean;
@@ -405,7 +383,7 @@ export function useNotifications() {
     }
     syncChatsPromise = (async () => {
       try {
-        const res = await apiPost<{ chats: ChatSummaryRow[] }>("/api/chats/list", {
+        const res = await apiClient.chats.list({
           anonToken: getAnonToken() || undefined,
         });
         chatsSnapshot.value = res.chats;

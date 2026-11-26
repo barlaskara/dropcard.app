@@ -1,8 +1,12 @@
 import { normalizeNoteLabel } from "@dropnote/contracts";
 import { haversineDistanceMeters, hexToBytes, type StoredDrawCode } from "@dropnote/vision-core";
 import type { ActorIdentity } from "../../../kernel/context";
+export {
+  isChatPendingUnjoined,
+  isChatRecordExpired,
+  resolveChatSlot,
+} from "../../chats/domain/ChatPolicy";
 
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 export const GPS_UNLOCK_TOLERANCE_M = 50;
 
 export interface NoteRecord {
@@ -70,45 +74,6 @@ export function isNoteOwner(
   );
 }
 
-export function resolveChatSlot(
-  chat: Pick<
-    NoteChatRecord,
-    | "participant_a_id"
-    | "participant_b_id"
-    | "device_a"
-    | "device_b"
-    | "anon_token_a"
-    | "anon_token_b"
-  >,
-  actor: Pick<ActorIdentity, "userId" | "deviceId" | "anonToken">,
-): "a" | "b" | null {
-  if (chat.participant_a_id != null) {
-    if (actor.userId && chat.participant_a_id === actor.userId) return "a";
-  } else {
-    if (actor.deviceId && chat.device_a === actor.deviceId) return "a";
-    if (actor.anonToken && chat.anon_token_a === actor.anonToken) return "a";
-  }
-
-  if (chat.participant_b_id != null) {
-    if (actor.userId && chat.participant_b_id === actor.userId) return "b";
-  } else {
-    if (actor.deviceId && chat.device_b === actor.deviceId) return "b";
-    if (actor.anonToken && chat.anon_token_b === actor.anonToken) return "b";
-  }
-
-  return null;
-}
-
-export function isChatPendingUnjoined(
-  chat: Pick<NoteChatRecord, "anon_token_b" | "device_b" | "participant_b_id">,
-): boolean {
-  return (
-    chat.anon_token_b == null &&
-    chat.device_b == null &&
-    chat.participant_b_id == null
-  );
-}
-
 export function isNoteExpired(
   note: Pick<NoteRecord, "expires_at">,
   nowMs = Date.now(),
@@ -116,21 +81,6 @@ export function isNoteExpired(
   if (!note.expires_at) return false;
   const ts = Date.parse(note.expires_at);
   return Number.isFinite(ts) && ts <= nowMs;
-}
-
-export function isChatRecordExpired(
-  chat: Pick<NoteChatRecord, "kind" | "expires_at" | "last_activity_at">,
-  nowMs = Date.now(),
-): boolean {
-  if (chat.expires_at) {
-    const exp = Date.parse(chat.expires_at);
-    if (Number.isFinite(exp) && exp <= nowMs) return true;
-  }
-  if ((chat.kind ?? "note") === "contact" && chat.last_activity_at) {
-    const last = Date.parse(chat.last_activity_at);
-    if (Number.isFinite(last) && last <= nowMs - THIRTY_DAYS_MS) return true;
-  }
-  return false;
 }
 
 export function evaluateGeoGate(

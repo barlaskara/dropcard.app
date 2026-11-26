@@ -24,8 +24,8 @@ import {
 } from "~/composables/useDeviceIdentity";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useSignOut } from "~/composables/useSignOut";
+import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
-import { apiPost } from "~/utils/api";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import { getSupabaseClient } from "~/utils/supabase";
@@ -172,12 +172,12 @@ async function handleDeleteAccount() {
   try {
     const wasAuthed = authed.value;
     if (wasAuthed) {
-      await apiPost("/api/account/delete", {
+      await apiClient.identity.deleteAccount({
         confirm: "DELETE",
         anonToken: getAnonToken() || undefined,
       });
     } else if (isOnline.value) {
-      await apiPost("/api/device/delete", {
+      await apiClient.identity.deleteDevice({
         confirm: "DELETE",
         anonToken: getAnonToken() || undefined,
       });

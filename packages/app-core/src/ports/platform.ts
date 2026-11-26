@@ -4,6 +4,12 @@ export interface StoragePort {
   removeItem(key: string): void | Promise<void>;
 }
 
+export interface SyncStoragePort {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
 export interface GeoPosition {
   lat: number;
   lng: number;

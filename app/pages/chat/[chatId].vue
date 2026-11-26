@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted, nextTick } from "vue";
+import { ref, computed, watch, onUnmounted } from "vue";
 import { ArrowLeft, ArrowUp, Clock, Lock, MapPin, Pencil, PenTool, QrCode, WifiOff } from "lucide-vue-next";
 import { toast } from "vue-sonner";
+import type { ChatGetOutput } from "@dropnote/contracts";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import MatchOfferBanner from "~/components/matchbox/MatchOfferBanner.vue";
@@ -11,6 +12,8 @@ import SafetySheet from "~/components/matchbox/SafetySheet.vue";
 import DrawCodeSlipFrame from "~/components/drawcode/DrawCodeSlipFrame.vue";
 import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
 import { apiClient } from "~/adapters/web/apiClient";
+import { useChatRealtime } from "~/features/chats/useChatRealtime";
+import { useChatScroll } from "~/features/chats/useChatScroll";
 import { apiPost } from "~/utils/api";
 import {
   mergeAndCacheMessages,
@@ -26,21 +29,14 @@ import {
   isNetworkOfflineError,
   sanitizeErrorMessage,
 } from "~/utils/sanitize-error";
-import { getSupabaseClient } from "~/utils/supabase";
 import { useAnonToken } from "~/composables/useAnonToken";
 import { useAuthed } from "~/composables/useAuthed";
 import { bindCurrentDeviceToAccount, useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
-import { useMobileKeyboard } from "~/composables/useMobileKeyboard";
 import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
-import {
-  chatLiveChannelName,
-  type ChatKeepEventPayload,
-  type NoteClaimedEventPayload,
-} from "~~/shared/matchbox/notifications";
-import { hexToBytes } from "~~/shared/drawcode";
-import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
+import { hexToBytes } from "@dropnote/vision-core";
+import { normalizeNoteLabel } from "@dropnote/contracts";
 import { clockTime } from "~~/shared/matchbox/time";
 import { cn } from "~~/shared/utils";
 
@@ -52,30 +48,7 @@ useSeoMeta({
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Msg = CachedChatMessage;
-
-type ChatState = {
-  chat: {
-    id: string;
-    expires_at: string | null;
-    bound: boolean;
-    waiting_for_join: boolean;
-    opener_message: string | null;
-    short_id: string | null;
-    label: string | null;
-    doodle_hex: string | null;
-    radius_m: number | null;
-    location_label: string | null;
-    kind: "note" | "contact";
-    my_keep: boolean;
-    their_keep: boolean;
-    last_activity_at: string;
-    peer_name?: string | null;
-  };
-  role: "a" | "b";
-  messages: Msg[];
-  paywall: boolean;
-  suggestSync?: boolean;
-};
+type ChatState = ChatGetOutput;
 
 function formatCountdown(expiresAt: string, nowMs: number): string {
   const diff = Math.max(0, new Date(expiresAt).getTime() - nowMs);
@@ -93,7 +66,6 @@ const { state: matchboxState } = useMatchbox();
 const anonToken = useAnonToken();
 const { authed } = useAuthed();
 const isOnline = useOnlineStatus();
-const { isKeyboardOpen, viewportHeight, viewportOffsetTop, syncViewport } = useMobileKeyboard();
 const { ready: deviceReady } = useDeviceIdentity();
 const { setActiveChat, markChatRead, syncChats } = useNotifications();
 
@@ -139,7 +111,6 @@ const loadingChat = ref(false);
 const draft = ref("");
 const sending = ref(false);
 const dismissedSync = ref(false);
-const realtimeActive = ref(false);
 const safetyOpen = ref(false);
 const slipModalOpen = ref(false);
 const nowMs = ref(0);
@@ -190,82 +161,22 @@ async function handleSaveEditedNote() {
   }
 }
 
-const messagesContainerRef = ref<HTMLDivElement | null>(null);
-const inputRef = ref<HTMLInputElement | null>(null);
-const isInputFocused = ref(false);
-const shouldStickToBottom = ref(true);
-let channelRef: ReturnType<ReturnType<typeof getSupabaseClient>["channel"]> | null = null;
-let pollTimer: ReturnType<typeof setInterval> | null = null;
-let clockTimer: ReturnType<typeof setInterval> | null = null;
-let focusScrollTimer: ReturnType<typeof setTimeout> | null = null;
-let resizeObserver: ResizeObserver | null = null;
-let queuedRealtimeMsgs: Msg[] = [];
-let alive = true;
-
-const chatContainerStyle = computed(() => {
-  if (viewportHeight.value !== null && (isKeyboardOpen.value || viewportOffsetTop.value > 0)) {
-    return {
-      top: `${viewportOffsetTop.value}px`,
-      height: `${viewportHeight.value}px`,
-    };
-  }
-  return {
-    top: "0px",
-    height: "100dvh",
-  };
+const {
+  isKeyboardOpen,
+  messagesContainerRef,
+  inputRef,
+  chatContainerStyle,
+  handleMessagesScroll,
+  handleInputFocus,
+  handleInputBlur,
+} = useChatScroll({
+  messageCount: computed(() => state.value?.messages.length ?? 0),
 });
 
-function scrollToBottom(behavior: ScrollBehavior = "auto") {
-  void nextTick(() => {
-    const run = () => {
-      const el = messagesContainerRef.value;
-      if (!el) return;
-      if (behavior === "smooth") {
-        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-      } else {
-        el.scrollTop = el.scrollHeight;
-      }
-    };
-    if (typeof requestAnimationFrame !== "undefined") {
-      requestAnimationFrame(run);
-    } else {
-      run();
-    }
-  });
-}
-
-function handleMessagesScroll() {
-  const el = messagesContainerRef.value;
-  if (!el) return;
-  const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-  shouldStickToBottom.value = distFromBottom < 80;
-}
-
-function handleInputFocus() {
-  isInputFocused.value = true;
-  shouldStickToBottom.value = true;
-  syncViewport();
-  if (typeof window !== "undefined" && window.scrollY > 0) {
-    window.scrollTo(0, 0);
-  }
-  scrollToBottom("auto");
-  if (focusScrollTimer) clearTimeout(focusScrollTimer);
-  focusScrollTimer = setTimeout(() => {
-    focusScrollTimer = null;
-    if (!alive) return;
-    syncViewport();
-    if (typeof window !== "undefined" && window.scrollY > 0) {
-      window.scrollTo(0, 0);
-    }
-    if (isInputFocused.value || shouldStickToBottom.value) {
-      scrollToBottom("auto");
-    }
-  }, 220);
-}
-
-function handleInputBlur() {
-  isInputFocused.value = false;
-}
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let clockTimer: ReturnType<typeof setInterval> | null = null;
+let queuedRealtimeMsgs: Msg[] = [];
+let alive = true;
 
 const doodleBitmap = computed(() => {
   const hex = state.value?.chat.doodle_hex;
@@ -384,7 +295,7 @@ async function loadChat() {
   if (!UUID_RE.test(id)) return;
   loadingChat.value = true;
   try {
-    const res = await apiPost<ChatState>("/api/chats/get", {
+    const res = await apiClient.chats.get({
       chatId: id,
       anonToken: anonToken.value || undefined,
     });
@@ -457,6 +368,74 @@ watch(
   { immediate: true },
 );
 
+const { realtimeActive, broadcastSentMessage } = useChatRealtime({
+  chatId,
+  deviceReady,
+  authed,
+  isOnline,
+  onSubscribedLoad: loadChat,
+  onIncomingMessage: (normalized) => {
+    if (!state.value) {
+      queuedRealtimeMsgs.push(normalized);
+      return;
+    }
+    const id = chatId.value;
+    const merged = mergeAndCacheMessages(id, [normalized], state.value.chat.expires_at);
+    const joinedNow =
+      normalized.sender_slot !== state.value.role ? false : state.value.chat.waiting_for_join;
+    state.value = {
+      ...state.value,
+      chat: { ...state.value.chat, waiting_for_join: joinedNow },
+      messages: merged,
+    };
+    if (typeof document === "undefined" || document.visibilityState === "visible") {
+      markChatRead(id, normalized.created_at);
+    }
+  },
+  onNoteClaimed: (data) => {
+    if (!state.value) return;
+    state.value = {
+      ...state.value,
+      chat: { ...state.value.chat, waiting_for_join: Boolean(data.waiting_for_join) },
+    };
+    void syncChats();
+  },
+  onKeepUpdated: (data) => {
+    if (!state.value) return;
+    const role = state.value.role;
+    const nextMyKeep = role === "a" ? data.keep_a : data.keep_b;
+    const nextTheirKeep = role === "a" ? data.keep_b : data.keep_a;
+    state.value = {
+      ...state.value,
+      chat: {
+        ...state.value.chat,
+        kind: data.kind,
+        my_keep: nextMyKeep,
+        their_keep: nextTheirKeep,
+        expires_at: data.kind === "contact" ? null : state.value.chat.expires_at,
+      },
+    };
+    if (data.actorSlot !== role) {
+      toast.info(
+        data.kind === "contact"
+          ? "Chat saved permanently as Contact!"
+          : "They want to keep this chat — tap Keep to agree.",
+      );
+    }
+  },
+  onChatRemoved: () => {
+    if (!alive) return;
+    removeCachedChat(chatId.value);
+    state.value = null;
+    errorKind.value = "expired";
+    error.value = "This conversation was closed or deleted.";
+  },
+  onWindowFocusSync: () => {
+    markChatRead(chatId.value);
+    if (isOnline.value) void loadChat();
+  },
+});
+
 watch(
   [chatId, deviceReady, anonToken, realtimeActive],
   ([id, ready]) => {
@@ -496,178 +475,11 @@ async function handleRetryOfflineChat() {
   }
 }
 
-watch(
-  [chatId, deviceReady, authed],
-  ([id, ready, isAuthed], _prev, onCleanup) => {
-    if (!UUID_RE.test(id) || !ready) return;
-    const supabase = getSupabaseClient();
-
-    const appendIncoming = (row: Msg | undefined) => {
-      if (!row?.id || !row.body) return;
-      const normalized: Msg = {
-        id: row.id,
-        sender_slot: row.sender_slot,
-        body: row.body,
-        created_at: row.created_at || new Date().toISOString(),
-      };
-      if (!state.value) {
-        queuedRealtimeMsgs.push(normalized);
-        return;
-      }
-      const merged = mergeAndCacheMessages(id, [normalized], state.value.chat.expires_at);
-      const joinedNow =
-        normalized.sender_slot !== state.value.role ? false : state.value.chat.waiting_for_join;
-      state.value = {
-        ...state.value,
-        chat: { ...state.value.chat, waiting_for_join: joinedNow },
-        messages: merged,
-      };
-      if (typeof document === "undefined" || document.visibilityState === "visible") {
-        markChatRead(id, normalized.created_at);
-      }
-    };
-
-    let channel = supabase
-      .channel(chatLiveChannelName(id), { config: { broadcast: { self: false } } })
-      .on("broadcast", { event: "message" }, ({ payload }) => {
-        appendIncoming(payload as Msg | undefined);
-      })
-      .on("broadcast", { event: "note_claimed" }, ({ payload }) => {
-        const data = payload as NoteClaimedEventPayload | undefined;
-        if (!data || data.chatId !== id || !state.value) return;
-        state.value = {
-          ...state.value,
-          chat: { ...state.value.chat, waiting_for_join: Boolean(data.waiting_for_join) },
-        };
-        void syncChats();
-      })
-      .on("broadcast", { event: "keep_updated" }, ({ payload }) => {
-        const data = payload as ChatKeepEventPayload | undefined;
-        if (!data || data.chatId !== id || !state.value) return;
-        const role = state.value.role;
-        const nextMyKeep = role === "a" ? data.keep_a : data.keep_b;
-        const nextTheirKeep = role === "a" ? data.keep_b : data.keep_a;
-        state.value = {
-          ...state.value,
-          chat: {
-            ...state.value.chat,
-            kind: data.kind,
-            my_keep: nextMyKeep,
-            their_keep: nextTheirKeep,
-            expires_at: data.kind === "contact" ? null : state.value.chat.expires_at,
-          },
-        };
-        if (data.actorSlot !== role) {
-          toast.info(
-            data.kind === "contact"
-              ? "Chat saved permanently as Contact!"
-              : "They want to keep this chat — tap Keep to agree.",
-          );
-        }
-      })
-      .on("broadcast", { event: "chat_removed" }, () => {
-        if (!alive) return;
-        removeCachedChat(id);
-        state.value = null;
-        errorKind.value = "expired";
-        error.value = "This conversation was closed or deleted.";
-      });
-
-    if (isAuthed) {
-      channel = channel.on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "messages",
-          filter: `chat_id=eq.${id}`,
-        },
-        (payload) => {
-          appendIncoming(payload.new as Msg | undefined);
-        },
-      );
-    }
-
-    channel.subscribe((status) => {
-      const connected = status === "SUBSCRIBED";
-      realtimeActive.value = connected;
-      if (connected) {
-        void loadChat();
-      }
-    });
-
-    channelRef = channel;
-
-    const handleVisibilitySync = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        markChatRead(id);
-        if (isOnline.value) void loadChat();
-      }
-    };
-    window.addEventListener("focus", handleVisibilitySync);
-    document.addEventListener("visibilitychange", handleVisibilitySync);
-
-    onCleanup(() => {
-      realtimeActive.value = false;
-      channelRef = null;
-      window.removeEventListener("focus", handleVisibilitySync);
-      document.removeEventListener("visibilitychange", handleVisibilitySync);
-      void supabase.removeChannel(channel);
-    });
-  },
-  { immediate: true },
-);
-
-watch(messagesContainerRef, (el, _prev, onCleanup) => {
-  if (resizeObserver) {
-    resizeObserver.disconnect();
-    resizeObserver = null;
-  }
-  if (!el || typeof ResizeObserver === "undefined") return;
-  resizeObserver = new ResizeObserver(() => {
-    if (isInputFocused.value || isKeyboardOpen.value || shouldStickToBottom.value) {
-      scrollToBottom("auto");
-    }
-  });
-  resizeObserver.observe(el);
-  onCleanup(() => {
-    resizeObserver?.disconnect();
-    resizeObserver = null;
-  });
-});
-
-watch(isKeyboardOpen, (open) => {
-  if (open && (isInputFocused.value || shouldStickToBottom.value)) {
-    if (typeof window !== "undefined" && window.scrollY > 0) {
-      window.scrollTo(0, 0);
-    }
-    scrollToBottom("auto");
-  }
-});
-
-watch(
-  () => state.value?.messages.length,
-  (len, prev) => {
-    if (!len) return;
-    if (!prev) {
-      shouldStickToBottom.value = true;
-      scrollToBottom("auto");
-    } else if (shouldStickToBottom.value || isInputFocused.value) {
-      scrollToBottom("smooth");
-    }
-  },
-);
-
 onUnmounted(() => {
   alive = false;
   setActiveChat(null);
   if (pollTimer) clearInterval(pollTimer);
   if (clockTimer) clearInterval(clockTimer);
-  if (focusScrollTimer) clearTimeout(focusScrollTimer);
-  if (resizeObserver) {
-    resizeObserver.disconnect();
-    resizeObserver = null;
-  }
 });
 
 async function handleSend() {
@@ -680,7 +492,7 @@ async function handleSend() {
   if (!body) return;
   sending.value = true;
   try {
-    const res = await apiPost<{ message?: Msg }>("/api/chats/send", {
+    const res = await apiClient.chats.send({
       chatId: chatId.value,
       anonToken: anonToken.value || undefined,
       body,
@@ -697,14 +509,7 @@ async function handleSend() {
       );
       state.value = { ...state.value, messages: merged };
       markChatRead(chatId.value, sentMsg.created_at);
-
-      if (channelRef) {
-        void channelRef.send({
-          type: "broadcast",
-          event: "message",
-          payload: sentMsg,
-        });
-      }
+      broadcastSentMessage(sentMsg);
     } else {
       await loadChat();
     }

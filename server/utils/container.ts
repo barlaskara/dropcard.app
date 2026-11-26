@@ -1,13 +1,33 @@
+import type { H3Event } from "h3";
+import { deleteCookie } from "h3";
 import {
   DomainError,
+  SupabaseChatRepository,
+  SupabaseIdentityRepository,
   SupabaseNoteRepository,
   createBackendServices,
   type BackendServices,
+  type DeviceCryptoPort,
   type DomainErrorCode,
   type PushChannelPort,
   type RealtimePort,
 } from "@dropnote/backend";
-import { cleanupChatArtifacts, cleanupQrNote, maybeRunScheduledCleanup } from "./cleanup";
+import {
+  cleanupChatArtifacts,
+  cleanupPoolArtifacts,
+  cleanupQrNote,
+  maybeRunScheduledCleanup,
+} from "./cleanup";
+import {
+  migrateDevicesIntoTarget,
+  reconcileContactQrsForUser,
+} from "./device-consolidation";
+import {
+  DEVICE_COOKIE,
+  mintDeviceSession,
+  verifyDeviceSession,
+  verifyDeviceSignature,
+} from "./device-session";
 import { notifyDevicesPush } from "./push";
 import {
   broadcastChatMessage,
@@ -27,6 +47,20 @@ const ERROR_STATUS_MAP: Record<DomainErrorCode, number> = {
   INTERNAL_ERROR: 500,
 };
 
+function hasConfiguredSupabaseAdmin(): boolean {
+  const supabaseUrl =
+    process.env.SUPABASE_URL ||
+    process.env.NUXT_PUBLIC_SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  return Boolean(
+    supabaseUrl &&
+      !supabaseUrl.includes("placeholder") &&
+      serviceRoleKey &&
+      !serviceRoleKey.includes("placeholder"),
+  );
+}
+
 let _services: BackendServices | undefined;
 
 export function getBackendServices(): BackendServices {
@@ -40,25 +74,57 @@ export function getBackendServices(): BackendServices {
       provider: "webpush",
       send: notifyDevicesPush,
     };
+
+    const cleanupExpiredChat = async (args: {
+      chatId: string;
+      qrCodeId: string | null;
+      wasPendingUnjoined: boolean;
+    }) => {
+      await cleanupChatArtifacts({
+        chatId: args.chatId,
+        qrCodeId: args.qrCodeId,
+        wasPendingUnjoined: args.wasPendingUnjoined,
+        pruneExpiredDevices: true,
+      });
+    };
+
     const noteRepo = new SupabaseNoteRepository({
       supabase: supabaseAdmin,
       cleanupExpiredNote: async (noteId) => {
         await cleanupQrNote(noteId, { pruneExpiredDevices: true });
       },
-      cleanupExpiredChat: async (args) => {
-        await cleanupChatArtifacts({
-          chatId: args.chatId,
-          qrCodeId: args.qrCodeId,
-          wasPendingUnjoined: args.wasPendingUnjoined,
-          pruneExpiredDevices: true,
-        });
-      },
+      cleanupExpiredChat,
     });
+
+    const chatRepo = new SupabaseChatRepository({
+      supabase: supabaseAdmin,
+      cleanupExpiredChat,
+    });
+
+    const identityRepo = new SupabaseIdentityRepository({
+      supabase: supabaseAdmin,
+      cleanupPoolArtifacts: async (spaceId, shortId) => {
+        await cleanupPoolArtifacts(spaceId, shortId);
+      },
+      migrateDevicesIntoTarget,
+      reconcileContactQrsForUser,
+      hasConfiguredAdmin: hasConfiguredSupabaseAdmin,
+    });
+
+    const deviceCrypto: DeviceCryptoPort = {
+      verifySessionToken: (token) => verifyDeviceSession(token ?? undefined),
+      mintSessionToken: mintDeviceSession,
+      verifySignature: (jwk, message, sig) =>
+        verifyDeviceSignature(jwk as unknown as JsonWebKey, message, sig),
+    };
 
     _services = createBackendServices({
       realtime,
       pushChannels: [webPushChannel],
       noteRepo,
+      chatRepo,
+      identityRepo,
+      deviceCrypto,
       onBackgroundCleanup: () => {
         void maybeRunScheduledCleanup().catch(() => {});
       },
@@ -67,8 +133,11 @@ export function getBackendServices(): BackendServices {
   return _services;
 }
 
-export function handleDomainError(err: unknown): never {
+export function handleDomainError(err: unknown, event?: H3Event): never {
   if (err instanceof DomainError) {
+    if (event && err.details?.clearCookie === true) {
+      deleteCookie(event, DEVICE_COOKIE, { path: "/" });
+    }
     throw createError({
       statusCode: ERROR_STATUS_MAP[err.code] ?? 500,
       statusMessage: err.message,

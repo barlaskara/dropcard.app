@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+import type { ActorIdentity } from "../../../kernel/context";
+import { ExpiredError, ForbiddenError, NotFoundError } from "../../../kernel/errors";
+import {
+  InMemoryPushChannelAdapter,
+  InMemoryRealtimeAdapter,
+  NotificationService,
+} from "../../notifications";
+import {
+  ChatService,
+  InMemoryChatRepository,
+  resolveChatSlot,
+} from "../index";
+
+function makeActor(overrides: Partial<ActorIdentity> = {}): ActorIdentity {
+  return {
+    deviceId: null,
+    userId: null,
+    anonToken: null,
+    requiresRotation: false,
+    deviceMismatch: false,
+    ...overrides,
+  };
+}
+
+function setupChats(nowMs = 1_700_000_000_000) {
+  const repo = new InMemoryChatRepository();
+  const realtime = new InMemoryRealtimeAdapter();
+  const push = new InMemoryPushChannelAdapter("webpush");
+  const notifications = new NotificationService({
+    realtime,
+    pushChannels: [push],
+    now: () => nowMs,
+  });
+  const service = new ChatService({
+    repo,
+    notifications,
+    now: () => nowMs,
+  });
+  return { repo, realtime, push, service };
+}
+
+describe("ChatService & ChatPolicy", () => {
+  it("enforces strict account-bound slot ownership in resolveChatSlot", () => {
+    const boundChat = {
+      participant_a_id: "user-a",
+      participant_b_id: null,
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+    };
+
+    // Stale anonToken or deviceId cannot reclaim an account-bound slot without matching userId
+    expect(
+      resolveChatSlot(boundChat, makeActor({ deviceId: "dev-a", anonToken: "tok-a" })),
+    ).toBeNull();
+    expect(
+      resolveChatSlot(boundChat, makeActor({ userId: "user-other", deviceId: "dev-a" })),
+    ).toBeNull();
+    expect(
+      resolveChatSlot(boundChat, makeActor({ userId: "user-a" })),
+    ).toBe("a");
+    // Unbound slot B remains accessible via device/anonToken
+    expect(
+      resolveChatSlot(boundChat, makeActor({ deviceId: "dev-b" })),
+    ).toBe("b");
+  });
+
+  it("lists accessible chats, triggers lazy cleanup for expired chats, and filters incoming_ats", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, service } = setupChats(nowMs);
+    const actor = makeActor({ deviceId: "dev-a", anonToken: "tok-a" });
+
+    repo.seedChat({
+      id: "chat-live",
+      kind: "note",
+      qr_code_id: "qr-1",
+      keep_a: false,
+      keep_b: true,
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: null,
+      participant_b_id: null,
+      bound_at: null,
+      expires_at: new Date(nowMs + 3600_000).toISOString(),
+      last_activity_at: new Date(nowMs).toISOString(),
+      created_at: new Date(nowMs - 5000).toISOString(),
+      qr_codes: { label: "Spark #123456", message: "Coffee?", short_id: "123456" },
+    });
+
+    repo.seedChat({
+      id: "chat-expired-contact",
+      kind: "contact",
+      qr_code_id: null,
+      device_a: "dev-a",
+      device_b: "dev-c",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-c",
+      participant_a_id: null,
+      participant_b_id: null,
+      bound_at: new Date(nowMs - 40 * 86_400_000).toISOString(),
+      expires_at: null,
+      last_activity_at: new Date(nowMs - 31 * 86_400_000).toISOString(),
+      created_at: new Date(nowMs - 40 * 86_400_000).toISOString(),
+    });
+
+    repo.seedMessage({
+      id: "m1",
+      chat_id: "chat-live",
+      sender_slot: "a",
+      body: "Coffee?",
+      created_at: new Date(nowMs - 4000).toISOString(),
+    });
+    repo.seedMessage({
+      id: "m2",
+      chat_id: "chat-live",
+      sender_slot: "b",
+      body: "Yes!",
+      created_at: new Date(nowMs - 1000).toISOString(),
+    });
+
+    const out = await service.list(actor);
+    expect(out.chats).toHaveLength(1);
+    expect(out.chats[0]!.id).toBe("chat-live");
+    expect(out.chats[0]!.label).toBe("Note #123456");
+    expect(out.chats[0]!.incoming_ats).toHaveLength(1);
+    expect(out.chats[0]!.last_from_me).toBe(false);
+    expect(repo.cleanedUpChatIds).toContain("chat-expired-contact");
+  });
+
+  it("handles get synthetic opener, expired/forbidden errors, and send notifications", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, realtime, push, service } = setupChats(nowMs);
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const bob = makeActor({ deviceId: "dev-b", userId: "usr-b", anonToken: "tok-b" });
+    const outsider = makeActor({ deviceId: "dev-x", userId: "usr-x", anonToken: "tok-x" });
+
+    repo.seedChat({
+      id: "chat-1",
+      kind: "note",
+      qr_code_id: "qr-1",
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-b",
+      bound_at: new Date(nowMs).toISOString(),
+      expires_at: new Date(nowMs + 3600_000).toISOString(),
+      last_activity_at: new Date(nowMs).toISOString(),
+      created_at: new Date(nowMs - 10_000).toISOString(),
+      qr_codes: { message: "Secret opener", short_id: "654321" },
+    });
+
+    await expect(service.get({ chatId: "missing" }, alice)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(service.get({ chatId: "chat-1" }, outsider)).rejects.toBeInstanceOf(ForbiddenError);
+
+    const fetched = await service.get({ chatId: "chat-1" }, bob);
+    expect(fetched.role).toBe("b");
+    expect(fetched.messages).toHaveLength(1);
+    expect(fetched.messages[0]!.id).toBe("opener-chat-1");
+
+    const sent = await service.send({ chatId: "chat-1", body: "On my way" }, alice);
+    expect(sent.ok).toBe(true);
+    expect(sent.message.sender_slot).toBe("a");
+
+    await Promise.resolve();
+    expect(realtime.chatMessages).toHaveLength(1);
+    // Inbox sync includes both recipient and sender sibling devices
+    expect(realtime.inboxEvents[0]!.userIds).toEqual(["usr-b", "usr-a"]);
+    // Push targets ONLY recipient, never sender
+    expect(push.deliveries).toHaveLength(1);
+    expect(push.deliveries[0]!.userIds).toEqual(["usr-b"]);
+
+    // Expire chat and verify cleanup + ExpiredError
+    repo.chats.get("chat-1")!.expires_at = new Date(nowMs - 1000).toISOString();
+    await expect(service.send({ chatId: "chat-1", body: "Too late" }, alice)).rejects.toBeInstanceOf(
+      ExpiredError,
+    );
+    expect(repo.cleanedUpChatIds).toContain("chat-1");
+  });
+});

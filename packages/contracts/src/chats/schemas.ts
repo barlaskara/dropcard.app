@@ -1,0 +1,98 @@
+import { z } from "zod";
+import { safeAnonTokenSchema } from "../common/schemas";
+
+export const chatMessageSchema = z.object({
+  id: z.string(),
+  sender_slot: z.string(),
+  body: z.string(),
+  created_at: z.string(),
+});
+
+export const chatSummarySchema = z.object({
+  id: z.string(),
+  kind: z.enum(["note", "contact"]),
+  waiting_for_join: z.boolean(),
+  my_keep: z.boolean(),
+  their_keep: z.boolean(),
+  last_activity_at: z.string(),
+  expires_at: z.string().nullable(),
+  bound: z.boolean(),
+  opener: z.string().nullable(),
+  short_id: z.string().nullable(),
+  label: z.string().nullable(),
+  doodle_hex: z.string().nullable(),
+  radius_m: z.number().nullable(),
+  location_label: z.string().nullable(),
+  claim_limit: z.number().nullable(),
+  claims_used: z.number().nullable(),
+  role: z.enum(["a", "b"]),
+  message_count: z.number(),
+  last_body: z.string().nullable(),
+  last_at: z.string(),
+  last_from_me: z.boolean(),
+  incoming_ats: z.array(z.string()),
+  peer_name: z.string().nullable(),
+});
+
+export const chatListInputSchema = z.object({
+  anonToken: safeAnonTokenSchema.optional(),
+});
+
+export const chatListOutputSchema = z.object({
+  chats: z.array(chatSummarySchema),
+});
+
+export const chatGetInputSchema = z.object({
+  chatId: z.string().uuid(),
+  anonToken: safeAnonTokenSchema.optional(),
+});
+
+export const chatDetailSchema = z.object({
+  id: z.string(),
+  expires_at: z.string().nullable(),
+  bound: z.boolean(),
+  waiting_for_join: z.boolean(),
+  opener_message: z.string().nullable(),
+  short_id: z.string().nullable(),
+  label: z.string().nullable(),
+  doodle_hex: z.string().nullable(),
+  radius_m: z.number().nullable(),
+  location_label: z.string().nullable(),
+  claim_limit: z.number().nullable().optional(),
+  claims_used: z.number().nullable().optional(),
+  kind: z.enum(["note", "contact"]),
+  my_keep: z.boolean(),
+  their_keep: z.boolean(),
+  last_activity_at: z.string(),
+  peer_name: z.string().nullable().optional(),
+});
+
+export const chatGetOutputSchema = z.object({
+  chat: chatDetailSchema,
+  role: z.enum(["a", "b"]),
+  messages: z.array(chatMessageSchema),
+  paywall: z.boolean(),
+  suggestSync: z.boolean().optional(),
+});
+
+export const chatSendInputSchema = z.object({
+  chatId: z.string().uuid(),
+  anonToken: safeAnonTokenSchema.optional(),
+  body: z.string().trim().min(1).max(500),
+});
+
+export const chatSendOutputSchema = z.object({
+  ok: z.literal(true),
+  paywall: z.literal(false),
+  message: chatMessageSchema,
+});
+
+export type ChatMessageDto = z.infer<typeof chatMessageSchema>;
+export type ChatSummaryDto = z.infer<typeof chatSummarySchema>;
+export type ChatListInput = z.infer<typeof chatListInputSchema>;
+export type ChatListOutput = z.infer<typeof chatListOutputSchema>;
+export type ChatGetInput = z.infer<typeof chatGetInputSchema>;
+export type ChatDetailDto = z.infer<typeof chatDetailSchema>;
+export type ChatGetOutput = z.infer<typeof chatGetOutputSchema>;
+export type ChatSendInput = z.infer<typeof chatSendInputSchema>;
+export type ChatSendOutput = z.infer<typeof chatSendOutputSchema>;

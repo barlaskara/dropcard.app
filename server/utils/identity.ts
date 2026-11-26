@@ -1,105 +1,59 @@
 import type { H3Event } from "h3";
 import { getCookie, getHeader } from "h3";
+import {
+  DEVICE_SESSION_HEADER,
+  extractBearerToken,
+  extractDeviceSessionToken,
+  type ActorIdentity,
+} from "@dropnote/backend";
 import { getOptionalSupabaseAuth } from "./auth";
-import { DEVICE_COOKIE, verifyDeviceSession } from "./device-session";
-import { supabaseAdmin } from "./supabase";
+import { getBackendServices, handleDomainError } from "./container";
+import { DEVICE_COOKIE } from "./device-session";
 
-export type Identity = {
-  deviceId: string | null;
-  userId: string | null;
-  anonToken: string | null;
-  requiresRotation: boolean;
-  deviceMismatch: boolean;
-};
+export type Identity = ActorIdentity;
 
 export async function resolveIdentity(
   event: H3Event,
   legacyAnonToken?: string | null,
 ): Promise<Identity> {
   const authHeader = getHeader(event, "authorization");
-  const hasAuthHeader = Boolean(authHeader && authHeader.startsWith("Bearer "));
+  const hasAuthHeader = Boolean(extractBearerToken(authHeader));
+  const sessionToken = extractDeviceSessionToken({
+    cookieToken: getCookie(event, DEVICE_COOKIE),
+    headerToken: getHeader(event, DEVICE_SESSION_HEADER),
+  });
 
-  const [cookieDeviceId, auth] = await Promise.all([
-    verifyDeviceSession(getCookie(event, DEVICE_COOKIE)),
-    getOptionalSupabaseAuth(event),
-  ]);
+  const auth = await getOptionalSupabaseAuth(event);
 
-  const userId = auth?.userId ?? null;
-
-  if (!cookieDeviceId) {
-    return {
-      deviceId: null,
-      userId,
-      anonToken: legacyAnonToken ?? null,
-      requiresRotation: false,
-      deviceMismatch: false,
-    };
-  }
-
-  const { data: device } = await supabaseAdmin
-    .from("devices")
-    .select("id, user_id, legacy_anon_token, revoked_at")
-    .eq("id", cookieDeviceId)
-    .maybeSingle();
-
-  if (!device || device.revoked_at) {
-    return {
-      deviceId: null,
-      userId,
-      anonToken: userId ? null : (legacyAnonToken ?? null),
-      requiresRotation: Boolean(device?.revoked_at),
-      deviceMismatch: false,
-    };
-  }
-
-  // Strict ownership boundary: never let a signed-out caller or a different user
-  // access an email-owned device record or its legacy anonymous token.
-  if (device.user_id != null && device.user_id !== userId) {
-    const definiteSwitchOrSignedOut = userId !== null || !hasAuthHeader;
-    return {
-      deviceId: null,
-      userId,
-      anonToken: null,
-      requiresRotation: definiteSwitchOrSignedOut,
-      deviceMismatch: true,
-    };
-  }
-
-  void supabaseAdmin
-    .from("devices")
-    .update({ last_seen_at: new Date().toISOString() })
-    .eq("id", device.id)
-    .then(
-      () => {},
-      () => {},
-    );
-
-  return {
-    deviceId: device.id,
-    userId,
-    anonToken: device.legacy_anon_token ?? legacyAnonToken ?? null,
-    requiresRotation: false,
-    deviceMismatch: false,
-  };
+  return await getBackendServices().identity.resolve({
+    sessionToken,
+    authUserId: auth?.userId ?? null,
+    hasAuthHeader,
+    legacyAnonToken,
+  });
 }
 
 export async function requireIdentity(
   event: H3Event,
   legacyAnonToken?: string | null,
 ): Promise<Identity & { anonToken: string }> {
-  const identity = await resolveIdentity(event, legacyAnonToken);
-  if (identity.requiresRotation) {
-    throw createError({
-      statusCode: 409,
-      statusMessage: "Your device session needs to refresh. Reload or sign in again.",
-      data: { requiresRotation: true },
+  const authHeader = getHeader(event, "authorization");
+  const hasAuthHeader = Boolean(extractBearerToken(authHeader));
+  const sessionToken = extractDeviceSessionToken({
+    cookieToken: getCookie(event, DEVICE_COOKIE),
+    headerToken: getHeader(event, DEVICE_SESSION_HEADER),
+  });
+
+  const auth = await getOptionalSupabaseAuth(event);
+
+  try {
+    return await getBackendServices().identity.require({
+      sessionToken,
+      authUserId: auth?.userId ?? null,
+      hasAuthHeader,
+      legacyAnonToken,
     });
+  } catch (err) {
+    handleDomainError(err, event);
   }
-  if (!identity.anonToken) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: "Device session not ready. Reload the page and try again.",
-    });
-  }
-  return { ...identity, anonToken: identity.anonToken };
 }

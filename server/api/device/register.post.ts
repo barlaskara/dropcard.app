@@ -1,43 +1,12 @@
-import { z } from "zod";
+import { deviceRegisterInputSchema, type DeviceRegisterOutput } from "@dropnote/contracts";
+import { getBackendServices, handleDomainError } from "../../utils/container";
 
-const jwkSchema = z
-  .object({
-    kty: z.string(),
-    crv: z.string(),
-    x: z.string(),
-    y: z.string(),
-  })
-  .passthrough();
-
-const schema = z.object({
-  publicKeyJwk: jwkSchema,
-  platform: z.string().max(64).optional(),
-  legacyAnonToken: safeAnonTokenSchema.optional(),
-});
-
-export default defineEventHandler(async (event) => {
+export default defineEventHandler(async (event): Promise<DeviceRegisterOutput> => {
   enforceRateLimit(event, "device:register", 15, 60_000);
-  const data = await readValidatedBodySafe(event, schema);
-  const anonToken = data.legacyAnonToken ?? `${crypto.randomUUID()}.${crypto.randomUUID()}`;
-
-  const { data: device, error } = await supabaseAdmin
-    .from("devices")
-    .insert({
-      public_key_jwk: data.publicKeyJwk as never,
-      platform: data.platform ?? null,
-      legacy_anon_token: anonToken,
-    })
-    .select("id")
-    .single();
-  if (error || !device) {
-    throw createError({
-      statusCode: 500,
-      statusMessage: "Could not register this device.",
-    });
+  const data = await readValidatedBodySafe(event, deviceRegisterInputSchema);
+  try {
+    return await getBackendServices().identity.register(data);
+  } catch (err) {
+    handleDomainError(err, event);
   }
-
-  const nonce = `${crypto.randomUUID()}${crypto.randomUUID()}`;
-  await supabaseAdmin.from("device_challenges").insert({ nonce, device_id: device.id });
-
-  return { deviceId: device.id, nonce };
 });
