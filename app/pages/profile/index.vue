@@ -27,9 +27,9 @@ import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { useSignOut } from "~/composables/useSignOut";
+import { apiClient } from "~/adapters/web/apiClient";
 import { getSupabaseClient } from "~/utils/supabase";
 import { getAnonToken } from "~/utils/anon";
-import { apiPost } from "~/utils/api";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { saveCryptoIdentity } from "~~/shared/identity/identity";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
@@ -132,16 +132,8 @@ watch(
       gender.value = "";
       return;
     }
-    apiPost<{
-      first_name: string | null;
-      age: number | null;
-      photo_url: string | null;
-      avatar_mode: "photo" | "cartoon";
-      avatar_config: AvatarCustomConfig | null;
-      anonymity: number;
-      gender: GenderOption | null;
-      balance?: RadarBalance;
-    }>("/api/profile/get", {})
+    apiClient.profile
+      .get()
       .then((p) => {
         if (!p) return;
         firstName.value = p.first_name ?? "";
@@ -232,7 +224,7 @@ async function handleAvatarSave(patch: {
 
   if (authed.value) {
     try {
-      await apiPost("/api/profile/update", {
+      await apiClient.profile.update({
         avatarMode: patch.avatarMode,
         ...(patch.remotePhotoUrl !== undefined ? { photoUrl: patch.remotePhotoUrl } : {}),
         avatarConfig: patch.avatarConfig ?? null,

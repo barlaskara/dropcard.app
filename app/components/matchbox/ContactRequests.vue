@@ -1,106 +1,14 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from "vue";
 import { Mail, UserPlus } from "lucide-vue-next";
-import { toast } from "vue-sonner";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
-import { apiPost } from "~/utils/api";
-import { useAnonToken } from "~/composables/useAnonToken";
-import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
-import { useNotifications } from "~/composables/useNotifications";
-import { useOnlineStatus } from "~/composables/useOnlineStatus";
-import { sanitizeErrorMessage } from "~/utils/sanitize-error";
-import type { AvatarCustomConfig } from "~~/shared/identity/types";
-import { GENDER_LABELS, type GenderOption } from "~~/shared/matchbox/types";
-
-type RequestRow = {
-  id: string;
-  created_at: string;
-  display_name: string | null;
-  age?: number | null;
-  gender?: GenderOption | null;
-  avatar_mode?: "photo" | "cartoon";
-  photo_url?: string | null;
-  avatar_config?: AvatarCustomConfig | null;
-  avatar_seed?: string;
-  anonymity?: number;
-  note?: string | null;
-  space_name?: string | null;
-  kind?: "dm" | "contact";
-};
+import { useContactRequests } from "~/features/contacts/useContactRequests";
+import { GENDER_LABELS } from "~~/shared/matchbox/types";
 
 const emit = defineEmits<{
   change: [];
 }>();
 
-const anonToken = useAnonToken();
-const { ready } = useDeviceIdentity();
-const { pendingRequestsCount, requestsRevision, realtimeConnected, syncPendingRequests } =
-  useNotifications();
-const isOnline = useOnlineStatus();
-
-const requests = ref<RequestRow[]>([]);
-const busy = ref<string | null>(null);
-let timer: ReturnType<typeof setInterval> | null = null;
-
-async function load() {
-  if (!isOnline.value) return;
-  const res = await apiPost<{ requests: RequestRow[] }>("/api/contacts/list-requests", {
-    anonToken: anonToken.value || undefined,
-  });
-  requests.value = res.requests;
-  pendingRequestsCount.value = res.requests.length;
-}
-
-watch(
-  [ready, anonToken, requestsRevision],
-  ([isReady]) => {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
-    if (!isReady) return;
-    load().catch(() => {});
-    if (!realtimeConnected.value) {
-      timer = setInterval(() => load().catch(() => {}), 15000);
-    }
-  },
-  { immediate: true },
-);
-
-onUnmounted(() => {
-  if (timer) clearInterval(timer);
-});
-
-async function answer(req: RequestRow, accept: boolean) {
-  if (!isOnline.value) {
-    toast.error("You are currently offline. Connect to respond to this request.");
-    return;
-  }
-  busy.value = req.id;
-  try {
-    const res = await apiPost<{ status: "connected" | "ignored"; chatId: string | null }>(
-      "/api/contacts/respond",
-      {
-        requestId: req.id,
-        accept,
-        anonToken: anonToken.value || undefined,
-      },
-    );
-    await load();
-    await syncPendingRequests();
-    emit("change");
-    if (accept && res?.chatId) {
-      toast.success("Request accepted — opening chat");
-      await navigateTo(`/chat/${res.chatId}`);
-    } else if (!accept) {
-      toast.success("Request declined");
-    }
-  } catch (err) {
-    toast.error(sanitizeErrorMessage(err, "Could not update request."));
-  } finally {
-    busy.value = null;
-  }
-}
+const { requests, busy, answer } = useContactRequests(() => emit("change"));
 </script>
 
 <template>

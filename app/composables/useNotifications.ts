@@ -2,7 +2,6 @@ import { computed, watch } from "vue";
 import { toast } from "vue-sonner";
 import type { ChatSummaryDto } from "@dropnote/contracts";
 import { apiClient } from "~/adapters/web/apiClient";
-import { apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import {
@@ -410,7 +409,7 @@ export function useNotifications() {
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     syncRequestsPromise = (async () => {
       try {
-        const res = await apiPost<{ requests: unknown[] }>("/api/contacts/list-requests", {
+        const res = await apiClient.contacts.listRequests({
           anonToken: getAnonToken() || undefined,
         });
         const nextLen = res.requests.length;

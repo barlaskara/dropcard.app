@@ -14,7 +14,6 @@ import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
 import { apiClient } from "~/adapters/web/apiClient";
 import { useChatRealtime } from "~/features/chats/useChatRealtime";
 import { useChatScroll } from "~/features/chats/useChatScroll";
-import { apiPost } from "~/utils/api";
 import {
   mergeAndCacheMessages,
   readCachedChat,
@@ -527,11 +526,7 @@ async function handleKeepToggle() {
     return;
   }
   try {
-    const res = await apiPost<{
-      kind: "note" | "contact";
-      my_keep: boolean;
-      their_keep: boolean;
-    }>("/api/contacts/keep", {
+    const res = await apiClient.contacts.keep({
       chatId: chatId.value,
       keep: !state.value.chat.my_keep,
       anonToken: anonToken.value || undefined,

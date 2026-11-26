@@ -29,7 +29,6 @@ import CountdownBadge from "~/components/CountdownBadge.vue";
 import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
 import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
 import { apiClient } from "~/adapters/web/apiClient";
-import { apiPost } from "~/utils/api";
 import { removeCachedChat, writeCachedChatsSnapshot } from "~/utils/chat-cache";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { useAnonToken } from "~/composables/useAnonToken";
@@ -172,7 +171,7 @@ async function doRemove() {
   }
   removing.value = true;
   try {
-    await apiPost("/api/contacts/remove", {
+    await apiClient.contacts.remove({
       chatId: target.id,
       anonToken: anonToken.value || undefined,
     });

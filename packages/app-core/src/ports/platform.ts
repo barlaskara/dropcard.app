@@ -38,3 +38,11 @@ export interface HttpTransport {
   get<T>(path: string, query?: HttpQueryParams): Promise<T>;
   post<T>(path: string, body?: Record<string, unknown>): Promise<T>;
 }
+
+export interface AvatarUploadResult {
+  remoteUrl: string;
+}
+
+export interface AvatarStoragePort {
+  uploadProfilePhoto(blob: Blob): Promise<AvatarUploadResult | null>;
+}

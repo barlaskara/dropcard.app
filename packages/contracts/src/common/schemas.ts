@@ -64,3 +64,33 @@ export const geoCoordsSchema = z.object({
 });
 
 export type GeoCoordsDto = z.infer<typeof geoCoordsSchema>;
+
+export const avatarConfigSchema = z
+  .object({
+    backIndex: z.number().int().min(0).max(20).optional(),
+    skinIndex: z.number().int().min(0).max(20).optional(),
+    hairIndex: z.number().int().min(0).max(20).optional(),
+    hairStyle: z.number().int().min(0).max(10).optional(),
+    eyes: z.number().int().min(0).max(10).optional(),
+    mouth: z.number().int().min(0).max(10).optional(),
+    accessory: z.number().int().min(0).max(10).optional(),
+  })
+  .strict();
+
+export const genderOptionSchema = z.enum(["woman", "man", "nonbinary", "other"]);
+export const avatarModeSchema = z.enum(["photo", "cartoon"]);
+
+export const radarBalanceSchema = z.object({
+  hiRemaining: z.number(),
+  hiTotal: z.number(),
+  nextHiRefundAt: z.number().nullable(),
+  dmRemaining: z.number(),
+  dmTotal: z.number(),
+  nextDmRefundAt: z.number().nullable(),
+  activeMatchCount: z.number().optional(),
+});
+
+export type AvatarConfigDto = z.infer<typeof avatarConfigSchema>;
+export type GenderOptionDto = z.infer<typeof genderOptionSchema>;
+export type AvatarModeDto = z.infer<typeof avatarModeSchema>;
+export type RadarBalanceDto = z.infer<typeof radarBalanceSchema>;

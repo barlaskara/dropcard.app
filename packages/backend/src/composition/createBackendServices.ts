@@ -1,5 +1,10 @@
 import { ChatService, InMemoryChatRepository, type ChatRepository } from "../modules/chats";
 import {
+  ContactService,
+  InMemoryContactRepository,
+  type ContactRepository,
+} from "../modules/contacts";
+import {
   IdentityService,
   InMemoryDeviceCryptoAdapter,
   InMemoryIdentityRepository,
@@ -14,6 +19,11 @@ import {
   type PushChannelPort,
   type RealtimePort,
 } from "../modules/notifications";
+import {
+  InMemoryProfileRepository,
+  ProfileService,
+  type ProfileRepository,
+} from "../modules/profile";
 
 export interface BackendDependencies {
   geocoder?: GeocoderPort;
@@ -22,6 +32,8 @@ export interface BackendDependencies {
   noteRepo?: NoteRepository;
   chatRepo?: ChatRepository;
   identityRepo?: IdentityRepository;
+  contactRepo?: ContactRepository;
+  profileRepo?: ProfileRepository;
   deviceCrypto?: DeviceCryptoPort;
   onBackgroundCleanup?: () => void;
 }
@@ -32,6 +44,8 @@ export interface BackendServices {
   notes: NoteService;
   chats: ChatService;
   identity: IdentityService;
+  contacts: ContactService;
+  profile: ProfileService;
 }
 
 export function createBackendServices(deps: BackendDependencies = {}): BackendServices {
@@ -44,6 +58,8 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
   const noteRepo = deps.noteRepo ?? new InMemoryNoteRepository();
   const chatRepo = deps.chatRepo ?? new InMemoryChatRepository();
   const identityRepo = deps.identityRepo ?? new InMemoryIdentityRepository();
+  const contactRepo = deps.contactRepo ?? new InMemoryContactRepository();
+  const profileRepo = deps.profileRepo ?? new InMemoryProfileRepository();
   const deviceCrypto = deps.deviceCrypto ?? new InMemoryDeviceCryptoAdapter();
 
   return {
@@ -64,6 +80,13 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
       crypto: deviceCrypto,
       notifications,
       onBackgroundCleanup: deps.onBackgroundCleanup,
+    }),
+    contacts: new ContactService({
+      repo: contactRepo,
+      notifications,
+    }),
+    profile: new ProfileService({
+      repo: profileRepo,
     }),
   };
 }

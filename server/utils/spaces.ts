@@ -1,5 +1,6 @@
 import type { H3Event } from "h3";
 import { z } from "zod";
+import { avatarConfigSchema, genderOptionSchema } from "@dropnote/contracts";
 import { supabaseAdmin } from "./supabase";
 import { resolveIdentity } from "./identity";
 import { isSpaceHost } from "./server-utils";
@@ -27,19 +28,9 @@ export const PoolOfferInputSchema = z.object({
   active: z.boolean().default(true),
 });
 
-export const AvatarConfigSchema = z
-  .object({
-    backIndex: z.number().int().min(0).max(20).optional(),
-    skinIndex: z.number().int().min(0).max(20).optional(),
-    hairIndex: z.number().int().min(0).max(20).optional(),
-    hairStyle: z.number().int().min(0).max(10).optional(),
-    eyes: z.number().int().min(0).max(10).optional(),
-    mouth: z.number().int().min(0).max(10).optional(),
-    accessory: z.number().int().min(0).max(10).optional(),
-  })
-  .strict();
+export const AvatarConfigSchema = avatarConfigSchema;
 
-export const GenderSchema = z.enum(["woman", "man", "nonbinary", "other"]);
+export const GenderSchema = genderOptionSchema;
 
 export interface HiLogEntry {
   toDeviceId: string;

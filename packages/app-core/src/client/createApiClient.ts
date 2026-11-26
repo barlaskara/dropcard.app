@@ -7,6 +7,20 @@ import type {
   ChatListOutput,
   ChatSendInput,
   ChatSendOutput,
+  ContactKeepInput,
+  ContactKeepOutput,
+  ContactListRequestsInput,
+  ContactListRequestsOutput,
+  ContactMyCodeInput,
+  ContactMyCodeOutput,
+  ContactRemoveInput,
+  ContactRemoveOutput,
+  ContactRequestInput,
+  ContactRequestOutput,
+  ContactResolveInput,
+  ContactResolveOutput,
+  ContactRespondInput,
+  ContactRespondOutput,
   DeviceBindInput,
   DeviceBindOutput,
   DeviceChallengeInput,
@@ -31,6 +45,9 @@ import type {
   NoteMatchOutput,
   NoteUpdateInput,
   NoteUpdateOutput,
+  ProfileGetOutput,
+  ProfileUpdateInput,
+  ProfileUpdateOutput,
 } from "@dropnote/contracts";
 import type { HttpTransport } from "../ports/platform";
 
@@ -152,6 +169,63 @@ export function createApiClient(options: ApiClientOptions) {
       deleteAccount(input: AccountDeleteInput): Promise<AccountDeleteOutput> {
         return transport.post<AccountDeleteOutput>(
           joinUrl(baseUrl, "/api/account/delete"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+    },
+    contacts: {
+      myCode(input: ContactMyCodeInput = {}): Promise<ContactMyCodeOutput> {
+        return transport.post<ContactMyCodeOutput>(
+          joinUrl(baseUrl, "/api/contacts/my-code"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      resolve(input: ContactResolveInput): Promise<ContactResolveOutput> {
+        return transport.post<ContactResolveOutput>(
+          joinUrl(baseUrl, "/api/contacts/resolve"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      request(input: ContactRequestInput): Promise<ContactRequestOutput> {
+        return transport.post<ContactRequestOutput>(
+          joinUrl(baseUrl, "/api/contacts/request"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      respond(input: ContactRespondInput): Promise<ContactRespondOutput> {
+        return transport.post<ContactRespondOutput>(
+          joinUrl(baseUrl, "/api/contacts/respond"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      keep(input: ContactKeepInput): Promise<ContactKeepOutput> {
+        return transport.post<ContactKeepOutput>(
+          joinUrl(baseUrl, "/api/contacts/keep"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listRequests(
+        input: ContactListRequestsInput = {},
+      ): Promise<ContactListRequestsOutput> {
+        return transport.post<ContactListRequestsOutput>(
+          joinUrl(baseUrl, "/api/contacts/list-requests"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      remove(input: ContactRemoveInput): Promise<ContactRemoveOutput> {
+        return transport.post<ContactRemoveOutput>(
+          joinUrl(baseUrl, "/api/contacts/remove"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+    },
+    profile: {
+      get(): Promise<ProfileGetOutput> {
+        return transport.post<ProfileGetOutput>(joinUrl(baseUrl, "/api/profile/get"), {});
+      },
+      update(input: ProfileUpdateInput): Promise<ProfileUpdateOutput> {
+        return transport.post<ProfileUpdateOutput>(
+          joinUrl(baseUrl, "/api/profile/update"),
           input as unknown as Record<string, unknown>,
         );
       },

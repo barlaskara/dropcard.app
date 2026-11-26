@@ -10,8 +10,8 @@ import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
+import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
-import { apiPost } from "~/utils/api";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { saveCryptoIdentity } from "~~/shared/identity/identity";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
@@ -82,18 +82,8 @@ watch(
   (isAuthed) => {
     if (!isAuthed) return;
     loadingProfile.value = true;
-    apiPost<{
-      first_name: string | null;
-      age: number | null;
-      photo_url: string | null;
-      avatar_mode: "photo" | "cartoon";
-      avatar_config: AvatarCustomConfig | null;
-      anonymity: number;
-      gender: GenderOption | null;
-      bio: string | null;
-      interests: string[];
-      balance?: RadarBalance;
-    }>("/api/profile/get", {})
+    apiClient.profile
+      .get()
       .then((p) => {
         if (!p) return;
         firstName.value = p.first_name ?? "";
@@ -144,7 +134,7 @@ async function handleSaveRadarProfile() {
 
   savingCloud.value = true;
   try {
-    await apiPost("/api/profile/update", {
+    await apiClient.profile.update({
       firstName: firstName.value.trim() || null,
       age: parsedAge,
       photoUrl: photoUrl.value,
@@ -202,7 +192,7 @@ async function handleAvatarSave(patch: {
   saveCryptoIdentity(updated);
 
   try {
-    await apiPost("/api/profile/update", {
+    await apiClient.profile.update({
       avatarMode: patch.avatarMode,
       ...(patch.remotePhotoUrl !== undefined ? { photoUrl: patch.remotePhotoUrl } : {}),
       avatarConfig: patch.avatarConfig ?? null,

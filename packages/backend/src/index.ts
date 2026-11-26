@@ -4,5 +4,7 @@ export * from "./modules/location";
 export * from "./modules/notifications";
 export * from "./modules/notes";
 export * from "./modules/chats";
+export * from "./modules/contacts";
 export * from "./modules/identity";
+export * from "./modules/profile";
 export * from "./composition/createBackendServices";

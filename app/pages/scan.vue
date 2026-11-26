@@ -32,7 +32,6 @@ import { getCurrentCoords } from "~/composables/useGeolocation";
 import { useNotifications } from "~/composables/useNotifications";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useVisionLoop } from "~/composables/useVisionLoop";
-import { apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
 import {
   ApiClientError,
@@ -224,7 +223,7 @@ async function resolveScannedQrNoteOrContact(rawShortId: string) {
       await initDeviceIdentity().catch(() => {});
     }
 
-    const res = await apiPost<ResolveQrResp>("/api/contacts/resolve", {
+    const res: ResolveQrResp = await apiClient.contacts.resolve({
       shortId: cleanId,
       anonToken: getAnonToken() || undefined,
     });
@@ -619,13 +618,10 @@ async function handleSendContactRequest() {
       await initDeviceIdentity().catch(() => {});
     }
 
-    const res = await apiPost<{ status: "connected" | "pending"; chatId: string | null }>(
-      "/api/contacts/request",
-      {
-        shortId: scannedContact.value.shortId,
-        anonToken: getAnonToken() || undefined,
-      },
-    );
+    const res = await apiClient.contacts.request({
+      shortId: scannedContact.value.shortId,
+      anonToken: getAnonToken() || undefined,
+    });
 
     if (!mounted || !scannedContact.value) return;
 

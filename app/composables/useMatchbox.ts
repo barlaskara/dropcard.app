@@ -1,5 +1,6 @@
 import { computed, watch } from "vue";
 import { toast } from "vue-sonner";
+import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
 import { readSavedTheme } from "~/utils/theme";
@@ -219,18 +220,7 @@ export function useMatchbox() {
       return;
     }
     try {
-      const res = await apiPost<{
-        balance?: RadarBalance;
-        photo_url?: string | null;
-        avatar_mode?: "photo" | "cartoon";
-        avatar_config?: Identity["avatarConfig"] | null;
-        anonymity?: number;
-        location?: RadarLocation | null;
-        radiusKm?: number;
-        joinedSpaceIds?: string[];
-        activeSpaceIds?: string[];
-        filters?: RadarFilters;
-      }>("/api/profile/get", {});
+      const res = await apiClient.profile.get();
       if (res?.balance) {
         remoteBalance.value = res.balance;
       }

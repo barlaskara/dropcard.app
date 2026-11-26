@@ -183,4 +183,161 @@ export class NotificationService {
 
     await Promise.allSettled(tasks);
   }
+
+  async notifyContactRequest(input: {
+    requestId: string;
+    targetDeviceId: string | null;
+    targetUserId: string | null;
+    actorDeviceId: string | null;
+    actorUserId: string | null;
+  }): Promise<void> {
+    if (!input.targetDeviceId && !input.targetUserId) return;
+    const nowMs = this.now();
+    await this.dispatchInboxAndPush({
+      deviceIds: [input.targetDeviceId],
+      userIds: [input.targetUserId],
+      event: {
+        id: `contact-req-${input.requestId}`,
+        type: "contact_request",
+        title: "New contact request",
+        body: "Someone scanned your personal QR and wants to connect.",
+        url: "/chats",
+        createdAt: new Date(nowMs).toISOString(),
+        requestId: input.requestId,
+        kind: "contact",
+        senderDeviceId: input.actorDeviceId,
+        senderUserId: input.actorUserId,
+      },
+      pushPayload: {
+        title: "New contact request",
+        body: "Someone scanned your personal QR and wants to connect.",
+        url: "/chats",
+        tag: `contact-req-${input.actorDeviceId ?? "unknown"}`,
+      },
+    });
+  }
+
+  async notifyContactAccepted(input: {
+    requestId: string;
+    chatId: string;
+    targetDeviceId: string | null;
+    targetUserId: string | null;
+    actorDeviceId: string | null;
+    actorUserId: string | null;
+    sendPush: boolean;
+  }): Promise<void> {
+    if (!input.targetDeviceId && !input.targetUserId) return;
+    const nowMs = this.now();
+    await this.dispatchInboxAndPush({
+      deviceIds: [input.targetDeviceId],
+      userIds: [input.targetUserId],
+      event: {
+        id: `contact-accepted-${input.requestId}`,
+        type: "contact_accepted",
+        title: "Contact request accepted",
+        body: "You're now connected — tap to start chatting.",
+        url: `/chat/${input.chatId}`,
+        createdAt: new Date(nowMs).toISOString(),
+        chatId: input.chatId,
+        requestId: input.requestId,
+        senderDeviceId: input.actorDeviceId,
+        senderUserId: input.actorUserId,
+      },
+      ...(input.sendPush
+        ? {
+            pushPayload: {
+              title: "Contact request accepted",
+              body: "You're now connected — tap to start chatting.",
+              url: `/chat/${input.chatId}`,
+              tag: `chat-${input.chatId}`,
+            },
+          }
+        : {}),
+    });
+  }
+
+  async notifyChatKeep(input: {
+    chatId: string;
+    nextKind: "note" | "contact";
+    keepA: boolean;
+    keepB: boolean;
+    actorSlot: "a" | "b";
+    promoted: boolean;
+    keepRequested: boolean;
+    targetDeviceId: string | null;
+    targetUserId: string | null;
+    actorDeviceId: string | null;
+    actorUserId: string | null;
+  }): Promise<void> {
+    const tasks: Promise<unknown>[] = [
+      this.realtime.broadcastChatState(input.chatId, "keep_updated", {
+        chatId: input.chatId,
+        kind: input.nextKind,
+        keep_a: input.keepA,
+        keep_b: input.keepB,
+        actorSlot: input.actorSlot,
+      }),
+    ];
+
+    if (input.keepRequested && (input.targetDeviceId || input.targetUserId)) {
+      const nowMs = this.now();
+      tasks.push(
+        this.realtime.broadcastInboxNotification({
+          deviceIds: cleanTargetIds([input.targetDeviceId]),
+          userIds: cleanTargetIds([input.targetUserId]),
+          event: {
+            id: `keep-${input.chatId}-${input.actorSlot}-${nowMs}`,
+            type: "chat_keep",
+            title: input.promoted ? "Chat saved as Contact!" : "Keep request received",
+            body: input.promoted
+              ? "Both of you tapped Keep — this conversation is now permanent."
+              : "They tapped Keep on your 48h chat. Tap Keep to save it permanently.",
+            url: `/chat/${input.chatId}`,
+            createdAt: new Date(nowMs).toISOString(),
+            chatId: input.chatId,
+            promoted: input.promoted,
+            senderDeviceId: input.actorDeviceId,
+            senderUserId: input.actorUserId,
+          },
+        }),
+      );
+    }
+
+    await Promise.allSettled(tasks);
+  }
+
+  async notifyChatRemoved(input: {
+    chatId: string;
+    deviceIds: Array<string | null | undefined>;
+    userIds: Array<string | null | undefined>;
+    actorDeviceId: string | null;
+    actorUserId: string | null;
+  }): Promise<void> {
+    const nowMs = this.now();
+    const deviceIds = cleanTargetIds(input.deviceIds);
+    const userIds = cleanTargetIds(input.userIds);
+    const tasks: Promise<unknown>[] = [
+      this.realtime.broadcastChatState(input.chatId, "chat_removed", { chatId: input.chatId }),
+    ];
+    if (deviceIds.length > 0 || userIds.length > 0) {
+      tasks.push(
+        this.realtime.broadcastInboxNotification({
+          deviceIds,
+          userIds,
+          event: {
+            id: `chat-removed-${input.chatId}-${nowMs}`,
+            type: "chat_removed",
+            title: "Conversation closed",
+            body: "This conversation was removed.",
+            url: "/chats",
+            createdAt: new Date(nowMs).toISOString(),
+            chatId: input.chatId,
+            senderDeviceId: input.actorDeviceId,
+            senderUserId: input.actorUserId,
+          },
+        }),
+      );
+    }
+    await Promise.allSettled(tasks);
+  }
 }

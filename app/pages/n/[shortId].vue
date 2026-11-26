@@ -10,7 +10,6 @@ import SparkCodeDisplay from "~/components/drawcode/SparkCodeDisplay.vue";
 import SectionHeader from "~/components/matchbox/SectionHeader.vue";
 import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
-import { apiPost } from "~/utils/api";
 import {
   isExpiredOrMissingError,
   isNetworkOfflineError,
@@ -106,7 +105,7 @@ async function resolveCode(id: string) {
   offlineError.value = false;
   expiredError.value = false;
   try {
-    const info = await apiPost<Resolved>("/api/contacts/resolve", {
+    const info = await apiClient.contacts.resolve({
       shortId: id,
       anonToken: getAnonToken() || undefined,
     });
@@ -194,7 +193,7 @@ async function sendConnect() {
   busy.value = true;
   err.value = null;
   try {
-    const res = await apiPost<{ status: string; chatId?: string }>("/api/contacts/request", {
+    const res = await apiClient.contacts.request({
       shortId: shortId.value,
       anonToken: getAnonToken() || undefined,
     });

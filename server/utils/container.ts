@@ -3,8 +3,10 @@ import { deleteCookie } from "h3";
 import {
   DomainError,
   SupabaseChatRepository,
+  SupabaseContactRepository,
   SupabaseIdentityRepository,
   SupabaseNoteRepository,
+  SupabaseProfileRepository,
   createBackendServices,
   type BackendServices,
   type DeviceCryptoPort,
@@ -17,7 +19,9 @@ import {
   cleanupPoolArtifacts,
   cleanupQrNote,
   maybeRunScheduledCleanup,
+  pruneDmNotesForDeletedRequests,
 } from "./cleanup";
+import { acceptRequest, findContactChat } from "./contacts";
 import {
   migrateDevicesIntoTarget,
   reconcileContactQrsForUser,
@@ -34,6 +38,11 @@ import {
   broadcastChatState,
   broadcastInboxNotification,
 } from "./realtime";
+import {
+  computeAccountBalances,
+  parseDevicePresence,
+  serializeDevicePresence,
+} from "./spaces";
 import { supabaseAdmin } from "./supabase";
 
 const ERROR_STATUS_MAP: Record<DomainErrorCode, number> = {
@@ -111,6 +120,25 @@ export function getBackendServices(): BackendServices {
       hasConfiguredAdmin: hasConfiguredSupabaseAdmin,
     });
 
+    const contactRepo = new SupabaseContactRepository({
+      supabase: supabaseAdmin,
+      findContactChat,
+      acceptRequest,
+      parseDevicePresence,
+      cleanupExpiredNote: async (noteId) => {
+        await cleanupQrNote(noteId, { pruneExpiredDevices: true });
+      },
+      cleanupChat: cleanupExpiredChat,
+      pruneDmNotesForDeletedRequests,
+    });
+
+    const profileRepo = new SupabaseProfileRepository({
+      supabase: supabaseAdmin,
+      computeAccountBalances,
+      parseDevicePresence,
+      serializeDevicePresence,
+    });
+
     const deviceCrypto: DeviceCryptoPort = {
       verifySessionToken: (token) => verifyDeviceSession(token ?? undefined),
       mintSessionToken: mintDeviceSession,
@@ -124,6 +152,8 @@ export function getBackendServices(): BackendServices {
       noteRepo,
       chatRepo,
       identityRepo,
+      contactRepo,
+      profileRepo,
       deviceCrypto,
       onBackgroundCleanup: () => {
         void maybeRunScheduledCleanup().catch(() => {});
