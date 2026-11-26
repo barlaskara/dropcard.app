@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from "vue";
+import { ref, computed, onMounted, onUnmounted } from "vue";
 import { Camera, HelpCircle, RotateCcw, Upload, WifiOff, X } from "lucide-vue-next";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
@@ -9,15 +9,13 @@ import DrawCodeScannerView from "~/components/drawcode/DrawCodeScannerView.vue";
 import DropConsensusStrip from "~/components/drawcode/DropConsensusStrip.vue";
 import DropVerifyForm from "~/components/drawcode/DropVerifyForm.vue";
 import DropConfirmedView from "~/components/drawcode/DropConfirmedView.vue";
-import { apiPost } from "~/utils/api";
+import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
-import { useCamera } from "~/composables/useCamera";
 import { useLocationLock } from "~/features/location/useLocationLock";
+import { useCameraVisionSession } from "~/features/scanner/useCameraVisionSession";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
-import { useVisionWorker } from "~/composables/useVisionWorker";
 import { useVisionLoop } from "~/composables/useVisionLoop";
-import { useWakeLock } from "~/composables/useWakeLock";
 import {
   CONFIG,
   averageBitmaps,
@@ -25,12 +23,14 @@ import {
   checkComplexity,
   packBitmap,
   bytesToHex,
+  type MarkerDetectionResult,
+} from "@dropnote/vision-core";
+import {
+  HAPTIC_PATTERNS,
+  loadImageFileAsImageData,
   playCaptureSound,
   triggerHaptic,
-  HAPTIC_PATTERNS,
-  type MarkerDetectionResult,
-} from "~~/shared/drawcode";
-import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
+} from "@dropnote/vision-web";
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
@@ -105,16 +105,20 @@ const {
   stopCamera,
   grabFrame,
   grabBurstFrames,
-} = useCamera();
-
-const {
   isReady: isWorkerReady,
-  initWorker,
   waitUntilReady,
   processFrame,
   processBurstSnapshots,
-} = useVisionWorker();
-const { requestLock, releaseLock } = useWakeLock();
+} = useCameraVisionSession({
+  active: () => stage.value === "capture",
+  onDeactivate: () => {
+    holdProgress.value = 0;
+    steadyFrames = 0;
+    wasLocked = false;
+    lastCentroid = null;
+    detection.value = null;
+  },
+});
 
 const detection = ref<MarkerDetectionResult | null>(null);
 const holdProgress = ref(0);
@@ -138,30 +142,10 @@ const createdDrop = ref<{
 
 onMounted(() => {
   mounted = true;
-  initWorker();
-  void startCamera();
-  void requestLock();
 });
 
 onUnmounted(() => {
   mounted = false;
-  stopCamera();
-  void releaseLock();
-});
-
-watch(stage, (st) => {
-  if (st === "capture") {
-    void startCamera();
-    void requestLock();
-  } else {
-    stopCamera();
-    void releaseLock();
-    holdProgress.value = 0;
-    steadyFrames = 0;
-    wasLocked = false;
-    lastCentroid = null;
-    detection.value = null;
-  }
 });
 
 function validateScans(variants: Uint8Array[]) {
@@ -518,11 +502,7 @@ async function handleFinalDrop() {
 
   try {
     const token = getAnonToken();
-    const row = await apiPost<{
-      short_id?: string;
-      chatId?: string | null;
-      doodle_hex?: string | null;
-    }>("/api/sparks/create", {
+    const row = await apiClient.notes.create({
       message: trimmed,
       claimLimit: claimLimit.value,
       anonToken: token || undefined,

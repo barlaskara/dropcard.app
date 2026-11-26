@@ -28,6 +28,7 @@ import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import CountdownBadge from "~/components/CountdownBadge.vue";
 import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
 import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
+import { apiClient } from "~/adapters/web/apiClient";
 import { apiPost } from "~/utils/api";
 import { removeCachedChat, writeCachedChatsSnapshot } from "~/utils/chat-cache";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
@@ -113,7 +114,7 @@ async function handleSaveEditedNote() {
   if (!trimmed || savingNote.value) return;
   savingNote.value = true;
   try {
-    const res = await apiPost<{ success: boolean; message: string }>("/api/sparks/update", {
+    const res = await apiClient.notes.update({
       chatId: editingNoteChat.value.id,
       message: trimmed,
       anonToken: anonToken.value || undefined,

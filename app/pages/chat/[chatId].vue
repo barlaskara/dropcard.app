@@ -10,6 +10,7 @@ import SafetyButton from "~/components/matchbox/SafetyButton.vue";
 import SafetySheet from "~/components/matchbox/SafetySheet.vue";
 import DrawCodeSlipFrame from "~/components/drawcode/DrawCodeSlipFrame.vue";
 import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
+import { apiClient } from "~/adapters/web/apiClient";
 import { apiPost } from "~/utils/api";
 import {
   mergeAndCacheMessages,
@@ -165,7 +166,7 @@ async function handleSaveEditedNote() {
   }
   savingNote.value = true;
   try {
-    const res = await apiPost<{ success: boolean; message: string }>("/api/sparks/update", {
+    const res = await apiClient.notes.update({
       chatId: chatId.value,
       message: trimmed,
       anonToken: anonToken.value || undefined,

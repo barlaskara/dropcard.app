@@ -8,6 +8,7 @@ import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import QRCodeView from "~/components/matchbox/QRCodeView.vue";
 import SparkCodeDisplay from "~/components/drawcode/SparkCodeDisplay.vue";
 import SectionHeader from "~/components/matchbox/SectionHeader.vue";
+import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
 import { apiPost } from "~/utils/api";
 import {
@@ -69,7 +70,7 @@ async function handleSaveEditedNote() {
   if (!trimmed || savingNote.value || !resolved.value) return;
   savingNote.value = true;
   try {
-    const res = await apiPost<{ success: boolean; message: string }>("/api/sparks/update", {
+    const res = await apiClient.notes.update({
       shortId: shortId.value,
       message: trimmed,
       anonToken: getAnonToken() || undefined,
@@ -168,7 +169,7 @@ async function openChat() {
     if (resolved.value?.locationLocked) {
       coords = await getCurrentCoords({ maximumAge: 15000 });
     }
-    const res = await apiPost<{ chatId: string }>("/api/sparks/claim", {
+    const res = await apiClient.notes.claim({
       shortId: shortId.value,
       anonToken: getAnonToken() || undefined,
       lat: coords?.lat ?? null,

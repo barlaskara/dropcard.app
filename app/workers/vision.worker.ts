@@ -6,7 +6,7 @@ import {
   type MarkerDetectionResult,
   type NormalizationResult,
   type Point,
-} from '../../shared/drawcode';
+} from "@dropnote/vision-core";
 
 let cv: any = null;
 let isInitializing = false;

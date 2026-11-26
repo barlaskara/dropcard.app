@@ -1,0 +1,428 @@
+import {
+  normalizeNoteLabel,
+  type NoteClaimInput,
+  type NoteClaimOutput,
+  type NoteCreateInput,
+  type NoteCreateOutput,
+  type NoteMatchInput,
+  type NoteMatchOutput,
+  type NoteUpdateInput,
+  type NoteUpdateOutput,
+} from "@dropnote/contracts";
+import {
+  checkComplexity,
+  checkDuplicateWithLocation,
+  findBestMatch,
+  hexToBytes,
+  unpackBitmap,
+} from "@dropnote/vision-core";
+import type { ActorIdentity } from "../../../kernel/context";
+import {
+  ConflictError,
+  ExpiredError,
+  ForbiddenError,
+  InternalError,
+  NotFoundError,
+  ValidationError,
+} from "../../../kernel/errors";
+import type { NotificationService } from "../../notifications";
+import {
+  evaluateGeoGate,
+  isChatPendingUnjoined,
+  isChatRecordExpired,
+  isNoteExpired,
+  isNoteOwner,
+  make6DigitCode,
+  noteRowToStoredDrawCode,
+  resolveChatSlot,
+  type NoteChatRecord,
+  type NoteRecord,
+} from "../domain/NotePolicy";
+import type { NoteRepository } from "../ports/NoteRepository";
+
+export interface NoteServiceDeps {
+  repo: NoteRepository;
+  notifications: NotificationService;
+  now?: () => number;
+  generateShortId?: () => string;
+  onBackgroundCleanup?: () => void;
+}
+
+export class NoteService {
+  private readonly repo: NoteRepository;
+  private readonly notifications: NotificationService;
+  private readonly now: () => number;
+  private readonly generateShortId: () => string;
+  private readonly onBackgroundCleanup?: () => void;
+
+  constructor(deps: NoteServiceDeps) {
+    this.repo = deps.repo;
+    this.notifications = deps.notifications;
+    this.now = deps.now ?? (() => Date.now());
+    this.generateShortId = deps.generateShortId ?? make6DigitCode;
+    this.onBackgroundCleanup = deps.onBackgroundCleanup;
+  }
+
+  async create(
+    input: NoteCreateInput,
+    actor: ActorIdentity & { anonToken: string },
+  ): Promise<NoteCreateOutput> {
+    this.onBackgroundCleanup?.();
+
+    const hasPin = input.lat != null && input.lng != null;
+    const radiusM = hasPin ? (input.radiusM ?? 300) : null;
+
+    if (input.doodleHex) {
+      const candidateBytes = hexToBytes(input.doodleHex);
+      const gridSize = candidateBytes.length === 2048 ? 128 : 64;
+      const candidateBitmap = unpackBitmap(candidateBytes, gridSize);
+      const complexity = checkComplexity(candidateBitmap, gridSize);
+      if (!complexity.valid) {
+        throw new ValidationError(
+          complexity.error ?? "Hand-drawn bitmap failed ink complexity check.",
+        );
+      }
+
+      const activeDoodles = await this.repo.findActiveDoodleNotes(
+        new Date(this.now()).toISOString(),
+        500,
+      );
+      const existingStored = activeDoodles
+        .filter((r) => Boolean(r.doodle_hex))
+        .map((r) => noteRowToStoredDrawCode(r));
+
+      const dup = checkDuplicateWithLocation(
+        candidateBitmap,
+        existingStored,
+        hasPin
+          ? {
+              latitude: input.lat!,
+              longitude: input.lng!,
+              radiusMeters: radiusM ?? 300,
+              name: input.locationLabel ?? undefined,
+            }
+          : undefined,
+      );
+      if (dup.isDuplicate) {
+        // Never expose the existing code's 6-digit ID, title, or location to the caller
+        throw new ConflictError(
+          hasPin
+            ? "This hand-drawn code is too similar to an active note in this area. Add a little extra unique detail and try again."
+            : "This hand-drawn code is too similar to an existing active note. Add a little extra unique detail or tag your location to allow local reuse.",
+        );
+      }
+    }
+
+    let shortId = this.generateShortId();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const taken = await this.repo.existsByShortId(shortId);
+      if (!taken) break;
+      shortId = this.generateShortId();
+    }
+
+    const row = await this.repo.createNote({
+      short_id: shortId,
+      label: input.label ?? (input.doodleHex ? `DropCode #${shortId}` : `Note #${shortId}`),
+      message: input.message,
+      claim_limit: input.claimLimit,
+      owner_anon_token: actor.anonToken,
+      owner_device_id: actor.deviceId,
+      owner_id: actor.userId,
+      doodle_hex: input.doodleHex ?? null,
+      doodle_variants_hex: input.doodleVariantsHex ?? [],
+      lat: hasPin ? input.lat! : null,
+      lng: hasPin ? input.lng! : null,
+      radius_m: radiusM,
+      location_label: input.locationLabel ?? null,
+    });
+
+    if (input.doodleHex && row.doodle_hex !== input.doodleHex) {
+      throw new InternalError("Hand-drawn code bitmap could not be persisted to the database.");
+    }
+
+    const pendingChat = await this.repo.createNoteChat({
+      qr_code_id: row.id,
+      anon_token_a: actor.anonToken,
+      anon_token_b: null,
+      device_a: actor.deviceId,
+      device_b: null,
+      participant_a_id: actor.userId,
+      participant_b_id: null,
+      expires_at: row.expires_at,
+    });
+
+    if (pendingChat?.id && input.message.trim()) {
+      await this.repo.insertOpeningMessage(pendingChat.id, input.message.trim());
+    }
+
+    return {
+      id: row.id,
+      short_id: row.short_id,
+      label: row.label,
+      message: row.message,
+      claim_limit: row.claim_limit,
+      claims_used: row.claims_used,
+      locked: row.locked,
+      expires_at: row.expires_at,
+      doodle_hex: row.doodle_hex,
+      doodle_variants_hex: row.doodle_variants_hex,
+      lat: row.lat,
+      lng: row.lng,
+      radius_m: row.radius_m,
+      location_label: row.location_label,
+      chatId: pendingChat?.id ?? null,
+    };
+  }
+
+  async match(input: NoteMatchInput): Promise<NoteMatchOutput> {
+    this.onBackgroundCleanup?.();
+
+    const rows = await this.repo.findActiveDoodleNotes(new Date(this.now()).toISOString(), 500);
+    const activeRows = rows.filter(
+      (r) => Boolean(r.doodle_hex) && (r.claims_used ?? 0) < (r.claim_limit ?? 1),
+    );
+    if (activeRows.length === 0) {
+      return { matched: false, status: "no_match" };
+    }
+
+    const candidates = activeRows.map((r) => noteRowToStoredDrawCode(r, true));
+    const queryBitmap = unpackBitmap(hexToBytes(input.queryHex), 64);
+    const result = findBestMatch(queryBitmap, candidates, Boolean(input.orientationUncertain));
+    if (!result.matched || !result.bestMatch) {
+      return {
+        matched: false,
+        status: result.status === "ambiguous" ? "ambiguous" : "no_match",
+      };
+    }
+
+    const row = activeRows.find((r) => r.short_id === result.bestMatch!.codeId);
+    if (!row) {
+      return { matched: false, status: "no_match" };
+    }
+
+    const title = normalizeNoteLabel(row.label) || `Note #${row.short_id.toUpperCase()}`;
+    const gate = evaluateGeoGate(row, { lat: input.lat, lng: input.lng });
+
+    if (gate.status === "location_required") {
+      // Do NOT leak the 6-digit shortId or title before GPS proximity is verified
+      return {
+        matched: true,
+        status: "location_required",
+        title: "Location-Pinned Note",
+        score: result.bestMatch.score,
+        rotation: result.bestMatch.rotation,
+        radiusM: row.radius_m!,
+        locationLabel: row.location_label ?? null,
+      };
+    }
+
+    if (gate.status === "out_of_range") {
+      // Do NOT leak the 6-digit shortId or title while out of range
+      return {
+        matched: true,
+        status: "out_of_range",
+        title: "Location-Pinned Note",
+        score: result.bestMatch.score,
+        rotation: result.bestMatch.rotation,
+        radiusM: row.radius_m!,
+        distanceM: gate.distanceM,
+        locationLabel: row.location_label ?? null,
+      };
+    }
+
+    return {
+      matched: true,
+      status: "unlocked",
+      shortId: row.short_id,
+      title,
+      message: row.message,
+      score: result.bestMatch.score,
+      rotation: result.bestMatch.rotation,
+      radiusM: row.radius_m ?? null,
+      distanceM: gate.distanceM,
+      locationLabel: row.lat != null && row.lng != null ? (row.location_label ?? null) : null,
+    };
+  }
+
+  async claim(
+    input: NoteClaimInput,
+    actor: ActorIdentity & { anonToken: string },
+  ): Promise<NoteClaimOutput> {
+    const cleanCode = input.shortId.trim();
+    const variants = Array.from(
+      new Set([cleanCode, cleanCode.toLowerCase(), cleanCode.toUpperCase()]),
+    );
+    const qr = await this.repo.findByShortIdVariants(variants);
+
+    if (!qr) {
+      throw new NotFoundError("This note no longer exists or has expired.");
+    }
+    if (qr.kind === "contact") {
+      throw new ValidationError(
+        "That's a personal code — use Scan to send a connect request.",
+      );
+    }
+    if (qr.locked) {
+      throw new ForbiddenError("This note was locked by its creator.");
+    }
+
+    const nowMs = this.now();
+    if (isNoteExpired(qr, nowMs)) {
+      await this.repo.cleanupExpiredNote(qr.id);
+      throw new ExpiredError("This note has expired.");
+    }
+
+    const owner = isNoteOwner(qr, actor);
+    if (!owner) {
+      const gate = evaluateGeoGate(qr, { lat: input.lat, lng: input.lng });
+      if (gate.status === "location_required") {
+        throw new ValidationError(
+          `Location check required: enable GPS within ${qr.radius_m} m of this spot to open this Note.`,
+        );
+      }
+      if (gate.status === "out_of_range") {
+        throw new ForbiddenError(
+          `You're about ${gate.distanceM} m away. Move within ${qr.radius_m} m of ${qr.location_label || "this spot"} to unlock.`,
+        );
+      }
+    }
+
+    const existingChats = await this.repo.findChatsForNote(qr.id);
+    const activeExisting: NoteChatRecord[] = [];
+    for (const c of existingChats) {
+      if (isChatRecordExpired(c, nowMs)) {
+        await this.repo.cleanupExpiredChat(c).catch(() => {});
+      } else {
+        activeExisting.push(c);
+      }
+    }
+
+    const mine = activeExisting.find((c) => resolveChatSlot(c, actor) !== null);
+    if (mine) {
+      return {
+        chatId: mine.id,
+        role: resolveChatSlot(mine, actor) ?? "b",
+      };
+    }
+
+    const pending = activeExisting.find((c) => isChatPendingUnjoined(c));
+
+    if (owner) {
+      if (pending) return { chatId: pending.id, role: "a" };
+      if (activeExisting.length > 0) return { chatId: activeExisting[0]!.id, role: "a" };
+    }
+
+    if (pending && !owner) {
+      const bothSignedIn = Boolean(pending.participant_a_id && actor.userId);
+      await this.repo.bindPendingChatParticipant({
+        chatId: pending.id,
+        anonToken: actor.anonToken,
+        deviceId: actor.deviceId,
+        userId: actor.userId,
+        ...(bothSignedIn && !pending.bound_at
+          ? { boundAtIso: new Date(nowMs).toISOString() }
+          : {}),
+      });
+
+      await this.repo.incrementClaimsUsed(qr.id, (qr.claims_used ?? 0) + 1);
+
+      void this.notifications
+        .notifyNoteClaimed({
+          chatId: pending.id,
+          noteLabel: qr.label ?? qr.short_id,
+          ownerDeviceId: qr.owner_device_id,
+          ownerUserId: qr.owner_id,
+          actorDeviceId: actor.deviceId,
+          actorUserId: actor.userId,
+          notifyRoom: true,
+        })
+        .catch(() => {});
+
+      return { chatId: pending.id, role: "b" };
+    }
+
+    if (activeExisting.length >= qr.claim_limit) {
+      throw new ConflictError("This note has already reached its claim limit.");
+    }
+
+    const ownerToken = qr.owner_anon_token ?? actor.anonToken;
+    const chat = await this.repo.createNoteChat({
+      qr_code_id: qr.id,
+      anon_token_a: ownerToken,
+      anon_token_b: owner ? null : actor.anonToken,
+      device_a: qr.owner_device_id ?? null,
+      device_b: owner ? null : actor.deviceId,
+      participant_a_id: qr.owner_id ?? (owner ? actor.userId : null),
+      participant_b_id: owner ? null : actor.userId,
+      expires_at: qr.expires_at,
+    });
+    if (!chat) {
+      throw new InternalError("Could not open chat.");
+    }
+
+    if (qr.message?.trim()) {
+      await this.repo.insertOpeningMessage(chat.id, qr.message.trim());
+    }
+
+    if (!owner) {
+      await this.repo.incrementClaimsUsed(qr.id, (qr.claims_used ?? 0) + 1);
+
+      void this.notifications
+        .notifyNoteClaimed({
+          chatId: chat.id,
+          noteLabel: qr.label ?? qr.short_id,
+          ownerDeviceId: qr.owner_device_id,
+          ownerUserId: qr.owner_id,
+          actorDeviceId: actor.deviceId,
+          actorUserId: actor.userId,
+          notifyRoom: false,
+        })
+        .catch(() => {});
+    }
+
+    return { chatId: chat.id, role: owner ? "a" : "b" };
+  }
+
+  async update(
+    input: NoteUpdateInput,
+    actor: ActorIdentity & { anonToken: string },
+  ): Promise<NoteUpdateOutput> {
+    if (!input.shortId && !input.chatId) {
+      throw new ValidationError("Must provide shortId or chatId.");
+    }
+
+    let qrRow: NoteRecord | null = null;
+    if (input.shortId) {
+      const clean = input.shortId.trim();
+      const variants = Array.from(new Set([clean, clean.toLowerCase(), clean.toUpperCase()]));
+      qrRow = await this.repo.findByShortIdVariants(variants);
+    }
+
+    if (!qrRow && input.chatId) {
+      qrRow = await this.repo.findByChatId(input.chatId);
+    }
+
+    if (!qrRow) {
+      throw new NotFoundError("Secret note not found or expired.");
+    }
+
+    if (!isNoteOwner(qrRow, actor)) {
+      throw new ForbiddenError("Only the creator can edit this secret note.");
+    }
+
+    const nowMs = this.now();
+    if (isNoteExpired(qrRow, nowMs)) {
+      await this.repo.cleanupExpiredNote(qrRow.id);
+      throw new ExpiredError("This secret note has expired.");
+    }
+
+    await this.repo.updateNoteMessage(qrRow.id, input.message);
+    await this.repo.updateActiveChatOpeners(qrRow.id, input.message, nowMs);
+
+    return {
+      success: true,
+      message: input.message,
+      shortId: qrRow.short_id,
+    };
+  }
+}

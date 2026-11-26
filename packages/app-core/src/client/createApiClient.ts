@@ -3,6 +3,14 @@ import type {
   LocationReverseOutput,
   LocationSearchInput,
   LocationSearchOutput,
+  NoteClaimInput,
+  NoteClaimOutput,
+  NoteCreateInput,
+  NoteCreateOutput,
+  NoteMatchInput,
+  NoteMatchOutput,
+  NoteUpdateInput,
+  NoteUpdateOutput,
 } from "@dropnote/contracts";
 import type { HttpTransport } from "../ports/platform";
 
@@ -33,6 +41,32 @@ export function createApiClient(options: ApiClientOptions) {
           lat: input.lat,
           lng: input.lng,
         });
+      },
+    },
+    notes: {
+      create(input: NoteCreateInput): Promise<NoteCreateOutput> {
+        return transport.post<NoteCreateOutput>(
+          joinUrl(baseUrl, "/api/sparks/create"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      match(input: NoteMatchInput): Promise<NoteMatchOutput> {
+        return transport.post<NoteMatchOutput>(
+          joinUrl(baseUrl, "/api/sparks/match"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      claim(input: NoteClaimInput): Promise<NoteClaimOutput> {
+        return transport.post<NoteClaimOutput>(
+          joinUrl(baseUrl, "/api/sparks/claim"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      update(input: NoteUpdateInput): Promise<NoteUpdateOutput> {
+        return transport.post<NoteUpdateOutput>(
+          joinUrl(baseUrl, "/api/sparks/update"),
+          input as unknown as Record<string, unknown>,
+        );
       },
     },
   };

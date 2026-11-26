@@ -25,14 +25,13 @@ import type {
   MatchedCandidate,
   ScannedContactInfo,
 } from "~/components/drawcode/scanTypes";
-import { useCamera } from "~/composables/useCamera";
 import { initDeviceIdentity, useDeviceIdentity } from "~/composables/useDeviceIdentity";
+import { apiClient } from "~/adapters/web/apiClient";
+import { useCameraVisionSession } from "~/features/scanner/useCameraVisionSession";
 import { getCurrentCoords } from "~/composables/useGeolocation";
 import { useNotifications } from "~/composables/useNotifications";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
-import { useVisionWorker } from "~/composables/useVisionWorker";
 import { useVisionLoop } from "~/composables/useVisionLoop";
-import { useWakeLock } from "~/composables/useWakeLock";
 import { apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
 import {
@@ -41,23 +40,23 @@ import {
   sanitizeErrorMessage,
 } from "~/utils/sanitize-error";
 import {
-  decodeQrFromImageData,
-  decodeQrFromVideo,
-  parseScannedQrPayload,
-  type ScannedQrTarget,
-} from "~~/shared/qr/decodeQr";
-import {
   bytesToHex,
   hexToBytes,
   packBitmap,
+  parseScannedQrPayload,
   unpackBitmap,
+  type MarkerDetectionResult,
+  type ScannedQrTarget,
+} from "@dropnote/vision-core";
+import {
+  HAPTIC_PATTERNS,
+  decodeQrFromImageData,
+  decodeQrFromVideo,
+  loadImageFileAsImageData,
   playMatchSound,
   triggerHaptic,
-  HAPTIC_PATTERNS,
-  type MarkerDetectionResult,
-} from "~~/shared/drawcode";
-import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
-import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
+} from "@dropnote/vision-web";
+import { normalizeNoteLabel } from "@dropnote/contracts";
 
 useSeoMeta({
   title: "Scan DropCode or QR — DropNote",
@@ -91,24 +90,12 @@ interface ResolveQrResp {
   requestPending?: boolean;
 }
 
-interface MatchDrawCodeResp {
-  matched: boolean;
-  status?: "unlocked" | "location_required" | "out_of_range";
-  shortId?: string;
-  title?: string;
-  message?: string;
-  score?: number;
-  rotation?: number;
-  radiusM?: number | null;
-  distanceM?: number | null;
-  locationLabel?: string | null;
-}
-
 const route = useRoute();
 const scanMode = ref<ScanMode>(route.query.mode === "qr" ? "qr" : "dropcode");
 const isOnline = useOnlineStatus();
 const { ready: deviceReady } = useDeviceIdentity();
 const { syncChats, syncPendingRequests } = useNotifications();
+const scanStatus = ref<ScanStatus>("scanning");
 
 const {
   videoRef,
@@ -132,18 +119,22 @@ const {
   stopCamera,
   grabFrame,
   grabBurstFrames,
-} = useCamera();
-
-const {
   isReady: isWorkerReady,
-  initWorker,
   waitUntilReady,
   processFrame,
   processBurstSnapshots,
-} = useVisionWorker();
-const { requestLock, releaseLock } = useWakeLock();
+  releaseLock,
+} = useCameraVisionSession({
+  active: () => scanStatus.value === "scanning",
+  onActivate: () => {
+    handledQr = false;
+  },
+  onDeactivate: () => {
+    wasLocked = false;
+    isBurstActive.value = false;
+  },
+});
 
-const scanStatus = ref<ScanStatus>("scanning");
 const detection = ref<MarkerDetectionResult | null>(null);
 const isBurstActive = ref(false);
 const showGuide = ref(false);
@@ -176,9 +167,6 @@ let mounted = true;
 
 onMounted(() => {
   mounted = true;
-  initWorker();
-  void startCamera();
-  void requestLock();
 });
 
 onUnmounted(() => {
@@ -186,21 +174,6 @@ onUnmounted(() => {
   if (burstCooldownTimer !== null) {
     clearTimeout(burstCooldownTimer);
     burstCooldownTimer = null;
-  }
-  stopCamera();
-  void releaseLock();
-});
-
-watch(scanStatus, (st) => {
-  if (st === "scanning") {
-    handledQr = false;
-    void startCamera();
-    void requestLock();
-  } else {
-    stopCamera();
-    void releaseLock();
-    wasLocked = false;
-    isBurstActive.value = false;
   }
 });
 
@@ -389,7 +362,7 @@ async function tryRemoteMatch(
     const queryHex = bytesToHex(packBitmap(queryBitmap, 64));
     lastQueryHex = { hex: queryHex, orientationUncertain };
 
-    const res = await apiPost<MatchDrawCodeResp>("/api/sparks/match", {
+    const res = await apiClient.notes.match({
       queryHex,
       orientationUncertain,
       lat: userCoords?.lat ?? null,
@@ -415,7 +388,7 @@ async function tryRemoteMatch(
       matchedCandidate.value = {
         codeId: res.shortId,
         title: res.title,
-        message: res.message,
+        message: res.message ?? undefined,
         score: res.score ?? 1,
         rotation: res.rotation ?? 0,
         bitmap: queryBitmap,
@@ -431,7 +404,7 @@ async function tryRemoteMatch(
       return "matched";
     }
 
-    const dist = res.distanceM ?? null;
+    const dist = res.status === "out_of_range" ? res.distanceM : null;
     matchedCandidate.value = {
       title: res.title || "Location-Pinned Note",
       score: res.score ?? 1,
@@ -692,7 +665,7 @@ async function handleVerifyLocation() {
     userCoords = coords;
 
     if (lastQrShortId && matchedCandidate.value.scanSource === "qr") {
-      const claimRes = await apiPost<{ chatId?: string }>("/api/sparks/claim", {
+      const claimRes = await apiClient.notes.claim({
         shortId: lastQrShortId,
         anonToken: getAnonToken() || undefined,
         lat: coords.lat,
@@ -718,7 +691,7 @@ async function handleVerifyLocation() {
 
     if (!lastQueryHex) return;
 
-    const res = await apiPost<MatchDrawCodeResp>("/api/sparks/match", {
+    const res = await apiClient.notes.match({
       queryHex: lastQueryHex.hex,
       orientationUncertain: lastQueryHex.orientationUncertain,
       lat: coords.lat,
@@ -734,7 +707,7 @@ async function handleVerifyLocation() {
         ...matchedCandidate.value,
         codeId: res.shortId,
         title: res.title ?? matchedCandidate.value.title,
-        message: res.message,
+        message: res.message ?? undefined,
         location: res.radiusM
           ? {
               radiusM: res.radiusM,
@@ -750,7 +723,7 @@ async function handleVerifyLocation() {
     locationGate.value = {
       reason: res.status === "out_of_range" ? "out_of_range" : "location_required",
       radiusM: res.radiusM ?? 300,
-      distanceM: res.distanceM ?? null,
+      distanceM: res.status === "out_of_range" ? res.distanceM : null,
       locationLabel: res.locationLabel ?? null,
     };
   } catch (err: unknown) {
@@ -825,7 +798,7 @@ async function handleOpenAnonymousThread() {
   claimingThread.value = true;
 
   try {
-    const res = await apiPost<{ chatId?: string }>("/api/sparks/claim", {
+    const res = await apiClient.notes.claim({
       shortId: matchedCandidate.value.codeId,
       anonToken: getAnonToken() || undefined,
       lat: userCoords?.lat ?? null,
@@ -861,11 +834,7 @@ async function handleClaimByCode(rawCode: string) {
     const coords = userCoords ?? (await getCurrentCoords({ maximumAge: 30000 }).catch(() => null));
     userCoords = coords;
 
-    const res = await apiPost<{
-      chatId?: string;
-      status?: "unlocked" | "location_required" | "out_of_range";
-      role?: "a" | "b";
-    }>("/api/sparks/claim", {
+    const res = await apiClient.notes.claim({
       shortId: code,
       anonToken: getAnonToken() || undefined,
       lat: coords?.lat ?? null,

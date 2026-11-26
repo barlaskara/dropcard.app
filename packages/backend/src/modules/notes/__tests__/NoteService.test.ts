@@ -1,0 +1,270 @@
+import { describe, expect, it } from "vitest";
+import { bytesToHex, packBitmap } from "@dropnote/vision-core";
+import type { ActorIdentity } from "../../../kernel/context";
+import {
+  ConflictError,
+  ExpiredError,
+  ForbiddenError,
+  ValidationError,
+} from "../../../kernel/errors";
+import {
+  InMemoryPushChannelAdapter,
+  InMemoryRealtimeAdapter,
+  NotificationService,
+} from "../../notifications";
+import { InMemoryNoteRepository, NoteService } from "../index";
+
+function makePatternHex(seed = 1): string {
+  const bitmap = new Uint8Array(64 * 64);
+  for (let y = 10; y < 54; y++) {
+    for (let x = 10; x < 54; x++) {
+      if ((x * seed + y * 3) % 7 === 0 || (seed === 1 && y === 30 && x > 14 && x < 50)) {
+        bitmap[y * 64 + x] = 1;
+      }
+    }
+  }
+  return bytesToHex(packBitmap(bitmap, 64));
+}
+
+function makeSparseHex(): string {
+  return "0".repeat(1024);
+}
+
+function makeActor(overrides: Partial<ActorIdentity> & { anonToken: string }): ActorIdentity & {
+  anonToken: string;
+} {
+  return {
+    deviceId: "dev-a",
+    userId: null,
+    requiresRotation: false,
+    deviceMismatch: false,
+    ...overrides,
+  };
+}
+
+function setupNotes(nowMs = 1_700_000_000_000) {
+  const repo = new InMemoryNoteRepository();
+  const realtime = new InMemoryRealtimeAdapter();
+  const push = new InMemoryPushChannelAdapter("webpush");
+  const notifications = new NotificationService({
+    realtime,
+    pushChannels: [push],
+    now: () => nowMs,
+  });
+  let seq = 100001;
+  const service = new NoteService({
+    repo,
+    notifications,
+    now: () => nowMs,
+    generateShortId: () => String(seq++),
+  });
+  return { repo, realtime, push, service };
+}
+
+describe("NoteService", () => {
+  it("creates notes, validates doodle complexity, and rejects duplicates without leaking IDs", async () => {
+    const { repo, service } = setupNotes();
+    const actor = makeActor({ anonToken: "anon_owner_1234567890" });
+
+    await expect(
+      service.create(
+        {
+          message: "Hello",
+          claimLimit: 1,
+          doodleHex: makeSparseHex(),
+        },
+        actor,
+      ),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    const doodleHex = makePatternHex(1);
+    const created = await service.create(
+      {
+        message: "Secret coffee note",
+        claimLimit: 2,
+        doodleHex,
+      },
+      actor,
+    );
+
+    expect(created.short_id).toBe("100001");
+    expect(created.chatId).toBeTruthy();
+    expect(repo.messages[0]?.body).toBe("Secret coffee note");
+
+    await expect(
+      service.create(
+        {
+          message: "Duplicate attempt",
+          claimLimit: 1,
+          doodleHex,
+        },
+        actor,
+      ),
+    ).rejects.toSatisfy((err: unknown) => {
+      return err instanceof ConflictError && !err.message.includes("100001");
+    });
+  });
+
+  it("matches geo-pinned doodles without leaking shortId or real title before GPS unlock", async () => {
+    const { service } = setupNotes();
+    const actor = makeActor({ anonToken: "anon_owner_1234567890" });
+    const doodleHex = makePatternHex(1);
+
+    await service.create(
+      {
+        message: "Meet at fountain",
+        claimLimit: 1,
+        label: "Fountain Secret",
+        doodleHex,
+        lat: 47.372,
+        lng: 8.541,
+        radiusM: 200,
+        locationLabel: "Lindenhof",
+      },
+      actor,
+    );
+
+    const noGps = await service.match({ queryHex: doodleHex });
+    expect(noGps.matched).toBe(true);
+    expect(noGps.status).toBe("location_required");
+    if (noGps.matched && noGps.status === "location_required") {
+      expect(noGps.title).toBe("Location-Pinned Note");
+      expect("shortId" in noGps).toBe(false);
+    }
+
+    const farAway = await service.match({
+      queryHex: doodleHex,
+      lat: 47.4,
+      lng: 8.6,
+    });
+    expect(farAway.matched).toBe(true);
+    expect(farAway.status).toBe("out_of_range");
+    if (farAway.matched && farAway.status === "out_of_range") {
+      expect(farAway.title).toBe("Location-Pinned Note");
+      expect("shortId" in farAway).toBe(false);
+    }
+
+    const nearby = await service.match({
+      queryHex: doodleHex,
+      lat: 47.3722,
+      lng: 8.5412,
+    });
+    expect(nearby.matched).toBe(true);
+    expect(nearby.status).toBe("unlocked");
+    if (nearby.matched && nearby.status === "unlocked") {
+      expect(nearby.shortId).toBe("100001");
+      expect(nearby.title).toBe("Fountain Secret");
+      expect(nearby.message).toBe("Meet at fountain");
+    }
+  });
+
+  it("handles claim invariants, geo-gating, notification fan-out, and claim_limit", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, realtime, push, service } = setupNotes(nowMs);
+    const owner = makeActor({ deviceId: "dev-owner", anonToken: "anon_owner_1234567890" });
+    const guest1 = makeActor({ deviceId: "dev-guest-1", anonToken: "anon_guest1_123456789" });
+    const guest2 = makeActor({ deviceId: "dev-guest-2", anonToken: "anon_guest2_123456789" });
+
+    const created = await service.create(
+      {
+        message: "Opener",
+        claimLimit: 1,
+        lat: 47.372,
+        lng: 8.541,
+        radiusM: 100,
+        locationLabel: "Lindenhof",
+      },
+      owner,
+    );
+
+    // Non-owner without GPS is rejected
+    await expect(
+      service.claim({ shortId: created.short_id }, guest1),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    // Non-owner out of range is rejected
+    await expect(
+      service.claim({ shortId: created.short_id, lat: 47.4, lng: 8.6 }, guest1),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    // Non-owner inside range claims the pending chat & notifies owner
+    const claimed = await service.claim(
+      { shortId: created.short_id, lat: 47.372, lng: 8.541 },
+      guest1,
+    );
+    expect(claimed).toEqual({ chatId: created.chatId, role: "b" });
+    await Promise.resolve();
+    expect(realtime.chatStates).toHaveLength(1);
+    expect(realtime.inboxEvents).toHaveLength(1);
+    expect(push.deliveries).toHaveLength(1);
+
+    // Re-claiming by same guest returns existing slot idempotently
+    const reclaimed = await service.claim(
+      { shortId: created.short_id, lat: 47.372, lng: 8.541 },
+      guest1,
+    );
+    expect(reclaimed).toEqual({ chatId: created.chatId, role: "b" });
+
+    // Second guest hits claim_limit = 1
+    await expect(
+      service.claim({ shortId: created.short_id, lat: 47.372, lng: 8.541 }, guest2),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    // Expired note triggers cleanup + ExpiredError
+    repo.notes.get(created.id)!.expires_at = new Date(nowMs - 1000).toISOString();
+    await expect(
+      service.claim({ shortId: created.short_id, lat: 47.372, lng: 8.541 }, guest2),
+    ).rejects.toBeInstanceOf(ExpiredError);
+    expect(repo.cleanedUpNoteIds).toContain(created.id);
+  });
+
+  it("enforces strict userId ownership when editing bound notes", async () => {
+    const { repo, service } = setupNotes();
+    const boundOwner = makeActor({
+      deviceId: "dev-owner",
+      userId: "user-1",
+      anonToken: "anon_owner_1234567890",
+    });
+
+    const created = await service.create(
+      {
+        message: "Original note",
+        claimLimit: 1,
+      },
+      boundOwner,
+    );
+
+    // Stale anonToken without matching userId must NOT edit an account-bound note
+    const spoofingAnon = makeActor({
+      deviceId: "dev-owner",
+      userId: null,
+      anonToken: "anon_owner_1234567890",
+    });
+    await expect(
+      service.update({ shortId: created.short_id, message: "Hacked" }, spoofingAnon),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    // Different signed-in user cannot edit
+    const otherUser = makeActor({
+      deviceId: "dev-other",
+      userId: "user-2",
+      anonToken: "anon_other_1234567890",
+    });
+    await expect(
+      service.update({ chatId: created.chatId!, message: "Hacked" }, otherUser),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    // Real owner updates note and active chat opening message
+    const updated = await service.update(
+      { shortId: created.short_id, message: "Updated note" },
+      boundOwner,
+    );
+    expect(updated).toEqual({
+      success: true,
+      message: "Updated note",
+      shortId: created.short_id,
+    });
+    expect(repo.notes.get(created.id)?.message).toBe("Updated note");
+    expect(repo.messages[0]?.body).toBe("Updated note");
+  });
+});

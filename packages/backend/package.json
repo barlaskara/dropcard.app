@@ -8,7 +8,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@dropnote/contracts": "*"
+    "@dropnote/contracts": "*",
+    "@dropnote/vision-core": "*"
   },
   "peerDependencies": {
     "zod": "^4.0.0"

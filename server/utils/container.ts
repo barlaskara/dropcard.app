@@ -1,9 +1,20 @@
 import {
   DomainError,
+  SupabaseNoteRepository,
   createBackendServices,
   type BackendServices,
   type DomainErrorCode,
+  type PushChannelPort,
+  type RealtimePort,
 } from "@dropnote/backend";
+import { cleanupChatArtifacts, cleanupQrNote, maybeRunScheduledCleanup } from "./cleanup";
+import { notifyDevicesPush } from "./push";
+import {
+  broadcastChatMessage,
+  broadcastChatState,
+  broadcastInboxNotification,
+} from "./realtime";
+import { supabaseAdmin } from "./supabase";
 
 const ERROR_STATUS_MAP: Record<DomainErrorCode, number> = {
   VALIDATION_ERROR: 400,
@@ -20,7 +31,38 @@ let _services: BackendServices | undefined;
 
 export function getBackendServices(): BackendServices {
   if (!_services) {
-    _services = createBackendServices();
+    const realtime: RealtimePort = {
+      broadcastChatMessage,
+      broadcastChatState,
+      broadcastInboxNotification,
+    };
+    const webPushChannel: PushChannelPort = {
+      provider: "webpush",
+      send: notifyDevicesPush,
+    };
+    const noteRepo = new SupabaseNoteRepository({
+      supabase: supabaseAdmin,
+      cleanupExpiredNote: async (noteId) => {
+        await cleanupQrNote(noteId, { pruneExpiredDevices: true });
+      },
+      cleanupExpiredChat: async (args) => {
+        await cleanupChatArtifacts({
+          chatId: args.chatId,
+          qrCodeId: args.qrCodeId,
+          wasPendingUnjoined: args.wasPendingUnjoined,
+          pruneExpiredDevices: true,
+        });
+      },
+    });
+
+    _services = createBackendServices({
+      realtime,
+      pushChannels: [webPushChannel],
+      noteRepo,
+      onBackgroundCleanup: () => {
+        void maybeRunScheduledCleanup().catch(() => {});
+      },
+    });
   }
   return _services;
 }

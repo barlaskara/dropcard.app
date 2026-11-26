@@ -192,4 +192,57 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: ["packages/vision-core/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "vue",
+                "nuxt",
+                "nuxt/*",
+                "#imports",
+                "h3",
+                "@supabase/*",
+                "@dropnote/vision-web*",
+                "@dropnote/ui*",
+                "@dropnote/backend*",
+                "~/*",
+                "~~/*",
+              ],
+              message: "@dropnote/vision-core must remain pure (no DOM, framework, or backend imports).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/vision-web/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "nuxt",
+                "nuxt/*",
+                "#imports",
+                "h3",
+                "@supabase/*",
+                "@dropnote/backend*",
+                "~/*",
+                "~~/*",
+              ],
+              message: "@dropnote/vision-web must stay framework-agnostic (no Nuxt, H3, or backend imports).",
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

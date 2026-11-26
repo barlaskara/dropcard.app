@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed } from "vue";
 import { ArrowRight, QrCode, WifiOff } from "lucide-vue-next";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import LocationLockCard from "~/components/matchbox/LocationLockCard.vue";
 import DropConfirmedView from "~/components/drawcode/DropConfirmedView.vue";
-import { apiPost } from "~/utils/api";
+import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { useLocationLock } from "~/features/location/useLocationLock";
@@ -77,10 +77,7 @@ async function handleCreateQrNote() {
 
   try {
     const token = getAnonToken();
-    const row = await apiPost<{
-      short_id?: string;
-      chatId?: string | null;
-    }>("/api/sparks/create", {
+    const row = await apiClient.notes.create({
       message: trimmed,
       claimLimit: claimLimit.value,
       anonToken: token || undefined,
