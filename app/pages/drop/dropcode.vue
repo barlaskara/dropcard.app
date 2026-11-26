@@ -9,11 +9,11 @@ import DrawCodeScannerView from "~/components/drawcode/DrawCodeScannerView.vue";
 import DropConsensusStrip from "~/components/drawcode/DropConsensusStrip.vue";
 import DropVerifyForm from "~/components/drawcode/DropVerifyForm.vue";
 import DropConfirmedView from "~/components/drawcode/DropConfirmedView.vue";
-import { apiGet, apiPost } from "~/utils/api";
+import { apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { useCamera } from "~/composables/useCamera";
-import { useGeolocation, type GeoCoords } from "~/composables/useGeolocation";
+import { useLocationLock } from "~/features/location/useLocationLock";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useVisionWorker } from "~/composables/useVisionWorker";
 import { useVisionLoop } from "~/composables/useVisionLoop";
@@ -61,19 +61,24 @@ const consistencyError = ref<string | null>(null);
 const complexityError = ref<string | null>(null);
 const duplicateError = ref<string | null>(null);
 
-const pinLocation = ref(false);
-const radiusM = ref(300);
-const locationLabel = ref("");
-
 const {
-  status: geoStatus,
-  coords: geoCoords,
-  source: geoSource,
-  error: geoError,
-  requestLocation,
-  setManualLocation,
-  clearLocation,
-} = useGeolocation();
+  pinLocation,
+  radiusM,
+  locationLabel,
+  geoStatus,
+  geoCoords,
+  geoSource,
+  geoError,
+  pinPayload,
+  requestGps: handleRequestGps,
+  selectOsmLocation: handleSelectOsmLocation,
+  togglePinLocation: handleTogglePinLocation,
+  resetLocationLock,
+} = useLocationLock({
+  onClearError: () => {
+    error.value = null;
+  },
+});
 
 const autoCaptureEnabled = ref(true);
 const isFlashActive = ref(false);
@@ -158,37 +163,6 @@ watch(stage, (st) => {
     detection.value = null;
   }
 });
-
-async function handleRequestGps() {
-  const next = await requestLocation();
-  if (!next || !mounted) return;
-  error.value = null;
-  try {
-    const rev = await apiGet<{ label: string | null }>("/api/location/reverse", {
-      lat: next.lat,
-      lng: next.lng,
-    });
-    if (mounted && rev.label && !locationLabel.value.trim()) {
-      locationLabel.value = rev.label;
-    }
-  } catch {
-    // best-effort
-  }
-}
-
-function handleSelectOsmLocation(coords: GeoCoords, label: string) {
-  setManualLocation(coords);
-  locationLabel.value = label;
-  error.value = null;
-}
-
-function handleTogglePinLocation() {
-  const next = !pinLocation.value;
-  pinLocation.value = next;
-  if (next && !geoCoords.value) {
-    void handleRequestGps();
-  }
-}
 
 function validateScans(variants: Uint8Array[]) {
   consistencyError.value = null;
@@ -539,11 +513,8 @@ async function handleFinalDrop() {
   busy.value = true;
   error.value = null;
 
-  const activeLat = pinLocation.value && geoCoords.value ? geoCoords.value.lat : undefined;
-  const activeLng = pinLocation.value && geoCoords.value ? geoCoords.value.lng : undefined;
-  const activeRadius = pinLocation.value && geoCoords.value ? radiusM.value : undefined;
-  const activeLocLabel =
-    pinLocation.value && locationLabel.value.trim() ? locationLabel.value.trim() : undefined;
+  const { lat: activeLat, lng: activeLng, radiusM: activeRadius, locationLabel: activeLocLabel } =
+    pinPayload.value;
 
   try {
     const token = getAnonToken();
@@ -884,9 +855,7 @@ const activeStepIndex = computed(() =>
           @test-scan="navigateTo({ path: '/scan', query: { mode: 'dropcode' } })"
           @reset-new="
             message = '';
-            locationLabel = '';
-            pinLocation = false;
-            clearLocation();
+            resetLocationLock();
             createdDrop = null;
             handleRetakeAll();
             stage = 'capture';

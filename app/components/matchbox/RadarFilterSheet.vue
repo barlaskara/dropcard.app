@@ -12,7 +12,7 @@ import {
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import { useGeolocation } from "~/composables/useGeolocation";
-import { apiGet } from "~/utils/api";
+import { reverseGeocodeLabel } from "~/features/location/useLocationLock";
 import {
   DEFAULT_MAX_AGE,
   DEFAULT_MIN_AGE,
@@ -78,16 +78,7 @@ async function handleDetectGps() {
   const coarseLat = roundCoarseCoord(coords.lat);
   const coarseLng = roundCoarseCoord(coords.lng);
 
-  let label = "Current area";
-  try {
-    const rev = await apiGet<{ label: string | null }>("/api/location/reverse", {
-      lat: coarseLat,
-      lng: coarseLng,
-    });
-    if (rev?.label) label = rev.label;
-  } catch {
-    // keep fallback label
-  }
+  const label = (await reverseGeocodeLabel(coarseLat, coarseLng)) ?? "Current area";
   draftLocation.value = {
     lat: coarseLat,
     lng: coarseLng,

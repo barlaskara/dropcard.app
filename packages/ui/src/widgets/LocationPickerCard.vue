@@ -1,0 +1,324 @@
+<script setup lang="ts">
+import { ref, watch, onMounted, onUnmounted, useId } from "vue";
+import {
+  CheckCircle2,
+  Loader2,
+  LocateFixed,
+  MapPin,
+  Search,
+  X,
+} from "lucide-vue-next";
+import type { LocationSuggestion } from "@dropnote/contracts";
+import { cn } from "../utils/cn";
+
+export interface PickerGeoCoords {
+  lat: number;
+  lng: number;
+  accuracyM?: number | null;
+}
+
+export type PickerGeoStatus = "idle" | "locating" | "ready" | "error";
+export type PickerGeoSource = "gps" | "search" | null;
+
+const props = withDefaults(
+  defineProps<{
+    pinLocation: boolean;
+    geoStatus: PickerGeoStatus;
+    geoCoords: PickerGeoCoords | null;
+    geoSource: PickerGeoSource;
+    geoError: string | null;
+    description?: string;
+    suggestions?: LocationSuggestion[];
+    isSearching?: boolean;
+    hasSearched?: boolean;
+    radiusOptions?: number[];
+  }>(),
+  {
+    description: "Require scanners to be physically nearby to unlock this Note.",
+    suggestions: () => [],
+    isSearching: false,
+    hasSearched: false,
+    radiusOptions: () => [100, 300, 1000],
+  },
+);
+
+const radiusM = defineModel<number>("radiusM", { required: true });
+const locationLabel = defineModel<string>("locationLabel", { required: true });
+const searchQuery = defineModel<string>("searchQuery", { default: "" });
+
+const emit = defineEmits<{
+  togglePinLocation: [];
+  requestGps: [];
+  selectSuggestion: [item: LocationSuggestion];
+  clearSearch: [];
+}>();
+
+const isDropdownOpen = ref(false);
+const activeIndex = ref(-1);
+
+const searchInputId = useId();
+const spotHintInputId = useId();
+const containerRef = ref<HTMLDivElement | null>(null);
+
+function handlePointerDown(e: MouseEvent) {
+  if (containerRef.value && !containerRef.value.contains(e.target as Node)) {
+    isDropdownOpen.value = false;
+  }
+}
+
+onMounted(() => {
+  document.addEventListener("mousedown", handlePointerDown);
+});
+
+onUnmounted(() => {
+  document.removeEventListener("mousedown", handlePointerDown);
+});
+
+watch(
+  () => props.suggestions,
+  (list) => {
+    if (list.length > 0) {
+      isDropdownOpen.value = true;
+      activeIndex.value = 0;
+    } else {
+      activeIndex.value = -1;
+    }
+  },
+);
+
+function handlePickSuggestion(item: LocationSuggestion) {
+  emit("selectSuggestion", item);
+  searchQuery.value = item.label;
+  isDropdownOpen.value = false;
+  activeIndex.value = -1;
+}
+
+function handleClear() {
+  searchQuery.value = "";
+  isDropdownOpen.value = false;
+  activeIndex.value = -1;
+  emit("clearSearch");
+}
+
+function handleKeyDown(e: KeyboardEvent) {
+  if (!isDropdownOpen.value || props.suggestions.length === 0) return;
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    activeIndex.value = (activeIndex.value + 1) % props.suggestions.length;
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    activeIndex.value =
+      (activeIndex.value - 1 + props.suggestions.length) % props.suggestions.length;
+  } else if (
+    e.key === "Enter" &&
+    activeIndex.value >= 0 &&
+    props.suggestions[activeIndex.value]
+  ) {
+    e.preventDefault();
+    handlePickSuggestion(props.suggestions[activeIndex.value]!);
+  } else if (e.key === "Escape") {
+    isDropdownOpen.value = false;
+  }
+}
+</script>
+
+<template>
+  <div class="space-y-3 rounded-2xl border border-border bg-secondary/40 p-3.5">
+    <div class="flex items-center justify-between gap-3">
+      <div class="flex items-start gap-2.5">
+        <MapPin class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+        <div>
+          <p class="text-xs font-bold text-foreground">Location Lock (Optional)</p>
+          <p class="text-[11px] leading-snug text-muted-foreground">{{ description }}</p>
+        </div>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        :aria-checked="pinLocation"
+        :class="
+          cn(
+            'theme-motion min-h-8 shrink-0 rounded-xl border px-3 text-xs font-bold',
+            pinLocation
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-border bg-card text-muted-foreground hover:text-foreground',
+          )
+        "
+        @click="emit('togglePinLocation')"
+      >
+        {{ pinLocation ? "On" : "Off" }}
+      </button>
+    </div>
+
+    <div v-if="pinLocation" class="space-y-3 border-t border-border/80 pt-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div class="min-w-0 flex-1">
+          <span
+            v-if="geoStatus === 'locating'"
+            class="inline-flex items-center gap-1.5 text-muted-foreground"
+          >
+            <Loader2 class="size-3.5 shrink-0 animate-spin text-primary" aria-hidden="true" />
+            <span>Detecting device GPS…</span>
+          </span>
+          <span
+            v-else-if="geoCoords"
+            class="inline-flex flex-wrap items-center gap-1.5 font-mono text-emerald-600 dark:text-emerald-400"
+          >
+            <CheckCircle2 class="size-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {{ geoSource === "search" ? "Pinned via OSM" : "Pinned via GPS" }}
+              {{ geoSource === "gps" && geoCoords.accuracyM ? ` (±${geoCoords.accuracyM}m)` : "" }}
+            </span>
+            <span class="text-[10px] text-muted-foreground">
+              {{ geoCoords.lat.toFixed(4) }}, {{ geoCoords.lng.toFixed(4) }}
+            </span>
+          </span>
+          <span v-else-if="geoStatus === 'error'" class="text-destructive">
+            {{ geoError || "GPS unavailable — search an address below." }}
+          </span>
+          <span v-else class="text-muted-foreground">
+            Use GPS or type an address below to pin.
+          </span>
+        </div>
+
+        <button
+          type="button"
+          :disabled="geoStatus === 'locating'"
+          class="theme-motion inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground hover:bg-secondary disabled:opacity-50"
+          @click="emit('requestGps')"
+        >
+          <LocateFixed class="size-3.5 text-primary" aria-hidden="true" />
+          <span>{{ geoStatus === "locating" ? "Locating…" : "Use My GPS" }}</span>
+        </button>
+      </div>
+
+      <p v-if="geoError && geoCoords" class="text-[11px] text-amber-600 dark:text-amber-400">
+        {{ geoError }}
+      </p>
+
+      <div ref="containerRef" class="relative space-y-1">
+        <label
+          :for="searchInputId"
+          class="flex items-center justify-between text-[11px] font-medium text-muted-foreground"
+        >
+          <span>Or search address / place</span>
+          <span class="font-mono text-[10px] opacity-75">OpenStreetMap</span>
+        </label>
+
+        <div class="relative flex items-center">
+          <Search
+            class="pointer-events-none absolute left-3 size-3.5 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            :id="searchInputId"
+            v-model="searchQuery"
+            type="text"
+            autocomplete="off"
+            placeholder="Type street, café, park, or campus…"
+            class="min-h-10 w-full rounded-xl border border-border bg-background py-2 pr-8 pl-8.5 text-xs text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/60"
+            @input="if (searchQuery.trim().length >= 2) isDropdownOpen = true;"
+            @focus="if (suggestions.length > 0 || hasSearched) isDropdownOpen = true;"
+            @keydown="handleKeyDown"
+          />
+          <Loader2
+            v-if="isSearching"
+            class="pointer-events-none absolute right-2.5 size-3.5 animate-spin text-primary"
+            aria-hidden="true"
+          />
+          <button
+            v-else-if="searchQuery"
+            type="button"
+            aria-label="Clear address search"
+            class="absolute right-2 rounded-md p-0.5 text-muted-foreground hover:text-foreground"
+            @click="handleClear"
+          >
+            <X class="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div
+          v-if="isDropdownOpen && (suggestions.length > 0 || (hasSearched && !isSearching))"
+          role="listbox"
+          aria-label="OpenStreetMap address suggestions"
+          class="absolute right-0 left-0 z-30 mt-1 max-h-56 overflow-y-auto rounded-xl border border-border bg-card shadow-lift"
+        >
+          <ul v-if="suggestions.length > 0" class="divide-y divide-border/60 py-1">
+            <li
+              v-for="(item, idx) in suggestions"
+              :key="item.id"
+              role="option"
+              :aria-selected="idx === activeIndex"
+            >
+              <button
+                type="button"
+                :class="
+                  cn(
+                    'flex w-full items-start gap-2.5 px-3 py-2 text-left text-xs transition-colors',
+                    idx === activeIndex
+                      ? 'bg-primary/10 text-foreground'
+                      : 'text-foreground hover:bg-secondary/70',
+                  )
+                "
+                @mousedown.prevent="handlePickSuggestion(item)"
+                @mouseenter="activeIndex = idx"
+              >
+                <MapPin class="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate font-semibold">{{ item.label }}</span>
+                  <span
+                    v-if="item.subtitle"
+                    class="block truncate text-[11px] text-muted-foreground"
+                  >
+                    {{ item.subtitle }}
+                  </span>
+                </span>
+              </button>
+            </li>
+          </ul>
+          <div v-else class="px-3 py-2.5 text-[11px] text-muted-foreground">
+            No matching places found on OpenStreetMap. Try adding a city or street name.
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-1">
+        <span class="block text-[11px] font-medium text-muted-foreground">
+          Allowed scan radius
+        </span>
+        <div class="flex gap-1.5">
+          <button
+            v-for="r in radiusOptions"
+            :key="r"
+            type="button"
+            :class="
+              cn(
+                'theme-motion min-h-8 flex-1 rounded-xl border text-[11px] font-semibold',
+                radiusM === r
+                  ? 'border-primary/60 bg-primary/15 text-primary'
+                  : 'border-border bg-card text-muted-foreground hover:text-foreground',
+              )
+            "
+            @click="radiusM = r"
+          >
+            {{ r >= 1000 ? `${r / 1000} km` : `${r} m` }}
+          </button>
+        </div>
+      </div>
+
+      <div class="space-y-1">
+        <label :for="spotHintInputId" class="block text-[11px] font-medium text-muted-foreground">
+          Spot label shown to scanners (optional)
+        </label>
+        <input
+          :id="spotHintInputId"
+          v-model="locationLabel"
+          type="text"
+          maxlength="60"
+          placeholder="e.g. Blue Bottle Patio, Main Stage, Library 2F"
+          class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/60"
+        />
+      </div>
+    </div>
+  </div>
+</template>

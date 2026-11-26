@@ -76,4 +76,120 @@ export default tseslint.config(
       "vue/no-v-html": "off",
     },
   },
+  {
+    files: ["packages/**/*.{ts,vue}"],
+    rules: {
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+      ],
+    },
+  },
+  {
+    files: ["packages/contracts/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "vue",
+                "nuxt",
+                "h3",
+                "@supabase/*",
+                "@dropnote/ui*",
+                "@dropnote/backend*",
+                "@dropnote/app-core*",
+                "~/*",
+                "~~/*",
+              ],
+              message: "@dropnote/contracts must remain pure (zod-only).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/ui/**/*.{ts,vue}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "nuxt",
+                "nuxt/*",
+                "#imports",
+                "#app",
+                "h3",
+                "@supabase/*",
+                "vue-sonner",
+                "@dropnote/backend*",
+                "@dropnote/app-core*",
+                "~/*",
+                "~~/*",
+              ],
+              message: "@dropnote/ui must stay pure Vue 3 without Nuxt, API, Supabase, or store imports.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/app-core/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "vue",
+                "nuxt",
+                "nuxt/*",
+                "#imports",
+                "#app",
+                "h3",
+                "@dropnote/ui*",
+                "@dropnote/backend*",
+                "~/*",
+                "~~/*",
+              ],
+              message: "@dropnote/app-core must stay platform-agnostic (no Vue, Nuxt, or backend imports).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/backend/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "h3",
+                "nitropack",
+                "nitropack/*",
+                "nuxt",
+                "nuxt/*",
+                "#imports",
+                "vue",
+                "@dropnote/ui*",
+                "~/*",
+              ],
+              message: "@dropnote/backend must remain independent of H3, Nitro, Nuxt, and UI packages.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

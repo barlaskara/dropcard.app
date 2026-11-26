@@ -40,3 +40,6 @@ coverage/
 !.env.example
 .nuxt/
 supabasekeys.txt
+supabase/.temp/
+imp_plans/
+demo-ideas

@@ -1,0 +1,16 @@
+{
+  "name": "@dropnote/backend",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@dropnote/contracts": "*"
+  },
+  "peerDependencies": {
+    "zod": "^4.0.0"
+  }
+}

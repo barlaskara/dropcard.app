@@ -31,7 +31,8 @@ import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
 import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { getAnonToken } from "~/utils/anon";
-import { apiGet, apiPost } from "~/utils/api";
+import { apiPost } from "~/utils/api";
+import { reverseGeocodeLabel } from "~/features/location/useLocationLock";
 import { isNetworkOfflineError, sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { playMatchSound } from "~~/shared/drawcode";
 import { useAuthed } from "~/composables/useAuthed";
@@ -393,16 +394,7 @@ async function handleDetectGps() {
   const coarseLat = roundCoarseCoord(coords.lat);
   const coarseLng = roundCoarseCoord(coords.lng);
 
-  let label = "Current area";
-  try {
-    const rev = await apiGet<{ label: string | null }>("/api/location/reverse", {
-      lat: coarseLat,
-      lng: coarseLng,
-    });
-    if (rev?.label) label = rev.label;
-  } catch {
-    // keep fallback
-  }
+  const label = (await reverseGeocodeLabel(coarseLat, coarseLng)) ?? "Current area";
   setPresence({
     location: { lat: coarseLat, lng: coarseLng, label, detectedAt: Date.now() },
     radiusKm: currentRadiusKm.value,

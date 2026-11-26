@@ -1,16 +1,21 @@
 {
-  "name": "tanstack_start_ts",
+  "name": "dropnote",
   "private": true,
   "sideEffects": false,
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "dev": "nuxt dev --host 0.0.0.0 --port 3000",
     "build": "nuxt build",
     "start": "HOST=0.0.0.0 PORT=3000 node .output/server/index.mjs",
     "preview": "nuxt preview",
-    "lint": "eslint app server shared",
+    "lint": "eslint app server shared packages",
     "format": "prettier --write .",
-    "typecheck": "vue-tsc --noEmit"
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.107.0",
@@ -21,6 +26,7 @@
     "lucide-vue-next": "^1.0.0",
     "nuxt": "^4.4.5",
     "qrcode": "^1.5.4",
+    "reka-ui": "^2.11.0",
     "tailwind-merge": "^3.5.0",
     "tailwindcss": "^4.2.1",
     "vue": "^3.5.45",
@@ -39,6 +45,7 @@
     "prettier": "^3.7.3",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
+    "vitest": "^5.1.2",
     "vue-eslint-parser": "^10.4.2",
     "vue-tsc": "^3.3.14"
   }

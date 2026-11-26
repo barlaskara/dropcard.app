@@ -4,10 +4,10 @@ import { ArrowRight, QrCode, WifiOff } from "lucide-vue-next";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import LocationLockCard from "~/components/matchbox/LocationLockCard.vue";
 import DropConfirmedView from "~/components/drawcode/DropConfirmedView.vue";
-import { apiGet, apiPost } from "~/utils/api";
+import { apiPost } from "~/utils/api";
 import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
-import { useGeolocation, type GeoCoords } from "~/composables/useGeolocation";
+import { useLocationLock } from "~/features/location/useLocationLock";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { cn } from "~~/shared/utils";
 
@@ -26,26 +26,23 @@ const claimLimit = ref(1);
 const busy = ref(false);
 const error = ref<string | null>(null);
 
-const pinLocation = ref(false);
-const radiusM = ref(300);
-const locationLabel = ref("");
-
 const {
-  status: geoStatus,
-  coords: geoCoords,
-  source: geoSource,
-  error: geoError,
-  requestLocation,
-  setManualLocation,
-  clearLocation,
-} = useGeolocation();
-
-let mounted = true;
-onMounted(() => {
-  mounted = true;
-});
-onUnmounted(() => {
-  mounted = false;
+  pinLocation,
+  radiusM,
+  locationLabel,
+  geoStatus,
+  geoCoords,
+  geoSource,
+  geoError,
+  pinPayload,
+  requestGps: handleRequestGps,
+  selectOsmLocation: handleSelectOsmLocation,
+  togglePinLocation: handleTogglePinLocation,
+  resetLocationLock,
+} = useLocationLock({
+  onClearError: () => {
+    error.value = null;
+  },
 });
 
 const createdDrop = ref<{
@@ -53,37 +50,6 @@ const createdDrop = ref<{
   message: string;
   chatId?: string | null;
 } | null>(null);
-
-async function handleRequestGps() {
-  const next = await requestLocation();
-  if (!next || !mounted) return;
-  error.value = null;
-  try {
-    const rev = await apiGet<{ label: string | null }>("/api/location/reverse", {
-      lat: next.lat,
-      lng: next.lng,
-    });
-    if (mounted && rev.label && !locationLabel.value.trim()) {
-      locationLabel.value = rev.label;
-    }
-  } catch {
-    // best-effort
-  }
-}
-
-function handleSelectOsmLocation(coords: GeoCoords, label: string) {
-  setManualLocation(coords);
-  locationLabel.value = label;
-  error.value = null;
-}
-
-function handleTogglePinLocation() {
-  const next = !pinLocation.value;
-  pinLocation.value = next;
-  if (next && !geoCoords.value) {
-    void handleRequestGps();
-  }
-}
 
 async function handleCreateQrNote() {
   if (busy.value) return;
@@ -106,11 +72,8 @@ async function handleCreateQrNote() {
   busy.value = true;
   error.value = null;
 
-  const activeLat = pinLocation.value && geoCoords.value ? geoCoords.value.lat : undefined;
-  const activeLng = pinLocation.value && geoCoords.value ? geoCoords.value.lng : undefined;
-  const activeRadius = pinLocation.value && geoCoords.value ? radiusM.value : undefined;
-  const activeLocLabel =
-    pinLocation.value && locationLabel.value.trim() ? locationLabel.value.trim() : undefined;
+  const { lat: activeLat, lng: activeLng, radiusM: activeRadius, locationLabel: activeLocLabel } =
+    pinPayload.value;
 
   try {
     const token = getAnonToken();
@@ -271,9 +234,7 @@ const pageSubtitle = computed(() =>
           "
           @reset-new="
             message = '';
-            locationLabel = '';
-            pinLocation = false;
-            clearLocation();
+            resetLocationLock();
             createdDrop = null;
             stage = 'compose';
           "

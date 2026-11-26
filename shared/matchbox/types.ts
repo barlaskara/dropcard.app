@@ -1,8 +1,7 @@
 import type { AvatarCustomConfig, Identity } from "../identity/types";
+import type { ThemeName } from "@dropnote/ui/tokens";
 
-export type { AvatarCustomConfig, Identity };
-
-export type ThemeName = "night" | "ember" | "brutal" | "paper" | "mint" | "playful" | "editorial";
+export type { AvatarCustomConfig, Identity, ThemeName };
 
 export type PoolId = string;
 
