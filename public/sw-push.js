@@ -1,6 +1,6 @@
 /* DropNote Service Worker — Offline App Shell Caching + Push & Notifications */
 
-const CACHE_VERSION = "v3";
+const CACHE_VERSION = "v4";
 const SHELL_CACHE = `dropnote-shell-${CACHE_VERSION}`;
 const PAGES_CACHE = `dropnote-pages-${CACHE_VERSION}`;
 const ASSETS_CACHE = `dropnote-assets-${CACHE_VERSION}`;
@@ -38,6 +38,45 @@ function isFontOrigin(url) {
   return url.origin === "https://fonts.googleapis.com" || url.origin === "https://fonts.gstatic.com";
 }
 
+function isViteDevUrl(url) {
+  if (url.origin !== self.location.origin) return false;
+  const p = url.pathname;
+  if (p.startsWith("/__nuxt") || p.startsWith("/_nuxt/@")) return true;
+  if (
+    p.startsWith("/_nuxt/assets/") ||
+    p.startsWith("/_nuxt/app/") ||
+    p.startsWith("/_nuxt/packages/") ||
+    p.startsWith("/_nuxt/shared/") ||
+    p.startsWith("/_nuxt/node_modules/")
+  ) {
+    return true;
+  }
+  if (p.startsWith("/_nuxt/") && (url.search.length > 0 || /\.(?:ts|mts|tsx|vue)$/i.test(p))) {
+    return true;
+  }
+  return false;
+}
+
+function isViteDevHtml(html) {
+  return (
+    html.includes("/_nuxt/@vite/") ||
+    html.includes("/_nuxt/assets/") ||
+    html.includes("/_nuxt/@fs/")
+  );
+}
+
+function responseMatchesDestination(request, response) {
+  if (!response) return false;
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
+  if (request.destination === "style") {
+    return contentType.includes("text/css");
+  }
+  if (request.destination === "script" || request.destination === "worker") {
+    return contentType.includes("javascript");
+  }
+  return true;
+}
+
 function isStaticAssetPath(pathname) {
   return (
     pathname.startsWith("/_nuxt/") ||
@@ -56,14 +95,20 @@ function extractBundledAssetUrls(htmlText, origin) {
   let m;
   while ((m = re.exec(htmlText)) !== null) {
     if (m[1]) {
-      discovered.add(new URL(m[1], origin).toString());
+      const fullUrl = new URL(m[1], origin);
+      if (!isViteDevUrl(fullUrl)) {
+        discovered.add(fullUrl.toString());
+      }
     }
   }
   // Also match JSON payload modulepreload / stylesheet links
   const bareRe = /["'](\/_nuxt\/[^"'\s<>)]+\.(?:js|mjs|css|woff2?))["']/gi;
   while ((m = bareRe.exec(htmlText)) !== null) {
     if (m[1]) {
-      discovered.add(new URL(m[1], origin).toString());
+      const fullUrl = new URL(m[1], origin);
+      if (!isViteDevUrl(fullUrl)) {
+        discovered.add(fullUrl.toString());
+      }
     }
   }
   return Array.from(discovered);
@@ -109,10 +154,12 @@ async function warmAppShellAndPages() {
           });
           if (res && res.ok) {
             const clone = res.clone();
-            await pagesCache.put(routePath, res);
             const html = await clone.text();
-            for (const assetUrl of extractBundledAssetUrls(html, origin)) {
-              assetUrlsToWarm.add(assetUrl);
+            if (!isViteDevHtml(html)) {
+              await pagesCache.put(routePath, res);
+              for (const assetUrl of extractBundledAssetUrls(html, origin)) {
+                assetUrlsToWarm.add(assetUrl);
+              }
             }
           }
         } catch {
@@ -186,23 +233,22 @@ async function handleNavigateRequest(request, url) {
     if (res && res.ok) {
       const cloneForCache = res.clone();
       const cloneForExtract = res.clone();
-      await pagesCache.put(url.pathname, cloneForCache);
+      const html = await cloneForExtract.text();
 
-      // Opportunistically cache any newly referenced Nuxt assets
-      cloneForExtract
-        .text()
-        .then((html) => {
-          const urls = extractBundledAssetUrls(html, url.origin);
-          return Promise.allSettled(
-            urls.map(async (assetUrl) => {
-              const existing = await assetsCache.match(assetUrl);
-              if (!existing) {
-                await cacheAssetUrl(assetsCache, assetUrl);
-              }
-            }),
-          );
-        })
-        .catch(() => {});
+      if (!isViteDevHtml(html)) {
+        await pagesCache.put(url.pathname, cloneForCache);
+
+        // Opportunistically cache any newly referenced Nuxt production assets
+        const urls = extractBundledAssetUrls(html, url.origin);
+        Promise.allSettled(
+          urls.map(async (assetUrl) => {
+            const existing = await assetsCache.match(assetUrl);
+            if (!existing) {
+              await cacheAssetUrl(assetsCache, assetUrl);
+            }
+          }),
+        ).catch(() => {});
+      }
     }
     return res;
   } catch {
@@ -233,13 +279,16 @@ async function handleStaticAsset(request, url) {
       : ASSETS_CACHE;
   const cache = await caches.open(cacheName);
 
-  const cached =
-    (await cache.match(request)) ||
-    (await cache.match(url.pathname)) ||
-    (await cache.match(request, { ignoreSearch: true }));
+  const isNuxtAsset = url.pathname.startsWith("/_nuxt/");
+  const rawCached = isNuxtAsset
+    ? await cache.match(request)
+    : (await cache.match(request)) ||
+      (await cache.match(url.pathname)) ||
+      (await cache.match(request, { ignoreSearch: true }));
+  const cached = responseMatchesDestination(request, rawCached) ? rawCached : null;
 
   const isHashedBundle =
-    url.pathname.startsWith("/_nuxt/") && /\.[a-zA-Z0-9_-]{6,}\.(?:js|mjs|css)$/i.test(url.pathname);
+    isNuxtAsset && /\.[a-zA-Z0-9_-]{6,}\.(?:js|mjs|css)$/i.test(url.pathname);
 
   // Cache-First for immutable public icons, OpenCV wasm/script, and content-hashed Vite bundles
   if (
@@ -255,7 +304,7 @@ async function handleStaticAsset(request, url) {
   if (cached) {
     fetch(request)
       .then((res) => {
-        if (res && res.ok) {
+        if (res && res.ok && responseMatchesDestination(request, res)) {
           return cache.put(request, res.clone());
         }
         return undefined;
@@ -266,7 +315,7 @@ async function handleStaticAsset(request, url) {
 
   try {
     const res = await fetch(request);
-    if (res && res.ok) {
+    if (res && res.ok && responseMatchesDestination(request, res)) {
       await cache.put(request, res.clone());
     }
     return res;
@@ -282,6 +331,9 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
 
   if (url.origin === self.location.origin) {
+    if (isViteDevUrl(url)) {
+      return;
+    }
     if (url.pathname.startsWith("/api/")) {
       event.respondWith(handleApiGetOfflineSafe(request));
       return;

@@ -39,10 +39,10 @@ export default defineNuxtPlugin((nuxtApp) => {
         navigator.serviceWorker
           .register("/sw-push.js", { scope: "/", updateViaCache: "none" })
           .then((reg) => {
-            if (!navigator.onLine || !reg.active) return;
+            if (import.meta.dev || !navigator.onLine || !reg.active) return;
             try {
-              if (!window.sessionStorage.getItem("dn_sw_warmed_v3")) {
-                window.sessionStorage.setItem("dn_sw_warmed_v3", "1");
+              if (!window.sessionStorage.getItem("dn_sw_warmed_v4")) {
+                window.sessionStorage.setItem("dn_sw_warmed_v4", "1");
                 reg.active.postMessage({ type: "WARM_CACHE" });
               }
             } catch {
@@ -88,7 +88,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 
       window.addEventListener("online", () => {
         void initDeviceIdentity();
-        if ("serviceWorker" in navigator) {
+        if (!import.meta.dev && "serviceWorker" in navigator) {
           navigator.serviceWorker
             .getRegistration()
             .then((reg) => {
