@@ -104,6 +104,12 @@ watch(hostLabel, (nextHost, prevHost) => {
   if (cardCopy.value.senderBody === prevDefaultsCard.senderBody) {
     cardCopy.value.senderBody = createDefaultCardCopy(nextHost).senderBody;
   }
+  if (cardCopy.value.safetyBody === prevDefaultsCard.safetyBody) {
+    cardCopy.value.safetyBody = createDefaultCardCopy(nextHost).safetyBody;
+  }
+  if (cardCopy.value.footerNote === prevDefaultsCard.footerNote) {
+    cardCopy.value.footerNote = createDefaultCardCopy(nextHost).footerNote;
+  }
 
   const prevDefaultsFlyer = createDefaultFlyerCopy(prevHost, flyerCopy.value.venueLine);
   if (flyerCopy.value.step2Body === prevDefaultsFlyer.step2Body) {
@@ -111,6 +117,9 @@ watch(hostLabel, (nextHost, prevHost) => {
   }
   if (flyerCopy.value.step3Body === prevDefaultsFlyer.step3Body) {
     flyerCopy.value.step3Body = createDefaultFlyerCopy(nextHost).step3Body;
+  }
+  if (flyerCopy.value.safetyLine === prevDefaultsFlyer.safetyLine) {
+    flyerCopy.value.safetyLine = createDefaultFlyerCopy(nextHost).safetyLine;
   }
 });
 
@@ -279,6 +288,12 @@ function handlePrint() {
                   : "App Flyer + cut-out starter card"
               }}
             </span>
+            <NuxtLink
+              to="/about"
+              class="font-semibold text-primary hover:underline"
+            >
+              About &amp; Help ↗
+            </NuxtLink>
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
@@ -518,7 +533,7 @@ function handlePrint() {
                   id="ed-front-subline"
                   v-model="cardCopy.frontSubline"
                   type="text"
-                  maxlength="40"
+                  maxlength="70"
                   class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-ring"
                 />
               </div>
@@ -801,7 +816,7 @@ function handlePrint() {
 
               <div>
                 <label for="fl-safety" class="mb-1 block text-[11px] font-semibold text-foreground">
-                  18+ &amp; Safety Notice
+                  Age &amp; Safety Notice
                 </label>
                 <textarea
                   id="fl-safety"

@@ -117,17 +117,16 @@ export function createDefaultCardCopy(
   venueTag = "",
 ): DropCodeCardCopy {
   return {
-    frontHeadline: "You got a Note!",
-    frontSubline: "Scan front · Guide on back",
+    frontHeadline: "Got a Note? Or drop one!",
+    frontSubline: "Drawn? You got a Note. Blank? Drop one! Flip for guide",
     venueTag,
-    receiverHeading: "1. Got this Note?",
-    receiverBody: `Open ${hostLabel} in your browser (no app needed), tap Scan, and point at the front drawing to read & reply.`,
-    senderHeading: "2. Drop your own Note",
-    senderBody: `Draw a shape or art in the middle of the 4 markers with a dark pen. Capture it on ${hostLabel}, write your Note, and pass it along.`,
-    safetyHeading: "18+ Only · Your Choice",
-    safetyBody:
-      "18+ only. No obligation — if you don't trust who gave you this or don't feel safe, throw it away or leave the chat anytime.",
-    footerNote: "Keep ○ donut top-left · 48h private text chat",
+    receiverHeading: "1. Drawn inside? You got a Note!",
+    receiverBody: `Read this guide first. Open ${hostLabel}, tap Scan & aim at the drawing to read & reply (or visit ${hostLabel}/about).`,
+    senderHeading: "2. Blank card? Drop a Note",
+    senderBody: `Draw a shape or art in the middle of the 4 markers with a dark pen. Capture it on ${hostLabel}, write your Note & pass it on.`,
+    safetyHeading: "Your Choice · Age 18 & Above",
+    safetyBody: `You must be 18 years old or above to use ${hostLabel}. No obligation — if you feel unsafe or unsure, throw it away or leave the chat.`,
+    footerNote: `Keep ○ top-left · Help: ${hostLabel}/about`,
   };
 }
 
@@ -140,15 +139,14 @@ export function createDefaultFlyerCopy(
     subline:
       "An analog-first social icebreaker for cafés, events, campuses, and gatherings. No app download, no public profile, no endless feed — just real people in the same room.",
     venueLine,
-    step1Title: "01 · Draw",
+    step1Title: "01 · Blank or Drawn?",
     step1Body:
-      "Draw a unique shape or art in the middle of the 4 markers on a DropCode card with a dark pen.",
-    step2Title: "02 · Drop",
-    step2Body: `Open ${hostLabel}, capture your drawing, and attach your Note. The 48-hour chat clock starts when you drop it.`,
-    step3Title: "03 · Hand Over",
-    step3Body: `Give or leave the card for someone nearby. They scan it on ${hostLabel} to open a private 48h text chat.`,
-    safetyLine:
-      "18+ only. No obligation to scan or reply — if you don't trust who gave you a card or don't feel safe, throw it away or leave the chat anytime.",
+      "If the box is blank, draw a shape or art in the middle of the 4 markers with a dark pen. Already drawn? Someone left you a Note!",
+    step2Title: "02 · Drop or Scan",
+    step2Body: `Open ${hostLabel} in your browser (no app needed) to capture a new DropCode Note or scan one you received.`,
+    step3Title: "03 · 48-Hour Chat",
+    step3Body: `Hand the card to someone nearby. Scanning opens a private 48h text chat — learn more anytime at ${hostLabel}/about.`,
+    safetyLine: `You must be 18 years old and above to use ${hostLabel}. No obligation to scan or reply — if you don't trust who gave you a card or don't feel safe, throw it away or leave the chat anytime.`,
   };
 }
 

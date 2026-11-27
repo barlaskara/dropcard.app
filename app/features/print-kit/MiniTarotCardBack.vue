@@ -89,45 +89,45 @@ defineProps<{
         </p>
 
         <!-- Receiver block -->
-        <div class="space-y-[0.5mm]">
-          <p class="font-display text-[6.3pt] leading-tight font-extrabold uppercase tracking-[0.04em] text-zinc-950">
+        <div class="space-y-[0.4mm]">
+          <p class="font-display text-[5.9pt] leading-tight font-extrabold uppercase tracking-[0.04em] text-zinc-950">
             {{ copy.receiverHeading }}
           </p>
-          <p class="text-[5.9pt] leading-[1.32] text-zinc-700 break-words">
+          <p class="text-[5.45pt] leading-[1.28] text-zinc-700 break-words">
             {{ copy.receiverBody }}
           </p>
         </div>
 
         <!-- Sender / Dropper block -->
-        <div class="space-y-[0.5mm] border-t border-zinc-200/80 pt-[1.2mm]">
-          <p class="font-display text-[6.3pt] leading-tight font-extrabold uppercase tracking-[0.04em] text-zinc-950">
+        <div class="space-y-[0.4mm] border-t border-zinc-200/80 pt-[1mm]">
+          <p class="font-display text-[5.9pt] leading-tight font-extrabold uppercase tracking-[0.04em] text-zinc-950">
             {{ copy.senderHeading }}
           </p>
-          <p class="text-[5.9pt] leading-[1.32] text-zinc-700 break-words">
+          <p class="text-[5.45pt] leading-[1.28] text-zinc-700 break-words">
             {{ copy.senderBody }}
           </p>
         </div>
       </div>
 
-      <!-- Calm 18+ Safety Box & Footer -->
-      <div class="space-y-[1.1mm] pt-[1mm]">
+      <!-- Calm Age & Choice Safety Box & Footer -->
+      <div class="space-y-[0.9mm] pt-[0.8mm]">
         <div
           :class="[
-            'rounded-[1.3mm] border px-[1.6mm] py-[1.1mm]',
+            'rounded-[1.3mm] border px-[1.5mm] py-[1mm]',
             colorMode === 'ink-saver'
               ? 'border-rose-300 bg-rose-50/45'
               : 'border-zinc-400 bg-zinc-50',
           ]"
         >
-          <p class="font-display text-[5.8pt] leading-tight font-extrabold uppercase tracking-[0.03em] text-zinc-950">
+          <p class="font-display text-[5.5pt] leading-tight font-extrabold uppercase tracking-[0.03em] text-zinc-950">
             {{ copy.safetyHeading }}
           </p>
-          <p class="mt-[0.35mm] text-[5.45pt] leading-[1.28] text-zinc-700 break-words">
+          <p class="mt-[0.3mm] text-[5.15pt] leading-[1.24] text-zinc-700 break-words">
             {{ copy.safetyBody }}
           </p>
         </div>
 
-        <p class="border-t border-zinc-200 pt-[0.7mm] text-center font-mono text-[5.2pt] leading-tight text-zinc-500 truncate">
+        <p class="border-t border-zinc-200 pt-[0.6mm] text-center font-mono text-[5pt] leading-tight text-zinc-500 truncate">
           {{ copy.footerNote }}
         </p>
       </div>

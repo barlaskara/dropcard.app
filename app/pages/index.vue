@@ -147,6 +147,13 @@ const HOW_IT_WORKS_STEPS = [
           >
             <span>Host Mode</span>
           </NuxtLink>
+          <span aria-hidden="true" class="text-border">·</span>
+          <NuxtLink
+            to="/about"
+            class="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground hover:underline"
+          >
+            <span>About &amp; Help</span>
+          </NuxtLink>
         </div>
       </div>
 

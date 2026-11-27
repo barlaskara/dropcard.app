@@ -354,20 +354,20 @@ function drawMiniTarotFront(
   drawMiniBrandIcon(doc, x + padX, cursorY - 2.6, 3.2, colorMode);
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.6);
+  doc.setFontSize(7.2);
   doc.setTextColor(9, 9, 11);
   doc.text(sanitizePdfText(copy.frontHeadline), x + padX + 4.3, cursorY, {
     maxWidth: innerW - 4.3,
   });
 
-  cursorY += 4.5;
+  cursorY += 4.3;
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(10.4);
+  doc.setFontSize(9.8);
   doc.setTextColor(9, 9, 11);
   doc.text(sanitizePdfText(hostLabel), x + padX, cursorY, { maxWidth: innerW });
 
   if (copy.venueTag.trim()) {
-    cursorY += 2.3;
+    cursorY += 2.0;
     const tagText = sanitizePdfText(copy.venueTag.trim());
     if (colorMode === "ink-saver") {
       doc.setFillColor(255, 241, 242);
@@ -377,22 +377,27 @@ function drawMiniTarotFront(
       doc.setDrawColor(212, 212, 216);
     }
     doc.setLineWidth(0.2);
-    doc.roundedRect(x + padX, cursorY, innerW, 3.5, 0.8, 0.8, "FD");
+    doc.roundedRect(x + padX, cursorY, innerW, 3.3, 0.8, 0.8, "FD");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(5.4);
+    doc.setFontSize(5.2);
     doc.setTextColor(39, 39, 42);
-    doc.text(tagText, x + padX + 1.1, cursorY + 2.45, { maxWidth: innerW - 2.2 });
+    doc.text(tagText, x + padX + 1.1, cursorY + 2.35, { maxWidth: innerW - 2.2 });
   }
 
-  const bottomY = y + CARD_H_MM - 2.1;
+  // Up to 2 wrapped lines cleanly above bottom edge beside the flip arrow
+  const subLines: string[] = doc
+    .splitTextToSize(sanitizePdfText(copy.frontSubline), innerW - 5.2)
+    .slice(0, 2);
+  const subLineHeight = 2.05;
+  const subStartY = y + CARD_H_MM - 1.9 - (subLines.length - 1) * subLineHeight;
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(5.7);
+  doc.setFontSize(5.2);
   doc.setTextColor(82, 82, 91);
-  doc.text(sanitizePdfText(copy.frontSubline), x + padX, bottomY, {
-    maxWidth: innerW - 5.2,
+  subLines.forEach((line, idx) => {
+    doc.text(line, x + padX, subStartY + idx * subLineHeight);
   });
 
-  drawFlipArrow(doc, x + CARD_W_MM - padX - 4.0, bottomY - 2.4, 3.8, 2.7);
+  drawFlipArrow(doc, x + CARD_W_MM - padX - 4.0, y + CARD_H_MM - 4.5, 3.8, 2.7);
 }
 
 function drawMiniTarotBack(
@@ -467,48 +472,53 @@ function drawMiniTarotBack(
     cursorY += 4.2;
   }
 
-  const footerTextY = y + CARD_H_MM - 2.0;
-  const safetyLines: string[] = doc.splitTextToSize(sanitizePdfText(copy.safetyBody), innerW - 3.2);
+  const footerTextY = y + CARD_H_MM - 1.9;
+  const safetyLines: string[] = doc.splitTextToSize(sanitizePdfText(copy.safetyBody), innerW - 3.0);
   const maxSafetyLines = safetyLines.slice(0, 4);
-  const safetyBoxH = 4.4 + maxSafetyLines.length * 2.25;
-  const safetyBoxY = footerTextY - 3.0 - safetyBoxH;
+  const safetyLineHeight = 2.05;
+  const safetyBoxH = 4.2 + maxSafetyLines.length * safetyLineHeight;
+  const safetyBoxY = footerTextY - 2.8 - safetyBoxH;
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(6.2);
+  doc.setFontSize(5.9);
   doc.setTextColor(9, 9, 11);
-  doc.text(sanitizePdfText(copy.receiverHeading).toUpperCase(), x + padX, cursorY);
-  cursorY += 2.6;
+  doc.text(sanitizePdfText(copy.receiverHeading).toUpperCase(), x + padX, cursorY, {
+    maxWidth: innerW,
+  });
+  cursorY += 2.35;
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(5.7);
+  doc.setFontSize(5.4);
   doc.setTextColor(63, 63, 70);
   const recLines: string[] = doc.splitTextToSize(sanitizePdfText(copy.receiverBody), innerW);
   for (const line of recLines) {
-    if (cursorY > safetyBoxY - 8) break;
+    if (cursorY > safetyBoxY - 8.5) break;
     doc.text(line, x + padX, cursorY);
-    cursorY += 2.4;
+    cursorY += 2.18;
   }
 
-  cursorY += 0.9;
+  cursorY += 0.7;
   doc.setDrawColor(228, 228, 231);
   doc.line(x + padX, cursorY, x + CARD_W_MM - padX, cursorY);
-  cursorY += 2.7;
+  cursorY += 2.4;
 
   if (cursorY < safetyBoxY - 4) {
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(6.2);
+    doc.setFontSize(5.9);
     doc.setTextColor(9, 9, 11);
-    doc.text(sanitizePdfText(copy.senderHeading).toUpperCase(), x + padX, cursorY);
-    cursorY += 2.6;
+    doc.text(sanitizePdfText(copy.senderHeading).toUpperCase(), x + padX, cursorY, {
+      maxWidth: innerW,
+    });
+    cursorY += 2.35;
 
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(5.7);
+    doc.setFontSize(5.4);
     doc.setTextColor(63, 63, 70);
     const sendLines: string[] = doc.splitTextToSize(sanitizePdfText(copy.senderBody), innerW);
     for (const line of sendLines) {
-      if (cursorY > safetyBoxY - 1.5) break;
+      if (cursorY > safetyBoxY - 1.3) break;
       doc.text(line, x + padX, cursorY);
-      cursorY += 2.4;
+      cursorY += 2.18;
     }
   }
 
@@ -523,23 +533,25 @@ function drawMiniTarotBack(
   doc.roundedRect(x + padX, safetyBoxY, innerW, safetyBoxH, 1.2, 1.2, "FD");
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(5.7);
+  doc.setFontSize(5.5);
   doc.setTextColor(9, 9, 11);
-  doc.text(sanitizePdfText(copy.safetyHeading).toUpperCase(), x + padX + 1.5, safetyBoxY + 2.8, {
+  doc.text(sanitizePdfText(copy.safetyHeading).toUpperCase(), x + padX + 1.5, safetyBoxY + 2.6, {
     maxWidth: innerW - 3.0,
   });
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(5.3);
+  doc.setFontSize(5.1);
   doc.setTextColor(63, 63, 70);
-  doc.text(maxSafetyLines, x + padX + 1.5, safetyBoxY + 5.2);
+  maxSafetyLines.forEach((line, idx) => {
+    doc.text(line, x + padX + 1.5, safetyBoxY + 4.9 + idx * safetyLineHeight);
+  });
 
   doc.setDrawColor(228, 228, 231);
   doc.setLineWidth(0.2);
-  doc.line(x + padX, footerTextY - 2.3, x + CARD_W_MM - padX, footerTextY - 2.3);
+  doc.line(x + padX, footerTextY - 2.2, x + CARD_W_MM - padX, footerTextY - 2.2);
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(5.1);
+  doc.setFontSize(5.0);
   doc.setTextColor(113, 113, 122);
   doc.text(sanitizePdfText(copy.footerNote), x + CARD_W_MM / 2, footerTextY, {
     align: "center",

@@ -70,6 +70,14 @@ onMounted(() => {
     subtitle="Appearance, Swiss-grade privacy & honest limits"
     :back="{ to: '/profile' }"
   >
+    <template #right>
+      <NuxtLink
+        to="/about"
+        class="theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+      >
+        About &amp; Help
+      </NuxtLink>
+    </template>
     <div class="space-y-6">
       <div class="space-y-3">
         <PWAInstallButton variant="card" />

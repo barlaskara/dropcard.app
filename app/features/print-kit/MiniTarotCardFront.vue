@@ -111,19 +111,19 @@ withDefaults(
                 ]"
               />
             </span>
-            <p class="font-display truncate text-[7.6pt] leading-tight font-bold text-zinc-950">
+            <p class="font-display truncate text-[7.2pt] leading-tight font-bold text-zinc-950">
               {{ copy.frontHeadline }}
             </p>
           </div>
 
-          <p class="font-display truncate text-[10.5pt] leading-[1.08] font-extrabold tracking-tight text-zinc-950">
+          <p class="font-display truncate text-[9.8pt] leading-[1.08] font-extrabold tracking-tight text-zinc-950">
             {{ hostLabel }}
           </p>
 
           <p
             v-if="copy.venueTag.trim()"
             :class="[
-              'inline-block max-w-full truncate rounded-[0.8mm] border px-[1.2mm] py-[0.2mm] text-[5.6pt] leading-tight font-semibold',
+              'inline-block max-w-full truncate rounded-[0.8mm] border px-[1.2mm] py-[0.2mm] text-[5.2pt] leading-tight font-semibold',
               colorMode === 'ink-saver'
                 ? 'border-rose-200 bg-rose-50/50 text-zinc-800'
                 : 'border-zinc-300 bg-zinc-50 text-zinc-800',
@@ -134,7 +134,7 @@ withDefaults(
         </div>
 
         <div class="flex items-end justify-between gap-1 pt-[0.5mm]">
-          <span class="truncate text-[5.8pt] leading-tight font-medium text-zinc-600">
+          <span class="line-clamp-2 text-[5.2pt] leading-[1.22] font-medium text-zinc-600">
             {{ copy.frontSubline }}
           </span>
           <!-- Curved corner arrow indicating Flip to Back -->

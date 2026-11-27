@@ -29,32 +29,27 @@ describe("print-kit geometry and layout helpers", () => {
     expect(PRINT_GEOMETRY.DUPLEX_COLS).toBe(4);
     expect(PRINT_GEOMETRY.DUPLEX_ROWS).toBe(3);
 
-    // Duplex left margin === right margin (9 mm)
     const duplexRightMargin =
       PRINT_GEOMETRY.A4_WIDTH_MM -
       (PRINT_GEOMETRY.DUPLEX_LEFT_MM + PRINT_GEOMETRY.DUPLEX_GRID_W_MM);
     expect(duplexRightMargin).toBeCloseTo(PRINT_GEOMETRY.DUPLEX_LEFT_MM, 5);
     expect(PRINT_GEOMETRY.DUPLEX_LEFT_MM).toBe(9);
 
-    // Duplex top margin === bottom margin (28 mm)
     const duplexBottomMargin =
       PRINT_GEOMETRY.A4_HEIGHT_MM -
       (PRINT_GEOMETRY.DUPLEX_TOP_MM + PRINT_GEOMETRY.DUPLEX_GRID_H_MM);
     expect(duplexBottomMargin).toBeCloseTo(PRINT_GEOMETRY.DUPLEX_TOP_MM, 5);
     expect(PRINT_GEOMETRY.DUPLEX_TOP_MM).toBe(28);
 
-    // Non-zero horizontal & vertical gutters between cards in every row/column
     expect(PRINT_GEOMETRY.DUPLEX_GAP_X_MM).toBeGreaterThanOrEqual(4);
     expect(PRINT_GEOMETRY.DUPLEX_GAP_Y_MM).toBeGreaterThanOrEqual(8);
     expect(PRINT_GEOMETRY.FOLD_GAP_X_MM).toBeGreaterThanOrEqual(6);
     expect(PRINT_GEOMETRY.FOLD_GAP_Y_MM).toBeGreaterThanOrEqual(8);
 
-    // Horizontal crop marks never collide across the center of the 4 mm X gutter
     expect(
       PRINT_GEOMETRY.CROP_OFFSET_MM + PRINT_GEOMETRY.CROP_LENGTH_MM,
     ).toBeLessThan(PRINT_GEOMETRY.DUPLEX_GAP_X_MM / 2);
 
-    // Foldable left margin === right margin & top === bottom
     const foldRightMargin =
       PRINT_GEOMETRY.A4_WIDTH_MM -
       (PRINT_GEOMETRY.FOLD_LEFT_MM + PRINT_GEOMETRY.FOLD_GRID_W_MM);
@@ -76,7 +71,6 @@ describe("print-kit geometry and layout helpers", () => {
         const mirroredCol = 3 - col;
         const backRect = rects[row * 4 + mirroredCol]!;
 
-        // Flipping sheet horizontally across A4_WIDTH_MM lands Front right onto Back
         const flippedFrontRightEdge =
           PRINT_GEOMETRY.A4_WIDTH_MM - (frontRect.x + frontRect.w);
         expect(flippedFrontRightEdge).toBeCloseTo(backRect.x, 4);
@@ -122,20 +116,30 @@ describe("print-kit geometry and layout helpers", () => {
     expect(normalizeHostLabel("")).toBe("dropnote.ch");
   });
 
-  it("produces default copy aligned with DropNote safety and DropCode terminology", () => {
+  it("produces clear Blank vs. Drawn instructions and plain age wording without +18/18+", () => {
     const card = createDefaultCardCopy("dropnote.ch", "Patio Coffee");
-    expect(card.frontHeadline).toBe("You got a Note!");
-    expect(card.venueTag).toBe("Patio Coffee");
+    expect(card.frontSubline).toContain("You got a Note");
+    expect(card.frontSubline).toContain("Blank?");
+    expect(card.receiverHeading).toContain("You got a Note");
+    expect(card.senderHeading).toContain("Blank card?");
     expect(card.senderBody).toContain("middle of the 4 markers");
-    expect(card.safetyBody.startsWith("18+")).toBe(true);
+    expect(card.footerNote).toContain("dropnote.ch/about");
+    expect(card.venueTag).toBe("Patio Coffee");
+
+    const allCardText = Object.values(card).join(" ");
+    expect(allCardText).not.toMatch(/18\+|\+18/);
+    expect(card.safetyBody).toContain("18 years old");
     expect(card.safetyBody.toLowerCase()).toContain(
       "throw it away or leave the chat",
     );
 
     const flyer = createDefaultFlyerCopy("dropnote.ch", "Campus Fest");
+    const allFlyerText = Object.values(flyer).join(" ");
+    expect(allFlyerText).not.toMatch(/18\+|\+18/);
     expect(flyer.venueLine).toBe("Campus Fest");
     expect(flyer.step1Body).toContain("middle of the 4 markers");
-    expect(flyer.safetyLine.startsWith("18+")).toBe(true);
+    expect(flyer.step3Body).toContain("dropnote.ch/about");
+    expect(flyer.safetyLine).toContain("18 years old");
     expect(flyer.safetyLine.toLowerCase()).toContain(
       "throw it away or leave the chat",
     );
