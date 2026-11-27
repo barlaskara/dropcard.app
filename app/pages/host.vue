@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Loader2, Plus, WifiOff } from "lucide-vue-next";
+import { Loader2, Plus, Printer, WifiOff } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import HostModeDashboard from "~/components/matchbox/HostModeDashboard.vue";
@@ -62,14 +62,24 @@ async function handleOpenRadar(pool: MatchPool) {
     subtitle="Manage hosted Spaces, QR posters & perks"
     :back="{ to: '/spaces', label: 'Spaces' }"
   >
-    <template v-if="authed" #right>
-      <NuxtLink
-        to="/spaces/create"
-        class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-soft hover:opacity-95"
-      >
-        <Plus class="size-3.5" aria-hidden="true" />
-        <span>Create Space</span>
-      </NuxtLink>
+    <template #right>
+      <div class="flex items-center gap-1.5">
+        <NuxtLink
+          :to="{ path: '/print', query: { from: 'host' } }"
+          class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+        >
+          <Printer class="size-3.5" aria-hidden="true" />
+          <span>Print Kit</span>
+        </NuxtLink>
+        <NuxtLink
+          v-if="authed"
+          to="/spaces/create"
+          class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-soft hover:opacity-95"
+        >
+          <Plus class="size-3.5" aria-hidden="true" />
+          <span>Create Space</span>
+        </NuxtLink>
+      </div>
     </template>
 
     <OfflineFallbackCard

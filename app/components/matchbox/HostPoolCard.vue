@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import { Pause, Pencil, Play, Printer, TicketPercent, Trash2, Users } from "lucide-vue-next";
+import { Pause, Pencil, Play, Printer, QrCode, TicketPercent, Trash2, Users } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import PoolCategoryIcon from "~/components/matchbox/PoolCategoryIcon.vue";
 import PrintablePoolCard from "~/components/matchbox/PrintablePoolCard.vue";
@@ -264,9 +264,26 @@ function removeOffer() {
         "
         @click="emit('toggleQr')"
       >
-        <Printer class="size-3.5" aria-hidden="true" />
-        <span>{{ isQrExpanded ? "Hide Space QR" : "Space QR & Print" }}</span>
+        <QrCode class="size-3.5" aria-hidden="true" />
+        <span>{{ isQrExpanded ? "Hide Space QR" : "Space QR & Poster" }}</span>
       </button>
+
+      <NuxtLink
+        :to="{
+          path: '/print',
+          query: {
+            from: 'host',
+            venue: pool.name,
+            ...(pool.offer?.active
+              ? { perk: `${pool.offer.discountLabel} · ${pool.offer.title}` }
+              : {}),
+          },
+        }"
+        class="theme-motion inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+      >
+        <Printer class="size-3.5" aria-hidden="true" />
+        <span>Print Cards</span>
+      </NuxtLink>
 
       <button
         type="button"

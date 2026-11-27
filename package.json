@@ -24,6 +24,7 @@
     "@tailwindcss/vite": "^4.2.1",
     "@types/web-push": "^3.6.4",
     "clsx": "^2.1.1",
+    "jspdf": "^4.2.1",
     "jsqr": "^1.4.0",
     "lucide-vue-next": "^1.0.0",
     "nuxt": "^4.4.5",
