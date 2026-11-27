@@ -35,6 +35,15 @@ export interface FlyerCopy {
   safetyLine: string;
 }
 
+export interface CardRectMm {
+  col: number;
+  row: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 /**
  * Brand pastel accent strip matching `public/icon.svg`
  * (cyan, sky blue, mint green, playful rose).
@@ -67,27 +76,33 @@ export const PRINT_GEOMETRY = {
   DONUT_INNER_RATIO: 0.46, // 1.904 mm inner hole
   DRAW_BOX_INSET_RATIO: 0.225, // 10.125 mm inset
 
-  // Duplex A4 grid: 4 cols × 3 rows = 12 Mini Tarot cards/page
+  // Duplex A4 grid: 4 cols × 3 rows = 12 Mini Tarot cards/page with symmetric margins
   DUPLEX_COLS: 4,
   DUPLEX_ROWS: 3,
   DUPLEX_PER_PAGE: 12,
-  DUPLEX_GAP_X_MM: 3,
-  DUPLEX_GAP_Y_MM: 5,
-  DUPLEX_GRID_W_MM: 189, // 4 * 45 + 3 * 3
-  DUPLEX_LEFT_MM: 10.5, // (210 - 189) / 2
-  DUPLEX_TOP_MM: 24,
+  DUPLEX_GAP_X_MM: 4, // 4 mm horizontal gutter between cards in each line
+  DUPLEX_GAP_Y_MM: 8, // 8 mm vertical gutter between rows
+  DUPLEX_GRID_W_MM: 192, // 4 * 45 + 3 * 4
+  DUPLEX_GRID_H_MM: 241, // 3 * 75 + 2 * 8
+  DUPLEX_LEFT_MM: 9, // (210 - 192) / 2 === right margin (9 mm)
+  DUPLEX_TOP_MM: 28, // (297 - 241) / 2 === bottom margin (28 mm)
 
-  // Foldable strips: 90 × 75 mm in 2 cols × 3 rows = 6 cards/page
+  // Foldable strips: 90 × 75 mm in 2 cols × 3 rows = 6 cards/page with symmetric margins
   FOLD_COLS: 2,
   FOLD_ROWS: 3,
   FOLD_PER_PAGE: 6,
   FOLD_W_MM: 90,
   FOLD_H_MM: 75,
-  FOLD_GAP_X_MM: 6,
-  FOLD_GAP_Y_MM: 5,
-  FOLD_GRID_W_MM: 186, // 2 * 90 + 6
-  FOLD_LEFT_MM: 12, // (210 - 186) / 2
-  FOLD_TOP_MM: 24,
+  FOLD_GAP_X_MM: 8,
+  FOLD_GAP_Y_MM: 8,
+  FOLD_GRID_W_MM: 188, // 2 * 90 + 8
+  FOLD_GRID_H_MM: 241, // 3 * 75 + 2 * 8
+  FOLD_LEFT_MM: 11, // (210 - 188) / 2 === right margin (11 mm)
+  FOLD_TOP_MM: 28, // (297 - 241) / 2 === bottom margin (28 mm)
+
+  // Exterior corner crop / cutting line geometry (fits inside 4 mm X gutter without overlap)
+  CROP_OFFSET_MM: 0.6,
+  CROP_LENGTH_MM: 1.3,
 } as const;
 
 export const DEFAULT_DROPNOTE_ORIGIN = "https://dropnote.ch";
@@ -147,9 +162,9 @@ export function chunkArray<T>(items: T[], size: number): T[][] {
 }
 
 /**
- * Mirrors each row horizontally (`[c0, c1, c2, c3] -> [c3, c2, c1, c0]`)
+ * Mirrors each row horizontally (`[c0, c1, c2] -> [c2, c1, c0]`)
  * so flipping an A4 sheet along its long edge aligns each card's Back directly
- * behind its matching Front DropCode square.
+ * behind its matching Front DropCode card.
  */
 export function mirrorRowsForDuplex<T>(
   items: T[],
@@ -165,4 +180,104 @@ export function mirrorRowsForDuplex<T>(
     out.push(...row);
   }
   return out;
+}
+
+/**
+ * Canonical 1:1 millimeter rectangles for a full 3x3 Mini Tarot duplex A4 page
+ * (`DUPLEX_LEFT_MM = 27.5`, `DUPLEX_TOP_MM = 28`, symmetric on all 4 A4 edges).
+ */
+export function getDuplexCardRects(
+  count: number = PRINT_GEOMETRY.DUPLEX_PER_PAGE,
+): CardRectMm[] {
+  const rects: CardRectMm[] = [];
+  const capped = Math.min(count, PRINT_GEOMETRY.DUPLEX_PER_PAGE);
+  for (let pos = 0; pos < capped; pos++) {
+    const col = pos % PRINT_GEOMETRY.DUPLEX_COLS;
+    const row = Math.floor(pos / PRINT_GEOMETRY.DUPLEX_COLS);
+    rects.push({
+      col,
+      row,
+      x:
+        PRINT_GEOMETRY.DUPLEX_LEFT_MM +
+        col * (PRINT_GEOMETRY.CARD_W_MM + PRINT_GEOMETRY.DUPLEX_GAP_X_MM),
+      y:
+        PRINT_GEOMETRY.DUPLEX_TOP_MM +
+        row * (PRINT_GEOMETRY.CARD_H_MM + PRINT_GEOMETRY.DUPLEX_GAP_Y_MM),
+      w: PRINT_GEOMETRY.CARD_W_MM,
+      h: PRINT_GEOMETRY.CARD_H_MM,
+    });
+  }
+  return rects;
+}
+
+/**
+ * Canonical 1:1 millimeter rectangles for a full 2x3 Foldable Mini Tarot A4 page.
+ */
+export function getFoldableStripRects(
+  count: number = PRINT_GEOMETRY.FOLD_PER_PAGE,
+): CardRectMm[] {
+  const rects: CardRectMm[] = [];
+  const capped = Math.min(count, PRINT_GEOMETRY.FOLD_PER_PAGE);
+  for (let pos = 0; pos < capped; pos++) {
+    const col = pos % PRINT_GEOMETRY.FOLD_COLS;
+    const row = Math.floor(pos / PRINT_GEOMETRY.FOLD_COLS);
+    rects.push({
+      col,
+      row,
+      x:
+        PRINT_GEOMETRY.FOLD_LEFT_MM +
+        col * (PRINT_GEOMETRY.FOLD_W_MM + PRINT_GEOMETRY.FOLD_GAP_X_MM),
+      y:
+        PRINT_GEOMETRY.FOLD_TOP_MM +
+        row * (PRINT_GEOMETRY.FOLD_H_MM + PRINT_GEOMETRY.FOLD_GAP_Y_MM),
+      w: PRINT_GEOMETRY.FOLD_W_MM,
+      h: PRINT_GEOMETRY.FOLD_H_MM,
+    });
+  }
+  return rects;
+}
+
+/**
+ * Sheet-edge trim line coordinates (X and Y positions of every cut boundary across A4).
+ */
+export function getDuplexCutLines(): {
+  verticalCuts: number[];
+  horizontalCuts: number[];
+} {
+  const verticalCuts: number[] = [];
+  for (let c = 0; c < PRINT_GEOMETRY.DUPLEX_COLS; c++) {
+    const left =
+      PRINT_GEOMETRY.DUPLEX_LEFT_MM +
+      c * (PRINT_GEOMETRY.CARD_W_MM + PRINT_GEOMETRY.DUPLEX_GAP_X_MM);
+    verticalCuts.push(left, left + PRINT_GEOMETRY.CARD_W_MM);
+  }
+  const horizontalCuts: number[] = [];
+  for (let r = 0; r < PRINT_GEOMETRY.DUPLEX_ROWS; r++) {
+    const top =
+      PRINT_GEOMETRY.DUPLEX_TOP_MM +
+      r * (PRINT_GEOMETRY.CARD_H_MM + PRINT_GEOMETRY.DUPLEX_GAP_Y_MM);
+    horizontalCuts.push(top, top + PRINT_GEOMETRY.CARD_H_MM);
+  }
+  return { verticalCuts, horizontalCuts };
+}
+
+export function getFoldableCutLines(): {
+  verticalCuts: number[];
+  horizontalCuts: number[];
+} {
+  const verticalCuts: number[] = [];
+  for (let c = 0; c < PRINT_GEOMETRY.FOLD_COLS; c++) {
+    const left =
+      PRINT_GEOMETRY.FOLD_LEFT_MM +
+      c * (PRINT_GEOMETRY.FOLD_W_MM + PRINT_GEOMETRY.FOLD_GAP_X_MM);
+    verticalCuts.push(left, left + PRINT_GEOMETRY.FOLD_W_MM);
+  }
+  const horizontalCuts: number[] = [];
+  for (let r = 0; r < PRINT_GEOMETRY.FOLD_ROWS; r++) {
+    const top =
+      PRINT_GEOMETRY.FOLD_TOP_MM +
+      r * (PRINT_GEOMETRY.FOLD_H_MM + PRINT_GEOMETRY.FOLD_GAP_Y_MM);
+    horizontalCuts.push(top, top + PRINT_GEOMETRY.FOLD_H_MM);
+  }
+  return { verticalCuts, horizontalCuts };
 }

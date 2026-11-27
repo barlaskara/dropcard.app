@@ -4,6 +4,10 @@ import {
   BRAND_PASTEL_ACCENTS,
   PRINT_GEOMETRY,
   chunkArray,
+  getDuplexCardRects,
+  getDuplexCutLines,
+  getFoldableCutLines,
+  getFoldableStripRects,
   mirrorRowsForDuplex,
   normalizeHostLabel,
   type CardColorMode,
@@ -69,14 +73,83 @@ function drawDashedRect(
   y: number,
   w: number,
   h: number,
-  color: [number, number, number] = [161, 161, 170],
-  lineWidth = 0.25,
+  color: [number, number, number] = [156, 156, 164],
+  lineWidth = 0.24,
 ) {
   doc.setDrawColor(...color);
   doc.setLineWidth(lineWidth);
   doc.setLineDashPattern([1.4, 1.3], 0);
   doc.rect(x, y, w, h, "S");
   doc.setLineDashPattern([], 0);
+}
+
+/**
+ * Draws exterior L-shaped corner crop marks cleanly outside `(x, y, w, h)`
+ * so scissors / rotary cutters have sharp outer guides without marking the cut card.
+ */
+function drawCardCropMarks(
+  doc: JsPDFDoc,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
+  const { CROP_OFFSET_MM: off, CROP_LENGTH_MM: len } = PRINT_GEOMETRY;
+  doc.setDrawColor(113, 113, 122);
+  doc.setLineWidth(0.22);
+
+  // Top-Left
+  doc.line(x - off - len, y, x - off, y);
+  doc.line(x, y - off - len, x, y - off);
+  // Top-Right
+  doc.line(x + w + off, y, x + w + off + len, y);
+  doc.line(x + w, y - off - len, x + w, y - off);
+  // Bottom-Left
+  doc.line(x - off - len, y + h, x - off, y + h);
+  doc.line(x, y + h + off, x, y + h + off + len);
+  // Bottom-Right
+  doc.line(x + w + off, y + h, x + w + off + len, y + h);
+  doc.line(x + w, y + h + off, x + w, y + h + off + len);
+}
+
+/**
+ * Draws exterior trim ticks along all 4 sheet margins aligned 1:1 with card cut edges.
+ */
+function drawSheetEdgeTrimTicks(
+  doc: JsPDFDoc,
+  verticalCuts: number[],
+  horizontalCuts: number[],
+  sideMarginMm: number,
+  topMarginMm: number,
+) {
+  doc.setDrawColor(161, 161, 170);
+  doc.setLineWidth(0.2);
+
+  // Top & Bottom exterior ticks inside outer 28 mm vertical margins (y: 18.5..24.0 & 273..278.5)
+  const topTickStart = Math.max(17.5, topMarginMm - 9.5);
+  const topTickEnd = topMarginMm - 4.0;
+  const botTickStart = PRINT_GEOMETRY.A4_HEIGHT_MM - topMarginMm + 4.0;
+  const botTickEnd = Math.min(
+    PRINT_GEOMETRY.A4_HEIGHT_MM - 17.5,
+    PRINT_GEOMETRY.A4_HEIGHT_MM - topMarginMm + 9.5,
+  );
+
+  for (const vx of verticalCuts) {
+    doc.line(vx, topTickStart, vx, topTickEnd);
+    doc.line(vx, botTickStart, vx, botTickEnd);
+  }
+
+  // Left & Right exterior ticks inside outer horizontal margins
+  const leftTickStart = 2.5;
+  const leftTickEnd = Math.max(leftTickStart + 2, sideMarginMm - 2.2);
+  const rightTickStart =
+    PRINT_GEOMETRY.A4_WIDTH_MM - sideMarginMm + 2.2;
+  const rightTickEnd = PRINT_GEOMETRY.A4_WIDTH_MM - 2.5;
+
+  for (const hy of horizontalCuts) {
+    doc.line(leftTickStart, hy, leftTickEnd, hy);
+    doc.line(rightTickStart, hy, rightTickEnd, hy);
+  }
 }
 
 function drawPastelAccentBar(
@@ -161,7 +234,6 @@ function drawMiniBrandIcon(
 function drawFlipArrow(doc: JsPDFDoc, x: number, y: number, w = 3.8, h = 2.8) {
   doc.setDrawColor(39, 39, 42);
   doc.setLineWidth(0.32);
-  // Subtle L-curve from left-bottom up to top-right
   const startX = x;
   const startY = y + h * 0.85;
   const midX = x + w * 0.68;
@@ -171,27 +243,38 @@ function drawFlipArrow(doc: JsPDFDoc, x: number, y: number, w = 3.8, h = 2.8) {
 
   doc.line(startX, startY, midX, midY);
   doc.line(midX, midY, tipX, tipY);
-  // Arrowhead
   doc.line(tipX - 0.9, tipY + 0.35, tipX, tipY);
   doc.line(tipX + 0.35, tipY + 0.95, tipX, tipY);
 }
 
-function drawA4SheetHeader(doc: JsPDFDoc, leftText: string, rightText: string, leftMargin: number) {
+/**
+ * Renders cleanly inside the top 28 mm margin (y=12 mm, rule at y=15.5 mm),
+ * completely above card crop ticks (`y >= 18.5 mm`) and the card grid (`y = 28 mm`).
+ */
+function drawA4SheetHeader(
+  doc: JsPDFDoc,
+  leftText: string,
+  rightText: string,
+  sideMargin: number,
+) {
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.2);
+  doc.setFontSize(7.6);
   doc.setTextColor(39, 39, 42);
-  doc.text(sanitizePdfText(leftText), leftMargin, 15);
+  doc.text(sanitizePdfText(leftText), sideMargin, 12.2);
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(7.2);
+  doc.setFontSize(6.9);
   doc.setTextColor(113, 113, 122);
-  doc.text(sanitizePdfText(rightText), PRINT_GEOMETRY.A4_WIDTH_MM - leftMargin, 15, {
-    align: "right",
-  });
+  doc.text(
+    sanitizePdfText(rightText),
+    PRINT_GEOMETRY.A4_WIDTH_MM - sideMargin,
+    12.2,
+    { align: "right" },
+  );
 
   doc.setDrawColor(228, 228, 231);
-  doc.setLineWidth(0.25);
-  doc.line(leftMargin, 18.2, PRINT_GEOMETRY.A4_WIDTH_MM - leftMargin, 18.2);
+  doc.setLineWidth(0.24);
+  doc.line(sideMargin, 15.2, PRINT_GEOMETRY.A4_WIDTH_MM - sideMargin, 15.2);
 }
 
 function drawMiniTarotFront(
@@ -228,7 +311,8 @@ function drawMiniTarotFront(
   doc.rect(x, y, CARD_W_MM, CARD_H_MM, "F");
 
   if (withCutBorder) {
-    drawDashedRect(doc, x, y, CARD_W_MM, CARD_H_MM, [161, 161, 170], 0.25);
+    drawDashedRect(doc, x, y, CARD_W_MM, CARD_H_MM, [156, 156, 164], 0.24);
+    drawCardCropMarks(doc, x, y, CARD_W_MM, CARD_H_MM);
   }
 
   // Top 45 × 45 mm DropCode marker geometry
@@ -258,9 +342,8 @@ function drawMiniTarotFront(
     drawDashedRect(doc, x + inset, y + inset, boxSize, boxSize, [228, 228, 231], 0.22);
   }
 
-  // Note: y + 45 mm .. y + 50.5 mm (QUIET_BUFFER_MM = 5.5 mm) stays pure untouched white!
+  // y + 45 mm .. y + 50.5 mm stays pure untouched white (QUIET_BUFFER_MM = 5.5 mm)
 
-  // Accent divider below quiet buffer
   const barY = y + FRONT_FOOTER_Y_MM;
   drawPastelAccentBar(doc, x, barY, CARD_W_MM, colorMode === "ink-saver" ? 0.9 : 0.4, colorMode);
 
@@ -301,7 +384,6 @@ function drawMiniTarotFront(
     doc.text(tagText, x + padX + 1.1, cursorY + 2.45, { maxWidth: innerW - 2.2 });
   }
 
-  // Bottom subline + flip arrow cue
   const bottomY = y + CARD_H_MM - 2.1;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(5.7);
@@ -336,7 +418,8 @@ function drawMiniTarotBack(
   doc.rect(x, y, CARD_W_MM, CARD_H_MM, "F");
 
   if (withCutBorder) {
-    drawDashedRect(doc, x, y, CARD_W_MM, CARD_H_MM, [180, 180, 188], 0.25);
+    drawDashedRect(doc, x, y, CARD_W_MM, CARD_H_MM, [156, 156, 164], 0.24);
+    drawCardCropMarks(doc, x, y, CARD_W_MM, CARD_H_MM);
   }
 
   drawPastelAccentBar(doc, x, y, CARD_W_MM, colorMode === "ink-saver" ? 1.1 : 0.7, colorMode);
@@ -345,7 +428,6 @@ function drawMiniTarotBack(
   const innerW = CARD_W_MM - padX * 2;
   let cursorY = y + 3.4;
 
-  // Brand + big website domain + #N
   drawMiniBrandIcon(doc, x + padX, cursorY - 0.3, 3.8, colorMode);
 
   doc.setFont("helvetica", "bold");
@@ -366,7 +448,6 @@ function drawMiniTarotBack(
   doc.line(x + padX, cursorY, x + CARD_W_MM - padX, cursorY);
   cursorY += 2.3;
 
-  // Optional Venue Tag
   if (copy.venueTag.trim()) {
     if (colorMode === "ink-saver") {
       doc.setFillColor(240, 249, 255);
@@ -386,14 +467,12 @@ function drawMiniTarotBack(
     cursorY += 4.2;
   }
 
-  // Reserve bottom space for Safety Box + Footer so instruction blocks never collide
   const footerTextY = y + CARD_H_MM - 2.0;
   const safetyLines: string[] = doc.splitTextToSize(sanitizePdfText(copy.safetyBody), innerW - 3.2);
   const maxSafetyLines = safetyLines.slice(0, 4);
   const safetyBoxH = 4.4 + maxSafetyLines.length * 2.25;
   const safetyBoxY = footerTextY - 3.0 - safetyBoxH;
 
-  // 1. Got this Note?
   doc.setFont("helvetica", "bold");
   doc.setFontSize(6.2);
   doc.setTextColor(9, 9, 11);
@@ -415,7 +494,6 @@ function drawMiniTarotBack(
   doc.line(x + padX, cursorY, x + CARD_W_MM - padX, cursorY);
   cursorY += 2.7;
 
-  // 2. Drop your own Note
   if (cursorY < safetyBoxY - 4) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(6.2);
@@ -434,7 +512,6 @@ function drawMiniTarotBack(
     }
   }
 
-  // Safety Notice Box
   if (colorMode === "ink-saver") {
     doc.setFillColor(255, 241, 242);
     doc.setDrawColor(253, 164, 175);
@@ -457,7 +534,6 @@ function drawMiniTarotBack(
   doc.setTextColor(63, 63, 70);
   doc.text(maxSafetyLines, x + padX + 1.5, safetyBoxY + 5.2);
 
-  // Footer note
   doc.setDrawColor(228, 228, 231);
   doc.setLineWidth(0.2);
   doc.line(x + padX, footerTextY - 2.3, x + CARD_W_MM - padX, footerTextY - 2.3);
@@ -493,58 +569,53 @@ export async function exportDropCodeCardsPdf({
 
   if (sideMode === "foldable") {
     const pages = chunkArray(indices, PRINT_GEOMETRY.FOLD_PER_PAGE);
+    const { verticalCuts, horizontalCuts } = getFoldableCutLines();
+
     pages.forEach((pageIndices, pageIdx) => {
       if (pageIdx > 0) doc.addPage();
       const suffix = pages.length > 1 ? ` · Page ${pageIdx + 1}/${pages.length}` : "";
       drawA4SheetHeader(
         doc,
-        `FOLDABLE MINI TAROT DROPCODE CARDS (90 x 75 MM · ${pageIndices.length} CARDS${suffix})`,
-        `Cut outer dashed border · Fold center spine · ${hostLabel}`,
+        `FOLDABLE MINI TAROT DROPCODES (90 x 75 MM · ${pageIndices.length} CARDS${suffix})`,
+        `Actual Size 100% · Fold center spine · ${hostLabel}`,
         PRINT_GEOMETRY.FOLD_LEFT_MM,
       );
+      drawSheetEdgeTrimTicks(
+        doc,
+        verticalCuts,
+        horizontalCuts,
+        PRINT_GEOMETRY.FOLD_LEFT_MM,
+        PRINT_GEOMETRY.FOLD_TOP_MM,
+      );
 
+      const rects = getFoldableStripRects(pageIndices.length);
       pageIndices.forEach((cardIdx, pos) => {
-        const col = pos % PRINT_GEOMETRY.FOLD_COLS;
-        const row = Math.floor(pos / PRINT_GEOMETRY.FOLD_COLS);
-        const stripX =
-          PRINT_GEOMETRY.FOLD_LEFT_MM +
-          col * (PRINT_GEOMETRY.FOLD_W_MM + PRINT_GEOMETRY.FOLD_GAP_X_MM);
-        const stripY =
-          PRINT_GEOMETRY.FOLD_TOP_MM +
-          row * (PRINT_GEOMETRY.FOLD_H_MM + PRINT_GEOMETRY.FOLD_GAP_Y_MM);
-
-        drawMiniTarotFront(doc, stripX, stripY, {
+        const rect = rects[pos]!;
+        drawMiniTarotFront(doc, rect.x, rect.y, {
           hostLabel,
           colorMode,
           showCenterHint,
           copy,
           withCutBorder: false,
         });
-        drawMiniTarotBack(doc, stripX + PRINT_GEOMETRY.CARD_W_MM, stripY, cardIdx + 1, {
+        drawMiniTarotBack(doc, rect.x + PRINT_GEOMETRY.CARD_W_MM, rect.y, cardIdx + 1, {
           hostLabel,
           colorMode,
           copy,
           withCutBorder: false,
         });
 
-        // Outer cut border & center fold line
-        drawDashedRect(
-          doc,
-          stripX,
-          stripY,
-          PRINT_GEOMETRY.FOLD_W_MM,
-          PRINT_GEOMETRY.FOLD_H_MM,
-          [130, 130, 140],
-          0.28,
-        );
+        drawDashedRect(doc, rect.x, rect.y, rect.w, rect.h, [130, 130, 140], 0.25);
+        drawCardCropMarks(doc, rect.x, rect.y, rect.w, rect.h);
+
         doc.setDrawColor(161, 161, 170);
         doc.setLineWidth(0.24);
         doc.setLineDashPattern([1.2, 1.2], 0);
         doc.line(
-          stripX + PRINT_GEOMETRY.CARD_W_MM,
-          stripY,
-          stripX + PRINT_GEOMETRY.CARD_W_MM,
-          stripY + PRINT_GEOMETRY.FOLD_H_MM,
+          rect.x + PRINT_GEOMETRY.CARD_W_MM,
+          rect.y,
+          rect.x + PRINT_GEOMETRY.CARD_W_MM,
+          rect.y + rect.h,
         );
         doc.setLineDashPattern([], 0);
       });
@@ -556,6 +627,8 @@ export async function exportDropCodeCardsPdf({
   }
 
   const pages = chunkArray(indices, PRINT_GEOMETRY.DUPLEX_PER_PAGE);
+  const { verticalCuts, horizontalCuts } = getDuplexCutLines();
+  const fullGridRects = getDuplexCardRects(PRINT_GEOMETRY.DUPLEX_PER_PAGE);
   const showFront = sideMode === "both" || sideMode === "front";
   const showBack = sideMode === "both" || sideMode === "back";
   let isFirstPage = true;
@@ -569,22 +642,21 @@ export async function exportDropCodeCardsPdf({
 
       drawA4SheetHeader(
         doc,
-        `FRONT SIDE · MINI TAROT DROPCODE CARDS (45 x 75 MM · ${pageIndices.length} CARDS${suffix})`,
-        `Keep O donut top-left · Cut dashed lines · ${hostLabel}`,
+        `FRONT · MINI TAROT DROPCODES (45 x 75 MM · ${pageIndices.length} CARDS${suffix})`,
+        `Print 100% Actual Size · Long-edge duplex flip · ${hostLabel}`,
         PRINT_GEOMETRY.DUPLEX_LEFT_MM,
+      );
+      drawSheetEdgeTrimTicks(
+        doc,
+        verticalCuts,
+        horizontalCuts,
+        PRINT_GEOMETRY.DUPLEX_LEFT_MM,
+        PRINT_GEOMETRY.DUPLEX_TOP_MM,
       );
 
       pageIndices.forEach((_, pos) => {
-        const col = pos % PRINT_GEOMETRY.DUPLEX_COLS;
-        const row = Math.floor(pos / PRINT_GEOMETRY.DUPLEX_COLS);
-        const x =
-          PRINT_GEOMETRY.DUPLEX_LEFT_MM +
-          col * (PRINT_GEOMETRY.CARD_W_MM + PRINT_GEOMETRY.DUPLEX_GAP_X_MM);
-        const y =
-          PRINT_GEOMETRY.DUPLEX_TOP_MM +
-          row * (PRINT_GEOMETRY.CARD_H_MM + PRINT_GEOMETRY.DUPLEX_GAP_Y_MM);
-
-        drawMiniTarotFront(doc, x, y, {
+        const rect = fullGridRects[pos]!;
+        drawMiniTarotFront(doc, rect.x, rect.y, {
           hostLabel,
           colorMode,
           showCenterHint,
@@ -600,39 +672,28 @@ export async function exportDropCodeCardsPdf({
 
       drawA4SheetHeader(
         doc,
-        `BACK SIDE · MINI TAROT GUIDE (4-COL MIRRORED${suffix})`,
-        `Duplex long-edge flip · Aligned behind Front · ${hostLabel}`,
+        `BACK · MINI TAROT GUIDE (MIRRORED 1:1 DUPLEX${suffix})`,
+        `Print 100% Actual Size · Long-edge duplex flip · ${hostLabel}`,
         PRINT_GEOMETRY.DUPLEX_LEFT_MM,
+      );
+      drawSheetEdgeTrimTicks(
+        doc,
+        verticalCuts,
+        horizontalCuts,
+        PRINT_GEOMETRY.DUPLEX_LEFT_MM,
+        PRINT_GEOMETRY.DUPLEX_TOP_MM,
       );
 
       const mirrored = mirrorRowsForDuplex(pageIndices, PRINT_GEOMETRY.DUPLEX_COLS);
       mirrored.forEach((cardIdx, pos) => {
-        const col = pos % PRINT_GEOMETRY.DUPLEX_COLS;
-        const row = Math.floor(pos / PRINT_GEOMETRY.DUPLEX_COLS);
-        const x =
-          PRINT_GEOMETRY.DUPLEX_LEFT_MM +
-          col * (PRINT_GEOMETRY.CARD_W_MM + PRINT_GEOMETRY.DUPLEX_GAP_X_MM);
-        const y =
-          PRINT_GEOMETRY.DUPLEX_TOP_MM +
-          row * (PRINT_GEOMETRY.CARD_H_MM + PRINT_GEOMETRY.DUPLEX_GAP_Y_MM);
-
+        const rect = fullGridRects[pos]!;
         if (cardIdx !== null) {
-          drawMiniTarotBack(doc, x, y, cardIdx + 1, {
+          drawMiniTarotBack(doc, rect.x, rect.y, cardIdx + 1, {
             hostLabel,
             colorMode,
             copy,
             withCutBorder: true,
           });
-        } else {
-          drawDashedRect(
-            doc,
-            x,
-            y,
-            PRINT_GEOMETRY.CARD_W_MM,
-            PRINT_GEOMETRY.CARD_H_MM,
-            [228, 228, 231],
-            0.22,
-          );
         }
       });
     }
@@ -668,10 +729,8 @@ export async function exportFlyerPdf({
   const marginX = 16;
   const contentW = PRINT_GEOMETRY.A4_WIDTH_MM - marginX * 2;
 
-  // Top edge ink-saver pastel bar
   drawPastelAccentBar(doc, 0, 0, PRINT_GEOMETRY.A4_WIDTH_MM, 3.2, colorMode);
 
-  // Brand row
   drawMiniBrandIcon(doc, marginX, 14, 10, colorMode);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
@@ -683,7 +742,6 @@ export async function exportFlyerPdf({
     maxWidth: includeQr ? contentW - 60 : contentW - 14,
   });
 
-  // Optional QR code box strictly encoding root website URL
   const qrBoxSize = 42;
   if (qrDataUrl) {
     const qrBoxX = PRINT_GEOMETRY.A4_WIDTH_MM - marginX - qrBoxSize;
@@ -732,7 +790,6 @@ export async function exportFlyerPdf({
   doc.setLineWidth(0.65);
   doc.line(marginX, mastheadBottomY, PRINT_GEOMETRY.A4_WIDTH_MM - marginX, mastheadBottomY);
 
-  // 3 Steps
   let cursorY = mastheadBottomY + 8.5;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8.2);
@@ -777,7 +834,6 @@ export async function exportFlyerPdf({
     doc.text(lines, bx + 4, cursorY + 15.5);
   });
 
-  // Safety banner
   cursorY += boxH + 7;
   const safetyLines: string[] = doc.splitTextToSize(
     sanitizePdfText(flyerCopy.safetyLine),
@@ -846,6 +902,8 @@ export async function exportFlyerPdf({
       [113, 113, 122],
       0.3,
     );
+    drawCardCropMarks(doc, stripX, stripY, PRINT_GEOMETRY.FOLD_W_MM, PRINT_GEOMETRY.FOLD_H_MM);
+
     doc.setDrawColor(161, 161, 170);
     doc.setLineWidth(0.24);
     doc.setLineDashPattern([1.2, 1.2], 0);

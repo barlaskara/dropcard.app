@@ -4,6 +4,10 @@ import {
   chunkArray,
   createDefaultCardCopy,
   createDefaultFlyerCopy,
+  getDuplexCardRects,
+  getDuplexCutLines,
+  getFoldableCutLines,
+  getFoldableStripRects,
   mirrorRowsForDuplex,
   normalizeHostLabel,
 } from "../types";
@@ -20,22 +24,75 @@ describe("print-kit geometry and layout helpers", () => {
     expect(PRINT_GEOMETRY.QUIET_BUFFER_MM).toBeGreaterThanOrEqual(5);
   });
 
-  it("fits duplex and foldable grids cleanly inside A4 portrait with >= 10 mm side margins", () => {
-    expect(PRINT_GEOMETRY.DUPLEX_LEFT_MM).toBeGreaterThanOrEqual(10);
-    expect(
-      PRINT_GEOMETRY.DUPLEX_LEFT_MM * 2 + PRINT_GEOMETRY.DUPLEX_GRID_W_MM,
-    ).toBe(PRINT_GEOMETRY.A4_WIDTH_MM);
+  it("keeps symmetric A4 outer margins and clean card gutters for 12-card 1:1 duplex fitting", () => {
+    expect(PRINT_GEOMETRY.DUPLEX_PER_PAGE).toBe(12);
+    expect(PRINT_GEOMETRY.DUPLEX_COLS).toBe(4);
+    expect(PRINT_GEOMETRY.DUPLEX_ROWS).toBe(3);
 
-    const duplexBottom =
-      PRINT_GEOMETRY.DUPLEX_TOP_MM +
-      PRINT_GEOMETRY.DUPLEX_ROWS * PRINT_GEOMETRY.CARD_H_MM +
-      (PRINT_GEOMETRY.DUPLEX_ROWS - 1) * PRINT_GEOMETRY.DUPLEX_GAP_Y_MM;
-    expect(duplexBottom).toBeLessThanOrEqual(PRINT_GEOMETRY.A4_HEIGHT_MM - 10);
+    // Duplex left margin === right margin (9 mm)
+    const duplexRightMargin =
+      PRINT_GEOMETRY.A4_WIDTH_MM -
+      (PRINT_GEOMETRY.DUPLEX_LEFT_MM + PRINT_GEOMETRY.DUPLEX_GRID_W_MM);
+    expect(duplexRightMargin).toBeCloseTo(PRINT_GEOMETRY.DUPLEX_LEFT_MM, 5);
+    expect(PRINT_GEOMETRY.DUPLEX_LEFT_MM).toBe(9);
 
-    expect(PRINT_GEOMETRY.FOLD_LEFT_MM).toBeGreaterThanOrEqual(10);
+    // Duplex top margin === bottom margin (28 mm)
+    const duplexBottomMargin =
+      PRINT_GEOMETRY.A4_HEIGHT_MM -
+      (PRINT_GEOMETRY.DUPLEX_TOP_MM + PRINT_GEOMETRY.DUPLEX_GRID_H_MM);
+    expect(duplexBottomMargin).toBeCloseTo(PRINT_GEOMETRY.DUPLEX_TOP_MM, 5);
+    expect(PRINT_GEOMETRY.DUPLEX_TOP_MM).toBe(28);
+
+    // Non-zero horizontal & vertical gutters between cards in every row/column
+    expect(PRINT_GEOMETRY.DUPLEX_GAP_X_MM).toBeGreaterThanOrEqual(4);
+    expect(PRINT_GEOMETRY.DUPLEX_GAP_Y_MM).toBeGreaterThanOrEqual(8);
+    expect(PRINT_GEOMETRY.FOLD_GAP_X_MM).toBeGreaterThanOrEqual(6);
+    expect(PRINT_GEOMETRY.FOLD_GAP_Y_MM).toBeGreaterThanOrEqual(8);
+
+    // Horizontal crop marks never collide across the center of the 4 mm X gutter
     expect(
-      PRINT_GEOMETRY.FOLD_LEFT_MM * 2 + PRINT_GEOMETRY.FOLD_GRID_W_MM,
-    ).toBe(PRINT_GEOMETRY.A4_WIDTH_MM);
+      PRINT_GEOMETRY.CROP_OFFSET_MM + PRINT_GEOMETRY.CROP_LENGTH_MM,
+    ).toBeLessThan(PRINT_GEOMETRY.DUPLEX_GAP_X_MM / 2);
+
+    // Foldable left margin === right margin & top === bottom
+    const foldRightMargin =
+      PRINT_GEOMETRY.A4_WIDTH_MM -
+      (PRINT_GEOMETRY.FOLD_LEFT_MM + PRINT_GEOMETRY.FOLD_GRID_W_MM);
+    expect(foldRightMargin).toBeCloseTo(PRINT_GEOMETRY.FOLD_LEFT_MM, 5);
+
+    const foldBottomMargin =
+      PRINT_GEOMETRY.A4_HEIGHT_MM -
+      (PRINT_GEOMETRY.FOLD_TOP_MM + PRINT_GEOMETRY.FOLD_GRID_H_MM);
+    expect(foldBottomMargin).toBeCloseTo(PRINT_GEOMETRY.FOLD_TOP_MM, 5);
+  });
+
+  it("aligns Front and Back rectangles 1-to-1 on long-edge duplex flip across all 12 slots", () => {
+    const rects = getDuplexCardRects(12);
+    expect(rects).toHaveLength(12);
+
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 4; col++) {
+        const frontRect = rects[row * 4 + col]!;
+        const mirroredCol = 3 - col;
+        const backRect = rects[row * 4 + mirroredCol]!;
+
+        // Flipping sheet horizontally across A4_WIDTH_MM lands Front right onto Back
+        const flippedFrontRightEdge =
+          PRINT_GEOMETRY.A4_WIDTH_MM - (frontRect.x + frontRect.w);
+        expect(flippedFrontRightEdge).toBeCloseTo(backRect.x, 4);
+        expect(frontRect.y).toBeCloseTo(backRect.y, 4);
+      }
+    }
+
+    const { verticalCuts, horizontalCuts } = getDuplexCutLines();
+    expect(verticalCuts).toHaveLength(8);
+    expect(horizontalCuts).toHaveLength(6);
+
+    const foldRects = getFoldableStripRects(6);
+    expect(foldRects).toHaveLength(6);
+    const foldCuts = getFoldableCutLines();
+    expect(foldCuts.verticalCuts).toHaveLength(4);
+    expect(foldCuts.horizontalCuts).toHaveLength(6);
   });
 
   it("mirrors 4-column rows horizontally for long-edge duplex flip", () => {

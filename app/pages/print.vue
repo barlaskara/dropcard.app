@@ -360,8 +360,9 @@ function handlePrint() {
                 Mini Tarot DropCode Cards (45 × 75 mm)
               </h2>
               <p class="text-xs leading-relaxed text-muted-foreground">
-                Pure white 45 × 45 mm DropCode zone with an extra 5.5 mm quiet buffer above the
-                footer caption so cameras lock markers cleanly without QR phishing risk.
+                Pure white 45 × 45 mm DropCode zone with an extra 5.5 mm quiet buffer, 1:1
+                symmetric duplex margins (9 mm sides · 28 mm top/bottom · 4 × 8 mm card gutters),
+                and corner crop marks. Print at <strong>100% / Actual Size</strong>.
               </p>
             </div>
 
