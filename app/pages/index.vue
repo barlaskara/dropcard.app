@@ -33,8 +33,8 @@ const guideOpen = ref(false);
 const HOW_IT_WORKS_STEPS = [
   {
     num: "01",
-    title: "Create a DropCode or QR",
-    body: "On any paper draw 4 corner markers and your free doodle/art piece in the middle, and capture with your camera — or generate an instant Quick QR.",
+    title: "Create a DropCode or screen QR",
+    body: "On any paper draw 4 corner markers and your free doodle/art piece in the middle, and capture with your camera — or show an on-screen Quick QR for live chat.",
   },
   {
     num: "02",
@@ -261,10 +261,11 @@ const HOW_IT_WORKS_STEPS = [
           <span class="min-w-0 flex-1 space-y-0.5">
             <span class="flex items-center gap-2 text-sm font-bold text-foreground">
               <span>Quick QR / Link</span>
-              <span class="text-[11px] font-medium text-muted-foreground">· No paper needed</span>
+              <span class="text-[11px] font-medium text-muted-foreground">· On-screen only</span>
             </span>
             <span class="block text-xs leading-relaxed text-muted-foreground">
-              Write your note and generate an instant scannable QR code and shareable link.
+              Show an on-screen QR or link to open a live 48h chat (not recommended for printing —
+              use DropCode for paper).
             </span>
           </span>
           <ChevronRight
@@ -275,17 +276,17 @@ const HOW_IT_WORKS_STEPS = [
       </div>
     </BaseModal>
 
-    <!-- DropCode Drawing Guide Drawer -->
+    <!-- DropCode & QR Guide Drawer -->
     <BaseModal
       :open="guideOpen"
-      label="DropCode Drawing Guide"
+      label="DropCode & QR Guide"
       variant="sheet"
       panel-class="max-h-[85dvh] max-w-lg space-y-4 overflow-y-auto p-5 sm:p-6"
       @close="guideOpen = false"
     >
       <div class="flex items-start justify-between gap-3">
         <div class="space-y-1">
-          <h2 class="font-display text-lg font-bold text-foreground">DropCode Drawing Guide</h2>
+          <h2 class="font-display text-lg font-bold text-foreground">DropCode &amp; QR Guide</h2>
           <p class="text-xs text-muted-foreground">
             Draw 4 corner markers around your doodle so any camera locks on in seconds.
           </p>
@@ -301,6 +302,18 @@ const HOW_IT_WORKS_STEPS = [
       </div>
 
       <MarkerGuide :default-expanded="true" />
+
+      <div class="surface-card space-y-1.5 border-primary/25 bg-primary/5 p-3.5 text-xs">
+        <p class="font-semibold text-foreground">On-screen QR &amp; accountability</p>
+        <p class="leading-relaxed text-muted-foreground">
+          DropNote QR codes are for <strong class="text-foreground">on-screen</strong> chat and
+          contact sync only (like WhatsApp QR, without sharing your phone number)—not recommended to
+          print or distribute, since unknown printed QRs risk phishing. Scanning in-app confirms the
+          link comes from <strong class="text-foreground">dropnote.ch</strong>. Staying anonymous
+          never means unaccountable: private phone verification is coming soon to prevent spam and
+          abuse.
+        </p>
+      </div>
 
       <div class="flex gap-2 pt-1">
         <NuxtLink

@@ -136,8 +136,9 @@ const pageSubtitle = computed(() =>
           <div class="space-y-1">
             <h2 class="font-display text-base font-bold text-foreground">Quick QR / Link Note</h2>
             <p class="text-xs text-muted-foreground">
-              No pen or paper handy? Write a short opener to get a screen QR and shareable link
-              backed by an anonymous 48h chat.
+              Write a short opener to show an <strong class="text-foreground">on-screen QR</strong>
+              or shareable link for a live 48h chat (not recommended for paper printing — use
+              DropCode for printed cards).
             </p>
           </div>
 
@@ -239,6 +240,17 @@ const pageSubtitle = computed(() =>
       </div>
 
       <aside class="space-y-4 lg:col-span-5">
+        <div class="surface-card space-y-2 border-primary/25 bg-primary/5 p-4 text-xs text-muted-foreground">
+          <p class="font-semibold text-foreground">On-screen QR only · Why it matters</p>
+          <p class="leading-relaxed">
+            Chat and contact QRs are meant for <strong class="text-foreground">on-screen</strong>
+            sharing—similar to WhatsApp QR, while keeping your phone number private. Printing or
+            handing out QRs is not recommended because unknown printed QRs risk phishing. Scanning in
+            DropNote confirms the link comes from <strong class="text-foreground">dropnote.ch</strong>,
+            and private phone verification is coming soon to prevent spam and abuse.
+          </p>
+        </div>
+
         <div class="surface-card space-y-2.5 p-4 text-xs text-muted-foreground">
           <div class="flex items-center gap-2 text-foreground">
             <QrCode class="size-4 text-primary" aria-hidden="true" />

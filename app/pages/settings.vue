@@ -48,6 +48,10 @@ const NOTES: { title: string; body: string }[] = [
     body: "DropCodes use a Donut (Top-Left) or Square and 3 solid circles to lock onto hand-drawn paper notes from any 360° rotation with 3–5x consensus verification.",
   },
   {
+    title: "On-screen QR safety & upcoming phone verification",
+    body: "Chat and contact QR codes are intended strictly for on-screen connections (similar to WhatsApp QR, without sharing your phone number)—not for printing or public handouts, to prevent QR phishing. Scanning in-app verifies the link comes from dropnote.ch. Anonymous never means unaccountable: private phone verification (kept hidden from peers) is coming soon.",
+  },
+  {
     title: "Local abuse prevention",
     body: "Reporting and blocking work instantly on this device to protect your safety and immediately mute unwanted contacts.",
   },
