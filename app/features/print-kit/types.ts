@@ -17,6 +17,8 @@ export interface DropCodeCardCopy {
   receiverBody: string;
   senderHeading: string;
   senderBody: string;
+  ageHeading: string;
+  ageBody: string;
   safetyHeading: string;
   safetyBody: string;
   footerNote: string;
@@ -112,21 +114,40 @@ export function normalizeHostLabel(origin: string): string {
   return trimmed.replace(/^https?:\/\//i, "") || "dropnote.ch";
 }
 
+export function parseStepLines(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^[-*•]\s*/, "").trim())
+    .filter(Boolean);
+}
+
 export function createDefaultCardCopy(
   hostLabel = "dropnote.ch",
   venueTag = "",
 ): DropCodeCardCopy {
   return {
-    frontHeadline: "Got a Note? Or drop one!",
-    frontSubline: "Drawn? You got a Note. Blank? Drop one! Flip for guide",
+    frontHeadline: "Draw. Drop. Connect...",
+    frontSubline:
+      "Drawn? You got a Note. Blank square in center? Drop one! Flip for guide",
     venueTag,
     receiverHeading: "1. Drawn inside? You got a Note!",
-    receiverBody: `Read this guide first. Open ${hostLabel}, tap Scan & aim at the drawing to read & reply (or visit ${hostLabel}/about).`,
+    receiverBody: [
+      "Read this entire guide first.",
+      `Open ${hostLabel} & tap Scan.`,
+      "Aim at the drawing to read & reply (optional).",
+    ].join("\n"),
     senderHeading: "2. Blank card? Drop a Note",
-    senderBody: `Draw a shape or art in the middle of the 4 markers with a dark pen. Capture it on ${hostLabel}, write your Note & pass it on.`,
-    safetyHeading: "Your Choice · Age 18 & Above",
-    safetyBody: `You must be 18 years old or above to use ${hostLabel}. No obligation — if you feel unsafe or unsure, throw it away or leave the chat.`,
-    footerNote: `Keep ○ top-left · Help: ${hostLabel}/about`,
+    senderBody: [
+      "Draw a shape or your art piece in the middle of the 4 markers with a dark pen.",
+      `Capture it on ${hostLabel} & write your secret Note.`,
+      "Leave or hand the card for someone to find & scan.",
+    ].join("\n"),
+    ageHeading: "Age 18 & Above",
+    ageBody: `You must be 18 years old or above to use ${hostLabel}.`,
+    safetyHeading: "Your Safety First",
+    safetyBody:
+      "Taking part is always optional. If you feel uncomfortable, don't engage. Discard the card or leave/report the chat.",
+    footerNote: `More info & Help: ${hostLabel}/about`,
   };
 }
 

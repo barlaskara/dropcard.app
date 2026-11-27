@@ -147,13 +147,6 @@ const HOW_IT_WORKS_STEPS = [
           >
             <span>Host Mode</span>
           </NuxtLink>
-          <span aria-hidden="true" class="text-border">·</span>
-          <NuxtLink
-            to="/about"
-            class="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground hover:underline"
-          >
-            <span>About &amp; Help</span>
-          </NuxtLink>
         </div>
       </div>
 
@@ -195,6 +188,16 @@ const HOW_IT_WORKS_STEPS = [
             </button>
           </div>
         </section>
+
+        <div class="mt-3 px-1">
+          <NuxtLink
+            to="/about"
+            class="theme-motion inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:underline"
+          >
+            <span>About DropNote, safety &amp; help</span>
+            <ChevronRight class="size-3.5 shrink-0" aria-hidden="true" />
+          </NuxtLink>
+        </div>
       </aside>
     </div>
 

@@ -10,6 +10,7 @@ import {
   getFoldableStripRects,
   mirrorRowsForDuplex,
   normalizeHostLabel,
+  parseStepLines,
 } from "../types";
 
 describe("print-kit geometry and layout helpers", () => {
@@ -110,28 +111,37 @@ describe("print-kit geometry and layout helpers", () => {
     expect(chunkArray([1, 2], 0)).toEqual([]);
   });
 
+  it("parses multi-line step instructions into trimmed step bullets", () => {
+    expect(
+      parseStepLines("- First step\n\n • Second step \nThird step"),
+    ).toEqual(["First step", "Second step", "Third step"]);
+  });
+
   it("normalizes host labels cleanly", () => {
     expect(normalizeHostLabel("https://dropnote.ch/")).toBe("dropnote.ch");
     expect(normalizeHostLabel("http://localhost:3000/")).toBe("localhost:3000");
     expect(normalizeHostLabel("")).toBe("dropnote.ch");
   });
 
-  it("produces clear Blank vs. Drawn instructions and plain age wording without +18/18+", () => {
+  it("produces step-based card copy, separate Age/Safety boxes, and /about footer link", () => {
     const card = createDefaultCardCopy("dropnote.ch", "Patio Coffee");
+    expect(card.frontHeadline).toBe("Draw. Drop. Connect...");
     expect(card.frontSubline).toContain("You got a Note");
-    expect(card.frontSubline).toContain("Blank?");
+    expect(card.frontSubline).toContain("Blank square in center?");
     expect(card.receiverHeading).toContain("You got a Note");
     expect(card.senderHeading).toContain("Blank card?");
+    expect(parseStepLines(card.receiverBody).length).toBeGreaterThanOrEqual(3);
+    expect(parseStepLines(card.senderBody).length).toBeGreaterThanOrEqual(3);
     expect(card.senderBody).toContain("middle of the 4 markers");
+    expect(card.ageHeading).toBe("Age 18 & Above");
+    expect(card.ageBody).toContain("18 years old");
+    expect(card.safetyHeading).toBe("Your Safety First");
+    expect(card.safetyBody).toContain("Discard the card or leave/report the chat");
     expect(card.footerNote).toContain("dropnote.ch/about");
     expect(card.venueTag).toBe("Patio Coffee");
 
     const allCardText = Object.values(card).join(" ");
     expect(allCardText).not.toMatch(/18\+|\+18/);
-    expect(card.safetyBody).toContain("18 years old");
-    expect(card.safetyBody.toLowerCase()).toContain(
-      "throw it away or leave the chat",
-    );
 
     const flyer = createDefaultFlyerCopy("dropnote.ch", "Campus Fest");
     const allFlyerText = Object.values(flyer).join(" ");

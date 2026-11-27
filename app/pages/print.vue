@@ -104,6 +104,9 @@ watch(hostLabel, (nextHost, prevHost) => {
   if (cardCopy.value.senderBody === prevDefaultsCard.senderBody) {
     cardCopy.value.senderBody = createDefaultCardCopy(nextHost).senderBody;
   }
+  if (cardCopy.value.ageBody === prevDefaultsCard.ageBody) {
+    cardCopy.value.ageBody = createDefaultCardCopy(nextHost).ageBody;
+  }
   if (cardCopy.value.safetyBody === prevDefaultsCard.safetyBody) {
     cardCopy.value.safetyBody = createDefaultCardCopy(nextHost).safetyBody;
   }
@@ -533,7 +536,7 @@ function handlePrint() {
                   id="ed-front-subline"
                   v-model="cardCopy.frontSubline"
                   type="text"
-                  maxlength="70"
+                  maxlength="90"
                   class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-ring"
                 />
               </div>
@@ -550,13 +553,13 @@ function handlePrint() {
                   class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-ring"
                 />
                 <label for="ed-rec-body" class="mt-2 mb-1 block text-[11px] font-semibold text-foreground">
-                  Back Section 1 Instructions
+                  Back Section 1 Steps (one step per line)
                 </label>
                 <textarea
                   id="ed-rec-body"
                   v-model="cardCopy.receiverBody"
                   rows="3"
-                  maxlength="180"
+                  maxlength="200"
                   class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-ring"
                 />
               </div>
@@ -573,13 +576,36 @@ function handlePrint() {
                   class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-ring"
                 />
                 <label for="ed-send-body" class="mt-2 mb-1 block text-[11px] font-semibold text-foreground">
-                  Back Section 2 Instructions
+                  Back Section 2 Steps (one step per line)
                 </label>
                 <textarea
                   id="ed-send-body"
                   v-model="cardCopy.senderBody"
                   rows="3"
-                  maxlength="180"
+                  maxlength="220"
+                  class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-ring"
+                />
+              </div>
+
+              <div>
+                <label for="ed-age-head" class="mb-1 block text-[11px] font-semibold text-foreground">
+                  Age Box Title
+                </label>
+                <input
+                  id="ed-age-head"
+                  v-model="cardCopy.ageHeading"
+                  type="text"
+                  maxlength="40"
+                  class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-ring"
+                />
+                <label for="ed-age-body" class="mt-2 mb-1 block text-[11px] font-semibold text-foreground">
+                  Age Box Text
+                </label>
+                <textarea
+                  id="ed-age-body"
+                  v-model="cardCopy.ageBody"
+                  rows="2"
+                  maxlength="120"
                   class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-ring"
                 />
               </div>
@@ -607,15 +633,15 @@ function handlePrint() {
                 />
               </div>
 
-              <div>
+              <div class="sm:col-span-2">
                 <label for="ed-footer-note" class="mb-1 block text-[11px] font-semibold text-foreground">
-                  Bottom Card Footer Note
+                  Bottom Card Help / Link Line
                 </label>
                 <input
                   id="ed-footer-note"
                   v-model="cardCopy.footerNote"
                   type="text"
-                  maxlength="60"
+                  maxlength="70"
                   class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-ring"
                 />
               </div>

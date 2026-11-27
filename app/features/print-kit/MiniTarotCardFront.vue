@@ -73,13 +73,13 @@ withDefaults(
       </div>
       <div v-else aria-hidden="true" class="h-[0.4mm] w-full shrink-0 bg-zinc-300" />
 
-      <div class="flex flex-1 flex-col justify-between px-[2.4mm] pt-[1.5mm] pb-[1.8mm]">
-        <div class="space-y-[0.7mm]">
-          <div class="flex items-center gap-[1.3mm]">
+      <div class="flex min-h-0 flex-1 flex-col justify-between px-[2.3mm] pt-[1.1mm] pb-[1.3mm]">
+        <div class="space-y-[0.35mm]">
+          <div class="flex items-center gap-[1.1mm]">
             <!-- Tiny 4-dot DropNote emblem -->
             <span
               :class="[
-                'inline-grid size-[3.2mm] shrink-0 grid-cols-2 place-items-center rounded-[0.8mm] border p-[0.45mm]',
+                'inline-grid size-[2.9mm] shrink-0 grid-cols-2 place-items-center rounded-[0.75mm] border p-[0.4mm]',
                 colorMode === 'ink-saver'
                   ? 'border-rose-300/80 bg-[#fff7ed]'
                   : 'border-zinc-400 bg-white',
@@ -88,42 +88,42 @@ withDefaults(
             >
               <span
                 :class="[
-                  'size-[0.7mm] rounded-full border',
+                  'size-[0.65mm] rounded-full border',
                   colorMode === 'ink-saver' ? 'border-cyan-600' : 'border-zinc-900',
                 ]"
               />
               <span
                 :class="[
-                  'size-[0.7mm] rounded-full',
+                  'size-[0.65mm] rounded-full',
                   colorMode === 'ink-saver' ? 'bg-blue-500' : 'bg-zinc-900',
                 ]"
               />
               <span
                 :class="[
-                  'size-[0.7mm] rounded-full',
+                  'size-[0.65mm] rounded-full',
                   colorMode === 'ink-saver' ? 'bg-emerald-500' : 'bg-zinc-900',
                 ]"
               />
               <span
                 :class="[
-                  'size-[0.7mm] rounded-full',
+                  'size-[0.65mm] rounded-full',
                   colorMode === 'ink-saver' ? 'bg-rose-500' : 'bg-zinc-900',
                 ]"
               />
             </span>
-            <p class="font-display truncate text-[7.2pt] leading-tight font-bold text-zinc-950">
+            <p class="font-display truncate text-[6.6pt] leading-tight font-bold text-zinc-950">
               {{ copy.frontHeadline }}
             </p>
           </div>
 
-          <p class="font-display truncate text-[9.8pt] leading-[1.08] font-extrabold tracking-tight text-zinc-950">
+          <p class="font-display truncate text-[8.8pt] leading-[1.06] font-extrabold tracking-tight text-zinc-950">
             {{ hostLabel }}
           </p>
 
           <p
             v-if="copy.venueTag.trim()"
             :class="[
-              'inline-block max-w-full truncate rounded-[0.8mm] border px-[1.2mm] py-[0.2mm] text-[5.2pt] leading-tight font-semibold',
+              'inline-block max-w-full truncate rounded-[0.7mm] border px-[1.1mm] py-[0.15mm] text-[4.8pt] leading-tight font-semibold',
               colorMode === 'ink-saver'
                 ? 'border-rose-200 bg-rose-50/50 text-zinc-800'
                 : 'border-zinc-300 bg-zinc-50 text-zinc-800',
@@ -133,18 +133,18 @@ withDefaults(
           </p>
         </div>
 
-        <div class="flex items-end justify-between gap-1 pt-[0.5mm]">
-          <span class="line-clamp-2 text-[5.2pt] leading-[1.22] font-medium text-zinc-600">
+        <div class="flex items-end justify-between gap-[1mm]">
+          <span class="line-clamp-4 text-[7.3pt] leading-[1.14] font-semibold text-zinc-700">
             {{ copy.frontSubline }}
           </span>
           <!-- Curved corner arrow indicating Flip to Back -->
           <svg
             aria-hidden="true"
             viewBox="0 0 18 14"
-            class="h-[3.2mm] w-[4.1mm] shrink-0 text-zinc-800"
+            class="h-[3.1mm] w-[3.9mm] shrink-0 text-zinc-900"
             fill="none"
             stroke="currentColor"
-            stroke-width="1.6"
+            stroke-width="1.7"
             stroke-linecap="round"
             stroke-linejoin="round"
           >

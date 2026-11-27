@@ -59,8 +59,8 @@ const { shortId, url, failed, failedOffline, isOnline, copied, copyText, share }
     </p>
 
     <p class="text-xs text-muted-foreground text-center mt-2 text-pretty leading-relaxed">
-      Permanent — no countdown. Anyone who scans this can send a request; once you accept, the
-      chat stays open.
+      Show on screen to connect privately (like WhatsApp QR, without sharing your phone number).
+      Permanent — no countdown. Anyone who scans this can send a request; once you accept, the chat stays open.
     </p>
 
     <div class="flex gap-2 mt-4 w-full">

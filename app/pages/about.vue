@@ -5,7 +5,6 @@ import {
   Lock,
   MapPin,
   PenTool,
-  Printer,
   ScanLine,
   ShieldCheck,
   Sparkles,
@@ -187,13 +186,6 @@ useSeoMeta({
         >
           <span>Drop a Note</span>
           <ArrowRight class="size-3.5" aria-hidden="true" />
-        </NuxtLink>
-        <NuxtLink
-          to="/print"
-          class="theme-motion inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-background px-4 text-xs font-semibold text-foreground hover:bg-secondary"
-        >
-          <Printer class="size-3.5" aria-hidden="true" />
-          <span>Print DropCode Cards</span>
         </NuxtLink>
       </div>
     </div>
