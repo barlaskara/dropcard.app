@@ -99,6 +99,19 @@ function bulletColor(idx: number): string {
           {{ copy.venueTag.trim() }}
         </p>
 
+        <!-- Read First Safety & Guide Banner -->
+        <p
+          v-if="copy.backNotice.trim()"
+          :class="[
+            'rounded-[0.8mm] border px-[1.2mm] py-[0.45mm] text-center text-[4.85pt] leading-[1.18] font-bold break-words',
+            colorMode === 'ink-saver'
+              ? 'border-amber-300 bg-amber-50/70 text-zinc-900'
+              : 'border-zinc-400 bg-zinc-50 text-zinc-900',
+          ]"
+        >
+          {{ copy.backNotice.trim() }}
+        </p>
+
         <!-- Receiver steps -->
         <div class="space-y-[0.4mm]">
           <p class="font-display text-[5.5pt] leading-tight font-extrabold uppercase tracking-[0.03em] text-zinc-950">

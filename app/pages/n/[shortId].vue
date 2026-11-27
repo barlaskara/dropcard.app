@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from "vue";
-import { Copy, Printer, Share2, MessageCircle, UserPlus, Check, Pencil } from "lucide-vue-next";
+import { Copy, Share2, MessageCircle, UserPlus, Check, Pencil } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import CountdownBadge from "~/components/CountdownBadge.vue";
@@ -225,10 +225,6 @@ async function share() {
   }
 }
 
-function printPage() {
-  window.print();
-}
-
 const isMyContactCode = computed(() => resolved.value?.kind === "contact" && resolved.value.mine);
 const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
 </script>
@@ -368,14 +364,6 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
           >
             <Share2 class="size-4" />
             Share
-          </button>
-          <button
-            type="button"
-            class="bg-embers text-ink py-2.5 px-3 rounded-xl text-sm font-medium ring-1 ring-white/10"
-            aria-label="Print"
-            @click="printPage"
-          >
-            <Printer class="size-4" />
           </button>
         </div>
       </template>

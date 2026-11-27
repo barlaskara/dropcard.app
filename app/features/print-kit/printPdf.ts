@@ -524,6 +524,32 @@ function drawMiniTarotBack(
     cursorY += 3.6;
   }
 
+  if (copy.backNotice.trim()) {
+    const noticeLines: string[] = doc
+      .splitTextToSize(sanitizePdfText(copy.backNotice.trim()), innerW - 2.2)
+      .slice(0, 2);
+    const noticeLineH = 1.85;
+    const noticeH = 1.6 + noticeLines.length * noticeLineH;
+    if (colorMode === "ink-saver") {
+      doc.setFillColor(255, 251, 235);
+      doc.setDrawColor(252, 211, 77);
+    } else {
+      doc.setFillColor(250, 250, 250);
+      doc.setDrawColor(161, 161, 170);
+    }
+    doc.setLineWidth(0.2);
+    doc.roundedRect(x + padX, cursorY - 1.3, innerW, noticeH, 0.8, 0.8, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(4.8);
+    doc.setTextColor(24, 24, 27);
+    noticeLines.forEach((line, idx) => {
+      doc.text(line, x + CARD_W_MM / 2, cursorY + 0.65 + idx * noticeLineH, {
+        align: "center",
+      });
+    });
+    cursorY += noticeH + 0.9;
+  }
+
   // Reserve bottom region for Footer link + Two Separate Safety Boxes (lifted above footer)
   const footerTextY = y + CARD_H_MM - 1.8;
   const footerRuleY = footerTextY - 2.6;

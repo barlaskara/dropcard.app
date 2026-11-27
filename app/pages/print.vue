@@ -541,6 +541,19 @@ function handlePrint() {
                 />
               </div>
 
+              <div class="sm:col-span-2">
+                <label for="ed-back-notice" class="mb-1 block text-[11px] font-semibold text-foreground">
+                  Back Top Notice (before steps)
+                </label>
+                <input
+                  id="ed-back-notice"
+                  v-model="cardCopy.backNotice"
+                  type="text"
+                  maxlength="80"
+                  class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-ring"
+                />
+              </div>
+
               <div>
                 <label for="ed-rec-head" class="mb-1 block text-[11px] font-semibold text-foreground">
                   Back Section 1 Title (Receiver)

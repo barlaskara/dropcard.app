@@ -128,9 +128,10 @@ describe("print-kit geometry and layout helpers", () => {
     expect(card.frontHeadline).toBe("Draw. Drop. Connect...");
     expect(card.frontSubline).toContain("You got a Note");
     expect(card.frontSubline).toContain("Blank square in center?");
+    expect(card.backNotice).toBe("Read this entire guide and safety info first!");
     expect(card.receiverHeading).toContain("You got a Note");
     expect(card.senderHeading).toContain("Blank card?");
-    expect(parseStepLines(card.receiverBody).length).toBeGreaterThanOrEqual(3);
+    expect(parseStepLines(card.receiverBody).length).toBeGreaterThanOrEqual(2);
     expect(parseStepLines(card.senderBody).length).toBeGreaterThanOrEqual(3);
     expect(card.senderBody).toContain("middle of the 4 markers");
     expect(card.ageHeading).toBe("Age 18 & Above");

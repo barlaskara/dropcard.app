@@ -13,6 +13,7 @@ export interface DropCodeCardCopy {
   frontHeadline: string;
   frontSubline: string;
   venueTag: string;
+  backNotice: string;
   receiverHeading: string;
   receiverBody: string;
   senderHeading: string;
@@ -130,17 +131,17 @@ export function createDefaultCardCopy(
     frontSubline:
       "Drawn? You got a Note. Blank square in center? Drop one! Flip for guide",
     venueTag,
+    backNotice: "Read this entire guide and safety info first!",
     receiverHeading: "1. Drawn inside? You got a Note!",
     receiverBody: [
-      "Read this entire guide first.",
       `Open ${hostLabel} & tap Scan.`,
-      "Aim at the drawing to read & reply (optional).",
+      "Aim camera at the drawing to read the Note & reply (if you want).",
     ].join("\n"),
     senderHeading: "2. Blank card? Drop a Note",
     senderBody: [
       "Draw a shape or your art piece in the middle of the 4 markers with a dark pen.",
       `Capture it on ${hostLabel} & write your secret Note.`,
-      "Leave or hand the card for someone to find & scan.",
+      "Leave or hand the card to someone so they can scan and reply.",
     ].join("\n"),
     ageHeading: "Age 18 & Above",
     ageBody: `You must be 18 years old or above to use ${hostLabel}.`,
