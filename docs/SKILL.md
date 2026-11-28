@@ -72,6 +72,7 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + Supabase PWA structured as an **npm works
   - Failed `/api/*` GETs return sanitized `503` JSON; `nuxt.config.ts` sets `Cache-Control: no-cache, no-store, must-revalidate` + `Service-Worker-Allowed: /` on `/sw-push.js` and `no-store` on `/api/**`.
 - **Local Chat Cache & Mobile Chat (`app/pages/chat/[chatId].vue`, `@dropnote/app-core`):** Progressive storage quota eviction + `clearAll()` on sign-out/switch/wipe (`clearUserBrowserCaches`, `wipeAllDeviceData`). Mobile chat adds optimistic `outbox` delivery with retry, `onIncomingMessage` same-sender `"sending"` dedup, 48h expiry guard, `interactive-widget=resizes-content`, and `screen.orientation` listeners (`useMobileKeyboard.ts` shrinks only `messagesContainerRef` and hides `BottomNav.vue`).
 - **`short_id` Single Source of Truth:** `qr_codes.short_id` is the only 6-digit code (`make6DigitCode()` in `100000–999999`) for URLs (`/n/:shortId`), QRs, and manual backup claim codes.
+- **Deep-Dive Notification & PWA Runbook:** See [docs/PWA_AND_NOTIFICATIONS_SKILL.md](./PWA_AND_NOTIFICATIONS_SKILL.md) for the complete Android/iOS APNs/FCM matrix, `dn_push_user_paused`/`dn_push_sync_fp` state machine, Vercel push retry/pruning rules, and the modular refactor blueprint for `useNotifications.ts`.
 
 ### E. DropCode Computer Vision Geometry (`packages/vision-core`)
 - **Topology:** Top-Left Donut (`○`) or Solid Square (`■`), plus 3 Solid Circles (`●`), enclosing a center drawing.

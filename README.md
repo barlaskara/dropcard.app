@@ -41,6 +41,7 @@ ESLint `no-restricted-imports` rules in [eslint.config.js](./eslint.config.js) s
 
 - **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)**: Full Layered Vertical Split architecture, workspace dependency graph, Print Kit geometry/QR rules, and **Open Topics / Planned Roadmap** (Global Compliance High-Water Mark, Versioned Consent & Age 18+ Verification, Pre-SMS VoIP Lookup + Cascading Phone OTP + WebAuthn Passkeys, 3-Reply Receiver Sandbox, Text-Only/Zero-URL Moderation, `"Do you need help?"` Drawer, and 180-day KMS Compliance Vault).
 - **[docs/SKILL.md](./docs/SKILL.md)**: AI Agent operational runbook with exact ESLint import boundaries, Nitro subpath rules, identity/consolidation invariants, vision & Print Kit constants, and verification checklists.
+- **[docs/PWA_AND_NOTIFICATIONS_SKILL.md](./docs/PWA_AND_NOTIFICATIONS_SKILL.md)**: Deep-dive runbook for in-app notifications, VAPID Web Push (Android/FCM & iOS/APNs), `sw-push.js` `v5` PWA caching, subscription state transitions, and the notification refactor blueprint.
 - **[docs/openapi.json](./docs/openapi.json)**: Generated OpenAPI 3.1.0 specification covering all 43 API routes.
 - **[demo-ideas/](./demo-ideas/)**: Upstream strategic, legal, compliance, and feature exploration drafts.
 - **[supabase/README.md](./supabase/README.md)**: PostgreSQL migrations and RLS setup.

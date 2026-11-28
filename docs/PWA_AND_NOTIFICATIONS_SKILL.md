@@ -1,0 +1,149 @@
+---
+name: dropnote-pwa-notifications
+description: Architecture, operational rules, Android/iOS Home Screen PWA mechanics, VAPID Web Push delivery, Service Worker (v5) caching, notification state management refactor blueprint, and future roadmap for DropNote (dropnote.ch).
+---
+
+# DropNote Notification, Web Push & Android/iOS PWA Guide
+
+This runbook documents how DropNote's **in-app notifications**, **VAPID Web Push**, and **Android / iOS Home Screen PWA** layers work end-to-end, what has been hardened, how to refactor notification state cleanly across our monorepo, and what improvements are planned next.
+
+---
+
+## 1. System Overview & End-to-End Flow
+
+```text
+Domain Actions (ChatService, ContactService, NoteService, RadarService, IdentityService)
+   │
+   ▼ (always awaited via Promise.allSettled — safe on Vercel serverless)
+NotificationService (packages/backend/src/modules/notifications/)
+   │
+   ├──► 1. Live In-App Channel: server/utils/realtime.ts
+   │       POST /realtime/v1/api/broadcast (4s AbortSignal timeout, stateless)
+   │       • chat:<chatId>       (message, note_claimed, keep_updated, chat_removed)
+   │       • inbox:device:<did>  (anonymous + bound device events)
+   │       • inbox:user:<uid>    (private RLS-gated broadcast channel, no client INSERT)
+   │
+   └──► 2. Background OS Push: server/utils/push.ts
+           web-push v4 (ESM-safe loader, https.Agent keepAlive:false, 5s timeout, 1x 300ms retry)
+           │
+           ├──► Android / Chrome / Firefox ──► fcm.googleapis.com / mozilla push
+           └──► iOS 16.4+ / iPadOS PWA     ──► web.push.apple.com (APNs)
+                   │
+                   ▼
+           public/sw-push.js (CACHE_VERSION = "v5")
+             • push            → always shows visible notification (iOS 3-strike safe)
+                               → updates App Badge (self.navigator.setAppBadge)
+                               → posts { kind: "push-received" } via BroadcastChannel
+             • notificationclick → focuses existing window / SPA postMessage or navigate
+             • pushsubscriptionchange → ignored unless Notification.permission === "granted"
+```
+
+---
+
+## 2. Android vs. iOS (16.4+) Rules & Constraints
+
+| Capability / Constraint | Android (Chrome / Edge / Samsung) | iOS / iPadOS (Safari 16.4+) | DropNote Enforcement |
+| :--- | :--- | :--- | :--- |
+| **Install Detection** | `beforeinstallprompt` + `appinstalled` + `(display-mode: standalone)` | No install prompt; detects Safari & non-deprecated `maxTouchPoints` iPadOS + `navigator.standalone` | `usePWAInstall.ts`, `PushNotificationsCard.vue` (Safari Share → Add to Home Screen guide) |
+| **Push Outside Installed App** | Allowed in regular browser tabs | **Strictly blocked** in Safari tab; requires **Add to Home Screen** + launch from Home Screen | `hasBrowserPushSupport()` checks `PushManager in window` only after mount |
+| **Push Gateway** | `fcm.googleapis.com` | `web.push.apple.com` (APNs) | Both share non-`keepAlive` `https.Agent` (`PUSH_HTTPS_AGENT`) + `5s` timeout + `300ms` retry |
+| **Permission Gesture** | Flexible | `Notification.requestPermission()` **must** run synchronously on tap | First awaited call inside `enablePush()` |
+| **Silent Push Penalty** | Lenient | **3-strike rule**: 3 pushes without visible UI revoke the subscription | `sw-push.js` always calls `showNotification()` in `event.waitUntil()`, even on malformed payload |
+| **Payload Limit** | ~4 KB | **4096 bytes max** (`413 PayloadTooLarge`) | `buildPushPayloadJson()` clamps UTF-8 JSON to `<= 3500 B` |
+| **Coalesce `Topic` Header** | `Topic` (`<= 32` safe chars) | Strictly enforced (`400 BadTopic` otherwise) | `sanitizeWebPushTopic()` normalizes `chat-<uuid>` & caps to 32 `[A-Za-z0-9_-]` chars |
+| **VAPID Subject** | `mailto:` or `https:` | Rejects `https://localhost...` with `403 BadJwtToken` | `isValidVapidSubject()` rejects localhost in prod; default `mailto:push@dropnote.ch` |
+| **Stale Endpoint Cleanup** | `404`, `410`, `NotRegistered`, `InvalidRegistration` | `410 Unregistered`, `400 BadDeviceToken`, `400 DeviceTokenNotForTopic` | `isStalePushSubscriptionError()` auto-deletes stale rows in `push_subscriptions` |
+| **App Icon Badge** | Supported in Chromium desktop/Android PWAs | Supported in iOS 16.4+ Home Screen PWAs | `navigator.setAppBadge(unread)` / `clearAppBadge()`, SW `self.navigator.setAppBadge()` |
+
+---
+
+## 3. Push Subscription State Machine & Clean Logs
+
+DropNote separates **OS permission** (`Notification.permission`), **in-app pause intent** (`localStorage: dn_push_user_paused`), and **server sync dedup** (`sessionStorage: dn_push_sync_fp`):
+
+| User / OS State | Storage Flags | Network Calls (`public-key` / `subscribe`) | UI State (`PushNotificationsCard.vue`) |
+| :--- | :--- | :--- | :--- |
+| **Never enabled** (`default`) | `dn_push_user_paused` unset | **Zero** `/api/push/*` calls on mount or reload | Shows `"Enable"` card & `/chats` banner |
+| **Enabled** (`granted` + active sub) | `dn_push_user_paused` removed; `dn_push_sync_fp = endpoint\|deviceId\|userId\|p256dh` | Syncs only once per session unless key/device/user changes; verifies VAPID key match | Emerald checkmark + `"Pause"` + `"Test"` button |
+| **In-app Pause / Sign-out / Switch / Wipe** | `dn_push_user_paused = "1"`; `dn_push_sync_fp` cleared | Unsubscribes locally + `POST /api/push/unsubscribe`; **zero** calls on future reloads | Muted icon + `"Push notifications are paused on this device."` + `"Enable"` |
+| **OS Settings OFF** (`denied` while old sub exists) | `dn_push_user_paused` **not** set; `dn_push_sync_fp` cleared | Auto-unsubscribes locally + deletes DB row once; zero retries afterward; SW `pushsubscriptionchange` exits early | Red `BellOff` + `"Blocked in browser settings..."` |
+| **OS Settings Back ON** (or SW update drops sub) | `dn_push_user_paused` unset + `permission === "granted"` | On reload **or** `visibilitychange` foreground return, auto-fetches VAPID key, calls `pushManager.subscribe()`, syncs to server | Immediately returns to active green state |
+| **Explicit Re-enable** (`enablePush()`) | Clears `dn_push_user_paused`; updates `dn_push_sync_fp` | Force-refreshes VAPID key (`getServerVapidPublicKey(true)`), subscribes if needed, force-upserts | Active green state + confirmation toast |
+
+**Server Log Cleanliness:** `notifyDevicesPush()` exits immediately (`rows.length === 0`) when a target has no subscriptions — zero VAPID work, zero outbound HTTP, zero logs. Real failures log redacted diagnostics: `host=... status=... code=... reason="..."` (never logging push endpoint URLs/tokens).
+
+---
+
+## 4. Installed-PWA Service Worker Strategy (`public/sw-push.js` `v5`)
+
+- **4-Tier Cache Split:**
+  - `dropnote-shell-v5`: Manifest, icons, notification badge.
+  - `dropnote-pages-v5`: App routes in `CACHEABLE_PAGE_ROUTES` (`/`, `/chats`, `/scan`, `/drop/dropcode`, `/drop/qr`, `/settings`, `/profile`, `/offline`, `/about`).
+  - `dropnote-assets-v5`: Production Nuxt JS/CSS/fonts (capped at `MAX_ASSET_ENTRIES = 80`).
+  - `dropnote-opencv-v1` (`OPENCV_CACHE`): `/opencv/opencv.js` & `.wasm`, intentionally versioned independently so routine app updates do **not** re-download multi-MB CV binaries.
+- **Installed-PWA Idle Warming (`bootstrap.client.ts`):** `WARM_CACHE` warms app shell; `WARM_PWA_HEAVY` (OpenCV + core PWA routes) triggers via `requestIdleCallback` **only** inside installed standalone PWAs and skips when `navigator.connection.saveData` is true.
+- **Navigation Timeout & Restart-Safe Chunk Purge:** `NAV_TIMEOUT_MS = 3_000` only aborts slow navigations into cache when `pagesCache.match(url.pathname)` has an exact cached fallback (preventing premature `/offline` screens on uncached routes). `hasCachedNuxtScripts()` ensures stale `/_nuxt/*` bundles purge even after a Service Worker cold restart.
+- **HTTP Headers (`nuxt.config.ts`):** `/sw-push.js` sends `Cache-Control: no-cache, no-store, must-revalidate` + `Service-Worker-Allowed: /`; `/api/**` sends `no-store`; `/_nuxt/**` sends `max-age=31536000, immutable`.
+
+---
+
+## 5. Summary of Work Completed
+
+1. **VAPID Config Hardening (`server/utils/push.ts`, `public-key.post.ts`, `test.post.ts`):** Strict P-256 base64url + key-pair math verification, `deriveVapidPublicKey()` auto-derivation fallback when only `VAPID_PRIVATE_KEY` is set, production `localhost` `VAPID_SUBJECT` guard, handled `503` via `VapidConfigError`, and ESM-safe `loadWebPush()` (`web-push` v4).
+2. **Vercel Serverless Delivery Stability:** Fixed `host=fcm.googleapis.com status=network` socket hang-ups by using a non-`keepAlive` `https.Agent`, raising timeout to `5_000 ms`, adding a `300 ms` transient network retry, and pruning APNs `400 BadDeviceToken` + `410 Unregistered`.
+3. **Seamless Allow / Pause / OS Toggle / Reload Lifecycle:** Added `dn_push_user_paused` vs. OS permission auto-recovery, `visibilitychange` foreground re-sync in `bootstrap.client.ts`, session fingerprint dedup (`dn_push_sync_fp`), early SW `pushsubscriptionchange` permission guard, removed unnecessary `/api/push/public-key` mount prefetches, and fixed paused state UI in `PushNotificationsCard.vue`.
+4. **Private Realtime & Client Engine:** Stateless batched Supabase REST Broadcast (`server/utils/realtime.ts`), RLS-protected `inbox:user:<uid>` channel (Migration `07`), reconnect backoff, multi-tab sync, `syncPending` coalescing, and App Badge sync (`useNotifications.ts`).
+5. **Automated Coverage:** `server/utils/__tests__/push.test.ts` (8 tests) and `server/utils/__tests__/realtime.test.ts` (3 tests) within the 20-file / 83-test Vitest suite.
+
+---
+
+## 6. Code Organization & Notification State Refactor Blueprint
+
+Right now, **`app/composables/useNotifications.ts`** (~1,018 lines) combines 4 separate concerns in one singleton file, while **`app/composables/usePushNotifications.ts`** (~451 lines) mixes Push API state, storage flags, and composable bindings. When adding features or switching transports, split them cleanly along our Layered Vertical Split boundaries:
+
+```text
+packages/contracts/src/notifications/
+  └── protocol.ts              # Typed BroadcastChannel / SW postMessage unions & PushStatus DTO
+
+packages/app-core/src/notifications/
+  └── store.ts                 # Pure notification state reducer + unread/dedup logic (0 Vue/DOM deps, unit-tested)
+
+app/features/notifications/
+  ├── useNotificationStore.ts  # Reactive Nuxt useState wrapper + localStorage persistence + App Badge + toasts
+  ├── useInboxTransport.ts     # Realtime subscription seam (Supabase channels + reconnect + polling fallback;
+  │                            #   single file to swap if moving Realtime to Nitro WebSockets / SSE)
+  ├── usePushManager.ts        # PushManager, VAPID key cache, dn_push_user_paused, dn_push_sync_fp
+  └── useNotificationBridge.ts # Single BroadcastChannel("dropnote-notifications") + SW message + visibility/online coordinator
+
+app/composables/
+  ├── useNotifications.ts      # Thin facade re-exporting public API for pages/components
+  └── usePushNotifications.ts  # Thin facade re-exporting push controls
+```
+
+**Why this split helps:**
+- **Pure State Testing:** Moving `PersistedNotificationState` unread math, event ring-buffer capping (`MAX_EVENTS = 40`), and `markEventProcessed()` into `@dropnote/app-core` makes notification state 100% deterministic and unit-testable in Vitest without mocking Nuxt or DOM APIs.
+- **Clean Transport Seam (`useInboxTransport.ts`):** When evaluating **moving Realtime off Supabase onto the Nuxt/Nitro server** (SSE/WebSocket), only `useInboxTransport.ts` + `server/utils/realtime.ts` need to change; store, badges, push, and UI stay untouched.
+- **Boundary Compliance:** Keeps `getSupabaseClient()` isolated inside `useInboxTransport.ts`, `apiClient` calls confined cleanly, and `app/components/` completely free of transport logic.
+
+---
+
+## 7. Future Improvements & Roadmap
+
+1. **Cross-Device Read Sync:** When `markChatRead(chatId)` runs on one device, broadcast a lightweight `chat_read` event over `inbox:user:<uid>` (and call `navigator.clearAppBadge()`) so a paired laptop/tablet clears unread badges immediately.
+2. **Foreground Push Suppression:** In `ChatService` / `NotificationService` (or via a short-lived active-chat presence hint), skip or downgrade OS push alerts if the recipient already has that `chatId` focused in an active Realtime connection, preventing double alert chimes.
+3. **Nuxt/Nitro Server Realtime Evaluation:** Compare keeping stateless Supabase REST Broadcast vs. Nitro SSE/WebSockets (with Redis/Postgres `LISTEN` fan-out for multi-instance serverless deployments). *(Queued next architectural discussion.)*
+4. **Notification Preferences & Privacy:** Per-chat mute (`mutedUntil`), quiet hours, and a toggle between generic push previews (*"New private message"*) vs. snippet previews.
+5. **90-Day Stale Subscription Housekeeping:** Extend `purge_expired_data()` to prune `push_subscriptions` rows untouched for > 90 days whose devices/users are no longer active.
+6. **PWA Update Prompt & Declarative Web Push:** Add an in-app *"New version ready — Tap to update"* toast using Service Worker `updatefound`/`controllerchange` (without aggressive mid-form reloads), and evaluate Safari 18.4+ Declarative Web Push as support matures.
+7. **Client Push Lifecycle Unit Tests:** Add Vitest tests (mocking `PushManager`, `Notification.permission`, and `localStorage`/`sessionStorage`) covering `allow → pause → reload → allow` and `OS deny → OS restore → visibilitychange`.
+
+---
+
+## 8. Quick Operations & Log Decoder
+
+- **Required Production Env Vars:** `VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY` (optional fallback auto-derives if omitted, but explicit is best), `VAPID_SUBJECT` (`mailto:push@dropnote.ch` or `https://dropnote.ch`, never `localhost`).
+- **Log Decoder:**
+  - `status=410` or `400 BadDeviceToken` → Normal stale browser/uninstalled iOS PWA token; auto-pruned from `push_subscriptions`.
+  - `status=network code=ECONNRESET` → Transient socket drop; automatically retried once after `300 ms`. Repeated occurrences inspect `code` and `reason`.
+  - `503` on `/api/push/public-key` (`[push] VAPID configuration error:`) → Missing `VAPID_PRIVATE_KEY`, mismatched `VAPID_PUBLIC_KEY`, or localhost `VAPID_SUBJECT` in production.
+- **Verification Gate:** `npm run test && npm run typecheck && npm run lint` (and `npm run build` outside sandbox).
