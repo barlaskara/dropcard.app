@@ -1,6 +1,6 @@
 # Supabase Database Migrations
 
-All historical incremental patches have been reviewed, deduplicated, and squashed into **4 ordered, idempotent SQL migrations** under `supabase/migrations/`:
+Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **7 ordered, idempotent SQL migrations** under `supabase/migrations/`:
 
 1. **`20261115000001_01_identity_profiles_storage.sql`**
    - Shared helpers (`touch_updated_at()`, `haversine_m()`).
@@ -16,12 +16,22 @@ All historical incremental patches have been reviewed, deduplicated, and squashe
    - `public.push_subscriptions` for Web Push chat notifications.
    - Scoped `profiles` visibility policies for authenticated owners and active chat participants.
 4. **`20261115000004_04_realtime_and_seeds.sql`**
-   - `public.purge_expired_data()` unified cleanup function (chats, messages, DrawCodes, QR links, pairing codes, device challenges, pool check-ins, expired spaces, contact requests, orphaned push subscriptions) + optional `pg_cron` 15-minute schedule.
-   - Adds `messages`, `chats`, `space_offers`, and `pool_checkins` to `supabase_realtime`.
+   - `public.purge_expired_data()` unified cleanup function + optional `pg_cron` 15-minute schedule (initial publication setup, later superseded by Migrations `06` & `07`).
+5. **`20261123000005_05_anonymous_device_cleanup_audit.sql`**
+   - Tightens chat/QR expiry boundaries (`<= now()`) in `cleanup_after_chat_delete()`.
+   - Adds `public.cleanup_expired_anonymous_devices()` and expands `public.purge_expired_data()` to sweep expired anonymous device accounts, orphaned messages, and exhausted note QRs.
+6. **`20261128000006_06_security_rls_indexes_rpcs.sql`**
+   - Revokes public `anon`/`authenticated` PostgREST grants across application tables so all mutations and peer reads execute via Nitro `service_role`; hardens `profile-photos` (`5 MB` limit, image MIME types) and `push_subscriptions` RLS; drops `chats`, `space_offers`, and `pool_checkins` from `supabase_realtime`.
+   - Adds missing foreign-key & lookup indexes across chats, QRs, contact requests, devices, check-ins, challenges, redemptions, and spaces.
+   - Adds atomic RPCs: `increment_qr_claims_atomic`, `toggle_chat_keep_atomic`, `redeem_space_offer_atomic`, `list_chat_summaries`, `migrate_devices_into_target_atomic`, and hardened cleanup functions.
+7. **`20261128000007_07_realtime_security.sql`**
+   - Removes `public.messages` from `supabase_realtime` and revokes remaining client `SELECT` grants on `chats` and `messages`.
+   - Creates `realtime.messages` RLS policy (`"users receive own private inbox"`) restricting `SELECT` to `broadcast` on `inbox:user:<auth.uid()>` with zero client `INSERT` policy (all broadcasts originate from Nitro REST `/realtime/v1/api/broadcast` using `service_role`).
+   - **Note:** `realtime.messages` is owned by `supabase_realtime_admin` and already has RLS enabled (`supautils` permits `CREATE POLICY` directly without `ALTER TABLE`). Never add `ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY` to migrations or `supabase db push` will fail with `ERROR: must be owner of table messages`.
 
-## Creating or Updating Tables on Your Supabase Project
+## Applying Migrations on Your Supabase Project
 
-When `SUPABASE_DB_URL` is configured, `bootstrap.server.ts` applies pending schema updates automatically on first server query. You can also run migrations manually via Supabase CLI or SQL Editor:
+Apply migrations via the Supabase CLI or SQL Editor:
 
 ```sh
 supabase link --project-ref <your-project-ref>

@@ -1,6 +1,6 @@
 ---
 name: dropnote-agent
-description: Operational runbook and AI Agent skill for DropNote (dropnote.ch). Covers the Layered Vertical Split monorepo architecture, strict ESLint/Nitro package boundaries, Print Kit Mini Tarot specs, on-screen QR safety rules, anonymous/email multi-device invariants, DropCode vision parameters, and the roadmap for Governance, Compliance, Age/Consent gating, Phone OTP, Passkeys, Moderation, and Dual Retention.
+description: Operational runbook and AI Agent skill for DropNote (dropnote.ch). Covers the Layered Vertical Split monorepo architecture, strict ESLint/Nitro package boundaries, CSRF/cookie hardening, Supabase RLS/RPC lockdown, private Realtime REST broadcast, VAPID Web Push & installed-PWA caching (sw-push.js v5), Print Kit Mini Tarot specs, on-screen QR safety rules, anonymous/email multi-device invariants, DropCode vision parameters, upcoming Nuxt-server chat/Realtime evaluation, and the Governance/Compliance/OTP/Passkey/KMS Vault roadmap.
 ---
 
 # DropNote Agent Skill & Runbook
@@ -26,41 +26,59 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + Supabase PWA structured as an **npm works
 
 ### Critical Architectural Rules (DO NOT VIOLATE)
 
-1. **`@dropnote/ui` Nitro Separation:** Any file reachable by Nitro/SSR (`shared/`, `server/`, `nuxt.config.ts`) **must** import tokens or avatar utilities via subpaths (`@dropnote/ui/tokens`, `@dropnote/ui/avatar`), **never** the bare `@dropnote/ui` barrel, otherwise Rollup/Nitro attempts to parse `.vue` SFCs directly during server bundling. Also keep `@dropnote/ui` components free of `import.meta.client` (use `typeof window !== "undefined"` if needed).
+1. **`@dropnote/ui` Nitro Separation:** Any file reachable by Nitro/SSR (`shared/`, `server/`, `nuxt.config.ts`) **must** import non-SFC UI utilities via subpaths (`@dropnote/ui/tokens`, `@dropnote/ui/avatar`), **never** the bare `@dropnote/ui` barrel, otherwise Rollup/Nitro attempts to parse `.vue` SFCs directly during server bundling. Also keep `@dropnote/ui` components free of `import.meta.client` (use `typeof window !== "undefined"` if needed).
 2. **`apiClient` Only in `app/`:** Feature composables and pages must call `useApiClient()` (`app/adapters/web/apiClient.ts`). Direct `apiGet` / `apiPost` calls are confined strictly to `app/utils/api.ts` and `app/adapters/web/apiClient.ts`.
 3. **No Direct Supabase in UI Components:** `getSupabaseClient` must **never** appear in `app/components/`.
 4. **No In-Memory Mock DB Fallback:** `shared/supabase/mock-db.ts` is permanently retired. Repository interfaces in `packages/backend` are the testing seam (vitest unit tests inject in-memory fakes per module).
-5. **Presence Metadata Isolation:** `devices.label` access inside `packages/backend` must go exclusively through `PresenceRepository`.
-6. **Package TS Rules:** All 6 packages have standalone `tsconfig.json` (`strict: true`, `noEmit: true`, `allowImportingTsExtensions: true`), verified independently via `npm run verify:packages`.
+5. **Retired Dead Helpers & Kept Intentional Files:** `server/utils/bootstrap.ts`, `shared/matchbox/dropHelpers.ts`, and `shared/matchbox/notifications.ts` are deleted; `server/utils/server-utils.ts` contains only `isSafePostgrestValue`. `app/pages/debug.vue` carries `robots: "noindex, nofollow"`. `app/components/drawcode/DropGuideBanner.vue` is intentionally retained.
+6. **Same-Origin CSRF Middleware:** `server/middleware/csrf.ts` enforces same-origin (`Sec-Fetch-Site`, `Origin`/`Referer`) on cookie-authenticated API mutations (`/api/*` non-safe methods carrying `mb_device` without Bearer or `X-Device-Session`).
+7. **Presence Metadata Isolation:** `devices.label` access inside `packages/backend` must go exclusively through `PresenceRepository`.
+8. **Package TS Rules:** All 6 packages have standalone `tsconfig.json` (`strict: true`, `noEmit: true`, `allowImportingTsExtensions: true`), verified independently via `npm run verify:packages`.
 
 ---
 
 ## 2. Domain, Security, Vision & Print Kit Invariants
 
-### A. Anonymous Device & Email Account Lifecycle
+### A. Anonymous Device, CSRF & Email Account Lifecycle
 1. **Strict Ownership Boundary (`packages/backend/src/modules/identity/`, `server/utils/`):**
-   - Server identity resolution **must deny** access (`deviceMismatch: true`, `requiresRotation: true`, HTTP `409`) whenever `mb_device` references an email-owned device (`devices.user_id != null`) that does not match the caller's verified `userId`, or lacks an auth header when signed out.
+   - Server identity resolution **must deny** access (`deviceMismatch: true`, `requiresRotation: true`, HTTP `409`) whenever `mb_device` (`HttpOnly`, `SameSite=Lax`, `Secure` in prod) references an email-owned device (`devices.user_id != null`) that does not match the caller's verified `userId`, or lacks an auth header when signed out.
    - Once a chat slot (`participant_a_id` / `participant_b_id`) or QR (`owner_id`) is bound to an email `userId`, **only** matching `userId` grants access—never fall back to `anonToken` or `deviceId`.
 2. **Multi-Device Sync & Consolidation:**
    - Up to **`5` active devices** seen within **30 days** stay linked per `userId` (`userInboxChannelName(userId)`).
-   - Always call `migrateDevicesIntoTarget()` before deleting retired/excess device rows so chats, QRs, deduplicated `contact_requests` (`contact_requests_pair_pending`), Spaces, offer redemptions, and 24h cooldown logs transfer cleanly.
+   - Always call `migrateDevicesIntoTarget()` (backed by `migrate_devices_into_target_atomic`) before deleting retired/excess device rows so chats, QRs, deduplicated `contact_requests` (`contact_requests_pair_pending`), Spaces, offer redemptions, and 24h cooldown logs transfer cleanly.
    - Deduplicate `kind = 'contact'` rows in `reconcileContactQrsForUser()` before updating `owner_device_id` (`qr_codes_contact_per_device` constraint).
 3. **Sign-Out, Rotation & Deletion:**
    - Wrap manual sign-out / delete flows in `setManualAuthTransition(true/false)` so `bootstrap.client.ts` does not double-rotate concurrently; keep `rotateDeviceIdentity()` single-flight.
-   - Signed-in `/api/account/delete` broadcasts `"account_deleted"` to sibling active devices; signed-out `/api/device/delete` wipes only strictly unbound rows (`user_id IS NULL`, `owner_id IS NULL`). Always keep **Delete account & all data** visible in `app/pages/profile/account.vue`.
+   - Signed-in `/api/account/delete` broadcasts `"account_deleted"` over `inbox:user:<uid>` to sibling active devices; signed-out `/api/device/delete` wipes only strictly unbound rows (`user_id IS NULL`, `owner_id IS NULL`). Always keep **Delete account & all data** visible in `app/pages/profile/account.vue`.
+   - Background sync/network timers in `useMatchbox.ts` and `useOnlineStatus.ts` gate on tab visibility and online state; outbound server calls carry explicit `AbortSignal.timeout(...)` / `timeoutMs` limits.
 
-### B. Offline PWA, Errors, Mobile Chat & `short_id`
+### B. Supabase Security, RLS Lockdown, Indexes & Atomic RPCs (Migrations `05`–`07`)
+1. **PostgREST Grant Revocation:** Public/authenticated PostgREST table grants are revoked across `devices`, `qr_codes`, `contact_requests`, `spaces`, `pool_checkins`, `space_offers`, `offer_redemptions`, `push_subscriptions`, `chats`, and `messages`. All mutations and peer reads execute exclusively via Nitro `service_role`; `profile-photos` enforces `5 MB` limit and `image/{jpeg,png,webp}` MIME types.
+2. **Atomic RPCs (`supabase/migrations/*_06_*.sql`):** Concurrency-critical mutations run as Postgres RPCs (`increment_qr_claims_atomic`, `toggle_chat_keep_atomic`, `redeem_space_offer_atomic`, `list_chat_summaries`, `migrate_devices_into_target_atomic`, `cleanup_expired_anonymous_devices`, `purge_expired_data`).
+3. **Supabase CLI Push Pitfall (`realtime.messages`):** Never include `ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;` in migrations. `realtime.messages` is owned by `supabase_realtime_admin` and already has RLS enabled; `supautils` allows `CREATE POLICY` directly, whereas `ALTER TABLE` causes `supabase db push` to fail with `ERROR: must be owner of table messages`.
+
+### C. Supabase Realtime Security & Stateless Broadcast
+1. **Zero `postgres_changes` Exposure:** `chats`, `messages`, `space_offers`, and `pool_checkins` are all removed from the `supabase_realtime` publication. Clients never subscribe directly to Postgres table changes.
+2. **Stateless Batched REST Broadcast (`server/utils/realtime.ts`):** Server broadcasts chat (`message`, `note_claimed`, `keep_updated`, `chat_removed`) and inbox events via `POST /realtime/v1/api/broadcast` (`4s` timeout) — no long-lived server WebSocket connections.
+3. **Private Channel RLS (`inbox:user:<uid>`):** `realtime.messages` grants `SELECT` to `authenticated` only when `extension = 'broadcast'` and `realtime.topic() = 'inbox:user:' || auth.uid()::text`, with **no** client `INSERT` policy so `"account_deleted"` and inbox alerts cannot be spoofed.
+4. **Client Sync (`useNotifications.ts`, `useChatRealtime.ts`):** Exponential reconnect backoff, visibility/online catch-up sync, `BroadcastChannel`/storage multi-tab sync, `navigator.setAppBadge` / `clearAppBadge`, and single-flight `syncPending` coalescing.
+
+### D. VAPID Web Push, Installed-PWA Caching (`sw-push.js` `v5`), Local Cache & Mobile Chat
 - **Sanitized Errors:** All API/network errors shown to users must pass through `sanitizeErrorMessage()` or `ApiClientError`—never expose stack traces, `FetchError`, or `/api/...` URLs.
-- **Service Worker (`public/sw-push.js`):** Update `CACHEABLE_PAGE_ROUTES`, `PWA_CORE_ROUTES`, or `APP_SHELL_ASSETS` and bump `CACHE_VERSION` when changing precached routes (e.g., `/about` or new legal pages); `/opencv/*` lives in dedicated `OPENCV_CACHE` and warms in idle only inside installed standalone PWAs. Return sanitized `503` JSON for failed `/api/*` GETs. Clear cached chats on sign-out/switch/wipe (`clearUserBrowserCaches`, `wipeAllDeviceData`).
-- **Mobile Chat Keyboard:** Keep `interactive-widget=resizes-content` in `nuxt.config.ts`; `app/pages/chat/[chatId].vue` uses `useMobileKeyboard()` so only `messagesContainerRef` scrolls and `BottomNav.vue` hides while typing.
+- **VAPID Web Push (`server/utils/push.ts`, `usePushNotifications.ts`):** Keys strictly validated (`65B` pub / `32B` priv strict base64url; `mailto:`/`https://` subject; env-required in production). Payloads clamp cleanly (`<= 3500 B`), `Topic` headers sanitize to `<= 32` chars, stale tokens auto-prune, and iOS 16.4+/iPadOS detection avoids deprecated `navigator.platform` checks. Notification clicks route in-app via `postMessage` (`self.navigator.setAppBadge` for badge updates).
+- **Service Worker (`public/sw-push.js`, `CACHE_VERSION = "v5"`):**
+  - Separate caches: `SHELL_CACHE`, `PAGES_CACHE` (`CACHEABLE_PAGE_ROUTES`), `ASSETS_CACHE` (`MAX_ASSET_ENTRIES = 80`), and dedicated **`OPENCV_CACHE`** (`dropnote-opencv-v1`, survives app shell version bumps so `/opencv/opencv.js` & `.wasm` aren't re-downloaded).
+  - **Installed-PWA Optimizations:** `WARM_PWA_HEAVY` warms `/opencv/*` + `PWA_CORE_ROUTES` during idle *only* inside installed standalone PWAs (`display-mode: standalone` / `navigator.standalone`) and skips when `navigator.connection?.saveData` is enabled. Navigation timeout (`NAV_TIMEOUT_MS = 3_000`) triggers only when `pagesCache.match(url.pathname)` exists (so uncached routes won't abort early into `/offline`). Stale `/_nuxt/*` chunk purging is restart-safe via `hasCachedNuxtScripts(assetsCache)`.
+  - Failed `/api/*` GETs return sanitized `503` JSON; `nuxt.config.ts` sets `Cache-Control: no-cache, no-store, must-revalidate` + `Service-Worker-Allowed: /` on `/sw-push.js` and `no-store` on `/api/**`.
+- **Local Chat Cache & Mobile Chat (`app/pages/chat/[chatId].vue`, `@dropnote/app-core`):** Progressive storage quota eviction + `clearAll()` on sign-out/switch/wipe (`clearUserBrowserCaches`, `wipeAllDeviceData`). Mobile chat adds optimistic `outbox` delivery with retry, `onIncomingMessage` same-sender `"sending"` dedup, 48h expiry guard, `interactive-widget=resizes-content`, and `screen.orientation` listeners (`useMobileKeyboard.ts` shrinks only `messagesContainerRef` and hides `BottomNav.vue`).
 - **`short_id` Single Source of Truth:** `qr_codes.short_id` is the only 6-digit code (`make6DigitCode()` in `100000–999999`) for URLs (`/n/:shortId`), QRs, and manual backup claim codes.
 
-### C. DropCode Computer Vision Geometry (`packages/vision-core`)
+### E. DropCode Computer Vision Geometry (`packages/vision-core`)
 - **Topology:** Top-Left Donut (`○`) or Solid Square (`■`), plus 3 Solid Circles (`●`), enclosing a center drawing.
 - **Square Gates (`detectMarkers.ts`):** corner angle `maxCos <= cos(50°)`; parallelism `parCos >= cos(38°)`; diagonal ratio `>= 0.58`; squareness `>= 0.50`; taper `>= 0.46`; auto-zoom off (`autoZoomEnabled: false`).
 - **Thresholds (`config.ts`, `similarity.ts`):** `ACCEPT_THRESHOLD = 0.78`, `MARGIN_THRESHOLD = 0.08`, `CONSISTENCY_THRESHOLD = 0.82`, `DUPLICATE_REJECT_THRESHOLD = 0.72`, `ROTATION_CHECK_THRESHOLD = 0.95`. Blend: `0.30 * exact + 0.70 * dilated`.
 
-### D. Print Kit (`/print`), `/about` & On-Screen QR Policy
+### F. Print Kit (`/print`), `/about` & On-Screen QR Policy
 1. **No Blank / Pre-Printed Note QR Cards:** Physical cards in Print Kit are strictly **hand-drawn DropCode templates**—never pre-printed Note QR pools—preventing physical QR phishing/forgery.
 2. **Mini Tarot Geometry (`app/features/print-kit/types.ts`):**
    - `45 × 75 mm` Mini Tarot cards: pure white top **`45 × 45 mm`** marker zone (`9.2%` diam, `5%` inset, `46%` donut cutout, `22.5%` guide box), **`5.5 mm` untouched pure white quiet buffer** (`QUIET_BUFFER_MM`), `24.5 mm` bottom caption strip.
@@ -78,7 +96,10 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + Supabase PWA structured as an **npm works
 
 ## 3. Open Topics & Planned Features (Pickup Blueprint)
 
-Full strategic/legal drafts live in `demo-ideas/dropnote-governance-and-strategy/`. Planned next milestones:
+### Immediate Next Discussion (Queued)
+- **Chat Architecture & Nuxt Server Realtime Evaluation:** User wants to review chat delivery and evaluate moving Realtime off Supabase Realtime onto the Nuxt/Nitro server (e.g., Nitro WebSockets/SSE, scaling, mobile background reconnects, anonymous `mb_device` auth, and Web Push fallback) before expanding chat features further. Wait for discussion before making chat transport changes.
+
+Full strategic/legal drafts live in `demo-ideas/dropnote-governance-and-strategy/`. Planned governance & compliance milestones:
 
 ### Phase 1 · Core Safety UX, Age/Consent Gate & Zero-URL Pipeline
 1. **Legal Pages & One-Time Versioned Consent Gate (`modules/safety`):**
@@ -121,19 +142,20 @@ app/
 ├── adapters/web/           # apiClient.ts, avatarStorage.ts
 ├── features/               # chats/, contacts/, location/, print-kit/, profile/, radar/, scanner/
 ├── components/             # Thin wrappers + drawcode/ & matchbox/ components
-├── composables/            # useAuthed, useCamera, useDeviceIdentity, useMatchbox, useMobileKeyboard, useNotifications, useOnlineStatus, usePushNotifications, useSignOut, useTheme, useVisionLoop, useWakeLock
-└── pages/                  # /, /about, /auth, /chats, /chat/[chatId], /drop/{dropcode,qr}, /host, /join/[poolId], /n/[shortId], /offline, /print, /profile/*, /radar, /scan, /settings, /spaces/*
+├── composables/            # useAnonToken, useAuthed, useCamera, useCopyFeedback, useDeviceIdentity, useGeolocation, useMatchbox, useMobileKeyboard, useNotifications, useOnlineStatus, usePWAInstall, usePendingRequestCount, usePushNotifications, useSignOut, useTheme, useVisionLoop, useVisionWorker, useWakeLock
+└── pages/                  # /, /about, /auth, /chats, /chat/[chatId], /debug (noindex), /drop/{dropcode,qr}, /host, /join/[poolId], /n/[shortId], /offline, /print, /profile/*, /radar, /scan, /settings, /spaces/*
 
 server/
 ├── api/                    # 43 Nitro endpoints matching docs/openapi.json
-└── utils/container.ts      # Composition container wiring @dropnote/backend
+├── middleware/             # csrf.ts (same-origin enforcement on cookie-auth mutations)
+└── utils/                  # auth, cleanup, contacts, container, device-consolidation, device-session, identity, push, realtime (+ __tests__/realtime.test.ts), server-utils, spaces, supabase, validate
 ```
 
 ### Verification Commands (Run After Changes)
 ```sh
 npm run openapi:generate   # Regenerate docs/openapi.json from @dropnote/contracts
 npm run verify:packages    # Standalone tsc / vue-tsc across all 6 workspaces
-npm run test               # Vitest suite (17 files, 58 tests)
+npm run test               # Vitest suite (19 files, 75 tests)
 npm run typecheck          # Full Nuxt/App vue-tsc --noEmit
 npm run lint               # ESLint across app, server, shared, packages
 npm run build              # Production Nuxt + Nitro build (requires ~/.nuxtrc read outside sandbox)
@@ -142,4 +164,5 @@ npm run build              # Production Nuxt + Nitro build (requires ~/.nuxtrc r
 **Boundary Sanity Greps:**
 - `grep -rn "apiPost\|apiGet" app/` → must match **only** `app/utils/api.ts` and `app/adapters/web/apiClient.ts`.
 - `grep -rn "getSupabaseClient" app/components/` → must return **0** matches.
+- `grep -rn "import.meta.client" packages/ui/src/` → must return **0** matches.
 - `grep -rn "mock-db\|memoryStore" app/ server/ shared/ packages/` → must return **0** matches.

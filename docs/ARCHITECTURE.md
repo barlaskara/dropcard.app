@@ -1,7 +1,7 @@
 # DropNote Architecture, Strategy & Roadmap Guide
 
 **Domain:** `dropnote.ch` · **Stack:** Nuxt 4 + Vue 3 + Nitro + Tailwind CSS v4 + Supabase + OpenCV.js  
-**Last Updated:** 2026-11-27 *(Post Milestones 1–6 Refactoring + Print Kit & `/about` Release)*
+**Last Updated:** 2026-11-28 *(Post System Audit Milestones 1–6: Security/RLS, VAPID Push, Private Realtime, Installed-PWA Caching & Cleanup)*
 
 This document captures:
 1. **Current Architecture** — the Layered Vertical Split workspace layout, structural boundaries, Print Kit, `/about` & on-screen QR safety rules, and verified product systems.
@@ -65,10 +65,13 @@ DropNote is organized as an npm workspaces monorepo with strict compile-time and
     - `profile/` (`useAvatarUpload.ts`)
     - `radar/` (`storage.ts`, `useMatchSafety.ts`, `useRadarFeed.ts`, `useSpaceActions.ts`)
     - `scanner/` (`useCameraVisionSession.ts`)
-  - **Thin Nuxt Wrappers (`app/components/`):** Wrap `@dropnote/ui` widgets (e.g., `BottomNav.vue`, `CountdownBadge.vue`, `matchbox/AppShell.vue`, `matchbox/CartoonAvatar.vue`, `matchbox/OfflineFallbackCard.vue`, `matchbox/QRCodeView.vue`) while keeping domain components cleanly separated from Supabase clients.
-  - **Routes (`app/pages/`):** `/`, `/drop/dropcode`, `/drop/qr`, `/scan`, `/chats`, `/chat/[chatId]`, `/radar`, `/spaces`, `/spaces/create`, `/join/[poolId]`, `/host`, `/print`, `/about`, `/n/[shortId]`, `/auth`, `/profile/*`, `/settings`, `/offline`.
+  - **Composables (`app/composables/`):** `useAnonToken`, `useAuthed`, `useCamera`, `useCopyFeedback`, `useDeviceIdentity`, `useGeolocation`, `useMatchbox`, `useMobileKeyboard`, `useNotifications`, `useOnlineStatus`, `usePWAInstall`, `usePendingRequestCount`, `usePushNotifications`, `useSignOut`, `useTheme`, `useVisionLoop`, `useVisionWorker`, `useWakeLock`.
+  - **Thin Nuxt Wrappers (`app/components/`):** Wrap `@dropnote/ui` widgets (e.g., `BottomNav.vue`, `CountdownBadge.vue`, `matchbox/AppShell.vue`, `matchbox/CartoonAvatar.vue`, `matchbox/OfflineFallbackCard.vue`, `matchbox/QRCodeView.vue`) while keeping domain components cleanly separated from Supabase clients (`app/components/drawcode/DropGuideBanner.vue` is intentionally retained).
+  - **Routes (`app/pages/`):** `/`, `/drop/dropcode`, `/drop/qr`, `/scan`, `/chats`, `/chat/[chatId]`, `/radar`, `/spaces`, `/spaces/create`, `/join/[poolId]`, `/host`, `/print`, `/about`, `/n/[shortId]`, `/auth`, `/profile/*`, `/settings`, `/offline`, `/debug` (`noindex, nofollow`).
 - **Nitro Server (`server/`):**
   - Thin H3 endpoints in `server/api/*` delegating to the backend container built in `server/utils/container.ts`.
+  - `server/middleware/csrf.ts` enforces same-origin checks (`Sec-Fetch-Site`, `Origin`/`Referer`) on cookie-authenticated API mutations.
+  - Core server utilities: `realtime.ts` (stateless batched REST Broadcast + `__tests__/realtime.test.ts`), `push.ts` (strict VAPID config, payload clamping, stale token pruning), `auth.ts`, `device-session.ts`, `device-consolidation.ts`, `identity.ts`, `contacts.ts`, `spaces.ts`, `cleanup.ts`, `validate.ts`, and `server-utils.ts` (`isSafePostgrestValue` only; dead bootstrap/helper files removed).
 - **Shared Cross-Boundary Helpers (`shared/`):**
   - Minimal non-UI exports consumed by Nuxt/Nitro: `shared/identity/avatar.ts` re-exports from `@dropnote/ui/avatar` (not `@dropnote/ui`), keeping Nitro server builds decoupled from `.vue` SFC barrels. `shared/matchbox/types.ts` consumes `@dropnote/ui/tokens`.
 
@@ -82,9 +85,11 @@ DropNote is organized as an npm workspaces monorepo with strict compile-time and
 
 ### 5. Implemented Core Systems & Security Choices
 
-- **Anonymous Device & Email Multi-Device Lifecycle:** Zero-account silent `ECDSA P-256` WebCrypto session (`mb_device` HttpOnly cookie) + local `Ed25519`/`X25519` handle. Up to **`5` active devices** (< 30 days) sync per `userId`, with strict ownership denial (`409 deviceMismatch` / `requiresRotation`) when switching or signing out, lossless migration via `migrateDevicesIntoTarget()`, and independent signed-in vs. signed-out deletion (`/api/account/delete` vs. `/api/device/delete`).
-- **Offline PWA & Sanitized Errors:** `public/sw-push.js` caches the shell, OpenCV assets, and core routes; client errors pass through `ApiClientError` and `sanitizeErrorMessage()`.
-- **Mobile Chat Keyboard Viewport:** `interactive-widget=resizes-content` + `useMobileKeyboard()` shrinks only the scrollable message container while keeping the header pinned and hiding `BottomNav.vue`.
+- **Anonymous Device, CSRF & Email Multi-Device Lifecycle:** Zero-account silent `ECDSA P-256` WebCrypto session (`mb_device` cookie hardened with `HttpOnly`, `SameSite=Lax`, `Secure` in prod) + local `Ed25519`/`X25519` handle. `server/middleware/csrf.ts` blocks cross-site cookie mutations while exempting Bearer/`X-Device-Session` callers. Up to **`5` active devices** (< 30 days) sync per `userId`, with strict ownership denial (`409 deviceMismatch` / `requiresRotation`) when switching or signing out, lossless migration via `migrateDevicesIntoTarget()` (`migrate_devices_into_target_atomic`), and independent signed-in vs. signed-out deletion (`/api/account/delete` vs. `/api/device/delete`). Background polling timers in `useMatchbox.ts` / `useOnlineStatus.ts` pause when hidden or offline.
+- **Supabase Schema Lockdown, Indexes & Atomic RPCs (Migrations `05`–`07`):** PostgREST grants are revoked across public tables so all mutations and peer reads flow through Nitro `service_role`; `profile-photos` restricts uploads to `5 MB` (`image/{jpeg,png,webp}`). Critical updates use atomic RPCs (`increment_qr_claims_atomic`, `toggle_chat_keep_atomic`, `redeem_space_offer_atomic`, `list_chat_summaries`, `migrate_devices_into_target_atomic`, `cleanup_expired_anonymous_devices`, `purge_expired_data`).
+- **Private Realtime Broadcast & Mobile Sync (`server/utils/realtime.ts`):** All database tables (`chats`, `messages`, `space_offers`, `pool_checkins`) are removed from `supabase_realtime`; updates travel statelessly via batched Supabase REST `/realtime/v1/api/broadcast` (`4s` timeout). Private `inbox:user:<uid>` channels are protected by `realtime.messages` RLS (`SELECT` for matching `auth.uid()` only; no client `INSERT`), keeping `account_deleted` events unspoofable. Clients support mobile reconnect backoff, multi-tab sync, `syncPending` coalescing, and `navigator.setAppBadge` / `clearAppBadge`.
+- **VAPID Web Push & Installed-PWA Caching (`sw-push.js` `v5`, `server/utils/push.ts`):** Strict VAPID P-256 base64url + subject validation, `<= 3500 B` payload clamping, sanitized `Topic` headers, stale endpoint pruning, non-deprecated iOS 16.4+/iPadOS standalone detection, SPA `postMessage` notification clicks, and `self.navigator.setAppBadge`. Service Worker `v5` separates `SHELL_CACHE`, `PAGES_CACHE`, `ASSETS_CACHE` (max 80), and persistent `OPENCV_CACHE` (`dropnote-opencv-v1`); warms `/opencv/*` + core routes in idle only inside installed standalone PWAs respecting `saveData`; scopes the 3s navigation timeout strictly to routes already cached in `pagesCache`; and purges stale `/_nuxt/*` chunks restart-safely via `hasCachedNuxtScripts`. Local chat cache (`@dropnote/app-core`) performs progressive quota eviction and `clearAll()` on sign-out/switch.
+- **Mobile Chat Keyboard & Optimistic Outbox (`app/pages/chat/[chatId].vue`):** `interactive-widget=resizes-content` + `useMobileKeyboard()` (with modern `screen.orientation` listeners) shrinks only `messagesContainerRef` while hiding `BottomNav.vue`. Optimistic `outbox` delivery tracks `"sending"`/`"failed"` with retry, deduplicates matching confirmed realtime messages from the same sender, and enforces a 48h expiry guard. Client errors pass through `ApiClientError` and `sanitizeErrorMessage()`.
 - **DropCode Vision Engine:** Top-Left Donut (`○`) or Square (`■`) + 3 solid circles (`●`), `64×64` warped normalization, `ACCEPT_THRESHOLD = 0.78`, `CONSISTENCY_THRESHOLD = 0.82`, `DUPLICATE_REJECT_THRESHOLD = 0.72`. Auto-zoom disabled by default.
 - **Mini Tarot Print Kit (`/print`) & Host Mode Link (`/host`):**
   - **`45 × 75 mm` Mini Tarot DropCode Cards:** Top `45 × 45 mm` pure white marker zone + **`5.5 mm` untouched white quiet buffer** (`y = 45..50.5 mm`) before the `24.5 mm` caption strip so front text never confuses marker detection.
@@ -100,6 +105,9 @@ DropNote is organized as an npm workspaces monorepo with strict compile-time and
 ---
 
 ## PART II · Open Topics & Planned Features (Next Sessions)
+
+### 0. Queued Architecture Discussion: Chat Transport & Nuxt Server Realtime
+- Before expanding chat features, the team plans to evaluate moving real-time chat/inbox delivery from Supabase Realtime onto the Nuxt/Nitro server (comparing Nitro WebSockets/SSE against stateless Supabase REST Broadcast across mobile background reconnects, horizontal scaling, anonymous device session auth, and Web Push coordination).
 
 Detailed strategic, legal, business, and compliance drafts live in `demo-ideas/dropnote-governance-and-strategy/` (`01-legal-and-governance-framework.md` through `04-privacy-policy-and-terms.md`). Below is the engineering synthesis and implementation plan aligned to our workspace packages.
 
