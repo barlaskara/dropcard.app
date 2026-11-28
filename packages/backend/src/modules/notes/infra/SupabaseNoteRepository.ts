@@ -1,4 +1,4 @@
-import { InternalError } from "../../../kernel/errors";
+import { ConflictError, InternalError } from "../../../kernel/errors";
 import {
   isChatRecordExpired,
   isChatPendingUnjoined,
@@ -81,6 +81,9 @@ export class SupabaseNoteRepository implements NoteRepository {
       )
       .single();
 
+    if (error?.code === "23505") {
+      throw new ConflictError("Short code collision.");
+    }
     if (error || !row) {
       throw new InternalError("Failed to create note.");
     }
@@ -98,6 +101,7 @@ export class SupabaseNoteRepository implements NoteRepository {
         device_b: input.device_b,
         participant_a_id: input.participant_a_id,
         participant_b_id: input.participant_b_id,
+        ...(input.bound_at ? { bound_at: input.bound_at } : {}),
         kind: "note",
         expires_at: input.expires_at,
       })
@@ -131,8 +135,8 @@ export class SupabaseNoteRepository implements NoteRepository {
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
-  }): Promise<void> {
-    const { error } = await this.deps.supabase
+  }): Promise<boolean> {
+    const { data, error } = await this.deps.supabase
       .from("chats")
       .update({
         anon_token_b: input.anonToken,
@@ -140,18 +144,31 @@ export class SupabaseNoteRepository implements NoteRepository {
         participant_b_id: input.userId,
         ...(input.boundAtIso ? { bound_at: input.boundAtIso } : {}),
       })
-      .eq("id", input.chatId);
+      .eq("id", input.chatId)
+      .is("anon_token_b", null)
+      .is("device_b", null)
+      .is("participant_b_id", null)
+      .select("id")
+      .maybeSingle();
 
     if (error) {
       throw new InternalError("Could not join chat.");
     }
+    return Boolean(data);
   }
 
   async incrementClaimsUsed(noteId: string, nextClaimsUsed: number): Promise<void> {
-    await this.deps.supabase
-      .from("qr_codes")
-      .update({ claims_used: nextClaimsUsed })
-      .eq("id", noteId);
+    const { error } = await this.deps.supabase.rpc("increment_qr_claims_atomic", {
+      p_note_id: noteId,
+    });
+    if (!error) return;
+    if (error.code === "42883") {
+      await this.deps.supabase
+        .from("qr_codes")
+        .update({ claims_used: nextClaimsUsed })
+        .eq("id", noteId)
+        .lt("claims_used", nextClaimsUsed);
+    }
   }
 
   async updateNoteMessage(noteId: string, message: string): Promise<void> {

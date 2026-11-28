@@ -330,5 +330,34 @@ describe("RadarService", () => {
     expect(radar.messages.some((m) => m.body === "Sure, let's grab coffee!")).toBe(true);
     expect(realtime.chatMessages.length).toBeGreaterThan(0);
     expect(realtime.inboxEvents.some((e) => e.event.type === "contact_accepted")).toBe(true);
+
+    // Cross-DM reply uses caller's actual slot ("b" here) and timestamp strictly after request accept
+    const replyMsg = radar.messages.find((m) => m.body === "Sure, let's grab coffee!");
+    expect(replyMsg).toBeDefined();
+    expect(replyMsg?.sender_slot).toBe("b");
+    expect(Date.parse(replyMsg!.created_at)).toBeGreaterThan(nowMs);
+  });
+
+  it("never passes null or predictable device: anon tokens in createMutualHiChat", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { presence, radar, service } = setupRadar(nowMs);
+    let capturedInput: { anon_token_a: string | null; anon_token_b: string } | null = null;
+    const origCreate = radar.createMutualHiChat.bind(radar);
+    radar.createMutualHiChat = async (input) => {
+      capturedInput = { anon_token_a: input.anon_token_a, anon_token_b: input.anon_token_b };
+      return origCreate(input);
+    };
+
+    presence.seedDevice({ id: DEV_ME, user_id: "user-me", last_seen_at: new Date(nowMs).toISOString() });
+    presence.seedDevice({ id: DEV_PEER, user_id: "user-peer", last_seen_at: new Date(nowMs).toISOString() });
+
+    await service.sendHi("user-peer", { deviceId: DEV_PEER }, { toDeviceId: DEV_ME });
+    await service.sendHi("user-me", { deviceId: DEV_ME }, { toDeviceId: DEV_PEER });
+
+    expect(capturedInput).not.toBeNull();
+    expect(capturedInput!.anon_token_a).toBeTruthy();
+    expect(capturedInput!.anon_token_b).toBeTruthy();
+    expect(capturedInput!.anon_token_a!.startsWith("device:")).toBe(false);
+    expect(capturedInput!.anon_token_b.startsWith("device:")).toBe(false);
   });
 });

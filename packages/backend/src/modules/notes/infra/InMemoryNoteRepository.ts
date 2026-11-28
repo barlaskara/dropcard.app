@@ -110,7 +110,7 @@ export class InMemoryNoteRepository implements NoteRepository {
       device_b: input.device_b,
       participant_a_id: input.participant_a_id,
       participant_b_id: input.participant_b_id,
-      bound_at: null,
+      bound_at: input.bound_at ?? null,
       expires_at: input.expires_at,
       last_activity_at: nowIso,
       created_at: nowIso,
@@ -138,13 +138,17 @@ export class InMemoryNoteRepository implements NoteRepository {
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const chat = this.chats.get(input.chatId);
-    if (!chat) return;
+    if (!chat) return false;
+    if (chat.anon_token_b != null || chat.device_b != null || chat.participant_b_id != null) {
+      return false;
+    }
     chat.anon_token_b = input.anonToken;
     chat.device_b = input.deviceId;
     chat.participant_b_id = input.userId;
     if (input.boundAtIso) chat.bound_at = input.boundAtIso;
+    return true;
   }
 
   async incrementClaimsUsed(noteId: string, nextClaimsUsed: number): Promise<void> {

@@ -450,4 +450,37 @@ describe("ContactService", () => {
     );
     expect(ownerList.requests).toHaveLength(1);
   });
+
+  it("preserves both sides' Keep flags via single-slot atomic updateChatKeep", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, service } = setupContacts(nowMs);
+    repo.chats.push({
+      id: "chat-race",
+      kind: "note",
+      qr_code_id: null,
+      keep_a: false,
+      keep_b: false,
+      expires_at: new Date(nowMs + 3_600_000).toISOString(),
+      last_activity_at: new Date(nowMs).toISOString(),
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: null,
+      anon_token_b: null,
+      participant_a_id: "user-a",
+      participant_b_id: "user-b",
+    });
+
+    const [resA, resB] = await Promise.all([
+      service.setKeep(makeActor({ userId: "user-a" }), { chatId: "chat-race", keep: true }),
+      service.setKeep(makeActor({ userId: "user-b" }), { chatId: "chat-race", keep: true }),
+    ]);
+
+    expect(resA.my_keep).toBe(true);
+    expect(resB.my_keep).toBe(true);
+    const finalChat = repo.chats.find((c) => c.id === "chat-race")!;
+    expect(finalChat.keep_a).toBe(true);
+    expect(finalChat.keep_b).toBe(true);
+    expect(finalChat.kind).toBe("contact");
+    expect(finalChat.expires_at).toBeNull();
+  });
 });

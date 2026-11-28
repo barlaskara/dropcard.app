@@ -296,21 +296,32 @@ export class InMemoryContactRepository implements ContactRepository {
   async updateChatKeep(
     chatId: string,
     patch: {
-      keep_a: boolean;
-      keep_b: boolean;
-      promoteToContact: boolean;
-      lastActivityIso?: string;
+      slot: "a" | "b";
+      keep: boolean;
+      nowIso: string;
     },
-  ): Promise<void> {
+  ): Promise<{ keep_a: boolean; keep_b: boolean; kind: "note" | "contact" }> {
     const match = this.chats.find((c) => c.id === chatId);
-    if (!match) return;
-    match.keep_a = patch.keep_a;
-    match.keep_b = patch.keep_b;
-    if (patch.promoteToContact) {
+    if (!match) {
+      return { keep_a: false, keep_b: false, kind: "note" };
+    }
+    if (patch.slot === "a") {
+      match.keep_a = patch.keep;
+    } else {
+      match.keep_b = patch.keep;
+    }
+    const keepA = Boolean(match.keep_a);
+    const keepB = Boolean(match.keep_b);
+    if (keepA && keepB) {
       match.kind = "contact";
       match.expires_at = null;
-      match.last_activity_at = patch.lastActivityIso ?? new Date().toISOString();
+      match.last_activity_at = patch.nowIso;
     }
+    return {
+      keep_a: keepA,
+      keep_b: keepB,
+      kind: match.kind === "contact" ? "contact" : "note",
+    };
   }
 
   async cleanupChat(args: {

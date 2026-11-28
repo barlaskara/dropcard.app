@@ -98,6 +98,13 @@ export interface RadarRepository {
     redeemed_by_user: string;
   }): Promise<boolean>;
   updateOfferRedemptionsCount(offerId: string, nextCount: number): Promise<void>;
+  redeemOfferAtomic(input: {
+    offer_id: string;
+    space_id: string;
+    context_key: string;
+    redeemed_by_device: string | null;
+    redeemed_by_user: string;
+  }): Promise<{ alreadyRedeemed: boolean; redemptions: number }>;
 
   upsertCheckin(input: {
     space_id: string;
@@ -133,6 +140,11 @@ export interface RadarRepository {
     to_user: string;
   }): Promise<{ id: string }>;
   acceptContactRequest(requestId: string): Promise<string>;
+  findChatSlotForUser(
+    chatId: string,
+    userId: string,
+    deviceId: string | null,
+  ): Promise<"a" | "b">;
   insertChatMessage(
     chatId: string,
     senderSlot: "a" | "b",

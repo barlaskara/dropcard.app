@@ -68,7 +68,7 @@ export async function findContactChat(
   return null;
 }
 
-async function tokenForDevice(deviceId: string | null | undefined, userId?: string | null): Promise<string> {
+async function tokenForDevice(deviceId: string | null | undefined): Promise<string> {
   if (deviceId) {
     const { data } = await supabaseAdmin
       .from("devices")
@@ -76,16 +76,15 @@ async function tokenForDevice(deviceId: string | null | undefined, userId?: stri
       .eq("id", deviceId)
       .maybeSingle();
     if (data?.legacy_anon_token) return data.legacy_anon_token;
-    return `device:${deviceId}`;
   }
-  return userId ? `user:${userId}` : `anon:${crypto.randomUUID()}`;
+  return crypto.randomUUID();
 }
 
-async function popDmOpeningNote(
+async function findDmOpeningNote(
   fromDeviceId: string | null | undefined,
   fromUserId: string | null | undefined,
   requestId: string,
-): Promise<string | null> {
+): Promise<{ deviceId: string; note: string } | null> {
   const candidateDevices: Array<{ id: string; label: string | null }> = [];
   if (fromDeviceId) {
     const { data: dev } = await supabaseAdmin
@@ -112,31 +111,55 @@ async function popDmOpeningNote(
     const meta = parseDevicePresence(dev.label);
     const entry = meta.dmNotes?.[requestId];
     if (!entry?.note) continue;
-
-    const remainingNotes = { ...(meta.dmNotes ?? {}) };
-    delete remainingNotes[requestId];
-    await supabaseAdmin
-      .from("devices")
-      .update({ label: serializeDevicePresence({ ...meta, dmNotes: remainingNotes }) })
-      .eq("id", dev.id);
-
-    return entry.note;
+    return { deviceId: dev.id, note: entry.note };
   }
   return null;
+}
+
+async function clearDmOpeningNote(deviceId: string, requestId: string): Promise<void> {
+  const { data: dev } = await supabaseAdmin
+    .from("devices")
+    .select("label")
+    .eq("id", deviceId)
+    .maybeSingle();
+  if (!dev?.label) return;
+  const meta = parseDevicePresence(dev.label);
+  if (!meta.dmNotes?.[requestId]) return;
+  const remainingNotes = { ...(meta.dmNotes ?? {}) };
+  delete remainingNotes[requestId];
+  await supabaseAdmin
+    .from("devices")
+    .update({ label: serializeDevicePresence({ ...meta, dmNotes: remainingNotes }) })
+    .eq("id", deviceId);
 }
 
 export async function acceptRequest(
   requestId: string,
   options?: { accepterDeviceId?: string | null },
 ): Promise<string> {
+  const nowIso = new Date().toISOString();
   const { data: req } = await supabaseAdmin
     .from("contact_requests")
-    .select("id, from_device, to_device, from_user, to_user, status")
+    .update({ status: "accepted", updated_at: nowIso })
     .eq("id", requestId)
+    .eq("status", "pending")
+    .select("id, from_device, to_device, from_user, to_user")
     .maybeSingle();
-  if (!req) throw new Error("Request not found.");
 
-  const openingNote = await popDmOpeningNote(req.from_device, req.from_user, req.id);
+  if (!req) {
+    const { data: existingReq } = await supabaseAdmin
+      .from("contact_requests")
+      .select("id, status, chat_id")
+      .eq("id", requestId)
+      .maybeSingle();
+    if (!existingReq) throw new Error("Request not found.");
+    if (existingReq.status === "accepted" && existingReq.chat_id) {
+      return existingReq.chat_id;
+    }
+    throw new Error("That request was already handled.");
+  }
+
+  const openingNoteEntry = await findDmOpeningNote(req.from_device, req.from_user, req.id);
   const existing = await findContactChat(req.from_device, req.to_device, {
     userX: req.from_user,
     userY: req.to_user,
@@ -157,8 +180,8 @@ export async function acceptRequest(
         device_b: effectiveToDevice,
         participant_a_id: req.from_user,
         participant_b_id: req.to_user,
-        anon_token_a: await tokenForDevice(req.from_device, req.from_user),
-        anon_token_b: await tokenForDevice(effectiveToDevice, req.to_user),
+        anon_token_a: await tokenForDevice(req.from_device),
+        anon_token_b: await tokenForDevice(effectiveToDevice),
         bound_at: new Date().toISOString(),
       })
       .select("id")
@@ -169,21 +192,24 @@ export async function acceptRequest(
 
   await supabaseAdmin
     .from("contact_requests")
-    .update({ status: "accepted", chat_id: chatId, updated_at: new Date().toISOString() })
+    .update({ chat_id: chatId, updated_at: new Date().toISOString() })
     .eq("id", req.id);
 
-  if (openingNote) {
-    const nowIso = new Date().toISOString();
-    await supabaseAdmin.from("messages").insert({
+  if (openingNoteEntry) {
+    const msgIso = new Date().toISOString();
+    const { error: msgErr } = await supabaseAdmin.from("messages").insert({
       chat_id: chatId,
       sender_slot: "a",
-      body: openingNote,
-      created_at: nowIso,
+      body: openingNoteEntry.note,
+      created_at: msgIso,
     });
-    await supabaseAdmin
-      .from("chats")
-      .update({ last_activity_at: nowIso })
-      .eq("id", chatId);
+    if (!msgErr) {
+      await supabaseAdmin
+        .from("chats")
+        .update({ last_activity_at: msgIso })
+        .eq("id", chatId);
+      await clearDmOpeningNote(openingNoteEntry.deviceId, req.id).catch(() => {});
+    }
   }
 
   return chatId;

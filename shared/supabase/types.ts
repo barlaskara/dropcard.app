@@ -642,8 +642,59 @@ export type Database = {
         Args: { lat1: number; lat2: number; lon1: number; lon2: number }
         Returns: number
       }
+      increment_qr_claims_atomic: {
+        Args: { p_note_id: string }
+        Returns: number | null
+      }
+      list_chat_summaries: {
+        Args: { p_chat_ids: string[]; p_incoming_limit?: number }
+        Returns: {
+          chat_id: string
+          message_count: number
+          last_body: string | null
+          last_at: string | null
+          last_sender_slot: string | null
+          slot_a_ats: string[]
+          slot_b_ats: string[]
+        }[]
+      }
+      migrate_devices_into_target_atomic: {
+        Args: {
+          p_user_id: string
+          p_target_device_id: string
+          p_source_device_ids: string[]
+          p_merged_label?: string | null
+        }
+        Returns: number
+      }
       purge_expired_data: { Args: never; Returns: Json }
       purge_stale_chats: { Args: never; Returns: undefined }
+      redeem_space_offer_atomic: {
+        Args: {
+          p_offer_id: string
+          p_space_id: string
+          p_context_key: string
+          p_device_id: string | null
+          p_user_id: string
+        }
+        Returns: {
+          already_redeemed: boolean
+          redemptions: number
+        }[]
+      }
+      toggle_chat_keep_atomic: {
+        Args: {
+          p_chat_id: string
+          p_slot: string
+          p_keep: boolean
+          p_now?: string
+        }
+        Returns: {
+          keep_a: boolean
+          keep_b: boolean
+          kind: string
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

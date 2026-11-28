@@ -15,6 +15,8 @@ describe("@dropnote/contracts schemas", () => {
     expect(safeAnonTokenSchema.safeParse("anon_1234567890abcdef").success).toBe(true);
     expect(safeAnonTokenSchema.safeParse("short").success).toBe(false);
     expect(safeAnonTokenSchema.safeParse("bad token with spaces!").success).toBe(false);
+    expect(safeAnonTokenSchema.safeParse("device:11111111-1111-4111-8111-111111111111").success).toBe(false);
+    expect(safeAnonTokenSchema.safeParse("user:11111111-1111-4111-8111-111111111111").success).toBe(false);
   });
 
   it("validates safeShortIdSchema", () => {

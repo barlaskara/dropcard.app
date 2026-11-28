@@ -64,6 +64,7 @@ export interface IdentityRepository {
     fallbackAnonToken: string | null;
   }): Promise<{
     ownedDeviceIds: string[];
+    deletedChatTargets: DeletedChatTarget[];
     deletedChats: number;
     deletedSpaces: number;
     deletedNotes: number;

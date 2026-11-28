@@ -356,18 +356,16 @@ export class ContactService {
       throw new ForbiddenError("You don't have access to this chat.");
     }
 
-    const keepA = slot === "a" ? input.keep : Boolean(chat.keep_a);
-    const keepB = slot === "b" ? input.keep : Boolean(chat.keep_b);
-    const promote = keepA && keepB;
-
-    await this.repo.updateChatKeep(chat.id, {
-      keep_a: keepA,
-      keep_b: keepB,
-      promoteToContact: promote,
-      lastActivityIso: promote ? new Date(nowMs).toISOString() : undefined,
+    const updated = await this.repo.updateChatKeep(chat.id, {
+      slot,
+      keep: input.keep,
+      nowIso: new Date(nowMs).toISOString(),
     });
 
-    const nextKind = (promote ? "contact" : (chat.kind ?? "note")) as "note" | "contact";
+    const keepA = updated.keep_a;
+    const keepB = updated.keep_b;
+    const promote = keepA && keepB;
+    const nextKind = updated.kind;
     const targetDeviceId = slot === "a" ? chat.device_b : chat.device_a;
     const targetUserId = slot === "a" ? chat.participant_b_id : chat.participant_a_id;
 
@@ -388,7 +386,7 @@ export class ContactService {
       .catch(() => {});
 
     return {
-      my_keep: input.keep,
+      my_keep: slot === "a" ? keepA : keepB,
       their_keep: slot === "a" ? keepB : keepA,
       kind: nextKind,
     };

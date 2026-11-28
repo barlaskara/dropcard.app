@@ -40,6 +40,7 @@ export async function readValidatedBodySafe<T extends ZodType>(
  */
 type Bucket = { count: number; resetAt: number };
 const rateBuckets = new Map<string, Bucket>();
+const MAX_RATE_BUCKETS = 10_000;
 let lastRatePrune = 0;
 
 export function enforceRateLimit(
@@ -49,10 +50,18 @@ export function enforceRateLimit(
   windowMs: number,
 ): void {
   const now = Date.now();
-  if (now - lastRatePrune > 60_000) {
+  if (now - lastRatePrune > 60_000 || rateBuckets.size >= MAX_RATE_BUCKETS) {
     lastRatePrune = now;
     for (const [k, b] of rateBuckets) {
       if (b.resetAt <= now) rateBuckets.delete(k);
+    }
+    if (rateBuckets.size >= MAX_RATE_BUCKETS) {
+      const overflow = rateBuckets.size - MAX_RATE_BUCKETS + 1;
+      let removed = 0;
+      for (const k of rateBuckets.keys()) {
+        rateBuckets.delete(k);
+        if (++removed >= overflow) break;
+      }
     }
   }
 

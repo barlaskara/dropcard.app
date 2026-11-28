@@ -321,4 +321,42 @@ describe("IdentityService & IdentityPolicy", () => {
       }),
     ).rejects.toBeInstanceOf(ConflictError);
   });
+
+  it("ignores client-supplied legacyAnonToken on register() and notifies peers on deleteAccount()", async () => {
+    const { repo, realtime, service } = setupIdentity();
+    const reg = await service.register({
+      publicKeyJwk: { kty: "EC", crv: "P-256", x: "A".repeat(43), y: "B".repeat(43) },
+      legacyAnonToken: "attacker-supplied-token-12345678",
+    });
+    const created = await repo.findDeviceById(reg.deviceId);
+    expect(created?.legacy_anon_token).toBeTruthy();
+    expect(created?.legacy_anon_token).not.toBe("attacker-supplied-token-12345678");
+
+    repo.seedDevice({
+      id: "dev-main",
+      user_id: "user-del",
+      legacy_anon_token: "anon-del",
+      revoked_at: null,
+    });
+    repo.deletedChatTargets.push({
+      chatId: "chat-peer-1",
+      deviceIds: ["dev-peer"],
+      userIds: ["user-peer"],
+    });
+
+    await service.deleteAccount({
+      userId: "user-del",
+      identity: {
+        deviceId: "dev-main",
+        userId: "user-del",
+        anonToken: null,
+        requiresRotation: false,
+        deviceMismatch: false,
+      },
+    });
+
+    expect(realtime.chatStates.some((s) => s.chatId === "chat-peer-1" && s.event === "chat_removed")).toBe(true);
+    expect(realtime.inboxEvents.some((e) => e.event.type === "chat_removed")).toBe(true);
+    expect(realtime.inboxEvents.some((e) => e.event.type === "account_deleted")).toBe(true);
+  });
 });

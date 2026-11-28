@@ -3,7 +3,7 @@ import type {
   GenderOptionDto,
   PoolOfferInputDto,
 } from "@dropnote/contracts";
-import { InternalError } from "../../../kernel/errors";
+import { ConflictError, InternalError } from "../../../kernel/errors";
 import { isSafeFilterValue } from "../../chats";
 import type {
   RadarChatSummary,
@@ -31,25 +31,25 @@ export class SupabaseRadarRepository implements RadarRepository {
   constructor(private readonly deps: SupabaseRadarRepositoryDeps) {}
 
   async ensureOpenSpace(): Promise<{ id: string; active: boolean } | null> {
+    await this.deps.supabase
+      .from("spaces")
+      .upsert(
+        {
+          short_id: "open",
+          name: "Nearby · Open",
+          category: "other",
+          description: "Everyone nearby with presence switched on.",
+          active: true,
+        },
+        { onConflict: "short_id", ignoreDuplicates: true },
+      );
+
     const { data: existing } = await this.deps.supabase
       .from("spaces")
       .select("id, active")
       .eq("short_id", "open")
       .maybeSingle();
-    if (existing) return existing as { id: string; active: boolean };
-
-    const { data: created } = await this.deps.supabase
-      .from("spaces")
-      .insert({
-        short_id: "open",
-        name: "Nearby · Open",
-        category: "other",
-        description: "Everyone nearby with presence switched on.",
-        active: true,
-      })
-      .select("id, active")
-      .maybeSingle();
-    return (created ?? null) as { id: string; active: boolean } | null;
+    return (existing ?? null) as { id: string; active: boolean } | null;
   }
 
   async findSpacesByShortIds(shortIds: string[]): Promise<RadarSpaceRecord[]> {
@@ -71,10 +71,20 @@ export class SupabaseRadarRepository implements RadarRepository {
   }
 
   async findSpaceByShortIdIlike(shortId: string): Promise<RadarSpaceRecord | null> {
+    const lower = shortId.trim().toLowerCase();
+    const { data: exact } = await this.deps.supabase
+      .from("spaces")
+      .select(SPACE_SELECT_COLS)
+      .eq("short_id", lower)
+      .maybeSingle();
+    if (exact) return exact as RadarSpaceRecord;
+
+    const escaped = shortId.trim().replace(/[\\%_]/g, "\\$&");
     const { data } = await this.deps.supabase
       .from("spaces")
       .select(SPACE_SELECT_COLS)
-      .ilike("short_id", shortId)
+      .ilike("short_id", escaped)
+      .limit(1)
       .maybeSingle();
     return (data ?? null) as RadarSpaceRecord | null;
   }
@@ -122,11 +132,15 @@ export class SupabaseRadarRepository implements RadarRepository {
       .from("spaces")
       .insert({
         ...input,
+        short_id: input.short_id.trim().toLowerCase(),
         active: true,
       })
       .select(SPACE_SELECT_COLS)
       .single();
 
+    if (error?.code === "23505") {
+      throw new ConflictError("That space code is already taken.");
+    }
     if (error || !row) {
       throw new InternalError("Could not create hosted space.");
     }
@@ -235,6 +249,51 @@ export class SupabaseRadarRepository implements RadarRepository {
       .from("space_offers")
       .update({ redemptions_count: nextCount })
       .eq("id", offerId);
+  }
+
+  async redeemOfferAtomic(input: {
+    offer_id: string;
+    space_id: string;
+    context_key: string;
+    redeemed_by_device: string | null;
+    redeemed_by_user: string;
+  }): Promise<{ alreadyRedeemed: boolean; redemptions: number }> {
+    const { data: rpcRows, error: rpcErr } = await this.deps.supabase.rpc(
+      "redeem_space_offer_atomic",
+      {
+        p_offer_id: input.offer_id,
+        p_space_id: input.space_id,
+        p_context_key: input.context_key,
+        p_device_id: input.redeemed_by_device,
+        p_user_id: input.redeemed_by_user,
+      },
+    );
+
+    if (!rpcErr && Array.isArray(rpcRows) && rpcRows[0]) {
+      const row = rpcRows[0] as { already_redeemed: boolean; redemptions: number };
+      return {
+        alreadyRedeemed: Boolean(row.already_redeemed),
+        redemptions: Number(row.redemptions ?? 0),
+      };
+    }
+
+    if (rpcErr && rpcErr.code !== "42883") {
+      throw new InternalError("Could not redeem offer right now.");
+    }
+
+    const { error: insErr } = await this.deps.supabase.from("offer_redemptions").insert(input);
+    if (insErr) {
+      if (insErr.code === "23505") {
+        const offer = await this.findOfferBySpaceId(input.space_id);
+        return { alreadyRedeemed: true, redemptions: offer?.redemptions_count ?? 0 };
+      }
+      throw new InternalError("Could not redeem offer right now.");
+    }
+
+    const offer = await this.findOfferBySpaceId(input.space_id);
+    const nextCount = (offer?.redemptions_count ?? 0) + 1;
+    await this.updateOfferRedemptionsCount(input.offer_id, nextCount);
+    return { alreadyRedeemed: false, redemptions: nextCount };
   }
 
   async upsertCheckin(input: {
@@ -417,6 +476,10 @@ export class SupabaseRadarRepository implements RadarRepository {
       .select("id")
       .single();
 
+    if (error?.code === "23505") {
+      const existing = await this.findPendingRequestBetweenUsers(input.from_user, input.to_user);
+      if (existing) return existing;
+    }
     if (error || !data) {
       throw new InternalError("Could not send Direct Message request.");
     }
@@ -425,6 +488,27 @@ export class SupabaseRadarRepository implements RadarRepository {
 
   async acceptContactRequest(requestId: string): Promise<string> {
     return this.deps.acceptRequest(requestId);
+  }
+
+  async findChatSlotForUser(
+    chatId: string,
+    userId: string,
+    deviceId: string | null,
+  ): Promise<"a" | "b"> {
+    const { data } = await this.deps.supabase
+      .from("chats")
+      .select("participant_a_id, participant_b_id, device_a, device_b")
+      .eq("id", chatId)
+      .maybeSingle();
+    if (data) {
+      if (data.participant_a_id === userId || (deviceId && data.device_a === deviceId)) {
+        return "a";
+      }
+      if (data.participant_b_id === userId || (deviceId && data.device_b === deviceId)) {
+        return "b";
+      }
+    }
+    return "b";
   }
 
   async insertChatMessage(

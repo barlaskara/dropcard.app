@@ -120,21 +120,36 @@ export class NoteService {
       shortId = this.generateShortId();
     }
 
-    const row = await this.repo.createNote({
-      short_id: shortId,
-      label: input.label ?? (input.doodleHex ? `DropCode #${shortId}` : `Note #${shortId}`),
-      message: input.message,
-      claim_limit: input.claimLimit,
-      owner_anon_token: actor.anonToken,
-      owner_device_id: actor.deviceId,
-      owner_id: actor.userId,
-      doodle_hex: input.doodleHex ?? null,
-      doodle_variants_hex: input.doodleVariantsHex ?? [],
-      lat: hasPin ? input.lat! : null,
-      lng: hasPin ? input.lng! : null,
-      radius_m: radiusM,
-      location_label: input.locationLabel ?? null,
-    });
+    let row: NoteRecord | null = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        row = await this.repo.createNote({
+          short_id: shortId,
+          label: input.label ?? (input.doodleHex ? `DropCode #${shortId}` : `Note #${shortId}`),
+          message: input.message,
+          claim_limit: input.claimLimit,
+          owner_anon_token: actor.anonToken,
+          owner_device_id: actor.deviceId,
+          owner_id: actor.userId,
+          doodle_hex: input.doodleHex ?? null,
+          doodle_variants_hex: input.doodleVariantsHex ?? [],
+          lat: hasPin ? input.lat! : null,
+          lng: hasPin ? input.lng! : null,
+          radius_m: radiusM,
+          location_label: input.locationLabel ?? null,
+        });
+        break;
+      } catch (err) {
+        if (err instanceof ConflictError && attempt < 4) {
+          shortId = this.generateShortId();
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (!row) {
+      throw new InternalError("Failed to create note.");
+    }
 
     if (input.doodleHex && row.doodle_hex !== input.doodleHex) {
       throw new InternalError("Hand-drawn code bitmap could not be persisted to the database.");
@@ -314,7 +329,7 @@ export class NoteService {
 
     if (pending && !owner) {
       const bothSignedIn = Boolean(pending.participant_a_id && actor.userId);
-      await this.repo.bindPendingChatParticipant({
+      const bound = await this.repo.bindPendingChatParticipant({
         chatId: pending.id,
         anonToken: actor.anonToken,
         deviceId: actor.deviceId,
@@ -324,21 +339,37 @@ export class NoteService {
           : {}),
       });
 
-      await this.repo.incrementClaimsUsed(qr.id, (qr.claims_used ?? 0) + 1);
+      if (bound) {
+        await this.repo.incrementClaimsUsed(qr.id, (qr.claims_used ?? 0) + 1);
 
-      void this.notifications
-        .notifyNoteClaimed({
-          chatId: pending.id,
-          noteLabel: qr.label ?? qr.short_id,
-          ownerDeviceId: qr.owner_device_id,
-          ownerUserId: qr.owner_id,
-          actorDeviceId: actor.deviceId,
-          actorUserId: actor.userId,
-          notifyRoom: true,
-        })
-        .catch(() => {});
+        void this.notifications
+          .notifyNoteClaimed({
+            chatId: pending.id,
+            noteLabel: qr.label ?? qr.short_id,
+            ownerDeviceId: qr.owner_device_id,
+            ownerUserId: qr.owner_id,
+            actorDeviceId: actor.deviceId,
+            actorUserId: actor.userId,
+            notifyRoom: true,
+          })
+          .catch(() => {});
 
-      return { chatId: pending.id, role: "b" };
+        return { chatId: pending.id, role: "b" };
+      }
+
+      // Lost race for slot B: re-check current chats & claim_limit before proceeding
+      const refreshedChats = await this.repo.findChatsForNote(qr.id);
+      const refreshedActive = refreshedChats.filter((c) => !isChatRecordExpired(c, nowMs));
+      const refreshedMine = refreshedActive.find((c) => resolveChatSlot(c, actor) !== null);
+      if (refreshedMine) {
+        return {
+          chatId: refreshedMine.id,
+          role: resolveChatSlot(refreshedMine, actor) ?? "b",
+        };
+      }
+      if (refreshedActive.length >= qr.claim_limit) {
+        throw new ConflictError("This note has already reached its claim limit.");
+      }
     }
 
     if (activeExisting.length >= qr.claim_limit) {
@@ -346,6 +377,7 @@ export class NoteService {
     }
 
     const ownerToken = qr.owner_anon_token ?? actor.anonToken;
+    const bothSignedInMulti = Boolean(qr.owner_id && !owner && actor.userId);
     const chat = await this.repo.createNoteChat({
       qr_code_id: qr.id,
       anon_token_a: ownerToken,
@@ -354,6 +386,7 @@ export class NoteService {
       device_b: owner ? null : actor.deviceId,
       participant_a_id: qr.owner_id ?? (owner ? actor.userId : null),
       participant_b_id: owner ? null : actor.userId,
+      bound_at: bothSignedInMulti ? new Date(nowMs).toISOString() : null,
       expires_at: qr.expires_at,
     });
     if (!chat) {

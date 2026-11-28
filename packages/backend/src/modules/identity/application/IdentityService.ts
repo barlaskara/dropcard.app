@@ -99,14 +99,13 @@ export class IdentityService {
     return { ...identity, anonToken: identity.anonToken };
   }
 
-  async register(input: DeviceRegisterInput): Promise<DeviceRegisterOutput> {
-    const legacyAnonToken =
-      input.legacyAnonToken ?? `${crypto.randomUUID()}.${crypto.randomUUID()}`;
+  async register(_input: DeviceRegisterInput): Promise<DeviceRegisterOutput> {
+    const legacyAnonToken = `${crypto.randomUUID()}.${crypto.randomUUID()}`;
     const nonce = `${crypto.randomUUID()}${crypto.randomUUID()}`;
 
     return await this.repo.createDeviceAndChallenge({
-      publicKeyJwk: input.publicKeyJwk,
-      platform: input.platform ?? null,
+      publicKeyJwk: _input.publicKeyJwk,
+      platform: _input.platform ?? null,
       legacyAnonToken,
       nonce,
     });
@@ -281,6 +280,41 @@ export class IdentityService {
     return { ok: true };
   }
 
+  private async notifyDeletedChats(
+    targets: Array<{
+      chatId: string;
+      deviceIds: Array<string | null>;
+      userIds: Array<string | null>;
+    }>,
+    actorDeviceId: string | null,
+    actorUserId: string | null,
+  ): Promise<void> {
+    if (targets.length === 0) return;
+    const nowMs = this.now();
+    await Promise.allSettled(
+      targets.flatMap((target) => [
+        this.notifications.broadcastChatState(target.chatId, "chat_removed", {
+          chatId: target.chatId,
+        }),
+        this.notifications.dispatchInboxAndPush({
+          deviceIds: target.deviceIds,
+          userIds: target.userIds,
+          event: {
+            id: `chat-removed-${target.chatId}-${nowMs}`,
+            type: "chat_removed",
+            title: "Conversation closed",
+            body: "This conversation was removed.",
+            url: "/chats",
+            createdAt: new Date(nowMs).toISOString(),
+            chatId: target.chatId,
+            senderDeviceId: actorDeviceId,
+            senderUserId: actorUserId,
+          },
+        }),
+      ]),
+    );
+  }
+
   async deleteAnonymousDevice(input: {
     identity: ActorIdentity;
     fallbackAnonToken?: string | null;
@@ -325,29 +359,7 @@ export class IdentityService {
       anonTokensToCheck,
     });
 
-    const nowMs = this.now();
-    for (const target of deleted.deletedChatTargets) {
-      void this.notifications
-        .broadcastChatState(target.chatId, "chat_removed", { chatId: target.chatId })
-        .catch(() => {});
-      void this.notifications
-        .dispatchInboxAndPush({
-          deviceIds: target.deviceIds,
-          userIds: target.userIds,
-          event: {
-            id: `chat-removed-${target.chatId}-${nowMs}`,
-            type: "chat_removed",
-            title: "Conversation closed",
-            body: "This conversation was removed.",
-            url: "/chats",
-            createdAt: new Date(nowMs).toISOString(),
-            chatId: target.chatId,
-            senderDeviceId: verifiedDeviceId,
-            senderUserId: null,
-          },
-        })
-        .catch(() => {});
-    }
+    await this.notifyDeletedChats(deleted.deletedChatTargets, verifiedDeviceId, null);
 
     return {
       ok: true,
@@ -369,8 +381,9 @@ export class IdentityService {
     });
 
     const nowMs = this.now();
-    void this.notifications
-      .dispatchInboxAndPush({
+    await Promise.allSettled([
+      this.notifyDeletedChats(res.deletedChatTargets, input.identity.deviceId, input.userId),
+      this.notifications.dispatchInboxAndPush({
         deviceIds: res.ownedDeviceIds.filter((id) => id !== input.identity.deviceId),
         userIds: [input.userId],
         event: {
@@ -383,8 +396,8 @@ export class IdentityService {
           senderDeviceId: input.identity.deviceId,
           senderUserId: input.userId,
         },
-      })
-      .catch(() => {});
+      }),
+    ]);
 
     return {
       ok: true,

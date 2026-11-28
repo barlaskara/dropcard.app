@@ -267,4 +267,60 @@ describe("NoteService", () => {
     expect(repo.notes.get(created.id)?.message).toBe("Updated note");
     expect(repo.messages[0]?.body).toBe("Updated note");
   });
+
+  it("prevents concurrent claim overwrite on pending slot B and sets bound_at on multi-claim chats", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, service } = setupNotes(nowMs);
+    const owner = makeActor({
+      deviceId: "dev-owner",
+      userId: "user-owner",
+      anonToken: "anon_owner_1234567890",
+    });
+    const guest1 = makeActor({
+      deviceId: "dev-g1",
+      userId: "user-g1",
+      anonToken: "anon_g1_1234567890",
+    });
+    const guest2 = makeActor({
+      deviceId: "dev-g2",
+      userId: "user-g2",
+      anonToken: "anon_g2_1234567890",
+    });
+
+    const single = await service.create(
+      { message: "Single use", claimLimit: 1 },
+      owner,
+    );
+
+    // Simulate race: another scanner already bound slot B directly in repo
+    await repo.bindPendingChatParticipant({
+      chatId: single.chatId!,
+      anonToken: guest1.anonToken,
+      deviceId: guest1.deviceId,
+      userId: guest1.userId,
+      boundAtIso: new Date(nowMs).toISOString(),
+    });
+    expect(
+      await repo.bindPendingChatParticipant({
+        chatId: single.chatId!,
+        anonToken: guest2.anonToken,
+        deviceId: guest2.deviceId,
+        userId: guest2.userId,
+      }),
+    ).toBe(false);
+
+    await expect(
+      service.claim({ shortId: single.short_id }, guest2),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(repo.chats.get(single.chatId!)?.participant_b_id).toBe("user-g1");
+
+    // Multi-claim note sets bound_at on 2nd signed-in claimer
+    const multi = await service.create(
+      { message: "Multi use", claimLimit: 2 },
+      owner,
+    );
+    await service.claim({ shortId: multi.short_id }, guest1);
+    const second = await service.claim({ shortId: multi.short_id }, guest2);
+    expect(repo.chats.get(second.chatId)?.bound_at).toBeTruthy();
+  });
 });

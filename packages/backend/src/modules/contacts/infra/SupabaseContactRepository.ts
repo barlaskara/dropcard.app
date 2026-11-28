@@ -1,6 +1,6 @@
 import type { GenderOptionDto } from "@dropnote/contracts";
 import type { ActorIdentity } from "../../../kernel/context";
-import { InternalError } from "../../../kernel/errors";
+import { ConflictError, InternalError } from "../../../kernel/errors";
 import { isSafeFilterValue, type ChatRowRecord } from "../../chats";
 import type {
   ContactChatRecord,
@@ -105,6 +105,13 @@ export class SupabaseContactRepository implements ContactRepository {
       .select("short_id")
       .single();
 
+    if (error?.code === "23505") {
+      const existing = await this.findContactQrByDevice(input.owner_device_id);
+      if (existing && (!existing.owner_id || existing.owner_id === input.owner_id)) {
+        return { short_id: existing.short_id };
+      }
+      throw new ConflictError("A personal code already exists for this device.");
+    }
     if (error || !row) {
       throw new InternalError("Could not create your code.");
     }
@@ -212,6 +219,13 @@ export class SupabaseContactRepository implements ContactRepository {
       .select("id")
       .single();
 
+    if (error?.code === "23505") {
+      const existing = await this.findPendingRequest({
+        fromDevice: input.from_device,
+        toDevice: input.to_device,
+      });
+      if (existing) return existing;
+    }
     if (error || !data) {
       throw new InternalError("Could not send connect request.");
     }
@@ -348,30 +362,62 @@ export class SupabaseContactRepository implements ContactRepository {
   async updateChatKeep(
     chatId: string,
     patch: {
-      keep_a: boolean;
-      keep_b: boolean;
-      promoteToContact: boolean;
-      lastActivityIso?: string;
+      slot: "a" | "b";
+      keep: boolean;
+      nowIso: string;
     },
-  ): Promise<void> {
-    const { error } = await this.deps.supabase
-      .from("chats")
-      .update({
-        keep_a: patch.keep_a,
-        keep_b: patch.keep_b,
-        ...(patch.promoteToContact
-          ? {
-              kind: "contact",
-              expires_at: null,
-              last_activity_at: patch.lastActivityIso ?? new Date().toISOString(),
-            }
-          : {}),
-      })
-      .eq("id", chatId);
+  ): Promise<{ keep_a: boolean; keep_b: boolean; kind: "note" | "contact" }> {
+    const { data: rpcRows, error: rpcErr } = await this.deps.supabase.rpc(
+      "toggle_chat_keep_atomic",
+      {
+        p_chat_id: chatId,
+        p_slot: patch.slot,
+        p_keep: patch.keep,
+        p_now: patch.nowIso,
+      },
+    );
 
-    if (error) {
+    if (!rpcErr && Array.isArray(rpcRows) && rpcRows[0]) {
+      const row = rpcRows[0] as { keep_a: boolean; keep_b: boolean; kind: string };
+      return {
+        keep_a: Boolean(row.keep_a),
+        keep_b: Boolean(row.keep_b),
+        kind: row.kind === "contact" ? "contact" : "note",
+      };
+    }
+
+    if (rpcErr && rpcErr.code !== "42883") {
       throw new InternalError("Could not update chat.");
     }
+
+    const col = patch.slot === "a" ? "keep_a" : "keep_b";
+    const { data: updated, error } = await this.deps.supabase
+      .from("chats")
+      .update({ [col]: patch.keep })
+      .eq("id", chatId)
+      .select("keep_a, keep_b, kind")
+      .single();
+
+    if (error || !updated) {
+      throw new InternalError("Could not update chat.");
+    }
+
+    const keepA = Boolean(updated.keep_a);
+    const keepB = Boolean(updated.keep_b);
+    let kind: "note" | "contact" = updated.kind === "contact" ? "contact" : "note";
+    if (keepA && keepB && kind !== "contact") {
+      const { error: promErr } = await this.deps.supabase
+        .from("chats")
+        .update({
+          kind: "contact",
+          expires_at: null,
+          last_activity_at: patch.nowIso,
+        })
+        .eq("id", chatId);
+      if (!promErr) kind = "contact";
+    }
+
+    return { keep_a: keepA, keep_b: keepB, kind };
   }
 
   async cleanupChat(args: {

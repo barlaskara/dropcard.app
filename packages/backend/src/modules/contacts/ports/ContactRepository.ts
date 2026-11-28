@@ -124,12 +124,11 @@ export interface ContactRepository {
   updateChatKeep(
     chatId: string,
     patch: {
-      keep_a: boolean;
-      keep_b: boolean;
-      promoteToContact: boolean;
-      lastActivityIso?: string;
+      slot: "a" | "b";
+      keep: boolean;
+      nowIso: string;
     },
-  ): Promise<void>;
+  ): Promise<{ keep_a: boolean; keep_b: boolean; kind: "note" | "contact" }>;
   cleanupChat(args: {
     chatId: string;
     qrCodeId: string | null;

@@ -98,32 +98,31 @@ export class ChatService {
       return { chats: [] };
     }
 
-    const msgs = await this.repo.findMessagesForChats(activeList.map((c) => c.id));
-    const last = new Map<string, { body: string; created_at: string; sender_slot: string }>();
-    const counts = new Map<string, number>();
-    const incomingByChat = new Map<string, { slot: string; at: string }[]>();
+    const peerUserIds = activeList
+      .map((c) => {
+        const mine = resolveChatSlot(c, actor) ?? "b";
+        return mine === "a" ? c.participant_b_id : c.participant_a_id;
+      })
+      .filter((id): id is string => Boolean(id));
 
-    for (const m of msgs) {
-      if (!last.has(m.chat_id)) last.set(m.chat_id, m);
-      counts.set(m.chat_id, (counts.get(m.chat_id) ?? 0) + 1);
-      const arr = incomingByChat.get(m.chat_id);
-      if (arr) {
-        if (arr.length < 40) arr.push({ slot: m.sender_slot, at: m.created_at });
-      } else {
-        incomingByChat.set(m.chat_id, [{ slot: m.sender_slot, at: m.created_at }]);
-      }
-    }
+    const [summaries, peerNames] = await Promise.all([
+      this.repo.findChatMessageSummaries(activeList.map((c) => c.id)),
+      this.repo.findPeerNames(peerUserIds),
+    ]);
 
     const chats: ChatSummaryDto[] = activeList.map((c) => {
       const mine = resolveChatSlot(c, actor) ?? "b";
-      const l = last.get(c.id);
+      const summary = summaries.get(c.id);
       const qr = c.qr_codes ?? null;
       const waitingForJoin =
         (c.kind ?? "note") === "note" && isChatPendingUnjoined(c);
-      const incomingAts = (incomingByChat.get(c.id) ?? [])
-        .filter((entry) => entry.slot !== mine)
-        .slice(0, 20)
-        .map((entry) => entry.at);
+      const incomingAts = summary
+        ? mine === "a"
+          ? summary.slot_b_ats
+          : summary.slot_a_ats
+        : [];
+      const peerUserId = mine === "a" ? c.participant_b_id : c.participant_a_id;
+      const peerName = peerUserId ? (peerNames.get(peerUserId) ?? null) : null;
 
       return {
         id: c.id,
@@ -143,12 +142,12 @@ export class ChatService {
         claim_limit: qr?.claim_limit ?? null,
         claims_used: qr?.claims_used ?? null,
         role: mine,
-        message_count: counts.get(c.id) ?? 0,
-        last_body: l?.body ?? null,
-        last_at: l?.created_at ?? c.created_at,
-        last_from_me: l ? l.sender_slot === mine : false,
+        message_count: summary?.message_count ?? 0,
+        last_body: summary?.last_body ?? null,
+        last_at: summary?.last_at ?? c.created_at,
+        last_from_me: summary?.last_sender_slot ? summary.last_sender_slot === mine : false,
         incoming_ats: incomingAts,
-        peer_name: null,
+        peer_name: peerName,
       };
     });
 
@@ -163,7 +162,12 @@ export class ChatService {
       "Chat not found or expired.",
     );
 
-    const dbMessages = await this.repo.findMessagesForChat(chat.id);
+    const peerUserId = role === "a" ? chat.participant_b_id : chat.participant_a_id;
+    const [dbMessages, peerNames] = await Promise.all([
+      this.repo.findMessagesForChat(chat.id),
+      peerUserId ? this.repo.findPeerNames([peerUserId]) : Promise.resolve(new Map<string, string | null>()),
+    ]);
+    const peerName = peerUserId ? (peerNames.get(peerUserId) ?? null) : null;
     const qrMeta = chat.qr_codes ?? null;
     const openerText = qrMeta?.message?.trim() || null;
     const normalizedMessages = normalizeOpeningMessage(
@@ -196,7 +200,7 @@ export class ChatService {
         my_keep: role === "a" ? Boolean(chat.keep_a) : Boolean(chat.keep_b),
         their_keep: role === "a" ? Boolean(chat.keep_b) : Boolean(chat.keep_a),
         last_activity_at: chat.last_activity_at,
-        peer_name: null,
+        peer_name: peerName,
       },
       role,
       messages: normalizedMessages,

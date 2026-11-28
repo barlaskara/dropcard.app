@@ -24,6 +24,7 @@ export interface CreateNoteChatInput {
   device_b: string | null;
   participant_a_id: string | null;
   participant_b_id: string | null;
+  bound_at?: string | null;
   expires_at: string;
 }
 
@@ -42,7 +43,7 @@ export interface NoteRepository {
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
-  }): Promise<void>;
+  }): Promise<boolean>;
   incrementClaimsUsed(noteId: string, nextClaimsUsed: number): Promise<void>;
   updateNoteMessage(noteId: string, message: string): Promise<void>;
   updateActiveChatOpeners(noteId: string, message: string, nowMs: number): Promise<void>;

@@ -1,11 +1,23 @@
 import type { ActorIdentity } from "../../../kernel/context";
 import type { ChatMessageRecord, ChatRowRecord } from "../domain/ChatPolicy";
 
+export interface ChatMessageSummary {
+  chat_id: string;
+  message_count: number;
+  last_body: string | null;
+  last_at: string | null;
+  last_sender_slot: string | null;
+  slot_a_ats: string[];
+  slot_b_ats: string[];
+}
+
 export interface ChatRepository {
   findCandidateChatsForActor(actor: ActorIdentity, nowIso: string): Promise<ChatRowRecord[]>;
   findMessagesForChats(
     chatIds: string[],
   ): Promise<Array<ChatMessageRecord & { chat_id: string }>>;
+  findChatMessageSummaries(chatIds: string[]): Promise<Map<string, ChatMessageSummary>>;
+  findPeerNames(userIds: string[]): Promise<Map<string, string | null>>;
   findChatById(chatId: string): Promise<ChatRowRecord | null>;
   findMessagesForChat(chatId: string): Promise<ChatMessageRecord[]>;
   insertMessage(

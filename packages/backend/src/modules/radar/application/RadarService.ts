@@ -432,16 +432,7 @@ export class RadarService {
       return { ok: false, redemptions: offer?.redemptions_count ?? 0 };
     }
 
-    const existing = await this.radar.findOfferRedemption(space.id, input.contextKey);
-    if (existing) {
-      return {
-        ok: true,
-        alreadyRedeemed: true,
-        redemptions: offer.redemptions_count ?? 0,
-      };
-    }
-
-    const inserted = await this.radar.insertOfferRedemption({
+    const result = await this.radar.redeemOfferAtomic({
       offer_id: offer.id,
       space_id: space.id,
       context_key: input.contextKey,
@@ -449,18 +440,11 @@ export class RadarService {
       redeemed_by_user: userId,
     });
 
-    if (!inserted) {
-      return {
-        ok: true,
-        alreadyRedeemed: true,
-        redemptions: offer.redemptions_count ?? 0,
-      };
-    }
-
-    const nextCount = (offer.redemptions_count ?? 0) + 1;
-    await this.radar.updateOfferRedemptionsCount(offer.id, nextCount);
-
-    return { ok: true, alreadyRedeemed: false, redemptions: nextCount };
+    return {
+      ok: true,
+      alreadyRedeemed: result.alreadyRedeemed,
+      redemptions: result.redemptions,
+    };
   }
 
   async lookupSpace(
@@ -1032,8 +1016,8 @@ export class RadarService {
       device_b: peer.id,
       participant_a_id: userId,
       participant_b_id: peer.user_id,
-      anon_token_a: me.legacy_anon_token ?? actor.anonToken ?? null,
-      anon_token_b: peer.legacy_anon_token ?? `device:${peer.id}`,
+      anon_token_a: me.legacy_anon_token ?? actor.anonToken ?? crypto.randomUUID(),
+      anon_token_b: peer.legacy_anon_token ?? crypto.randomUUID(),
       bound_at: new Date(nowMs).toISOString(),
     });
 
@@ -1100,9 +1084,15 @@ export class RadarService {
     const incomingReq = await this.radar.findPendingRequestBetweenUsers(peer.user_id, userId);
     if (incomingReq) {
       const chatId = await this.radar.acceptContactRequest(incomingReq.id);
-      const nowIso = new Date(nowMs).toISOString();
-      const insertedMsg = await this.radar.insertChatMessage(chatId, "b", input.note, nowIso);
-      await this.radar.touchChatActivity(chatId, nowIso);
+      const replySlot = await this.radar.findChatSlotForUser(chatId, userId, actor.deviceId);
+      const replyIso = new Date(Math.max(this.now(), nowMs + 1)).toISOString();
+      const insertedMsg = await this.radar.insertChatMessage(
+        chatId,
+        replySlot,
+        input.note,
+        replyIso,
+      );
+      await this.radar.touchChatActivity(chatId, replyIso);
 
       void this.notifications
         .notifyDmAccepted({

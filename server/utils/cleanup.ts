@@ -151,17 +151,26 @@ export async function cleanupExpiredAnonymousDevices(options?: {
     new Set((options?.candidateAnonTokens ?? []).filter((t): t is string => Boolean(t))),
   );
 
-  const candidates = new Map<string, { id: string; legacy_anon_token: string | null }>();
+  const candidates = new Map<
+    string,
+    { id: string; legacy_anon_token: string | null; last_seen_at: string | null }
+  >();
+  const twentyFourHoursCutoffMs = nowMs - 24 * 60 * 60 * 1000;
+  const twoHoursCutoffIso = new Date(nowMs - 2 * 60 * 60 * 1000).toISOString();
 
   if (candidateDeviceIds.length > 0) {
     const { data: devsById } = await supabaseAdmin
       .from("devices")
-      .select("id, user_id, legacy_anon_token")
+      .select("id, user_id, legacy_anon_token, last_seen_at")
       .in("id", candidateDeviceIds)
       .is("user_id", null);
     for (const d of devsById ?? []) {
       if (d.user_id == null) {
-        candidates.set(d.id, { id: d.id, legacy_anon_token: d.legacy_anon_token ?? null });
+        candidates.set(d.id, {
+          id: d.id,
+          legacy_anon_token: d.legacy_anon_token ?? null,
+          last_seen_at: d.last_seen_at ?? null,
+        });
       }
     }
   }
@@ -169,12 +178,16 @@ export async function cleanupExpiredAnonymousDevices(options?: {
   if (candidateAnonTokens.length > 0) {
     const { data: devsByToken } = await supabaseAdmin
       .from("devices")
-      .select("id, user_id, legacy_anon_token")
+      .select("id, user_id, legacy_anon_token, last_seen_at")
       .in("legacy_anon_token", candidateAnonTokens)
       .is("user_id", null);
     for (const d of devsByToken ?? []) {
       if (d.user_id == null) {
-        candidates.set(d.id, { id: d.id, legacy_anon_token: d.legacy_anon_token ?? null });
+        candidates.set(d.id, {
+          id: d.id,
+          legacy_anon_token: d.legacy_anon_token ?? null,
+          last_seen_at: d.last_seen_at ?? null,
+        });
       }
     }
   }
@@ -183,13 +196,17 @@ export async function cleanupExpiredAnonymousDevices(options?: {
     const idleCutoffIso = new Date(nowMs - FORTY_EIGHT_HOURS_MS).toISOString();
     const { data: idleDevs } = await supabaseAdmin
       .from("devices")
-      .select("id, user_id, legacy_anon_token")
+      .select("id, user_id, legacy_anon_token, last_seen_at")
       .is("user_id", null)
       .lt("last_seen_at", idleCutoffIso)
       .limit(200);
     for (const d of idleDevs ?? []) {
       if (d.user_id == null) {
-        candidates.set(d.id, { id: d.id, legacy_anon_token: d.legacy_anon_token ?? null });
+        candidates.set(d.id, {
+          id: d.id,
+          legacy_anon_token: d.legacy_anon_token ?? null,
+          last_seen_at: d.last_seen_at ?? null,
+        });
       }
     }
   }
@@ -197,6 +214,12 @@ export async function cleanupExpiredAnonymousDevices(options?: {
   const deletedDeviceIds: string[] = [];
 
   for (const dev of candidates.values()) {
+    // Preserve actively used anonymous devices within 24h inactivity grace window
+    const seenMs = dev.last_seen_at ? Date.parse(dev.last_seen_at) : Number.NaN;
+    if (!Number.isFinite(seenMs) || seenMs >= twentyFourHoursCutoffMs) {
+      continue;
+    }
+
     // 1. Check all chats associated with this device ID or legacy anon token
     const chatOrs: string[] = [];
     if (isSafePostgrestValue(dev.id)) {
@@ -258,7 +281,16 @@ export async function cleanupExpiredAnonymousDevices(options?: {
       if (hasActiveNote) continue;
     }
 
-    // 3. Ensure no hosted spaces remain
+    // 3. Ensure no active Radar check-in remains
+    const { data: activeCheckins } = await supabaseAdmin
+      .from("pool_checkins")
+      .select("space_id")
+      .eq("device_id", dev.id)
+      .gte("last_seen_at", twoHoursCutoffIso)
+      .limit(1);
+    if (activeCheckins && activeCheckins.length > 0) continue;
+
+    // 4. Ensure no hosted spaces remain
     const { data: hostedSpaces } = await supabaseAdmin
       .from("spaces")
       .select("id")

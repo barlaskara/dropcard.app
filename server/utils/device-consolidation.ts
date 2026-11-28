@@ -186,20 +186,38 @@ export async function migrateDevicesIntoTarget(options: {
       targetDev.label,
       ownedSources.map((d) => d.label),
     );
-    await supabaseAdmin
+    const { data: rpcCount, error: rpcErr } = await supabaseAdmin.rpc(
+      "migrate_devices_into_target_atomic",
+      {
+        p_user_id: userId,
+        p_target_device_id: targetDeviceId,
+        p_source_device_ids: validSourceIds,
+        p_merged_label: mergedLabel,
+      },
+    );
+    if (!rpcErr) {
+      return typeof rpcCount === "number" ? rpcCount : validSourceIds.length;
+    }
+    if (rpcErr.code !== "42883") {
+      throw new Error(`Device migration failed: ${rpcErr.message}`);
+    }
+
+    const { error: targetUpdErr } = await supabaseAdmin
       .from("devices")
       .update({ label: mergedLabel, user_id: userId })
       .eq("id", targetDeviceId);
+    if (targetUpdErr) throw new Error(`Failed updating target device: ${targetUpdErr.message}`);
   }
 
-  // 2. Reassign chats before deleting source devices
+  // Fallback path for environments before Migration 06 is applied: abort on any error
   const nowIso = new Date().toISOString();
-  const { data: chatsA } = await supabaseAdmin
+  const { data: chatsA, error: chatsAErr } = await supabaseAdmin
     .from("chats")
     .select("id, participant_b_id, bound_at")
     .in("device_a", validSourceIds);
+  if (chatsAErr) throw new Error(chatsAErr.message);
   for (const c of chatsA ?? []) {
-    await supabaseAdmin
+    const { error: updErr } = await supabaseAdmin
       .from("chats")
       .update({
         device_a: targetDeviceId,
@@ -207,14 +225,16 @@ export async function migrateDevicesIntoTarget(options: {
         ...(c.participant_b_id != null && !c.bound_at ? { bound_at: nowIso } : {}),
       })
       .eq("id", c.id);
+    if (updErr) throw new Error(updErr.message);
   }
 
-  const { data: chatsB } = await supabaseAdmin
+  const { data: chatsB, error: chatsBErr } = await supabaseAdmin
     .from("chats")
     .select("id, participant_a_id, bound_at")
     .in("device_b", validSourceIds);
+  if (chatsBErr) throw new Error(chatsBErr.message);
   for (const c of chatsB ?? []) {
-    await supabaseAdmin
+    const { error: updErr } = await supabaseAdmin
       .from("chats")
       .update({
         device_b: targetDeviceId,
@@ -222,20 +242,21 @@ export async function migrateDevicesIntoTarget(options: {
         ...(c.participant_a_id != null && !c.bound_at ? { bound_at: nowIso } : {}),
       })
       .eq("id", c.id);
+    if (updErr) throw new Error(updErr.message);
   }
 
-  // 3. Reconcile Personal Contact QR & reassign Note QRs before device delete (ON DELETE CASCADE)
   await reconcileContactQrsForUser({
     userId,
     targetDeviceId,
     deviceIds: [targetDeviceId, ...validSourceIds],
   });
 
-  await supabaseAdmin
+  const { error: qrErr } = await supabaseAdmin
     .from("qr_codes")
     .update({ owner_id: userId, owner_device_id: targetDeviceId })
     .eq("kind", "note")
     .in("owner_device_id", validSourceIds);
+  if (qrErr) throw new Error(qrErr.message);
 
   // 4. Reassign & deduplicate contact_requests before device delete (ON DELETE CASCADE & unique pair index)
   const allUserDevicesSet = new Set([targetDeviceId, ...validSourceIds]);
@@ -324,7 +345,7 @@ export async function migrateDevicesIntoTarget(options: {
     .from("devices")
     .delete()
     .in("id", validSourceIds)
-    .eq("user_id", userId);
+    .or(`user_id.eq.${userId},user_id.is.null`);
 
   return validSourceIds.length;
 }

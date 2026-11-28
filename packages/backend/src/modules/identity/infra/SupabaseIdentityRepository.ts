@@ -353,7 +353,7 @@ export class SupabaseIdentityRepository implements IdentityRepository {
         .eq("anon_token_a", token)
         .is("participant_a_id", null);
       for (const c of tokA ?? []) {
-        if (!verifiedDeviceId || c.device_a == null || c.device_a === verifiedDeviceId) {
+        if (c.device_a == null || (verifiedDeviceId != null && c.device_a === verifiedDeviceId)) {
           maybeQueueChat(c);
         }
       }
@@ -364,7 +364,7 @@ export class SupabaseIdentityRepository implements IdentityRepository {
         .eq("anon_token_b", token)
         .is("participant_b_id", null);
       for (const c of tokB ?? []) {
-        if (!verifiedDeviceId || c.device_b == null || c.device_b === verifiedDeviceId) {
+        if (c.device_b == null || (verifiedDeviceId != null && c.device_b === verifiedDeviceId)) {
           maybeQueueChat(c);
         }
       }
@@ -455,6 +455,7 @@ export class SupabaseIdentityRepository implements IdentityRepository {
     fallbackAnonToken: string | null;
   }): Promise<{
     ownedDeviceIds: string[];
+    deletedChatTargets: DeletedChatTarget[];
     deletedChats: number;
     deletedSpaces: number;
     deletedNotes: number;
@@ -597,7 +598,43 @@ export class SupabaseIdentityRepository implements IdentityRepository {
     }
 
     const chatIdList = Array.from(chatIds);
+    const deletedChatTargets: DeletedChatTarget[] = [];
     if (chatIdList.length > 0) {
+      const { data: chatTargetRows } = await this.deps.supabase
+        .from("chats")
+        .select("id, device_a, device_b, participant_a_id, participant_b_id")
+        .in("id", chatIdList);
+      const ownedDeviceSet = new Set(ownedDeviceList);
+      for (const c of (chatTargetRows ?? []) as Array<{
+        id: string;
+        device_a: string | null;
+        device_b: string | null;
+        participant_a_id: string | null;
+        participant_b_id: string | null;
+      }>) {
+        const peerDevices: Array<string | null> = [];
+        const peerUsers: Array<string | null> = [];
+        const isASelf =
+          c.participant_a_id === userId || (c.device_a != null && ownedDeviceSet.has(c.device_a));
+        const isBSelf =
+          c.participant_b_id === userId || (c.device_b != null && ownedDeviceSet.has(c.device_b));
+        if (!isASelf) {
+          if (c.device_a) peerDevices.push(c.device_a);
+          if (c.participant_a_id) peerUsers.push(c.participant_a_id);
+        }
+        if (!isBSelf) {
+          if (c.device_b) peerDevices.push(c.device_b);
+          if (c.participant_b_id) peerUsers.push(c.participant_b_id);
+        }
+        if (peerDevices.length > 0 || peerUsers.length > 0) {
+          deletedChatTargets.push({
+            chatId: c.id,
+            deviceIds: peerDevices,
+            userIds: peerUsers,
+          });
+        }
+      }
+
       await this.deps.supabase.from("messages").delete().in("chat_id", chatIdList);
       await this.deps.supabase.from("contact_requests").delete().in("chat_id", chatIdList);
       await this.deps.supabase.from("chats").delete().in("id", chatIdList);
@@ -663,6 +700,7 @@ export class SupabaseIdentityRepository implements IdentityRepository {
 
     return {
       ownedDeviceIds: ownedDeviceList,
+      deletedChatTargets,
       deletedChats: chatIdList.length,
       deletedSpaces: hostedSpaceMap.size,
       deletedNotes: qrIdList.length,

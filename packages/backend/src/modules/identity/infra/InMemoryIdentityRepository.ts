@@ -193,12 +193,15 @@ export class InMemoryIdentityRepository implements IdentityRepository {
     };
   }
 
+  readonly deletedChatTargets: DeletedChatTarget[] = [];
+
   async deleteAccountAndArtifacts(input: {
     userId: string;
     activeDeviceId: string | null;
     fallbackAnonToken: string | null;
   }): Promise<{
     ownedDeviceIds: string[];
+    deletedChatTargets: DeletedChatTarget[];
     deletedChats: number;
     deletedSpaces: number;
     deletedNotes: number;
@@ -213,6 +216,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
     this.deletedAccounts.push(input.userId);
     return {
       ownedDeviceIds,
+      deletedChatTargets: [...this.deletedChatTargets],
       deletedChats: 0,
       deletedSpaces: 0,
       deletedNotes: 0,

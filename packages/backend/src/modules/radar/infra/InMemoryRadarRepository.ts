@@ -177,6 +177,23 @@ export class InMemoryRadarRepository implements RadarRepository {
     if (offer) offer.redemptions_count = nextCount;
   }
 
+  async redeemOfferAtomic(input: {
+    offer_id: string;
+    space_id: string;
+    context_key: string;
+    redeemed_by_device: string | null;
+    redeemed_by_user: string;
+  }): Promise<{ alreadyRedeemed: boolean; redemptions: number }> {
+    const offer = this.offers.find((o) => o.id === input.offer_id);
+    if (await this.findOfferRedemption(input.space_id, input.context_key)) {
+      return { alreadyRedeemed: true, redemptions: offer?.redemptions_count ?? 0 };
+    }
+    this.redemptions.push({ space_id: input.space_id, context_key: input.context_key });
+    const nextCount = (offer?.redemptions_count ?? 0) + 1;
+    if (offer) offer.redemptions_count = nextCount;
+    return { alreadyRedeemed: false, redemptions: nextCount };
+  }
+
   async upsertCheckin(input: {
     space_id: string;
     visitor_key: string;
@@ -311,6 +328,23 @@ export class InMemoryRadarRepository implements RadarRepository {
       last_activity_at: new Date().toISOString(),
     });
     return chatId;
+  }
+
+  async findChatSlotForUser(
+    chatId: string,
+    userId: string,
+    deviceId: string | null,
+  ): Promise<"a" | "b"> {
+    const chat = this.chats.find((c) => c.id === chatId);
+    if (chat) {
+      if (chat.participant_a_id === userId || (deviceId && chat.device_a === deviceId)) {
+        return "a";
+      }
+      if (chat.participant_b_id === userId || (deviceId && chat.device_b === deviceId)) {
+        return "b";
+      }
+    }
+    return "b";
   }
 
   async insertChatMessage(

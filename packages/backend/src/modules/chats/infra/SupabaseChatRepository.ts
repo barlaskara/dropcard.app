@@ -6,7 +6,7 @@ import {
   type ChatMessageRecord,
   type ChatRowRecord,
 } from "../domain/ChatPolicy";
-import type { ChatRepository } from "../ports/ChatRepository";
+import type { ChatMessageSummary, ChatRepository } from "../ports/ChatRepository";
 
 export interface SupabaseChatRepositoryDeps {
   supabase: any;
@@ -58,6 +58,79 @@ export class SupabaseChatRepository implements ChatRepository {
       .in("chat_id", chatIds)
       .order("created_at", { ascending: false });
     return (data ?? []) as Array<ChatMessageRecord & { chat_id: string }>;
+  }
+
+  async findChatMessageSummaries(chatIds: string[]): Promise<Map<string, ChatMessageSummary>> {
+    const out = new Map<string, ChatMessageSummary>();
+    if (chatIds.length === 0) return out;
+
+    const { data, error } = await this.deps.supabase.rpc("list_chat_summaries", {
+      p_chat_ids: chatIds,
+      p_incoming_limit: 20,
+    });
+
+    if (!error && Array.isArray(data)) {
+      for (const row of data as Array<{
+        chat_id: string;
+        message_count: number | string;
+        last_body: string | null;
+        last_at: string | null;
+        last_sender_slot: string | null;
+        slot_a_ats: string[] | null;
+        slot_b_ats: string[] | null;
+      }>) {
+        out.set(row.chat_id, {
+          chat_id: row.chat_id,
+          message_count: Number(row.message_count ?? 0),
+          last_body: row.last_body ?? null,
+          last_at: row.last_at ?? null,
+          last_sender_slot: row.last_sender_slot ?? null,
+          slot_a_ats: Array.isArray(row.slot_a_ats) ? row.slot_a_ats : [],
+          slot_b_ats: Array.isArray(row.slot_b_ats) ? row.slot_b_ats : [],
+        });
+      }
+      return out;
+    }
+
+    // Fallback when Migration 06 RPC is not yet applied
+    const msgs = await this.findMessagesForChats(chatIds);
+    for (const m of msgs) {
+      let entry = out.get(m.chat_id);
+      if (!entry) {
+        entry = {
+          chat_id: m.chat_id,
+          message_count: 0,
+          last_body: m.body,
+          last_at: m.created_at,
+          last_sender_slot: m.sender_slot,
+          slot_a_ats: [],
+          slot_b_ats: [],
+        };
+        out.set(m.chat_id, entry);
+      }
+      entry.message_count += 1;
+      if (m.sender_slot === "a" && entry.slot_a_ats.length < 20) {
+        entry.slot_a_ats.push(m.created_at);
+      } else if (m.sender_slot === "b" && entry.slot_b_ats.length < 20) {
+        entry.slot_b_ats.push(m.created_at);
+      }
+    }
+    return out;
+  }
+
+  async findPeerNames(userIds: string[]): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>();
+    const unique = Array.from(new Set(userIds.filter(Boolean)));
+    if (unique.length === 0) return out;
+
+    const { data } = await this.deps.supabase
+      .from("profiles")
+      .select("id, first_name")
+      .in("id", unique);
+    for (const p of (data ?? []) as Array<{ id: string; first_name?: string | null }>) {
+      out.set(p.id, p.first_name ?? null);
+    }
+    return out;
   }
 
   async findChatById(chatId: string): Promise<ChatRowRecord | null> {

@@ -4,13 +4,18 @@ import {
   type ChatMessageRecord,
   type ChatRowRecord,
 } from "../domain/ChatPolicy";
-import type { ChatRepository } from "../ports/ChatRepository";
+import type { ChatMessageSummary, ChatRepository } from "../ports/ChatRepository";
 
 export class InMemoryChatRepository implements ChatRepository {
   readonly chats = new Map<string, ChatRowRecord>();
   readonly messages: Array<ChatMessageRecord & { chat_id: string }> = [];
+  readonly profiles = new Map<string, string | null>();
   readonly cleanedUpChatIds: string[] = [];
   private msgSeq = 1;
+
+  seedProfile(userId: string, firstName: string | null): void {
+    this.profiles.set(userId, firstName);
+  }
 
   seedChat(chat: ChatRowRecord): void {
     this.chats.set(chat.id, chat);
@@ -47,6 +52,43 @@ export class InMemoryChatRepository implements ChatRepository {
     return this.messages
       .filter((m) => set.has(m.chat_id))
       .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  }
+
+  async findChatMessageSummaries(chatIds: string[]): Promise<Map<string, ChatMessageSummary>> {
+    const out = new Map<string, ChatMessageSummary>();
+    const msgs = await this.findMessagesForChats(chatIds);
+    for (const m of msgs) {
+      let entry = out.get(m.chat_id);
+      if (!entry) {
+        entry = {
+          chat_id: m.chat_id,
+          message_count: 0,
+          last_body: m.body,
+          last_at: m.created_at,
+          last_sender_slot: m.sender_slot,
+          slot_a_ats: [],
+          slot_b_ats: [],
+        };
+        out.set(m.chat_id, entry);
+      }
+      entry.message_count += 1;
+      if (m.sender_slot === "a" && entry.slot_a_ats.length < 20) {
+        entry.slot_a_ats.push(m.created_at);
+      } else if (m.sender_slot === "b" && entry.slot_b_ats.length < 20) {
+        entry.slot_b_ats.push(m.created_at);
+      }
+    }
+    return out;
+  }
+
+  async findPeerNames(userIds: string[]): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>();
+    for (const id of userIds) {
+      if (this.profiles.has(id)) {
+        out.set(id, this.profiles.get(id) ?? null);
+      }
+    }
+    return out;
   }
 
   async findChatById(chatId: string): Promise<ChatRowRecord | null> {

@@ -182,4 +182,53 @@ describe("ChatService & ChatPolicy", () => {
     );
     expect(repo.cleanedUpChatIds).toContain("chat-1");
   });
+
+  it("preserves incoming_ats after >40 own messages and resolves peer_name", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, service } = setupChats(nowMs);
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+
+    repo.seedProfile("usr-b", "Lina");
+    repo.seedChat({
+      id: "chat-busy",
+      kind: "contact",
+      qr_code_id: null,
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-b",
+      bound_at: new Date(nowMs).toISOString(),
+      expires_at: null,
+      last_activity_at: new Date(nowMs).toISOString(),
+      created_at: new Date(nowMs - 100_000).toISOString(),
+    });
+
+    repo.seedMessage({
+      id: "m-peer",
+      chat_id: "chat-busy",
+      sender_slot: "b",
+      body: "Earlier peer msg",
+      created_at: new Date(nowMs - 90_000).toISOString(),
+    });
+    for (let i = 0; i < 45; i++) {
+      repo.seedMessage({
+        id: `m-own-${i}`,
+        chat_id: "chat-busy",
+        sender_slot: "a",
+        body: `Own ${i}`,
+        created_at: new Date(nowMs - (45 - i) * 1000).toISOString(),
+      });
+    }
+
+    const listed = await service.list(alice);
+    expect(listed.chats).toHaveLength(1);
+    expect(listed.chats[0]!.incoming_ats).toHaveLength(1);
+    expect(listed.chats[0]!.message_count).toBe(46);
+    expect(listed.chats[0]!.peer_name).toBe("Lina");
+
+    const fetched = await service.get({ chatId: "chat-busy" }, alice);
+    expect(fetched.chat.peer_name).toBe("Lina");
+  });
 });
