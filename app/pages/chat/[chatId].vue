@@ -424,6 +424,14 @@ const { realtimeActive } = useChatRealtime({
       queuedRealtimeMsgs.push(normalized);
       return;
     }
+    if (normalized.sender_slot === state.value.role) {
+      const pendingIdx = outbox.value.findIndex(
+        (m) => m.status === "sending" && m.body === normalized.body,
+      );
+      if (pendingIdx !== -1) {
+        outbox.value = outbox.value.filter((_, idx) => idx !== pendingIdx);
+      }
+    }
     const id = chatId.value;
     const merged = mergeAndCacheMessages(id, [normalized], state.value.chat.expires_at);
     const joinedNow =

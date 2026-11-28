@@ -142,6 +142,22 @@ async function trimCache(cache, maxEntries) {
   }
 }
 
+async function hasCachedNuxtScripts(assetsCache) {
+  try {
+    const keys = await assetsCache.keys();
+    return keys.some((req) => {
+      try {
+        const pathname = new URL(req.url).pathname;
+        return pathname.startsWith("/_nuxt/") && /\.(?:js|mjs)$/i.test(pathname);
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
 async function purgeStaleNuxtAssets(assetsCache) {
   try {
     const keys = await assetsCache.keys();
@@ -338,11 +354,7 @@ async function handleNavigateRequest(request, url) {
   const assetsCache = await caches.open(ASSETS_CACHE);
   const isCacheableRoute = CACHEABLE_PAGE_ROUTES.has(url.pathname);
   const hasCachedFallback = isCacheableRoute
-    ? Boolean(
-        (await pagesCache.match(url.pathname)) ||
-          (await pagesCache.match("/offline")) ||
-          (await pagesCache.match("/")),
-      )
+    ? Boolean(await pagesCache.match(url.pathname))
     : false;
 
   try {
@@ -356,7 +368,11 @@ async function handleNavigateRequest(request, url) {
       if (!isViteDevHtml(html)) {
         const entryScriptUrl = extractEntryScriptUrl(html, url.origin);
         if (entryScriptUrl && entryScriptUrl !== lastEntryScriptUrl) {
-          if (lastEntryScriptUrl !== null) {
+          const shouldPurge =
+            lastEntryScriptUrl !== null ||
+            (!(await assetsCache.match(entryScriptUrl)) &&
+              (await hasCachedNuxtScripts(assetsCache)));
+          if (shouldPurge) {
             await purgeStaleNuxtAssets(assetsCache);
           }
           lastEntryScriptUrl = entryScriptUrl;
