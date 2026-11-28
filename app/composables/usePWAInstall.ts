@@ -25,7 +25,13 @@ export function initPWAInstall() {
   isInstalled.value = isStandalone;
 
   const userAgent = window.navigator.userAgent.toLowerCase();
-  isIOS.value = /iphone|ipad|ipod/.test(userAgent);
+  const uaDataPlatform = (
+    window.navigator as Navigator & { userAgentData?: { platform?: string } }
+  ).userAgentData?.platform?.toLowerCase();
+  const isIPadOS =
+    (/macintosh/.test(userAgent) || uaDataPlatform === "macos") &&
+    window.navigator.maxTouchPoints > 1;
+  isIOS.value = /iphone|ipad|ipod/.test(userAgent) || isIPadOS;
   isAndroid.value = /android/.test(userAgent);
 
   window.addEventListener("beforeinstallprompt", (e: Event) => {
@@ -45,15 +51,20 @@ export function usePWAInstall() {
   const isAndroid = useState<boolean>("mb-pwa-android", () => false);
 
   async function install(): Promise<boolean> {
-    if (!deferredPrompt.value) return false;
-    await deferredPrompt.value.prompt();
-    const { outcome } = await deferredPrompt.value.userChoice;
-    if (outcome === "accepted") {
-      isInstalled.value = true;
-      deferredPrompt.value = null;
-      return true;
+    const promptEvent = deferredPrompt.value;
+    if (!promptEvent) return false;
+    deferredPrompt.value = null;
+    try {
+      await promptEvent.prompt();
+      const { outcome } = await promptEvent.userChoice;
+      if (outcome === "accepted") {
+        isInstalled.value = true;
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
     }
-    return false;
   }
 
   return {

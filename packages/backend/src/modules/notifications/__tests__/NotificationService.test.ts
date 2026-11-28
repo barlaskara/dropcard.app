@@ -102,4 +102,35 @@ describe("NotificationService", () => {
     expect(realtime.chatStates).toHaveLength(1);
     expect(realtime.inboxEvents).toHaveLength(2);
   });
+
+  it("dispatches both inbox notification and web push in notifyChatKeep when keepRequested", async () => {
+    const realtime = new InMemoryRealtimeAdapter();
+    const webPush = new InMemoryPushChannelAdapter("webpush");
+    const service = new NotificationService({
+      realtime,
+      pushChannels: [webPush],
+      now: () => 1700000000000,
+    });
+
+    await service.notifyChatKeep({
+      chatId: "chat-keep-1",
+      nextKind: "note",
+      keepA: true,
+      keepB: false,
+      actorSlot: "a",
+      promoted: false,
+      keepRequested: true,
+      targetDeviceId: "dev-peer",
+      targetUserId: "usr-peer",
+      actorDeviceId: "dev-actor",
+      actorUserId: "usr-actor",
+    });
+
+    expect(realtime.chatStates).toHaveLength(1);
+    expect(realtime.chatStates[0]!.event).toBe("keep_updated");
+    expect(realtime.inboxEvents).toHaveLength(1);
+    expect(realtime.inboxEvents[0]!.event.type).toBe("chat_keep");
+    expect(webPush.deliveries).toHaveLength(1);
+    expect(webPush.deliveries[0]!.payload.url).toBe("/chat/chat-keep-1");
+  });
 });

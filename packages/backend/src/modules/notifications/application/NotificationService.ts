@@ -281,23 +281,33 @@ export class NotificationService {
 
     if (input.keepRequested && (input.targetDeviceId || input.targetUserId)) {
       const nowMs = this.now();
+      const title = input.promoted ? "Chat saved as Contact!" : "Keep request received";
+      const body = input.promoted
+        ? "Both of you tapped Keep — this conversation is now permanent."
+        : "They tapped Keep on your 48h chat. Tap Keep to save it permanently.";
+      const url = `/chat/${input.chatId}`;
+
       tasks.push(
-        this.realtime.broadcastInboxNotification({
+        this.dispatchInboxAndPush({
           deviceIds: cleanTargetIds([input.targetDeviceId]),
           userIds: cleanTargetIds([input.targetUserId]),
           event: {
             id: `keep-${input.chatId}-${input.actorSlot}-${nowMs}`,
             type: "chat_keep",
-            title: input.promoted ? "Chat saved as Contact!" : "Keep request received",
-            body: input.promoted
-              ? "Both of you tapped Keep — this conversation is now permanent."
-              : "They tapped Keep on your 48h chat. Tap Keep to save it permanently.",
-            url: `/chat/${input.chatId}`,
+            title,
+            body,
+            url,
             createdAt: new Date(nowMs).toISOString(),
             chatId: input.chatId,
             promoted: input.promoted,
             senderDeviceId: input.actorDeviceId,
             senderUserId: input.actorUserId,
+          },
+          pushPayload: {
+            title,
+            body,
+            url,
+            tag: `chat-${input.chatId}`,
           },
         }),
       );

@@ -1,6 +1,7 @@
 import { pushUnsubscribeInputSchema } from "@dropnote/contracts";
 
 export default defineEventHandler(async (event) => {
+  enforceRateLimit(event, "push:unsubscribe", 30, 60_000);
   const data = await readValidatedBodySafe(event, pushUnsubscribeInputSchema);
   const identity = await resolveIdentity(event, data.anonToken);
   const orClauses: string[] = [];

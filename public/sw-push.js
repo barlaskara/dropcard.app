@@ -14,6 +14,7 @@ const APP_SHELL_ASSETS = [
   "/icon-512.png",
   "/pwa-maskable-512x512.png",
   "/apple-touch-icon.png",
+  "/notification-badge-96.png",
   "/opencv/opencv.js",
   "/opencv/opencv.wasm",
 ];
@@ -359,42 +360,95 @@ self.addEventListener("fetch", (event) => {
 
 /* Push & Notification Handlers */
 
-self.addEventListener("push", (event) => {
-  if (!event.data) return;
+function sanitizeTargetUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return "/chats";
+  try {
+    const parsed = new URL(rawUrl, self.location.origin);
+    if (parsed.origin !== self.location.origin) return "/chats";
+    return `${parsed.pathname}${parsed.search}${parsed.hash}` || "/chats";
+  } catch {
+    return "/chats";
+  }
+}
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = self.atob(base64);
+  const output = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    output[i] = raw.charCodeAt(i);
+  }
+  return output;
+}
+
+self.addEventListener("push", (event) => {
   let payload = {
     title: "DropNote",
-    body: "You have a new message",
+    body: "You have a new notification",
     url: "/chats",
     tag: "dropnote-chat",
   };
 
-  try {
-    const parsed = event.data.json();
-    if (parsed && typeof parsed === "object") {
-      payload = {
-        title: typeof parsed.title === "string" && parsed.title ? parsed.title : payload.title,
-        body: typeof parsed.body === "string" && parsed.body ? parsed.body : payload.body,
-        url: typeof parsed.url === "string" && parsed.url ? parsed.url : payload.url,
-        tag: typeof parsed.tag === "string" && parsed.tag ? parsed.tag : payload.tag,
-      };
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") {
+        payload = {
+          title:
+            typeof parsed.title === "string" && parsed.title.trim()
+              ? parsed.title.trim()
+              : payload.title,
+          body:
+            typeof parsed.body === "string" && parsed.body.trim()
+              ? parsed.body.trim()
+              : payload.body,
+          url: sanitizeTargetUrl(parsed.url),
+          tag:
+            typeof parsed.tag === "string" && parsed.tag.trim()
+              ? parsed.tag.trim()
+              : payload.tag,
+        };
+      }
+    } catch {
+      try {
+        const text = event.data.text();
+        if (text && text.trim()) payload.body = text.trim();
+      } catch {
+        // Keep visible fallback payload for Safari / iOS 3-strike compliance
+      }
     }
-  } catch {
-    const text = event.data.text();
-    if (text) payload.body = text;
   }
 
   event.waitUntil(
-    Promise.all([
+    Promise.allSettled([
       self.registration.showNotification(payload.title, {
         body: payload.body,
         icon: "/icon-192.png",
-        badge: "/icon-192.png",
+        badge: "/notification-badge-96.png",
         tag: payload.tag,
         renotify: true,
         data: { url: payload.url },
       }),
-      (() => {
+      (async () => {
+        try {
+          const clients = await self.clients.matchAll({
+            type: "window",
+            includeUncontrolled: true,
+          });
+          const hasVisible = clients.some((c) => c.visibilityState === "visible");
+          if (
+            !hasVisible &&
+            self.navigator &&
+            typeof self.navigator.setAppBadge === "function"
+          ) {
+            await self.navigator.setAppBadge().catch(() => {});
+          }
+        } catch {
+          // ignore badge API errors
+        }
+      })(),
+      (async () => {
         try {
           if (typeof BroadcastChannel !== "undefined") {
             const bc = new BroadcastChannel("dropnote-notifications");
@@ -404,30 +458,122 @@ self.addEventListener("push", (event) => {
         } catch {
           // ignore BroadcastChannel errors
         }
-        return Promise.resolve();
       })(),
     ]),
   );
 });
 
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        let newSub = event.newSubscription || null;
+        if (!newSub) {
+          const keyRes = await fetch("/api/push/public-key", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: "{}",
+          });
+          if (!keyRes.ok) return;
+          const keyJson = await keyRes.json();
+          const publicKey =
+            keyJson && typeof keyJson.publicKey === "string" ? keyJson.publicKey : "";
+          if (!publicKey) return;
+
+          newSub = await self.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(publicKey),
+          });
+        }
+
+        const json = newSub.toJSON();
+        const p256dh = json && json.keys && json.keys.p256dh;
+        const auth = json && json.keys && json.keys.auth;
+        if (!p256dh || !auth) return;
+
+        const oldEndpoint =
+          event.oldSubscription && typeof event.oldSubscription.endpoint === "string"
+            ? event.oldSubscription.endpoint
+            : undefined;
+
+        await fetch("/api/push/subscribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            endpoint: newSub.endpoint,
+            p256dh,
+            auth,
+            backgroundRotation: true,
+            ...(oldEndpoint ? { oldEndpoint } : {}),
+          }),
+        });
+
+        try {
+          if (typeof BroadcastChannel !== "undefined") {
+            const bc = new BroadcastChannel("dropnote-notifications");
+            bc.postMessage({ kind: "push-subscription-changed" });
+            bc.close();
+          }
+        } catch {
+          // ignore BroadcastChannel errors
+        }
+      } catch {
+        // Active client will reconcile on next launch if offline or unauthenticated
+      }
+    })(),
+  );
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl =
-    (event.notification && event.notification.data && event.notification.data.url) || "/chats";
+  const rawUrl = event.notification && event.notification.data && event.notification.data.url;
+  const targetUrl = sanitizeTargetUrl(rawUrl);
+  const fullUrl = new URL(targetUrl, self.location.origin).href;
 
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-      for (const client of clients) {
-        if ("focus" in client) {
-          client.focus();
-          client.postMessage({ kind: "navigate", url: targetUrl });
-          return client;
+    (async () => {
+      const clients = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const targetClient =
+        clients.find((c) => c.focused) ||
+        clients.find((c) => c.visibilityState === "visible") ||
+        clients[0];
+
+      if (targetClient) {
+        const wasInteractive =
+          Boolean(targetClient.focused) || targetClient.visibilityState === "visible";
+        if (typeof targetClient.focus === "function") {
+          await targetClient.focus().catch(() => {});
         }
+        let currentPath = "";
+        try {
+          const current = new URL(targetClient.url, self.location.origin);
+          currentPath = `${current.pathname}${current.search}${current.hash}`;
+        } catch {
+          currentPath = "";
+        }
+        if (currentPath !== targetUrl) {
+          if (wasInteractive) {
+            targetClient.postMessage({ kind: "navigate", url: targetUrl });
+          } else if (typeof targetClient.navigate === "function") {
+            await targetClient.navigate(fullUrl).catch(() => {
+              targetClient.postMessage({ kind: "navigate", url: targetUrl });
+            });
+          } else {
+            targetClient.postMessage({ kind: "navigate", url: targetUrl });
+          }
+        }
+        return targetClient;
       }
+
       if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
+        return await self.clients.openWindow(fullUrl);
       }
       return undefined;
-    }),
+    })(),
   );
 });

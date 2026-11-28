@@ -9,6 +9,7 @@ import { useMatchbox } from "~/composables/useMatchbox";
 import { useTheme } from "~/composables/useTheme";
 import { useNotifications } from "~/composables/useNotifications";
 import { usePendingRequestCount } from "~/composables/usePendingRequestCount";
+import { detachBrowserPushSubscription } from "~/composables/usePushNotifications";
 
 const LOCAL_KEYS_TO_REMOVE = [
   "matchbox.state.v2",
@@ -111,17 +112,7 @@ export async function wipeAllDeviceData(): Promise<void> {
   if (typeof window === "undefined") return;
   const nuxtApp = getActiveNuxtApp();
 
-  try {
-    if ("serviceWorker" in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
-      const sub = await reg?.pushManager?.getSubscription();
-      if (sub) {
-        await sub.unsubscribe().catch(() => {});
-      }
-    }
-  } catch {
-    // ignore push unsubscribe errors
-  }
+  await detachBrowserPushSubscription();
 
   try {
     const supabase = getSupabaseClient();

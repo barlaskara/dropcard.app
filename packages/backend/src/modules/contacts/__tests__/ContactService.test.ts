@@ -226,6 +226,7 @@ describe("ContactService", () => {
     expect(mutual.status).toBe("connected");
     expect(mutual.chatId).toBeTruthy();
     expect(realtime.inboxEvents[1]?.event.type).toBe("contact_accepted");
+    expect(push.deliveries).toHaveLength(2);
   });
 
   it("enforces respond recipient guard, 409 conflict, accept push, and ignore flow", async () => {

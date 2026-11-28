@@ -342,7 +342,7 @@ export class NoteService {
       if (bound) {
         await this.repo.incrementClaimsUsed(qr.id, (qr.claims_used ?? 0) + 1);
 
-        void this.notifications
+        await this.notifications
           .notifyNoteClaimed({
             chatId: pending.id,
             noteLabel: qr.label ?? qr.short_id,
@@ -400,7 +400,7 @@ export class NoteService {
     if (!owner) {
       await this.repo.incrementClaimsUsed(qr.id, (qr.claims_used ?? 0) + 1);
 
-      void this.notifications
+      await this.notifications
         .notifyNoteClaimed({
           chatId: chat.id,
           noteLabel: qr.label ?? qr.short_id,

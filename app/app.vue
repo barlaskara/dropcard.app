@@ -24,6 +24,10 @@ useHead({
       name: "theme-color",
       content: computed(() => activeTheme.value.bg),
     },
+    {
+      name: "apple-mobile-web-app-status-bar-style",
+      content: computed(() => (activeTheme.value.dark ? "black" : "default")),
+    },
   ],
 });
 </script>

@@ -231,7 +231,7 @@ export class ChatService {
     const senderDeviceId = role === "a" ? chat.device_a : chat.device_b;
     const senderUserId = role === "a" ? chat.participant_a_id : chat.participant_b_id;
 
-    void this.notifications
+    await this.notifications
       .notifyChatMessage({
         chatId: chat.id,
         message: sentMessage,

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Bell, BellOff, Check, Loader2, Send } from "lucide-vue-next";
+import { Bell, BellOff, Check, Loader2, Send, Share } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { usePushNotifications } from "~/composables/usePushNotifications";
+import { usePWAInstall } from "~/composables/usePWAInstall";
 
 const props = withDefaults(
   defineProps<{
@@ -22,6 +23,9 @@ const {
   disablePush,
   sendTestNotification,
 } = usePushNotifications();
+const { isIOS, isInstalled } = usePWAInstall();
+
+const showIosInstallHint = computed(() => !supported.value && isIOS.value && !isInstalled.value);
 
 const isEnabled = computed(() => permission.value === "granted" && subscribed.value);
 const isGrantedOnly = computed(() => permission.value === "granted" && !subscribed.value);
@@ -52,7 +56,11 @@ async function handleToggleCard() {
 async function handleTest() {
   const res = await sendTestNotification();
   if (res.ok) {
-    toast.success("Test notification dispatched");
+    if (res.via === "push") {
+      toast.success("Test push notification sent");
+    } else {
+      toast("Local alert shown — push subscription is still syncing.");
+    }
   } else {
     toast.error(res.reason);
   }
@@ -61,9 +69,27 @@ async function handleTest() {
 
 <template>
   <ClientOnly>
-    <template v-if="!supported">
+  <template v-if="!supported">
     <section
-      v-if="props.variant === 'card'"
+      v-if="props.variant === 'card' && showIosInstallHint"
+      class="surface-card p-4 space-y-2"
+    >
+      <div class="flex items-start gap-3">
+        <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
+          <Share class="size-4" aria-hidden="true" />
+        </span>
+        <div class="min-w-0 space-y-1">
+          <p class="text-sm font-semibold text-foreground">Install DropNote for iOS alerts</p>
+          <p class="text-xs text-muted-foreground leading-relaxed">
+            In Safari, tap <strong class="font-semibold text-foreground">Share</strong> →
+            <strong class="font-semibold text-foreground">Add to Home Screen</strong>, then open
+            DropNote from your Home Screen to enable background push notifications.
+          </p>
+        </div>
+      </div>
+    </section>
+    <section
+      v-else-if="props.variant === 'card'"
       class="surface-card p-4 text-xs text-muted-foreground"
     >
       Push notifications aren't supported by this browser.

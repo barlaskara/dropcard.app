@@ -249,7 +249,7 @@ export class ContactService {
       const chatId = await this.repo.acceptRequest(reverseReq.id, {
         accepterDeviceId: actor.deviceId,
       });
-      void this.notifications
+      await this.notifications
         .notifyContactAccepted({
           requestId: reverseReq.id,
           chatId,
@@ -257,7 +257,7 @@ export class ContactService {
           targetUserId: qr.owner_id,
           actorDeviceId: actor.deviceId,
           actorUserId: actor.userId,
-          sendPush: false,
+          sendPush: true,
         })
         .catch(() => {});
       return { status: "connected", chatId };
@@ -288,7 +288,7 @@ export class ContactService {
       to_user: qr.owner_id,
     });
 
-    void this.notifications
+    await this.notifications
       .notifyContactRequest({
         requestId: created.id,
         targetDeviceId,
@@ -319,7 +319,7 @@ export class ContactService {
       accepterDeviceId: actor.deviceId,
     });
 
-    void this.notifications
+    await this.notifications
       .notifyContactAccepted({
         requestId: req.id,
         chatId,
@@ -369,7 +369,7 @@ export class ContactService {
     const targetDeviceId = slot === "a" ? chat.device_b : chat.device_a;
     const targetUserId = slot === "a" ? chat.participant_b_id : chat.participant_a_id;
 
-    void this.notifications
+    await this.notifications
       .notifyChatKeep({
         chatId: chat.id,
         nextKind,
@@ -465,7 +465,7 @@ export class ContactService {
       wasPendingUnjoined: isChatPendingUnjoined(chat),
     });
 
-    void this.notifications
+    await this.notifications
       .notifyChatRemoved({
         chatId: chat.id,
         deviceIds: [chat.device_a, chat.device_b],

@@ -19,6 +19,7 @@ import {
 } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { usePendingRequestCount } from "~/composables/usePendingRequestCount";
+import { syncPushSubscriptionIfActive } from "~/composables/usePushNotifications";
 import {
   deviceInboxChannelName,
   userInboxChannelName,
@@ -269,7 +270,7 @@ export function useNotifications() {
           await reg.showNotification(title, {
             body: body.slice(0, 140),
             icon: "/icon-192.png",
-            badge: "/icon-192.png",
+            badge: "/notification-badge-96.png",
             tag,
             data: { url },
           });
@@ -721,6 +722,8 @@ export function useNotifications() {
           const msg = ev.data as { kind?: string; url?: string } | null;
           if (msg?.kind === "push-received") {
             void syncAll();
+          } else if (msg?.kind === "push-subscription-changed") {
+            void syncPushSubscriptionIfActive();
           } else if (msg?.kind === "navigate" && msg.url) {
             void safeNavigateTo(msg.url, undefined, nuxtApp);
           }

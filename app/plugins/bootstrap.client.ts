@@ -14,6 +14,10 @@ import {
 import { initAuthed, useAuthed } from "~/composables/useAuthed";
 import { initPWAInstall } from "~/composables/usePWAInstall";
 import { useNotifications } from "~/composables/useNotifications";
+import {
+  detachBrowserPushSubscription,
+  syncPushSubscriptionIfActive,
+} from "~/composables/usePushNotifications";
 
 /**
  * Single client-only Nuxt bootstrap plugin.
@@ -134,6 +138,7 @@ export default defineNuxtPlugin((nuxtApp) => {
             switchingAccount = true;
             void (async () => {
               try {
+                await detachBrowserPushSubscription();
                 await clearUserBrowserCaches({ preserveTheme: true });
                 await mintFreshCryptoHandle();
                 await nuxtApp.runWithContext(() => rotateDeviceIdentity());
@@ -158,6 +163,7 @@ export default defineNuxtPlugin((nuxtApp) => {
             switchingAccount = true;
             void (async () => {
               try {
+                await detachBrowserPushSubscription();
                 await clearUserBrowserCaches({ preserveTheme: true });
                 await mintFreshCryptoHandle();
                 await nuxtApp.runWithContext(() => rotateDeviceIdentity());
@@ -172,13 +178,22 @@ export default defineNuxtPlugin((nuxtApp) => {
 
           previousUserId = uId;
 
-          if (switchingAccount || !isReady || !isAuthed || !dId || !uId) return;
+          if (switchingAccount || !isReady || !dId) return;
+          if (!isAuthed || !uId) {
+            void syncPushSubscriptionIfActive();
+            return;
+          }
           const bindingKey = `${dId}:${uId}`;
-          if (adoptedBindingKey === bindingKey) return;
+          if (adoptedBindingKey === bindingKey) {
+            void syncPushSubscriptionIfActive();
+            return;
+          }
           adoptedBindingKey = bindingKey;
-          void bindCurrentDeviceToAccount().catch(() => {
-            adoptedBindingKey = null;
-          });
+          void bindCurrentDeviceToAccount()
+            .then(() => syncPushSubscriptionIfActive())
+            .catch(() => {
+              adoptedBindingKey = null;
+            });
         },
         { immediate: true },
       );

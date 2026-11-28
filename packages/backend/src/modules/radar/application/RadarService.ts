@@ -1021,7 +1021,7 @@ export class RadarService {
       bound_at: new Date(nowMs).toISOString(),
     });
 
-    void this.notifications
+    await this.notifications
       .notifyMutualHi({
         chatId: createdChat.id,
         targetDeviceId: peer.id,
@@ -1094,7 +1094,7 @@ export class RadarService {
       );
       await this.radar.touchChatActivity(chatId, replyIso);
 
-      void this.notifications
+      await this.notifications
         .notifyDmAccepted({
           requestId: incomingReq.id,
           chatId,
@@ -1173,7 +1173,7 @@ export class RadarService {
     const firstName = await this.radar.findProfileFirstName(userId);
     const senderLabel = firstName?.trim() || "Someone nearby";
 
-    void this.notifications
+    await this.notifications
       .notifyDmRequest({
         requestId: createdReq.id,
         senderLabel,

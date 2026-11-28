@@ -1,10 +1,11 @@
-import { ref, watch, onMounted } from "vue";
+import { onMounted } from "vue";
 import { apiClient } from "~/adapters/web/apiClient";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { getActiveNuxtApp, runInNuxtContext } from "~/utils/nuxt-context";
 import { useAnonToken } from "~/composables/useAnonToken";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 
-function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
   const raw = window.atob(base64);
@@ -13,7 +14,7 @@ function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
   for (let i = 0; i < raw.length; i++) {
     output[i] = raw.charCodeAt(i);
   }
-  return buffer;
+  return output;
 }
 
 function bufferToBase64Url(buf: ArrayBuffer | null): string {
@@ -26,11 +27,32 @@ function bufferToBase64Url(buf: ArrayBuffer | null): string {
   return window.btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+function arrayBuffersEqual(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
+  if (!a) return false;
+  const viewA = new Uint8Array(a);
+  if (viewA.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < viewA.byteLength; i++) {
+    if (viewA[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function hasBrowserPushSupport(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    "Notification" in window &&
+    "serviceWorker" in navigator &&
+    "PushManager" in window
+  );
+}
+
 async function getReadyServiceWorker(timeoutMs = 4000): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return null;
   let reg = await navigator.serviceWorker.getRegistration();
   if (!reg) {
-    reg = await navigator.serviceWorker.register("/sw-push.js").catch(() => undefined);
+    reg = await navigator.serviceWorker
+      .register("/sw-push.js", { scope: "/", updateViaCache: "none" })
+      .catch(() => undefined);
   }
   const readyPromise = navigator.serviceWorker.ready;
   const timeoutPromise = new Promise<null>((resolve) => {
@@ -39,69 +61,173 @@ async function getReadyServiceWorker(timeoutMs = 4000): Promise<ServiceWorkerReg
   return (await Promise.race([readyPromise, timeoutPromise])) ?? reg ?? null;
 }
 
-export function usePushNotifications() {
-  const anonToken = useAnonToken();
-  const { ready: deviceReady } = useDeviceIdentity();
+function getPushStates() {
+  const nuxtApp = getActiveNuxtApp();
+  return runInNuxtContext(
+    () => ({
+      supported: useState<boolean>("dn-push-supported", () => false),
+      permission: useState<NotificationPermission>("dn-push-permission", () => "default"),
+      subscribed: useState<boolean>("dn-push-subscribed", () => false),
+      busy: useState<boolean>("dn-push-busy", () => false),
+      vapidPublicKey: useState<string | null>("dn-push-vapid-key", () => null),
+      anonToken: useAnonToken(),
+      device: useDeviceIdentity(),
+    }),
+    nuxtApp,
+  );
+}
 
-  const supported = ref(false);
-  const permission = ref<NotificationPermission>("default");
-  const subscribed = ref(false);
-  const busy = ref(false);
+async function getServerVapidPublicKey(forceRefresh = false): Promise<string | null> {
+  const { vapidPublicKey } = getPushStates();
+  if (vapidPublicKey.value && !forceRefresh) return vapidPublicKey.value;
+  try {
+    const { publicKey } = await apiClient.push.publicKey();
+    if (publicKey) {
+      vapidPublicKey.value = publicKey;
+      return publicKey;
+    }
+  } catch {
+    // caller handles missing key
+  }
+  return vapidPublicKey.value;
+}
 
-  async function syncExistingSubscription() {
+async function upsertSubscriptionToServer(sub: PushSubscription): Promise<void> {
+  const { anonToken } = getPushStates();
+  const p256dh = bufferToBase64Url(sub.getKey("p256dh"));
+  const auth = bufferToBase64Url(sub.getKey("auth"));
+  if (!p256dh || !auth) {
+    throw new Error("Could not read browser push encryption keys.");
+  }
+  await apiClient.push.subscribe({
+    endpoint: sub.endpoint,
+    p256dh,
+    auth,
+    anonToken: anonToken.value || undefined,
+  });
+}
+
+let inflightSync: Promise<void> | null = null;
+let syncPending = false;
+
+/**
+ * Reconciles an existing browser PushSubscription with the current device/user
+ * identity and current server VAPID public key. Safe to call outside component
+ * setup (e.g. from bootstrap watchers after device rotation or sign-in).
+ */
+export async function syncPushSubscriptionIfActive(): Promise<void> {
+  if (inflightSync) {
+    syncPending = true;
+    return inflightSync;
+  }
+  syncPending = false;
+  inflightSync = (async () => {
+    const states = getPushStates();
+    const ok = hasBrowserPushSupport();
+    states.supported.value = ok;
     if (typeof window === "undefined" || !("Notification" in window)) return;
-    permission.value = Notification.permission;
+    states.permission.value = Notification.permission;
+    if (!ok) return;
 
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
     try {
       const reg = await navigator.serviceWorker.getRegistration();
       if (!reg) {
-        subscribed.value = false;
+        states.subscribed.value = false;
         return;
       }
-      const existing = await reg.pushManager.getSubscription();
-      subscribed.value = Boolean(existing);
+      let existing = await reg.pushManager.getSubscription();
+      states.subscribed.value = Boolean(existing);
+      if (!existing || !states.device.ready.value || !navigator.onLine) return;
 
-      if (existing && deviceReady.value) {
-        const p256dh = bufferToBase64Url(existing.getKey("p256dh"));
-        const auth = bufferToBase64Url(existing.getKey("auth"));
-        if (p256dh && auth) {
-          await apiClient.push.subscribe({
-            endpoint: existing.endpoint,
-            p256dh,
-            auth,
-            anonToken: anonToken.value || undefined,
+      const serverKey = await getServerVapidPublicKey();
+      if (serverKey && states.permission.value === "granted") {
+        const expectedBytes = urlBase64ToUint8Array(serverKey);
+        const existingKey = existing.options?.applicationServerKey ?? null;
+        if (existingKey && !arrayBuffersEqual(existingKey, expectedBytes)) {
+          const staleEndpoint = existing.endpoint;
+          await existing.unsubscribe().catch(() => {});
+          await apiClient.push
+            .unsubscribe({
+              endpoint: staleEndpoint,
+              anonToken: states.anonToken.value || undefined,
+            })
+            .catch(() => {});
+          existing = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: expectedBytes,
           });
+          states.subscribed.value = true;
         }
       }
-    } catch {
-      // ignore initial sync errors
-    }
-  }
 
-  onMounted(() => {
-    const ok =
-      typeof window !== "undefined" &&
-      "Notification" in window &&
-      "serviceWorker" in navigator;
-    supported.value = ok;
-    if (ok) {
-      void syncExistingSubscription();
+      if (existing) {
+        await upsertSubscriptionToServer(existing);
+      }
+    } catch {
+      // ignore background sync errors when offline or session is transitioning
+    }
+  })().finally(() => {
+    inflightSync = null;
+    if (syncPending) {
+      syncPending = false;
+      void syncPushSubscriptionIfActive();
     }
   });
 
-  watch([deviceReady, anonToken], () => {
-    if (supported.value) {
-      void syncExistingSubscription();
+  return inflightSync;
+}
+
+/**
+ * Unsubscribes the browser PushManager subscription and notifies the server to
+ * delete the endpoint row. Called on explicit disable, sign-out, account switch,
+ * and device wipe.
+ */
+export async function detachBrowserPushSubscription(): Promise<void> {
+  const states = getPushStates();
+  try {
+    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = await reg?.pushManager?.getSubscription();
+      if (sub) {
+        const endpoint = sub.endpoint;
+        await sub.unsubscribe().catch(() => {});
+        await apiClient.push
+          .unsubscribe({
+            endpoint,
+            anonToken: states.anonToken.value || undefined,
+          })
+          .catch(() => {});
+      }
+    }
+  } catch {
+    // ignore push detach errors
+  } finally {
+    states.subscribed.value = false;
+  }
+}
+
+export function usePushNotifications() {
+  const { supported, permission, subscribed, busy, anonToken } = getPushStates();
+
+  onMounted(() => {
+    const ok = hasBrowserPushSupport();
+    supported.value = ok;
+    if (ok) {
+      // Pre-fetch VAPID key ahead of user tap so iOS Safari's permission gesture never expires mid-flight
+      void getServerVapidPublicKey().catch(() => {});
+      void syncPushSubscriptionIfActive();
+    } else if (typeof window !== "undefined" && "Notification" in window) {
+      permission.value = Notification.permission;
     }
   });
 
   async function enablePush() {
-    if (typeof window === "undefined" || !("Notification" in window)) {
-      return { ok: false as const, reason: "Notifications are not supported in this browser." };
+    if (!hasBrowserPushSupport()) {
+      return { ok: false as const, reason: "Push notifications are not supported in this browser." };
     }
     busy.value = true;
     try {
+      // Must be invoked synchronously inside click/tap gesture for Safari / iOS PWA
       const perm = await Notification.requestPermission();
       permission.value = perm;
       if (perm !== "granted") {
@@ -111,36 +237,50 @@ export function usePushNotifications() {
         };
       }
 
-      if ("serviceWorker" in navigator && "PushManager" in window) {
-        const reg = await getReadyServiceWorker();
-        if (reg) {
-          let sub = await reg.pushManager.getSubscription();
-          if (!sub) {
-            const { publicKey } = await apiClient.push.publicKey();
-            sub = await reg.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: urlBase64ToUint8Array(publicKey),
-            });
-          }
-          const p256dh = bufferToBase64Url(sub.getKey("p256dh"));
-          const auth = bufferToBase64Url(sub.getKey("auth"));
-          if (p256dh && auth) {
-            await apiClient.push.subscribe({
-              endpoint: sub.endpoint,
-              p256dh,
-              auth,
+      const reg = await getReadyServiceWorker();
+      if (!reg) {
+        return {
+          ok: false as const,
+          reason: "Service worker isn't ready yet. Reload the app and try again.",
+        };
+      }
+
+      const publicKey = await getServerVapidPublicKey();
+      if (!publicKey) {
+        return {
+          ok: false as const,
+          reason: "Could not load push configuration from the server.",
+        };
+      }
+      const keyBytes = urlBase64ToUint8Array(publicKey);
+
+      let sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        const existingKey = sub.options?.applicationServerKey ?? null;
+        if (existingKey && !arrayBuffersEqual(existingKey, keyBytes)) {
+          const staleEndpoint = sub.endpoint;
+          await sub.unsubscribe().catch(() => {});
+          await apiClient.push
+            .unsubscribe({
+              endpoint: staleEndpoint,
               anonToken: anonToken.value || undefined,
-            });
-            subscribed.value = true;
-          }
+            })
+            .catch(() => {});
+          sub = null;
         }
       }
 
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: keyBytes,
+        });
+      }
+
+      await upsertSubscriptionToServer(sub);
+      subscribed.value = true;
       return { ok: true as const };
     } catch (err) {
-      if (Notification.permission === "granted") {
-        return { ok: true as const };
-      }
       return {
         ok: false as const,
         reason: sanitizeErrorMessage(err, "Could not enable push notifications.", {
@@ -155,16 +295,7 @@ export function usePushNotifications() {
   async function disablePush() {
     busy.value = true;
     try {
-      if ("serviceWorker" in navigator) {
-        const reg = await navigator.serviceWorker.getRegistration();
-        const sub = await reg?.pushManager.getSubscription();
-        if (sub) {
-          const endpoint = sub.endpoint;
-          await sub.unsubscribe();
-          await apiClient.push.unsubscribe({ endpoint }).catch(() => {});
-        }
-      }
-      subscribed.value = false;
+      await detachBrowserPushSubscription();
     } finally {
       busy.value = false;
     }
@@ -183,7 +314,7 @@ export function usePushNotifications() {
           await reg.showNotification("DropNote Notifications Ready", {
             body: "You'll see instant alerts when new messages arrive.",
             icon: "/icon-192.png",
-            badge: "/icon-192.png",
+            badge: "/notification-badge-96.png",
             tag: "dropnote-test",
             data: { url: "/chats" },
           });

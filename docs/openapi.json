@@ -5077,17 +5077,18 @@
                 "properties": {
                   "endpoint": {
                     "type": "string",
+                    "minLength": 16,
                     "maxLength": 2048,
                     "format": "uri"
                   },
                   "p256dh": {
                     "type": "string",
-                    "minLength": 8,
+                    "minLength": 86,
                     "maxLength": 512
                   },
                   "auth": {
                     "type": "string",
-                    "minLength": 4,
+                    "minLength": 21,
                     "maxLength": 256
                   },
                   "anonToken": {
@@ -5095,6 +5096,15 @@
                     "minLength": 16,
                     "maxLength": 128,
                     "pattern": "^[a-zA-Z0-9._:-]+$"
+                  },
+                  "oldEndpoint": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 2048,
+                    "format": "uri"
+                  },
+                  "backgroundRotation": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -5155,6 +5165,7 @@
                 "properties": {
                   "endpoint": {
                     "type": "string",
+                    "minLength": 16,
                     "maxLength": 2048,
                     "format": "uri"
                   },

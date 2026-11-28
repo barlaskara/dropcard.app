@@ -118,6 +118,8 @@ export default defineNuxtConfig({
             "Swiss-grade privacy and anonymity at dropnote.ch. Drop a note, scan a DropCode, or check into local Spaces — ephemeral by design.",
         },
         { name: "twitter:card", content: "summary_large_image" },
+        { name: "theme-color", content: "#fff7ed" },
+        { name: "mobile-web-app-capable", content: "yes" },
         { name: "apple-mobile-web-app-capable", content: "yes" },
         { name: "apple-mobile-web-app-status-bar-style", content: "default" },
         { name: "apple-mobile-web-app-title", content: "DropNote" },

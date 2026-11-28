@@ -9,6 +9,7 @@ import {
 } from "~/composables/useDeviceIdentity";
 import { useAuthed } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { detachBrowserPushSubscription } from "~/composables/usePushNotifications";
 import { getOrCreateCryptoIdentity, saveCryptoIdentity } from "~~/shared/identity/identity";
 
 export type SignOutOptions = {
@@ -42,17 +43,7 @@ export function signOutAndRotateDevice(options?: SignOutOptions): Promise<void> 
   inflightSignOut = (async () => {
     setManualAuthTransition(true);
     try {
-      try {
-        if ("serviceWorker" in navigator) {
-          const reg = await navigator.serviceWorker.getRegistration();
-          const sub = await reg?.pushManager?.getSubscription();
-          if (sub) {
-            await sub.unsubscribe().catch(() => {});
-          }
-        }
-      } catch {
-        // ignore push unsubscribe errors
-      }
+      await detachBrowserPushSubscription();
 
       // Detach device session server-side while Supabase Bearer is still attached
       signOutStage.value = "Detaching device…";
