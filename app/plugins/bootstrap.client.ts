@@ -157,6 +157,12 @@ export default defineNuxtPlugin((nuxtApp) => {
         }
       });
 
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          void syncPushSubscriptionIfActive();
+        }
+      });
+
       const { authed, session, ready: authReady } = useAuthed();
       const { deviceId, ready: deviceReady } = useDeviceIdentity();
       let adoptedBindingKey: string | null = null;

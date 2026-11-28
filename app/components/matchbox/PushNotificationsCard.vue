@@ -131,19 +131,21 @@ async function handleTest() {
             'grid size-10 shrink-0 place-items-center rounded-xl',
             permission === 'denied'
               ? 'bg-destructive/12 text-destructive'
-              : isEnabled || isGrantedOnly
+              : isEnabled
                 ? 'bg-emerald-500/12 text-emerald-500'
-                : 'bg-primary/12 text-primary',
+                : isGrantedOnly
+                  ? 'bg-surface-2 text-muted-foreground'
+                  : 'bg-primary/12 text-primary',
           ]"
         >
-          <BellOff v-if="permission === 'denied'" class="size-4" aria-hidden="true" />
+          <BellOff v-if="permission === 'denied' || isGrantedOnly" class="size-4" aria-hidden="true" />
           <Bell v-else class="size-4" aria-hidden="true" />
         </span>
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <p class="text-sm font-semibold text-foreground">Chat Push Notifications</p>
             <Check
-              v-if="isEnabled || isGrantedOnly"
+              v-if="isEnabled"
               class="size-3.5 text-emerald-500 shrink-0"
               aria-hidden="true"
             />
@@ -155,7 +157,7 @@ async function handleTest() {
                 : isEnabled
                   ? "Active for new messages, Note joins & mutual matches."
                   : isGrantedOnly
-                    ? "Browser alerts allowed · tap Enable Push to register background alerts."
+                    ? "Push notifications are paused on this device."
                     : "Receive background alerts when someone messages you."
             }}
           </p>
@@ -175,12 +177,12 @@ async function handleTest() {
         @click="handleToggleCard"
       >
         <Loader2 v-if="busy" class="size-3.5 animate-spin" aria-hidden="true" />
-        <span>{{ isEnabled ? "Pause" : isGrantedOnly ? "Sync Push" : "Enable" }}</span>
+        <span>{{ isEnabled ? "Pause" : "Enable" }}</span>
       </button>
     </div>
 
     <div
-      v-if="isEnabled || isGrantedOnly"
+      v-if="isEnabled"
       class="border-t border-border pt-3 flex items-center justify-between gap-2"
     >
       <span class="text-[11px] text-muted-foreground">

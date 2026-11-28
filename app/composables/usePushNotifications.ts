@@ -7,7 +7,30 @@ import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 
 const PUSH_SYNC_FP_KEY = "dn_push_sync_fp";
+const PUSH_USER_PAUSED_KEY = "dn_push_user_paused";
 let lastSyncedFingerprint: string | null = null;
+
+function isPushUserPaused(): boolean {
+  if (typeof localStorage === "undefined") return false;
+  try {
+    return localStorage.getItem(PUSH_USER_PAUSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setPushUserPaused(paused: boolean): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    if (paused) {
+      localStorage.setItem(PUSH_USER_PAUSED_KEY, "1");
+    } else {
+      localStorage.removeItem(PUSH_USER_PAUSED_KEY);
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+}
 
 function getSyncedPushFingerprint(): string | null {
   if (lastSyncedFingerprint !== null) return lastSyncedFingerprint;
@@ -190,13 +213,31 @@ export async function syncPushSubscriptionIfActive(): Promise<void> {
         return;
       }
 
-      states.subscribed.value = Boolean(existing);
-      if (
-        !existing ||
-        states.permission.value !== "granted" ||
-        !states.device.ready.value ||
-        !navigator.onLine
-      ) {
+      if (states.permission.value !== "granted") {
+        states.subscribed.value = false;
+        return;
+      }
+
+      if (!existing) {
+        states.subscribed.value = false;
+        if (isPushUserPaused() || !states.device.ready.value || !navigator.onLine) {
+          return;
+        }
+        const serverKey = await getServerVapidPublicKey(true);
+        if (!serverKey) return;
+        const activeReg = reg.active ? reg : ((await getReadyServiceWorker()) ?? reg);
+        existing = await activeReg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(serverKey),
+        });
+        states.subscribed.value = true;
+        await upsertSubscriptionToServer(existing, { force: true });
+        return;
+      }
+
+      setPushUserPaused(false);
+      states.subscribed.value = true;
+      if (!states.device.ready.value || !navigator.onLine) {
         return;
       }
 
@@ -265,6 +306,7 @@ export async function detachBrowserPushSubscription(): Promise<void> {
     // ignore push detach errors
   } finally {
     setSyncedPushFingerprint(null);
+    setPushUserPaused(true);
     states.subscribed.value = false;
   }
 }
@@ -306,7 +348,7 @@ export function usePushNotifications() {
         };
       }
 
-      const publicKey = await getServerVapidPublicKey();
+      const publicKey = await getServerVapidPublicKey(true);
       if (!publicKey) {
         return {
           ok: false as const,
@@ -321,6 +363,7 @@ export function usePushNotifications() {
         if (existingKey && !arrayBuffersEqual(existingKey, keyBytes)) {
           const staleEndpoint = sub.endpoint;
           await sub.unsubscribe().catch(() => {});
+          setSyncedPushFingerprint(null);
           await apiClient.push
             .unsubscribe({
               endpoint: staleEndpoint,
@@ -339,6 +382,7 @@ export function usePushNotifications() {
       }
 
       await upsertSubscriptionToServer(sub, { force: true });
+      setPushUserPaused(false);
       subscribed.value = true;
       return { ok: true as const };
     } catch (err) {
