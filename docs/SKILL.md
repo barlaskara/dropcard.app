@@ -51,7 +51,7 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + Supabase PWA structured as an **npm works
 
 ### B. Offline PWA, Errors, Mobile Chat & `short_id`
 - **Sanitized Errors:** All API/network errors shown to users must pass through `sanitizeErrorMessage()` or `ApiClientError`—never expose stack traces, `FetchError`, or `/api/...` URLs.
-- **Service Worker (`public/sw-push.js`):** Update `KEY_ROUTES` / `APP_SHELL_ASSETS` and bump `CACHE_VERSION` when changing precached routes (`/about` or new legal pages if precached). Return sanitized `503` JSON for failed `/api/*` GETs. Clear cached chats on sign-out/switch/wipe (`clearUserBrowserCaches`, `wipeAllDeviceData`).
+- **Service Worker (`public/sw-push.js`):** Update `CACHEABLE_PAGE_ROUTES`, `PWA_CORE_ROUTES`, or `APP_SHELL_ASSETS` and bump `CACHE_VERSION` when changing precached routes (e.g., `/about` or new legal pages); `/opencv/*` lives in dedicated `OPENCV_CACHE` and warms in idle only inside installed standalone PWAs. Return sanitized `503` JSON for failed `/api/*` GETs. Clear cached chats on sign-out/switch/wipe (`clearUserBrowserCaches`, `wipeAllDeviceData`).
 - **Mobile Chat Keyboard:** Keep `interactive-widget=resizes-content` in `nuxt.config.ts`; `app/pages/chat/[chatId].vue` uses `useMobileKeyboard()` so only `messagesContainerRef` scrolls and `BottomNav.vue` hides while typing.
 - **`short_id` Single Source of Truth:** `qr_codes.short_id` is the only 6-digit code (`make6DigitCode()` in `100000–999999`) for URLs (`/n/:shortId`), QRs, and manual backup claim codes.
 

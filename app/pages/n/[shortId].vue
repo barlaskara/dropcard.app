@@ -19,7 +19,7 @@ import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { getCurrentCoords } from "~/composables/useGeolocation";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
-import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
+import { normalizeNoteLabel } from "@dropnote/contracts";
 
 interface Resolved {
   kind: "note" | "contact";

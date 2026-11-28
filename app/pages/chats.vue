@@ -36,8 +36,8 @@ import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
 import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
-import { hexToBytes, unpackBitmap } from "~~/shared/drawcode/bitmap";
-import { normalizeNoteLabel } from "~~/shared/matchbox/noteLabel";
+import { hexToBytes, unpackBitmap } from "@dropnote/vision-core";
+import { normalizeNoteLabel } from "@dropnote/contracts";
 import { countdown, timeAgo } from "~~/shared/matchbox/time";
 
 useSeoMeta({

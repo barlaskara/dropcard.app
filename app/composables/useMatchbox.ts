@@ -26,6 +26,8 @@ import {
   type ThemeName,
 } from "~~/shared/matchbox/types";
 
+let syncStarted = false;
+
 export function useMatchbox() {
   const state = useState<AppState>("matchbox-state", () => createInitialState());
   const loaded = useState<boolean>("matchbox-loaded", () => false);
@@ -132,7 +134,8 @@ export function useMatchbox() {
   const safety = useMatchSafety(state);
 
   const hydrateAndStartSync = () => {
-    if (!import.meta.client || loaded.value) return;
+    if (!import.meta.client || syncStarted) return;
+    syncStarted = true;
     const hydrated = hydrateMatchboxState();
     if (hydrated) {
       state.value = hydrated;
@@ -162,11 +165,21 @@ export function useMatchbox() {
     );
 
     setInterval(() => {
-      if (authed.value) void spaceActions.syncPools();
-    }, 30000);
+      if (
+        authed.value &&
+        (typeof navigator === "undefined" || navigator.onLine !== false) &&
+        (typeof document === "undefined" || document.visibilityState !== "hidden")
+      ) {
+        void spaceActions.syncPools();
+      }
+    }, 30_000);
     setInterval(() => {
-      state.value = reconcileAppState(state.value);
-    }, 15000);
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const next = reconcileAppState(state.value);
+      if (next !== state.value) {
+        state.value = next;
+      }
+    }, 15_000);
   };
 
   const hiBalance = computed(() => {

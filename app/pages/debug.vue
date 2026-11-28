@@ -23,6 +23,7 @@ useSeoMeta({
   title: "DropNote · DrawCode Vision Lab",
   description:
     "Marker diagnostic lab, OpenCV pipeline telemetry, and multi-resolution skeleton inspector.",
+  robots: "noindex",
 });
 
 const {
