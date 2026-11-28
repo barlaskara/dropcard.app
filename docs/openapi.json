@@ -1558,16 +1558,43 @@
                     "type": "object",
                     "properties": {
                       "kty": {
-                        "type": "string"
+                        "type": "string",
+                        "const": "EC"
                       },
                       "crv": {
-                        "type": "string"
+                        "type": "string",
+                        "const": "P-256"
                       },
                       "x": {
-                        "type": "string"
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{42,44}$"
                       },
                       "y": {
-                        "type": "string"
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{42,44}$"
+                      },
+                      "ext": {
+                        "type": "boolean"
+                      },
+                      "key_ops": {
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "verify"
+                          ]
+                        }
+                      },
+                      "alg": {
+                        "type": "string",
+                        "enum": [
+                          "ES256"
+                        ]
+                      },
+                      "use": {
+                        "type": "string",
+                        "const": "sig"
                       }
                     },
                     "required": [
@@ -1576,7 +1603,7 @@
                       "x",
                       "y"
                     ],
-                    "additionalProperties": {}
+                    "additionalProperties": false
                   },
                   "platform": {
                     "type": "string",

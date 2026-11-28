@@ -257,17 +257,27 @@ export class SupabaseContactRepository implements ContactRepository {
 
     const { data } = await this.deps.supabase
       .from("contact_requests")
-      .select("id, from_device, from_user, created_at")
+      .select("id, from_device, from_user, to_user, created_at")
       .or(targetFilters.join(","))
       .eq("status", "pending")
       .order("created_at", { ascending: false });
 
-    return (data ?? []) as Array<{
+    const rows = (data ?? []) as Array<{
       id: string;
       from_device: string | null;
       from_user: string | null;
+      to_user: string | null;
       created_at: string;
     }>;
+
+    return rows
+      .filter((r) => r.to_user == null || (Boolean(actor.userId) && r.to_user === actor.userId))
+      .map((r) => ({
+        id: r.id,
+        from_device: r.from_device,
+        from_user: r.from_user,
+        created_at: r.created_at,
+      }));
   }
 
   async deleteStaleRequests(

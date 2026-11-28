@@ -152,6 +152,11 @@ export default defineNuxtConfig({
   },
 
   routeRules: {
+    "/api/**": {
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    },
     "/sw-push.js": {
       headers: {
         "Cache-Control": "no-cache, no-store, must-revalidate",

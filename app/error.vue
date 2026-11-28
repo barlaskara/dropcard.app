@@ -4,7 +4,7 @@ import type { NuxtError } from "#app";
 import BottomNav from "~/components/BottomNav.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
-import { isNetworkOfflineError } from "~/utils/sanitize-error";
+import { isChunkLoadError, isNetworkOfflineError } from "~/utils/sanitize-error";
 
 const props = defineProps<{
   error: NuxtError;
@@ -14,10 +14,13 @@ const route = useRoute();
 const isOnline = useOnlineStatus();
 const retrying = ref(false);
 
+const isChunkError = computed(() => isChunkLoadError(props.error));
 const isOfflineError = computed(
-  () => !isOnline.value || isNetworkOfflineError(props.error),
+  () => !isChunkError.value && (!isOnline.value || isNetworkOfflineError(props.error)),
 );
-const isNotFound = computed(() => !isOfflineError.value && props.error?.statusCode === 404);
+const isNotFound = computed(
+  () => !isChunkError.value && !isOfflineError.value && props.error?.statusCode === 404,
+);
 
 watch(
   () => route.fullPath,
@@ -29,6 +32,10 @@ watch(
 );
 
 async function handleRetryConnection() {
+  if (isChunkError.value && typeof window !== "undefined") {
+    window.location.reload();
+    return;
+  }
   if (retrying.value) return;
   retrying.value = true;
   try {
@@ -41,6 +48,14 @@ async function handleRetryConnection() {
   }
 }
 
+function handleReloadApp() {
+  if (typeof window !== "undefined") {
+    window.location.reload();
+  } else {
+    clearError();
+  }
+}
+
 function handleGoHome() {
   clearError({ redirect: "/" });
 }
@@ -48,7 +63,24 @@ function handleGoHome() {
 
 <template>
   <div class="flex min-h-screen flex-col justify-center bg-background px-4 pb-28 pt-10 text-foreground font-sans">
-    <div v-if="isOfflineError" class="mx-auto w-full max-w-md">
+    <div v-if="isChunkError" class="mx-auto max-w-md text-center">
+      <p class="mb-2 font-display text-sm uppercase tracking-widest text-primary">Update Ready</p>
+      <h1 class="mb-3 font-display text-3xl font-bold text-foreground">
+        DropNote has a new version.
+      </h1>
+      <p class="mb-6 text-sm text-muted-foreground">
+        Reload once to fetch the latest app files and continue cleanly.
+      </p>
+      <button
+        type="button"
+        class="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-soft"
+        @click="handleReloadApp"
+      >
+        Reload DropNote
+      </button>
+    </div>
+
+    <div v-else-if="isOfflineError" class="mx-auto w-full max-w-md">
       <OfflineFallbackCard
         title="You are currently offline"
         description="This page could not be loaded without an internet connection. Use the menu below to switch to your cached Drop Studio, Scanner, or Saved Chats."

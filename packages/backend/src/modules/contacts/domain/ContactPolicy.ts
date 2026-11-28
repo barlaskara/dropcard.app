@@ -60,10 +60,10 @@ export function isRequestRecipient(
   req: { to_device: string | null; to_user: string | null },
   actor: Pick<ActorIdentity, "deviceId" | "userId">,
 ): boolean {
-  return (
-    (Boolean(actor.deviceId) && req.to_device === actor.deviceId) ||
-    (Boolean(actor.userId) && req.to_user === actor.userId)
-  );
+  if (req.to_user != null) {
+    return Boolean(actor.userId && req.to_user === actor.userId);
+  }
+  return Boolean(actor.deviceId && req.to_device === actor.deviceId);
 }
 
 export function isRequestStale(createdAtIso: string, nowMs: number): boolean {

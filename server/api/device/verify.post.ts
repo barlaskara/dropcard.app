@@ -1,27 +1,22 @@
-import { getRequestProtocol, setCookie, setHeader } from "h3";
+import { setHeader } from "h3";
 import { DEVICE_SESSION_HEADER } from "@dropnote/backend";
 import { deviceVerifyInputSchema, type DeviceVerifyOutput } from "@dropnote/contracts";
+import { getOptionalSupabaseAuth } from "../../utils/auth";
 import { getBackendServices, handleDomainError } from "../../utils/container";
-import { DEVICE_COOKIE, DEVICE_SESSION_MAX_AGE } from "../../utils/device-session";
+import { setDeviceCookie } from "../../utils/device-session";
 
 export default defineEventHandler(async (event): Promise<DeviceVerifyOutput> => {
   enforceRateLimit(event, "device:verify", 20, 60_000);
   const data = await readValidatedBodySafe(event, deviceVerifyInputSchema);
+  const auth = await getOptionalSupabaseAuth(event);
 
   try {
-    const verified = await getBackendServices().identity.verify(data);
-
-    const isHttps =
-      getRequestProtocol(event, { xForwardedProto: true }) === "https" ||
-      process.env.NODE_ENV === "production";
-
-    setCookie(event, DEVICE_COOKIE, verified.sessionToken, {
-      httpOnly: true,
-      sameSite: isHttps ? "none" : "lax",
-      secure: isHttps,
-      path: "/",
-      maxAge: DEVICE_SESSION_MAX_AGE,
+    const verified = await getBackendServices().identity.verify({
+      ...data,
+      authUserId: auth?.userId ?? null,
     });
+
+    setDeviceCookie(event, verified.sessionToken);
     setHeader(event, DEVICE_SESSION_HEADER, verified.sessionToken);
 
     return {

@@ -2,19 +2,33 @@ import { supabase } from "./supabase";
 import {
   ApiClientError,
   getErrorStatusCode,
+  isChunkLoadError,
   isExpiredOrMissingError,
   isNetworkOfflineError,
   isSessionExpiredError,
+  isTimeoutError,
   sanitizeErrorMessage,
 } from "./sanitize-error";
 import { getActiveNuxtApp } from "./nuxt-context";
 import { reportNetworkOffline, reportNetworkOnline } from "~/composables/useOnlineStatus";
 
+function extractErrorData(err: unknown): Record<string, unknown> | undefined {
+  if (!err || typeof err !== "object") return undefined;
+  const e = err as Record<string, unknown>;
+  if (e.data && typeof e.data === "object" && !Array.isArray(e.data)) {
+    return e.data as Record<string, unknown>;
+  }
+  return undefined;
+}
+
 function wrapApiError(err: unknown): ApiClientError {
   const statusCode = getErrorStatusCode(err);
-  const isOffline = isNetworkOfflineError(err);
-  const isExpired = !isOffline && isExpiredOrMissingError(err);
-  const isSessionExpired = !isOffline && isSessionExpiredError(err);
+  const data = extractErrorData(err);
+  const isChunkError = isChunkLoadError(err);
+  const isTimeout = !isChunkError && isTimeoutError(err);
+  const isOffline = !isChunkError && !isTimeout && isNetworkOfflineError(err);
+  const isSessionExpired = !isOffline && !isTimeout && isSessionExpiredError(err);
+  const isExpired = !isOffline && !isTimeout && !isSessionExpired && isExpiredOrMissingError(err);
 
   if (isOffline) {
     reportNetworkOffline();
@@ -26,6 +40,9 @@ function wrapApiError(err: unknown): ApiClientError {
     isOffline,
     isExpired,
     isSessionExpired,
+    isTimeout,
+    isChunkError,
+    data,
   });
 }
 
@@ -63,6 +80,7 @@ export async function apiPost<T>(path: string, body?: Record<string, unknown>): 
       method: "POST",
       headers,
       body: body ?? {},
+      timeout: 15_000,
     })) as T;
     reportNetworkOnline();
     return res;
@@ -88,6 +106,7 @@ export async function apiGet<T>(
       method: "GET",
       headers,
       query,
+      timeout: 15_000,
     })) as T;
     reportNetworkOnline();
     return res;

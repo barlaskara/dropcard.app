@@ -413,4 +413,41 @@ describe("ContactService", () => {
       service.removeChat(makeActor({ userId: "user-a" }), { chatId: "chat-missing" }),
     ).resolves.toEqual({ ok: true });
   });
+
+  it("denies respond() and hides listRequests() when to_user is set and caller only matches to_device", async () => {
+    const { repo, service } = setupContacts();
+    const { id: reqId } = await repo.createContactRequest({
+      from_device: "dev-from",
+      to_device: "dev-shared",
+      from_user: "user-from",
+      to_user: "user-owner",
+    });
+
+    // Signed-out caller sharing dev-shared cannot see or respond to user-owner's request
+    const signedOutList = await service.listRequests(makeActor({ deviceId: "dev-shared" }));
+    expect(signedOutList.requests).toHaveLength(0);
+
+    await expect(
+      service.respond(makeActor({ deviceId: "dev-shared" }), { requestId: reqId, accept: true }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+
+    // Different authenticated user sharing dev-shared cannot see or respond either
+    const otherUserList = await service.listRequests(
+      makeActor({ deviceId: "dev-shared", userId: "user-other" }),
+    );
+    expect(otherUserList.requests).toHaveLength(0);
+
+    await expect(
+      service.respond(makeActor({ deviceId: "dev-shared", userId: "user-other" }), {
+        requestId: reqId,
+        accept: false,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+
+    // Matching user succeeds
+    const ownerList = await service.listRequests(
+      makeActor({ deviceId: "dev-shared", userId: "user-owner" }),
+    );
+    expect(ownerList.requests).toHaveLength(1);
+  });
 });

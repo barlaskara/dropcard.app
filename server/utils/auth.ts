@@ -87,18 +87,7 @@ export async function requireSupabaseAuth(event: H3Event): Promise<SupabaseAuthC
 
   // Verify token server-side with Supabase Auth (catches revoked/expired sessions)
   const { data: userData, error: userErr } = await supabase.auth.getUser(token);
-  if (!userErr && userData?.user?.id) {
-    return {
-      supabase,
-      userId: userData.user.id,
-      email: userData.user.email ?? null,
-      claims: { sub: userData.user.id },
-    };
-  }
-
-  // Fallback to JWT claim verification if getUser fails transiently
-  const { data: claimsData, error: claimsErr } = await supabase.auth.getClaims(token);
-  if (claimsErr || !claimsData?.claims || !claimsData.claims.sub) {
+  if (userErr || !userData?.user?.id) {
     throw createError({
       statusCode: 401,
       statusMessage: "Unauthorized: Session expired or invalid. Please sign in again.",
@@ -107,9 +96,9 @@ export async function requireSupabaseAuth(event: H3Event): Promise<SupabaseAuthC
 
   return {
     supabase,
-    userId: claimsData.claims.sub,
-    email: typeof claimsData.claims.email === "string" ? claimsData.claims.email : null,
-    claims: claimsData.claims as { sub: string },
+    userId: userData.user.id,
+    email: userData.user.email ?? null,
+    claims: { sub: userData.user.id },
   };
 }
 

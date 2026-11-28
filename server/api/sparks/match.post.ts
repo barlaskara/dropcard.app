@@ -9,6 +9,6 @@ export default defineEventHandler(async (event): Promise<NoteMatchOutput> => {
   try {
     return await getBackendServices().notes.match(data);
   } catch (err) {
-    handleDomainError(err);
+    handleDomainError(err, event);
   }
 });

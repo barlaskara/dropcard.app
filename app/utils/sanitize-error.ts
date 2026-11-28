@@ -7,6 +7,8 @@ export interface SanitizeErrorOptions {
 const DEFAULT_OFFLINE_MSG = "You are currently offline. Check your connection and try again.";
 const DEFAULT_EXPIRED_MSG = "This conversation or note has expired or is no longer available.";
 const DEFAULT_SESSION_MSG = "Your session has expired. Please reload or sign in again.";
+const DEFAULT_TIMEOUT_MSG = "The request timed out. Please try again.";
+const DEFAULT_CHUNK_MSG = "A new version of DropNote is available. Please reload.";
 
 const SAFE_CREDENTIAL_MESSAGES = [
   "invalid login credentials",
@@ -20,6 +22,12 @@ const SAFE_CREDENTIAL_MESSAGES = [
   "new password should be different from the old password",
   "password should be at least",
 ];
+
+const CHUNK_LOAD_RE =
+  /failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module|loading chunk/i;
+
+const TIMEOUT_RE =
+  /\btimeout\b|timed out|the operation was aborted|aborterror/i;
 
 const NETWORK_OFFLINE_RE =
   /failed to fetch|fetch failed|networkerror|network request failed|load failed|the internet connection appears to be offline|net::err_|err_internet_disconnected|err_network_changed|err_name_not_resolved|econnrefused|econnreset|enotfound|etimedout|eai_again|<no response>|network is unreachable|offline/i;
@@ -58,6 +66,9 @@ export class ApiClientError extends Error {
   isOffline: boolean;
   isExpired: boolean;
   isSessionExpired: boolean;
+  isTimeout: boolean;
+  isChunkError: boolean;
+  data?: Record<string, unknown>;
 
   constructor(
     message: string,
@@ -66,6 +77,9 @@ export class ApiClientError extends Error {
       isOffline?: boolean;
       isExpired?: boolean;
       isSessionExpired?: boolean;
+      isTimeout?: boolean;
+      isChunkError?: boolean;
+      data?: Record<string, unknown>;
     },
   ) {
     super(message);
@@ -74,11 +88,35 @@ export class ApiClientError extends Error {
     this.isOffline = Boolean(meta?.isOffline);
     this.isExpired = Boolean(meta?.isExpired);
     this.isSessionExpired = Boolean(meta?.isSessionExpired);
+    this.isTimeout = Boolean(meta?.isTimeout);
+    this.isChunkError = Boolean(meta?.isChunkError);
+    this.data = meta?.data;
   }
+}
+
+export function isChunkLoadError(err: unknown): boolean {
+  if (err instanceof ApiClientError && err.isChunkError) return true;
+  const raw = extractRawErrorText(err);
+  return Boolean(raw && CHUNK_LOAD_RE.test(raw));
+}
+
+export function isTimeoutError(err: unknown): boolean {
+  if (err instanceof ApiClientError && err.isTimeout) return true;
+  const status = getErrorStatusCode(err);
+  if (status === 408 || status === 504) return true;
+  if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+    return true;
+  }
+  const raw = extractRawErrorText(err);
+  return Boolean(raw && TIMEOUT_RE.test(raw));
 }
 
 export function isNetworkOfflineError(err: unknown): boolean {
   if (err instanceof ApiClientError && err.isOffline) return true;
+  if (isChunkLoadError(err)) return false;
+  if (isTimeoutError(err)) {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+  }
 
   const status = getErrorStatusCode(err);
   if (typeof status === "number" && status >= 400 && status < 500 && status !== 408) {
@@ -99,6 +137,7 @@ export function isNetworkOfflineError(err: unknown): boolean {
 export function isExpiredOrMissingError(err: unknown): boolean {
   if (err instanceof ApiClientError && err.isExpired) return true;
   const status = getErrorStatusCode(err);
+  if (status === 401 || status === 403 || isSessionExpiredError(err)) return false;
   if (status === 404 || status === 410) return true;
   const raw = extractRawErrorText(err).toLowerCase();
   return (
@@ -140,6 +179,14 @@ export function sanitizeErrorMessage(
   const status = getErrorStatusCode(err);
   const raw = extractRawErrorText(err).replace(/\s+/g, " ").trim();
   const rawLower = raw.toLowerCase();
+
+  if (isChunkLoadError(err)) {
+    return DEFAULT_CHUNK_MSG;
+  }
+
+  if (isTimeoutError(err) && !(typeof navigator !== "undefined" && navigator.onLine === false)) {
+    return DEFAULT_TIMEOUT_MSG;
+  }
 
   if (isNetworkOfflineError(err)) {
     return options?.offlineMessage ?? DEFAULT_OFFLINE_MSG;

@@ -1,12 +1,15 @@
 import { onMounted, onUnmounted } from "vue";
+import { getActiveNuxtApp, runInNuxtContext } from "~/utils/nuxt-context";
 
 let listenersBound = false;
 
 export function reportNetworkOffline() {
   if (typeof window === "undefined") return;
   try {
-    const onlineState = useState<boolean>("dn-online-status", () => true);
-    onlineState.value = false;
+    runInNuxtContext(() => {
+      const onlineState = useState<boolean>("dn-online-status", () => true);
+      onlineState.value = false;
+    }, getActiveNuxtApp());
   } catch {
     // outside Nuxt context
   }
@@ -16,8 +19,10 @@ export function reportNetworkOnline() {
   if (typeof window === "undefined") return;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return;
   try {
-    const onlineState = useState<boolean>("dn-online-status", () => true);
-    onlineState.value = true;
+    runInNuxtContext(() => {
+      const onlineState = useState<boolean>("dn-online-status", () => true);
+      onlineState.value = true;
+    }, getActiveNuxtApp());
   } catch {
     // outside Nuxt context
   }
@@ -29,8 +34,13 @@ export async function checkConnection(): Promise<boolean> {
     reportNetworkOffline();
     return false;
   }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_000);
   try {
-    const res = await fetch("/api/health", { cache: "no-store" });
+    const res = await fetch("/api/health", {
+      cache: "no-store",
+      signal: controller.signal,
+    });
     if (res.ok) {
       reportNetworkOnline();
       return true;
@@ -40,6 +50,8 @@ export async function checkConnection(): Promise<boolean> {
   } catch {
     reportNetworkOffline();
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

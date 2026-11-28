@@ -189,6 +189,18 @@ export default defineNuxtPlugin((nuxtApp) => {
     });
   };
 
+  nuxtApp.hook("app:chunkError", () => {
+    if (typeof window === "undefined") return;
+    try {
+      const lastReloadAt = Number(window.sessionStorage.getItem("dn_chunk_reload_at") || "0");
+      if (Date.now() - lastReloadAt < 15_000) return;
+      window.sessionStorage.setItem("dn_chunk_reload_at", String(Date.now()));
+    } catch {
+      // ignore storage access errors
+    }
+    window.location.reload();
+  });
+
   nuxtApp.hook("app:suspense:resolve", boot);
   nuxtApp.hook("app:mounted", () => {
     if (!nuxtApp.isHydrating) {

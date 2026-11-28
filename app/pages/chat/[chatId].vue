@@ -24,10 +24,13 @@ import {
 } from "~/utils/chat-cache";
 import {
   ApiClientError,
+  getErrorStatusCode,
   isExpiredOrMissingError,
   isNetworkOfflineError,
+  isSessionExpiredError,
   sanitizeErrorMessage,
 } from "~/utils/sanitize-error";
+import { getSupabaseClient } from "~/utils/supabase";
 import { useAnonToken } from "~/composables/useAnonToken";
 import { useAuthed } from "~/composables/useAuthed";
 import { bindCurrentDeviceToAccount, useDeviceIdentity } from "~/composables/useDeviceIdentity";
@@ -315,13 +318,36 @@ async function loadChat() {
     markChatRead(id, latest);
   } catch (e) {
     if (!alive) return;
+    const status = getErrorStatusCode(e);
     const isOffline =
       !isOnline.value || isNetworkOfflineError(e) || (e instanceof ApiClientError && e.isOffline);
+    const isSessionExpired =
+      !isOffline &&
+      (status === 401 || isSessionExpiredError(e) || (e instanceof ApiClientError && e.isSessionExpired));
     const isExpired =
       !isOffline &&
+      !isSessionExpired &&
+      status !== 403 &&
       (isExpiredOrMissingError(e) || (e instanceof ApiClientError && e.isExpired));
 
-    if (isExpired) {
+    if (isSessionExpired) {
+      void getSupabaseClient()
+        .auth.refreshSession()
+        .catch(() => {});
+      if (!state.value && !hydrateCachedChat(id)) {
+        errorKind.value = "error";
+        error.value = sanitizeErrorMessage(e, "Your session has expired. Please sign in again.");
+      }
+    } else if (status === 403) {
+      removeCachedChat(id);
+      state.value = null;
+      errorKind.value = "error";
+      error.value = sanitizeErrorMessage(e, "You don't have access to this conversation.");
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    } else if (isExpired) {
       removeCachedChat(id);
       state.value = null;
       errorKind.value = "expired";

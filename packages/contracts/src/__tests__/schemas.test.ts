@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   hexBitmapSchema,
+  jwkSchema,
   locationReverseInputSchema,
   locationSearchInputSchema,
   safeAnonTokenSchema,
@@ -53,5 +54,41 @@ describe("@dropnote/contracts schemas", () => {
 
     expect(locationReverseInputSchema.safeParse({ lat: 95, lng: 8 }).success).toBe(false);
     expect(locationReverseInputSchema.safeParse({ lat: "47.37", lng: "8.54" }).success).toBe(true);
+  });
+
+  it("validates strict ECDSA P-256 public key in jwkSchema", () => {
+    const coord = "A".repeat(43);
+    expect(
+      jwkSchema.safeParse({
+        kty: "EC",
+        crv: "P-256",
+        x: coord,
+        y: coord,
+        ext: true,
+        key_ops: ["verify"],
+      }).success,
+    ).toBe(true);
+
+    // Rejects private key component 'd'
+    expect(
+      jwkSchema.safeParse({
+        kty: "EC",
+        crv: "P-256",
+        x: coord,
+        y: coord,
+        d: coord,
+      }).success,
+    ).toBe(false);
+
+    // Rejects wrong curve, wrong kty, or short coords
+    expect(
+      jwkSchema.safeParse({ kty: "RSA", crv: "P-256", x: coord, y: coord }).success,
+    ).toBe(false);
+    expect(
+      jwkSchema.safeParse({ kty: "EC", crv: "P-384", x: coord, y: coord }).success,
+    ).toBe(false);
+    expect(
+      jwkSchema.safeParse({ kty: "EC", crv: "P-256", x: "short", y: coord }).success,
+    ).toBe(false);
   });
 });

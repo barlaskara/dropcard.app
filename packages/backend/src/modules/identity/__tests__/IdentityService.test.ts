@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ConflictError,
   ForbiddenError,
+  UnauthorizedError,
   ValidationError,
 } from "../../../kernel/errors";
 import {
@@ -247,5 +248,77 @@ describe("IdentityService & IdentityPolicy", () => {
     expect(realtime.inboxEvents).toHaveLength(1);
     expect(realtime.inboxEvents[0]!.event.type).toBe("account_deleted");
     expect(realtime.inboxEvents[0]!.deviceIds).toEqual(["dev-third"]);
+  });
+
+  it("enforces require(), verify(), and deleteAnonymousDevice() ownership guards", async () => {
+    const { repo, service } = setupIdentity();
+    repo.seedDevice({
+      id: "dev-owned",
+      user_id: "user-1",
+      legacy_anon_token: "anon-secret-1234567890",
+      revoked_at: null,
+      public_key_jwk: { kty: "EC", crv: "P-256", x: "x", y: "y" },
+    });
+
+    // Signed out on email-owned device -> ConflictError with requiresRotation
+    await expect(
+      service.require({
+        sessionToken: "sess:dev-owned",
+        authUserId: null,
+        hasAuthHeader: false,
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    // Expired/invalid Bearer header on email-owned device -> UnauthorizedError (preserves keys)
+    await expect(
+      service.require({
+        sessionToken: "sess:dev-owned",
+        authUserId: null,
+        hasAuthHeader: true,
+      }),
+    ).rejects.toBeInstanceOf(UnauthorizedError);
+
+    // Unauthenticated or mismatched verify() on email-owned device -> ForbiddenError
+    const ch1 = await service.challenge({ deviceId: "dev-owned" });
+    await expect(
+      service.verify({
+        deviceId: "dev-owned",
+        nonce: ch1.nonce!,
+        signature: "sig-ok-1234567890123456",
+        authUserId: null,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    const ch2 = await service.challenge({ deviceId: "dev-owned" });
+    await expect(
+      service.verify({
+        deviceId: "dev-owned",
+        nonce: ch2.nonce!,
+        signature: "sig-ok-1234567890123456",
+        authUserId: "user-2",
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    const ch3 = await service.challenge({ deviceId: "dev-owned" });
+    const okVerify = await service.verify({
+      deviceId: "dev-owned",
+      nonce: ch3.nonce!,
+      signature: "sig-ok-1234567890123456",
+      authUserId: "user-1",
+    });
+    expect(okVerify.userId).toBe("user-1");
+
+    // deleteAnonymousDevice rejects deviceMismatch / requiresRotation
+    await expect(
+      service.deleteAnonymousDevice({
+        identity: {
+          deviceId: null,
+          userId: null,
+          anonToken: null,
+          requiresRotation: true,
+          deviceMismatch: true,
+        },
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
   });
 });

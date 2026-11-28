@@ -1,5 +1,4 @@
-import type { H3Event } from "h3";
-import { deleteCookie } from "h3";
+import { createError, type H3Event } from "h3";
 import {
   DomainError,
   SupabaseChatRepository,
@@ -29,7 +28,7 @@ import {
   reconcileContactQrsForUser,
 } from "./device-consolidation";
 import {
-  DEVICE_COOKIE,
+  clearDeviceCookie,
   mintDeviceSession,
   verifyDeviceSession,
   verifyDeviceSignature,
@@ -159,21 +158,24 @@ export function getBackendServices(): BackendServices {
     };
 
     const configured = hasConfiguredSupabaseAdmin();
+    if (!configured) {
+      console.error("[dropnote] Supabase admin credentials are not configured.");
+      throw createError({
+        statusCode: 503,
+        statusMessage: "Service is temporarily unavailable.",
+      });
+    }
 
     _services = createBackendServices({
       realtime,
       pushChannels: [webPushChannel],
-      ...(configured
-        ? {
-            noteRepo,
-            chatRepo,
-            identityRepo,
-            contactRepo,
-            profileRepo,
-            presenceRepo,
-            radarRepo,
-          }
-        : {}),
+      noteRepo,
+      chatRepo,
+      identityRepo,
+      contactRepo,
+      profileRepo,
+      presenceRepo,
+      radarRepo,
       deviceCrypto,
       onBackgroundCleanup: () => {
         void maybeRunScheduledCleanup().catch(() => {});
@@ -186,7 +188,7 @@ export function getBackendServices(): BackendServices {
 export function handleDomainError(err: unknown, event?: H3Event): never {
   if (err instanceof DomainError) {
     if (event && err.details?.clearCookie === true) {
-      deleteCookie(event, DEVICE_COOKIE, { path: "/" });
+      clearDeviceCookie(event);
     }
     throw createError({
       statusCode: ERROR_STATUS_MAP[err.code] ?? 500,

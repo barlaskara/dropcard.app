@@ -13,6 +13,7 @@ import type { ActorIdentity } from "../../../kernel/context";
 import {
   ConflictError,
   ForbiddenError,
+  UnauthorizedError,
   ValidationError,
 } from "../../../kernel/errors";
 import type { NotificationService } from "../../notifications";
@@ -86,8 +87,11 @@ export class IdentityService {
     if (identity.requiresRotation) {
       throw new ConflictError(
         "Your device session needs to refresh. Reload or sign in again.",
-        { requiresRotation: true },
+        { requiresRotation: true, clearCookie: true },
       );
+    }
+    if (identity.deviceMismatch) {
+      throw new UnauthorizedError("Your session has expired. Please sign in again.");
     }
     if (!identity.anonToken) {
       throw new ValidationError("Device session not ready. Reload the page and try again.");
@@ -122,7 +126,7 @@ export class IdentityService {
     return { nonce, unknown: false };
   }
 
-  async verify(input: DeviceVerifyInput): Promise<{
+  async verify(input: DeviceVerifyInput & { authUserId?: string | null }): Promise<{
     deviceId: string;
     userId: string | null;
     sessionToken: string;
@@ -155,6 +159,12 @@ export class IdentityService {
       throw new ForbiddenError("This device is no longer trusted.");
     }
 
+    if (device.user_id != null && device.user_id !== (input.authUserId ?? null)) {
+      throw new ForbiddenError(
+        "This device belongs to a signed-in account. Please sign in or rotate device.",
+      );
+    }
+
     const ok = await this.crypto.verifySignature(
       device.public_key_jwk,
       `${input.deviceId}.${input.nonce}`,
@@ -169,7 +179,7 @@ export class IdentityService {
 
     return {
       deviceId: device.id,
-      userId: device.user_id,
+      userId: device.user_id && device.user_id === input.authUserId ? device.user_id : null,
       sessionToken,
     };
   }
@@ -278,6 +288,13 @@ export class IdentityService {
     if (input.identity.userId) {
       throw new ValidationError(
         "Signed-in accounts must use account deletion while signed in.",
+      );
+    }
+
+    if (input.identity.deviceMismatch || input.identity.requiresRotation) {
+      throw new ConflictError(
+        "This browser device belongs to another session. Reload and try again.",
+        { requiresRotation: true, clearCookie: true },
       );
     }
 

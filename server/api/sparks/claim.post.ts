@@ -10,6 +10,6 @@ export default defineEventHandler(async (event): Promise<NoteClaimOutput> => {
   try {
     return await getBackendServices().notes.claim(data, identity);
   } catch (err) {
-    handleDomainError(err);
+    handleDomainError(err, event);
   }
 });

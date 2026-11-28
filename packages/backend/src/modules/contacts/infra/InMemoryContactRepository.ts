@@ -241,8 +241,9 @@ export class InMemoryContactRepository implements ContactRepository {
       .filter(
         (r) =>
           r.status === "pending" &&
-          ((Boolean(actor.deviceId) && r.to_device === actor.deviceId) ||
-            (Boolean(actor.userId) && r.to_user === actor.userId)),
+          (r.to_user != null
+            ? Boolean(actor.userId) && r.to_user === actor.userId
+            : Boolean(actor.deviceId) && r.to_device === actor.deviceId),
       )
       .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
       .map((r) => ({

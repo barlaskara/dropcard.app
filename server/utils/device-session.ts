@@ -1,7 +1,35 @@
 import process from "node:process";
+import type { H3Event } from "h3";
+import { deleteCookie, getRequestProtocol, setCookie } from "h3";
 
 export const DEVICE_COOKIE = "mb_device";
 export const DEVICE_SESSION_MAX_AGE = 60 * 60 * 24 * 180; // 180 days
+
+export function isHttpsRequest(event: H3Event): boolean {
+  return (
+    getRequestProtocol(event, { xForwardedProto: true }) === "https" ||
+    process.env.NODE_ENV === "production"
+  );
+}
+
+export function setDeviceCookie(event: H3Event, sessionToken: string): void {
+  setCookie(event, DEVICE_COOKIE, sessionToken, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isHttpsRequest(event),
+    path: "/",
+    maxAge: DEVICE_SESSION_MAX_AGE,
+  });
+}
+
+export function clearDeviceCookie(event: H3Event): void {
+  deleteCookie(event, DEVICE_COOKIE, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isHttpsRequest(event),
+    path: "/",
+  });
+}
 
 function b64url(bytes: Uint8Array) {
   let s = "";

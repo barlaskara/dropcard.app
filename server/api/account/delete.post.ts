@@ -1,7 +1,6 @@
-import { deleteCookie } from "h3";
 import { accountDeleteInputSchema, type AccountDeleteOutput } from "@dropnote/contracts";
 import { getBackendServices, handleDomainError } from "../../utils/container";
-import { DEVICE_COOKIE } from "../../utils/device-session";
+import { clearDeviceCookie } from "../../utils/device-session";
 import { resolveIdentity } from "../../utils/identity";
 
 export default defineEventHandler(async (event): Promise<AccountDeleteOutput> => {
@@ -18,7 +17,7 @@ export default defineEventHandler(async (event): Promise<AccountDeleteOutput> =>
       identity,
       fallbackAnonToken: data.anonToken ?? null,
     });
-    deleteCookie(event, DEVICE_COOKIE, { path: "/" });
+    clearDeviceCookie(event);
     return result;
   } catch (err) {
     handleDomainError(err, event);

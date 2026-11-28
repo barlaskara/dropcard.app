@@ -103,7 +103,8 @@ export class SupabaseProfileRepository implements ProfileRepository {
       .upsert(patch, { onConflict: "id" });
 
     if (error) {
-      throw new InternalError(error.message || "Could not save profile.");
+      console.error("[profile] upsertProfile failed:", error.code ?? "DB_ERROR");
+      throw new InternalError("Could not save profile.");
     }
   }
 

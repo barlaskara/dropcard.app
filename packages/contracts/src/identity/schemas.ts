@@ -1,14 +1,20 @@
 import { z } from "zod";
 import { safeAnonTokenSchema } from "../common/schemas";
 
+const BASE64URL_P256_COORD_RE = /^[A-Za-z0-9_-]{42,44}$/;
+
 export const jwkSchema = z
   .object({
-    kty: z.string(),
-    crv: z.string(),
-    x: z.string(),
-    y: z.string(),
+    kty: z.literal("EC"),
+    crv: z.literal("P-256"),
+    x: z.string().regex(BASE64URL_P256_COORD_RE, "Invalid ECDSA P-256 x coordinate"),
+    y: z.string().regex(BASE64URL_P256_COORD_RE, "Invalid ECDSA P-256 y coordinate"),
+    ext: z.boolean().optional(),
+    key_ops: z.array(z.enum(["verify"])).max(4).optional(),
+    alg: z.enum(["ES256"]).optional(),
+    use: z.literal("sig").optional(),
   })
-  .passthrough();
+  .strict();
 
 export const deviceRegisterInputSchema = z.object({
   publicKeyJwk: jwkSchema,

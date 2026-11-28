@@ -6,6 +6,7 @@ import { supabase } from "~/utils/supabase";
  */
 export default defineNuxtPlugin(() => {
   const api = $fetch.create({
+    timeout: 15_000,
     async onRequest({ options }) {
       if (!import.meta.client) return;
       try {

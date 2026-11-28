@@ -9,6 +9,6 @@ export default defineEventHandler(async (event): Promise<NoteUpdateOutput> => {
   try {
     return await getBackendServices().notes.update(data, identity);
   } catch (err) {
-    handleDomainError(err);
+    handleDomainError(err, event);
   }
 });
