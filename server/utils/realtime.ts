@@ -1,41 +1,64 @@
-import { supabaseAdmin } from "./supabase";
-import { isSafePostgrestValue } from "./server-utils";
+import process from "node:process";
 import {
   chatLiveChannelName,
   deviceInboxChannelName,
   userInboxChannelName,
   type ChatRealtimeMessage,
   type InboxRealtimeEvent,
-} from "../../shared/matchbox/notifications";
+} from "@dropnote/contracts";
+import { isSafePostgrestValue } from "./server-utils";
 
-async function sendRealtimeHttpBroadcast(
-  topic: string,
-  event: string,
-  payload: Record<string, unknown>,
-): Promise<void> {
-  const channel = supabaseAdmin.channel(topic);
+interface RealtimeBroadcastMessage {
+  topic: string;
+  event: string;
+  payload: Record<string, unknown>;
+  private: boolean;
+}
+
+function getRealtimeRestConfig(): { url: string; key: string } | null {
+  const supabaseUrl =
+    process.env.SUPABASE_URL ||
+    process.env.NUXT_PUBLIC_SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (
+    !supabaseUrl ||
+    supabaseUrl.includes("placeholder") ||
+    !serviceRoleKey ||
+    serviceRoleKey.includes("placeholder")
+  ) {
+    return null;
+  }
+
+  return {
+    url: supabaseUrl.replace(/\/+$/, ""),
+    key: serviceRoleKey,
+  };
+}
+
+async function sendRealtimeBroadcastBatch(messages: RealtimeBroadcastMessage[]): Promise<void> {
+  if (messages.length === 0) return;
+  const config = getRealtimeRestConfig();
+  if (!config) return;
+
   try {
-    if (typeof (channel as { httpSend?: unknown }).httpSend === "function") {
-      await (
-        channel as {
-          httpSend: (ev: string, data: Record<string, unknown>) => Promise<unknown>;
-        }
-      ).httpSend(event, payload);
-    } else {
-      await channel.send({
-        type: "broadcast",
-        event,
-        payload,
-      });
+    const res = await fetch(`${config.url}/realtime/v1/api/broadcast`, {
+      method: "POST",
+      headers: {
+        apikey: config.key,
+        Authorization: `Bearer ${config.key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ messages }),
+      signal: AbortSignal.timeout(4_000),
+    });
+
+    if (!res.ok) {
+      console.warn(`[realtime] broadcast failed status=${res.status}`);
     }
   } catch {
     // Non-fatal: clients still have reconnect sync & fallback safety sync
-  } finally {
-    try {
-      await supabaseAdmin.removeChannel(channel);
-    } catch {
-      // ignore cleanup error
-    }
   }
 }
 
@@ -44,11 +67,14 @@ export async function broadcastChatMessage(
   message: ChatRealtimeMessage,
 ): Promise<void> {
   if (!isSafePostgrestValue(chatId)) return;
-  await sendRealtimeHttpBroadcast(
-    chatLiveChannelName(chatId),
-    "message",
-    message as unknown as Record<string, unknown>,
-  );
+  await sendRealtimeBroadcastBatch([
+    {
+      topic: chatLiveChannelName(chatId),
+      event: "message",
+      payload: message as unknown as Record<string, unknown>,
+      private: false,
+    },
+  ]);
 }
 
 export async function broadcastChatState(
@@ -57,7 +83,14 @@ export async function broadcastChatState(
   payload: Record<string, unknown>,
 ): Promise<void> {
   if (!isSafePostgrestValue(chatId)) return;
-  await sendRealtimeHttpBroadcast(chatLiveChannelName(chatId), event, payload);
+  await sendRealtimeBroadcastBatch([
+    {
+      topic: chatLiveChannelName(chatId),
+      event,
+      payload,
+      private: false,
+    },
+  ]);
 }
 
 export async function broadcastInboxNotification({
@@ -77,14 +110,21 @@ export async function broadcastInboxNotification({
   );
   if (cleanDevices.length === 0 && cleanUsers.length === 0) return;
 
-  const topics = [
-    ...cleanDevices.map((d) => deviceInboxChannelName(d)),
-    ...cleanUsers.map((u) => userInboxChannelName(u)),
+  const payload = event as unknown as Record<string, unknown>;
+  const messages: RealtimeBroadcastMessage[] = [
+    ...cleanDevices.map((d) => ({
+      topic: deviceInboxChannelName(d),
+      event: "notification",
+      payload,
+      private: false,
+    })),
+    ...cleanUsers.map((u) => ({
+      topic: userInboxChannelName(u),
+      event: "notification",
+      payload,
+      private: true,
+    })),
   ];
 
-  await Promise.allSettled(
-    topics.map((topic) =>
-      sendRealtimeHttpBroadcast(topic, "notification", event as unknown as Record<string, unknown>),
-    ),
-  );
+  await sendRealtimeBroadcastBatch(messages);
 }

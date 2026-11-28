@@ -393,10 +393,9 @@ watch(
   { immediate: true },
 );
 
-const { realtimeActive, broadcastSentMessage } = useChatRealtime({
+const { realtimeActive } = useChatRealtime({
   chatId,
   deviceReady,
-  authed,
   isOnline,
   onSubscribedLoad: loadChat,
   onIncomingMessage: (normalized) => {
@@ -534,7 +533,6 @@ async function handleSend() {
       );
       state.value = { ...state.value, messages: merged };
       markChatRead(chatId.value, sentMsg.created_at);
-      broadcastSentMessage(sentMsg);
     } else {
       await loadChat();
     }

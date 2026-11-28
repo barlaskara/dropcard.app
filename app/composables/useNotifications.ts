@@ -25,7 +25,7 @@ import {
   userInboxChannelName,
   type AppNotificationItem,
   type InboxRealtimeEvent,
-} from "~~/shared/matchbox/notifications";
+} from "@dropnote/contracts";
 
 export type ChatSummaryRow = ChatSummaryDto;
 
@@ -97,6 +97,36 @@ function markEventProcessed(id: string): boolean {
 let engineBooted = false;
 let syncChatsPromise: Promise<void> | null = null;
 let syncRequestsPromise: Promise<void> | null = null;
+let activeTeardown: (() => void) | null = null;
+let sharedNotificationBc: BroadcastChannel | null = null;
+
+function getNotificationBroadcastChannel(): BroadcastChannel | null {
+  if (sharedNotificationBc) return sharedNotificationBc;
+  if (typeof BroadcastChannel === "undefined") return null;
+  try {
+    sharedNotificationBc = new BroadcastChannel("dropnote-notifications");
+  } catch {
+    sharedNotificationBc = null;
+  }
+  return sharedNotificationBc;
+}
+
+function syncAppBadge(count: number): void {
+  if (typeof navigator === "undefined") return;
+  try {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (contents?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (count > 0 && typeof nav.setAppBadge === "function") {
+      void nav.setAppBadge(count).catch(() => {});
+    } else if (typeof nav.clearAppBadge === "function") {
+      void nav.clearAppBadge().catch(() => {});
+    }
+  } catch {
+    // ignore Badging API errors
+  }
+}
 
 export function useNotifications() {
   const nuxtApp = getActiveNuxtApp();
@@ -115,6 +145,11 @@ export function useNotifications() {
 
   const persist = () => {
     writePersistedState(store.value);
+    try {
+      getNotificationBroadcastChannel()?.postMessage({ kind: "state-updated" });
+    } catch {
+      // ignore BroadcastChannel errors
+    }
   };
 
   const hydrate = () => {
@@ -158,6 +193,10 @@ export function useNotifications() {
    */
   const chatNavBadgeCount = computed(
     () => unreadMessagesCount.value + pendingRequestsCount.value + unreadChatEventsCount.value,
+  );
+
+  const totalAppBadgeCount = computed(
+    () => chatNavBadgeCount.value + unreadSpaceEventsCount.value,
   );
 
   function isViewingChat(chatId?: string | null): boolean {
@@ -447,8 +486,10 @@ export function useNotifications() {
     evt: InboxRealtimeEvent,
     currentDeviceId?: string | null,
     currentUserId?: string | null,
+    source: "device" | "user" = "device",
   ) {
     if (!evt?.id || !evt?.type) return;
+    if (evt.type === "account_deleted" && source !== "user") return;
     if (markEventProcessed(evt.id)) return;
     hydrate();
 
@@ -606,6 +647,7 @@ export function useNotifications() {
   }
 
   function resetNotifications() {
+    activeTeardown?.();
     processedEventIds.clear();
     store.value = emptyPersistedState();
     chatsSnapshot.value = [];
@@ -615,6 +657,7 @@ export function useNotifications() {
     activeChatId.value = null;
     realtimeConnected.value = false;
     requestsRevision.value = 0;
+    syncAppBadge(0);
     if (typeof window !== "undefined") {
       try {
         window.localStorage.removeItem(STORAGE_KEY);
@@ -636,9 +679,50 @@ export function useNotifications() {
 
     let deviceChannel: ReturnType<typeof supabase.channel> | null = null;
     let userChannel: ReturnType<typeof supabase.channel> | null = null;
+    let deviceConnected = false;
+    let userConnected = false;
+    let deviceReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let userReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let deviceReconnectAttempt = 0;
+    let userReconnectAttempt = 0;
+    let subscriptionGen = 0;
     let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+    let lastResumeAt = 0;
+
+    let currentReady = false;
+    let currentDeviceId: string | null = null;
+    let currentAuthed = false;
+    let currentUserId: string | null = null;
+
+    const updateRealtimeConnected = () => {
+      const expectsDevice = Boolean(currentReady && currentDeviceId);
+      const expectsUser = Boolean(currentReady && currentAuthed && currentUserId);
+      if (!expectsDevice && !expectsUser) {
+        realtimeConnected.value = false;
+        return;
+      }
+      realtimeConnected.value =
+        (!expectsDevice || deviceConnected) && (!expectsUser || userConnected);
+    };
+
+    const clearDeviceReconnectTimer = () => {
+      if (deviceReconnectTimer) {
+        clearTimeout(deviceReconnectTimer);
+        deviceReconnectTimer = null;
+      }
+    };
+
+    const clearUserReconnectTimer = () => {
+      if (userReconnectTimer) {
+        clearTimeout(userReconnectTimer);
+        userReconnectTimer = null;
+      }
+    };
 
     const cleanupChannels = () => {
+      subscriptionGen += 1;
+      clearDeviceReconnectTimer();
+      clearUserReconnectTimer();
       if (deviceChannel) {
         void supabase.removeChannel(deviceChannel);
         deviceChannel = null;
@@ -647,41 +731,160 @@ export function useNotifications() {
         void supabase.removeChannel(userChannel);
         userChannel = null;
       }
-      realtimeConnected.value = false;
+      deviceConnected = false;
+      userConnected = false;
+      updateRealtimeConnected();
     };
 
-    const subscribeTopic = (topic: string) => {
+    const subscribeDeviceChannel = async (dId: string, gen: number) => {
+      if (gen !== subscriptionGen || !currentReady || currentDeviceId !== dId) return;
+      clearDeviceReconnectTimer();
+      const prevChannel = deviceChannel;
+      deviceChannel = null;
+      deviceConnected = false;
+      updateRealtimeConnected();
+
+      if (prevChannel) {
+        await supabase.removeChannel(prevChannel).catch(() => {});
+      }
+      if (gen !== subscriptionGen || !currentReady || currentDeviceId !== dId) return;
+
       const ch = supabase
-        .channel(topic)
+        .channel(deviceInboxChannelName(dId), { config: { private: false } })
         .on("broadcast", { event: "notification" }, ({ payload }) => {
           handleIncomingRealtimeEvent(
             payload as InboxRealtimeEvent,
             deviceId.value,
             session.value?.user?.id ?? null,
+            "device",
           );
-        })
-        .subscribe((status) => {
-          if (status === "SUBSCRIBED") {
-            realtimeConnected.value = true;
-            void syncAll();
-          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-            realtimeConnected.value = false;
-          }
         });
-      return ch;
+      deviceChannel = ch;
+
+      ch.subscribe((status) => {
+        if (gen !== subscriptionGen || deviceChannel !== ch) return;
+        if (status === "SUBSCRIBED") {
+          deviceConnected = true;
+          deviceReconnectAttempt = 0;
+          clearDeviceReconnectTimer();
+          updateRealtimeConnected();
+          void syncAll();
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          deviceConnected = false;
+          updateRealtimeConnected();
+          if (
+            typeof navigator !== "undefined" &&
+            navigator.onLine !== false &&
+            !deviceReconnectTimer &&
+            currentReady &&
+            currentDeviceId === dId
+          ) {
+            const delayMs = Math.min(30_000, 2_000 * 2 ** deviceReconnectAttempt);
+            deviceReconnectAttempt = Math.min(deviceReconnectAttempt + 1, 5);
+            deviceReconnectTimer = setTimeout(() => {
+              deviceReconnectTimer = null;
+              void subscribeDeviceChannel(dId, gen);
+            }, delayMs);
+          }
+        }
+      });
     };
 
+    const subscribeUserChannel = async (uId: string, token: string | null, gen: number) => {
+      if (gen !== subscriptionGen || !currentReady || !currentAuthed || currentUserId !== uId) {
+        return;
+      }
+      clearUserReconnectTimer();
+      const prevChannel = userChannel;
+      userChannel = null;
+      userConnected = false;
+      updateRealtimeConnected();
+
+      if (prevChannel) {
+        await supabase.removeChannel(prevChannel).catch(() => {});
+      }
+      if (gen !== subscriptionGen || !currentReady || !currentAuthed || currentUserId !== uId) {
+        return;
+      }
+
+      if (token) {
+        await supabase.realtime.setAuth(token).catch(() => {});
+      }
+      if (gen !== subscriptionGen || !currentReady || !currentAuthed || currentUserId !== uId) {
+        return;
+      }
+
+      const ch = supabase
+        .channel(userInboxChannelName(uId), { config: { private: true } })
+        .on("broadcast", { event: "notification" }, ({ payload }) => {
+          handleIncomingRealtimeEvent(
+            payload as InboxRealtimeEvent,
+            deviceId.value,
+            session.value?.user?.id ?? null,
+            "user",
+          );
+        });
+      userChannel = ch;
+
+      ch.subscribe((status) => {
+        if (gen !== subscriptionGen || userChannel !== ch) return;
+        if (status === "SUBSCRIBED") {
+          userConnected = true;
+          userReconnectAttempt = 0;
+          clearUserReconnectTimer();
+          updateRealtimeConnected();
+          void syncAll();
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          userConnected = false;
+          updateRealtimeConnected();
+          if (
+            typeof navigator !== "undefined" &&
+            navigator.onLine !== false &&
+            !userReconnectTimer &&
+            currentReady &&
+            currentAuthed &&
+            currentUserId === uId
+          ) {
+            const delayMs = Math.min(30_000, 2_000 * 2 ** userReconnectAttempt);
+            userReconnectAttempt = Math.min(userReconnectAttempt + 1, 5);
+            userReconnectTimer = setTimeout(() => {
+              userReconnectTimer = null;
+              void subscribeUserChannel(uId, session.value?.access_token ?? null, gen);
+            }, delayMs);
+          }
+        }
+      });
+    };
+
+    activeTeardown = cleanupChannels;
+
     watch(
-      [deviceReady, deviceId, authed, () => session.value?.user?.id],
+      totalAppBadgeCount,
+      (count) => {
+        syncAppBadge(count);
+      },
+      { immediate: true },
+    );
+
+    watch(
+      [deviceReady, deviceId, authed, () => session.value?.user?.id ?? null],
       ([isReady, dId, isAuthed, uId]) => {
         cleanupChannels();
+        currentReady = isReady;
+        currentDeviceId = dId ?? null;
+        currentAuthed = isAuthed;
+        currentUserId = uId ?? null;
+        deviceReconnectAttempt = 0;
+        userReconnectAttempt = 0;
+
         if (!isReady) return;
 
+        const gen = subscriptionGen;
         if (dId) {
-          deviceChannel = subscribeTopic(deviceInboxChannelName(dId));
+          void subscribeDeviceChannel(dId, gen);
         }
         if (isAuthed && uId) {
-          userChannel = subscribeTopic(userInboxChannelName(uId));
+          void subscribeUserChannel(uId, session.value?.access_token ?? null, gen);
         }
 
         void syncAll();
@@ -702,35 +905,71 @@ export function useNotifications() {
       { immediate: true },
     );
 
-    const handleResumeSync = () => {
+    const handleResumeSync = (forceReconnect = false) => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
         if (activeChatId.value) {
           markChatRead(activeChatId.value);
         }
-        void syncAll();
+      }
+      const now = Date.now();
+      if (!forceReconnect && now - lastResumeAt < 1_500) return;
+      lastResumeAt = now;
+
+      if (currentReady && typeof navigator !== "undefined" && navigator.onLine !== false) {
+        const gen = subscriptionGen;
+        if (currentDeviceId && (!deviceConnected || deviceChannel?.state !== "joined")) {
+          deviceReconnectAttempt = 0;
+          void subscribeDeviceChannel(currentDeviceId, gen);
+        }
+        if (
+          currentAuthed &&
+          currentUserId &&
+          (!userConnected || userChannel?.state !== "joined")
+        ) {
+          userReconnectAttempt = 0;
+          void subscribeUserChannel(currentUserId, session.value?.access_token ?? null, gen);
+        }
+      }
+      void syncAll();
+    };
+
+    const onVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        handleResumeSync(false);
+      }
+    };
+    const onWindowFocus = () => handleResumeSync(false);
+    const onOnline = () => handleResumeSync(true);
+    const onPageShow = (ev: PageTransitionEvent) => {
+      if (ev.persisted) {
+        handleResumeSync(true);
       }
     };
 
-    window.addEventListener("focus", handleResumeSync);
-    window.addEventListener("online", () => void syncAll());
-    document.addEventListener("visibilitychange", handleResumeSync);
-
-    if (typeof BroadcastChannel !== "undefined") {
-      try {
-        const bc = new BroadcastChannel("dropnote-notifications");
-        bc.onmessage = (ev) => {
-          const msg = ev.data as { kind?: string; url?: string } | null;
-          if (msg?.kind === "push-received") {
-            void syncAll();
-          } else if (msg?.kind === "push-subscription-changed") {
-            void syncPushSubscriptionIfActive();
-          } else if (msg?.kind === "navigate" && msg.url) {
-            void safeNavigateTo(msg.url, undefined, nuxtApp);
-          }
-        };
-      } catch {
-        // ignore BroadcastChannel errors
+    window.addEventListener("focus", onWindowFocus);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("storage", (ev) => {
+      if (ev.key === STORAGE_KEY) {
+        store.value = readPersistedState();
       }
+    });
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    const bc = getNotificationBroadcastChannel();
+    if (bc) {
+      bc.onmessage = (ev) => {
+        const msg = ev.data as { kind?: string; url?: string } | null;
+        if (msg?.kind === "push-received") {
+          void syncAll();
+        } else if (msg?.kind === "push-subscription-changed") {
+          void syncPushSubscriptionIfActive();
+        } else if (msg?.kind === "state-updated") {
+          store.value = readPersistedState();
+        } else if (msg?.kind === "navigate" && msg.url) {
+          void safeNavigateTo(msg.url, undefined, nuxtApp);
+        }
+      };
     }
 
     if ("serviceWorker" in navigator) {
@@ -758,6 +997,7 @@ export function useNotifications() {
     unreadChatEventsCount,
     unreadSpaceEventsCount,
     chatNavBadgeCount,
+    totalAppBadgeCount,
     realtimeConnected,
     activeChatId,
     hydrate,

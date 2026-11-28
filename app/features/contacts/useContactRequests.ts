@@ -33,15 +33,21 @@ export function useContactRequests(onChanged?: () => void) {
   watch(
     [ready, anonToken, requestsRevision],
     ([isReady]) => {
+      if (!isReady) return;
+      load().catch(() => {});
+    },
+    { immediate: true },
+  );
+
+  watch(
+    [ready, realtimeConnected, isOnline],
+    ([isReady, isConnected, online]) => {
       if (timer) {
         clearInterval(timer);
         timer = null;
       }
-      if (!isReady) return;
-      load().catch(() => {});
-      if (!realtimeConnected.value) {
-        timer = setInterval(() => load().catch(() => {}), 15000);
-      }
+      if (!isReady || isConnected || !online) return;
+      timer = setInterval(() => load().catch(() => {}), 15_000);
     },
     { immediate: true },
   );

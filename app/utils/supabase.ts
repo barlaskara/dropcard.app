@@ -34,6 +34,9 @@ function createUnconfiguredClientStub(): SupabaseClient<Database> {
     },
     channel: noopChannel,
     removeChannel: async () => "ok",
+    realtime: {
+      setAuth: async () => {},
+    },
     storage: {
       from: () => ({
         upload: async () => ({ data: null, error: err }),

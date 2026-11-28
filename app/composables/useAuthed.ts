@@ -19,6 +19,7 @@ export function initAuthed() {
     .getSession()
     .then(({ data }) => {
       session.value = data.session;
+      void supabase.realtime.setAuth(data.session?.access_token ?? null).catch(() => {});
       ready.value = true;
     })
     .catch(() => {
@@ -26,6 +27,7 @@ export function initAuthed() {
     });
   supabase.auth.onAuthStateChange((_event, nextSession) => {
     session.value = nextSession;
+    void supabase.realtime.setAuth(nextSession?.access_token ?? null).catch(() => {});
     ready.value = true;
   });
 }
