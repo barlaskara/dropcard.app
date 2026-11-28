@@ -749,7 +749,7 @@ async function handleUploadFile(e: Event) {
         }
       }
       fileScanError.value =
-        "No DropNote QR code detected in this photo. Switch to DropCode if scanning a hand-drawn slip.";
+        "No QR code detected in this photo. Switch to DropCode if scanning a hand-drawn DropCode.";
       return;
     }
 
@@ -820,7 +820,7 @@ async function handleClaimByCode(rawCode: string) {
   const code = rawCode.trim();
   if (!code) return;
   if (!isOnline.value) {
-    toast.error("You are currently offline. Connect to claim a slip code.");
+    toast.error("You are currently offline. Connect to claim a DropCode.");
     return;
   }
   claimingThread.value = true;

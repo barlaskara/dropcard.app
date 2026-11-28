@@ -21,6 +21,6 @@ const isChatThread = computed(() => route.path.startsWith("/chat/"));
     ]"
   >
     <WifiOff class="size-3.5 shrink-0" aria-hidden="true" />
-    <span>Offline — Cached slips &amp; chats active</span>
+    <span>Offline — Cached DropCodes &amp; chats active</span>
   </div>
 </template>

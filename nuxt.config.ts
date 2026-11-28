@@ -107,7 +107,7 @@ export default defineNuxtConfig({
         {
           name: "description",
           content:
-            "Swiss-grade privacy and anonymity at dropnote.ch. Drop a note, scan a slip, or check into local Spaces — zero account required for notes, ephemeral by design.",
+            "Swiss-grade privacy and anonymity at dropnote.ch. Drop a note, scan a DropCode, or check into local Spaces — zero account required for notes, ephemeral by design.",
         },
         { property: "og:site_name", content: "DropNote" },
         { property: "og:type", content: "website" },
@@ -115,7 +115,7 @@ export default defineNuxtConfig({
         {
           property: "og:description",
           content:
-            "Swiss-grade privacy and anonymity at dropnote.ch. Drop a note, scan a slip, or check into local Spaces — ephemeral by design.",
+            "Swiss-grade privacy and anonymity at dropnote.ch. Drop a note, scan a DropCode, or check into local Spaces — ephemeral by design.",
         },
         { name: "twitter:card", content: "summary_large_image" },
         { name: "apple-mobile-web-app-capable", content: "yes" },

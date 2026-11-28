@@ -88,7 +88,7 @@ const distText = computed(() =>
         @click="emit('reset')"
       >
         <RotateCcw class="size-3.5" aria-hidden="true" />
-        <span>{{ candidate.scanSource === "qr" ? "Scan Another QR" : "Scan Another Slip" }}</span>
+        <span>{{ candidate.scanSource === "qr" ? "Scan Another QR" : "Scan Another DropCode" }}</span>
       </button>
     </div>
   </div>

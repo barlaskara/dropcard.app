@@ -1,173 +1,145 @@
 ---
 name: dropnote-agent
-description: Operational runbook and skill for AI agents developing, debugging, and extending DropNote (dropnote.ch). Covers anonymous & multi-device account invariants, DrawCode computer vision rules, 6-digit short_id handling, offline PWA caching & error sanitization, mobile keyboard chat layout, Nuxt 4 + Nitro architecture, and Supabase/mock-db parity.
+description: Operational runbook and AI Agent skill for DropNote (dropnote.ch). Covers the Layered Vertical Split monorepo architecture, strict ESLint/Nitro package boundaries, Print Kit Mini Tarot specs, on-screen QR safety rules, anonymous/email multi-device invariants, DropCode vision parameters, and the roadmap for Governance, Compliance, Age/Consent gating, Phone OTP, Passkeys, Moderation, and Dual Retention.
 ---
 
 # DropNote Agent Skill & Runbook
 
-This skill defines the architectural conventions, domain and security invariants, computer-vision parameters, and development/verification runbooks for AI agents working in the **DropNote** codebase.
+This skill defines the architectural boundaries, domain/security invariants, Print Kit & QR safety conventions, open implementation roadmap, and verification workflows for AI agents working in the **DropNote** (`dropnote.ch`) codebase.
 
 ---
 
-## 1. Project Overview & Tech Stack
+## 1. Current Architecture (Layered Vertical Split)
 
-DropNote (`dropnote.ch`) is an offline-capable progressive web app connecting physical paper doodles ("DrawCodes"), instant QR slips, permanent Personal Contact QRs, localized Radar & hosted Spaces, and ephemeral 48-hour chats.
+DropNote is a Nuxt 4 + Vue 3 + Nitro + Supabase PWA structured as an **npm workspaces monorepo** across `packages/*`, paired with thin Nuxt (`app/`) and Nitro (`server/`) adapters.
 
-- **Frontend**: Nuxt 4 (`app/`), Vue 3 (`<script setup lang="ts">`), Tailwind CSS v4 (`@import "tailwindcss";` with 7 built-in themes).
-- **Backend / API**: Nuxt Nitro server engine (`server/api/*`, `server/utils/*`) with Zod body validation (`readValidatedBodySafe`).
-- **Computer Vision**: Client-side Web Worker (`app/workers/vision.worker.ts`) using OpenCV.js (`public/opencv/`) + `jsqr` (`shared/qr/decodeQr.ts`).
-- **Persistence**: Supabase (PostgreSQL + Auth + Realtime + Storage) paired with non-extractable WebCrypto `ECDSA P-256` device sessions (`mb_device` HttpOnly cookie) and an in-memory mock database fallback (`shared/supabase/mock-db.ts`) when live Supabase credentials are absent.
+### Workspace Packages & Enforced Boundaries (`eslint.config.js`)
 
----
+| Package | Role | Must NEVER Import (`no-restricted-imports`) |
+| :--- | :--- | :--- |
+| **`@dropnote/contracts`** | Pure Zod schemas, DTOs, OpenAPI 3.1 generator (`buildOpenApiDocument()` → `docs/openapi.json`, 43 routes). | `vue`, `nuxt`, `h3`, `@supabase/*`, `@dropnote/ui`, `@dropnote/backend`, `@dropnote/app-core`, `~/`, `~~/` |
+| **`@dropnote/app-core`** | Platform-agnostic typed `createApiClient`, `StoragePort`, chat cache helpers. | `vue`, `nuxt`, `nuxt/*`, `#imports`, `#app`, `h3`, `@dropnote/ui`, `@dropnote/backend`, `~/`, `~~/` |
+| **`@dropnote/backend`** | 8 vertical slices (`chats`, `contacts`, `identity`, `location`, `notes`, `notifications`, `profile`, `radar`), `composition/`, `kernel/` (inc. `PresenceRepository`). | `h3`, `nitropack`, `nitropack/*`, `nuxt`, `nuxt/*`, `#imports`, `vue`, `@dropnote/ui`, `~/` |
+| **`@dropnote/ui`** | Pure Vue 3 primitives (`UiAlert`, `UiBadge`, `UiButton`, `UiCard`, `UiInput`, `UiModal`), widgets (`CartoonAvatar`, `CountdownBadge`, `LocationPickerCard`, `OfflineFallbackCard`, `QrCodeView`, `UiAppShell`, `UiBottomNav`), plus subpaths `@dropnote/ui/tokens` and `@dropnote/ui/avatar`. | `nuxt`, `nuxt/*`, `#imports`, `#app`, `h3`, `@supabase/*`, `vue-sonner`, `@dropnote/backend`, `@dropnote/app-core`, `~/`, `~~/` |
+| **`@dropnote/vision-core`** | Pure OpenCV marker detection, quad validation, `64×64` normalization, similarity matching, geo checks. | `vue`, `nuxt`, `nuxt/*`, `#imports`, `h3`, `@supabase/*`, `@dropnote/vision-web`, `@dropnote/ui`, `@dropnote/backend`, `~/`, `~~/` |
+| **`@dropnote/vision-web`** | Browser `jsqr` decoding, image file normalization, chime feedback. | `nuxt`, `nuxt/*`, `#imports`, `h3`, `@supabase/*`, `@dropnote/backend`, `~/`, `~~/` |
 
-## 2. Domain & Security Invariants
+### Critical Architectural Rules (DO NOT VIOLATE)
 
-### A. Anonymous Device & Email Account Lifecycle (CRITICAL)
-1. **Strict Ownership Boundary (`server/utils/identity.ts`, `server/utils/server-utils.ts`)**:
-   - `resolveIdentity()` **must deny** access (`deviceId: null`, `anonToken: null`, `deviceMismatch: true`) whenever a `mb_device` cookie belongs to an email (`devices.user_id != null`) that does not match the caller's verified Supabase `userId`, or when `!hasAuthHeader` on an owned device (`requiresRotation: true`).
-   - In `slotFor(chat, identity)`: once `participant_a_id` or `participant_b_id` is non-null, **only** matching `identity.userId` grants access to that slot—never fall back to `anonToken` or `deviceId`.
-   - For QR ownership (`qr_codes.owner_id != null`), `contacts/resolve.post.ts`, `contacts/request.post.ts`, `sparks/claim.post.ts`, and `sparks/update.post.ts` require matching `identity.userId`.
-2. **Multi-Device Consolidation Without Data Loss (`server/utils/device-consolidation.ts`, `server/api/chats/bind.post.ts`)**:
-   - Up to **`5` active devices** seen within **30 days** stay concurrently linked per `userId` (synced via `userInboxChannelName(userId)`).
-   - **Never delete** retired/stale/excess devices before calling `migrateDevicesIntoTarget({ userId, targetDeviceId, sourceDeviceIds })`. It transfers chats, Note QRs, Contact QRs, deduplicated `contact_requests`, Spaces, offer redemptions, and merges Radar presence + 24h Hi/DM cooldown logs (`mergePresenceMeta`) *first* to avoid `ON DELETE CASCADE` loss.
-   - Always delete duplicate `kind = 'contact'` rows in `reconcileContactQrsForUser()` **before** updating `owner_device_id` on the canonical Contact QR to prevent violating unique index `qr_codes_contact_per_device`.
-   - Deduplicate pending `contact_requests` against `contact_requests_pair_pending` and delete self-directed rows before updating `from_device`/`to_device`.
-3. **Per-Device Sign-Out, Account Switching & Rotation**:
-   - Sign-out always routes through `signOutAndRotateDevice()` (`app/utils/sign-out.ts`), calling `POST /api/device/logout-session` while Bearer is still attached, clearing user caches (`clearUserBrowserCaches`), minting a fresh crypto display identity, and rotating to a fresh anonymous device (`rotateDeviceIdentity()`).
-   - Wrap manual sign-out / delete flows in `setManualAuthTransition(true/false)` so `app/plugins/bootstrap.client.ts` does not double-rotate concurrently.
-   - `rotateDeviceIdentity()` must remain single-flight.
-4. **Account & Anonymous Deletion**:
-   - Signed-in deletion (`POST /api/account/delete`) broadcasts `"account_deleted"` to `userInboxChannelName` + sibling active devices before returning so other tabs/devices wipe cleanly via `useNotifications.ts`.
-   - Signed-out deletion (`POST /api/device/delete`) rejects signed-in callers (`400`) or email-owned device cookies (`403`) and only deletes strictly unbound records (`devices.user_id IS NULL`, `qr_codes.owner_id IS NULL`, `spaces.host_id IS NULL`, and chat slots where `participant_x_id IS NULL`).
-   - Always keep **Delete account & all data** visible in `app/pages/profile/account.vue` in both signed-in and signed-out states, clearly explaining anonymous vs email-backed scope.
-
-### B. Offline PWA Caching & Error Sanitization (CRITICAL)
-1. **No Raw Errors in UI**:
-   - Every user-visible error string from API/network calls must pass through `sanitizeErrorMessage()` (`app/utils/sanitize-error.ts`) or `ApiClientError`. Never surface stack traces, `FetchError`, `/api/...` paths, or raw fetch messages.
-2. **Service Worker (`public/sw-push.js`)**:
-   - Keep `APP_SHELL_ASSETS` and `KEY_ROUTES` updated whenever new primary routes or static OpenCV/PWA assets are added, and bump `CACHE_VERSION` when changing cache schemas so `activate` purges old caches.
-   - All `/api/*` GET failures return sanitized JSON `503`.
-3. **Offline Navigation & Cache Hygiene**:
-   - Network-dependent screens use `OfflineFallbackCard.vue` (`checkConnection()` retry) while leaving `BottomNav.vue` mounted and usable.
-   - Offline chat history (`app/utils/chat-cache.ts`) must always be cleared on sign-out, account switch, or device wipe (`clearUserBrowserCaches`, `wipeAllDeviceData`).
-
-### C. Mobile Chat Virtual Keyboard Layout
-- Keep `interactive-widget=resizes-content` in `nuxt.config.ts`.
-- In `app/pages/chat/[chatId].vue`, drive the fixed chat shell from `useMobileKeyboard()` (`viewportHeight`, `viewportOffsetTop`, `isKeyboardOpen`) + `100dvh` fallback:
-  - Header remains `shrink-0` and pinned.
-  - Only `messagesContainerRef` (`min-h-0 flex-1 overflow-y-auto`) resizes and auto-scrolls when focused/resized (`ResizeObserver` + `shouldStickToBottom`).
-  - `BottomNav.vue` hides via `v-show="!isKeyboardOpen"` while the keyboard is active.
-
-### D. The 6-Digit Code & `short_id`
-1. **Single Source of Truth**: `qr_codes.short_id` is the **only** identifier used for short URLs (`/n/:shortId`), QR codes, and 6-digit numeric claim/approval codes. Do **not** add redundant `code` or `approval_code` columns.
-2. **Generation & Lookup**: Generated using `make6DigitCode()` in `server/utils/server-utils.ts` (`100000`–`999999`). Query via case-insensitive `.ilike("short_id", code)` or `.eq("short_id", code)`.
-3. **Post-Scan Navigation**: After scanning a Note QR, DropCode, or Profile Contact QR (`app/pages/scan.vue`, `ScanMatchedCard.vue`, `ScanContactCard.vue`, `app/pages/n/[shortId].vue`), keep direct navigation links to `/chat/[chatId]` and `/chats` available.
-
-### E. Secret Note Editing
-- Endpoint: `POST /api/sparks/update` (`{ shortId, chatId, message, anonToken }`).
-- Ownership check verifies `owner_id` (matching `identity.userId` when bound) or unbound `owner_device_id` / `owner_anon_token`, and updates both `qr_codes.message` and existing opening `messages` (`sender_slot: 'a'`).
-
-### F. DropCode Marker, Geometry & Scoring Constraints
-- **DropCode Topology**: Top-Left hollow Donut (`○`) or Solid Square (`■`), plus 3 Solid Circles (`●`) in the other corners, enclosing a center doodle.
-- **Approximate Square Constraint (`shared/drawcode/detectMarkers.ts`)**:
-  - Corner angles: `maxCos <= cos(50°)`
-  - Opposite side parallelism: `parCos >= cos(38°)`
-  - Diagonal ratio: `>= 0.58`
-  - Squareness: `>= 0.50`
-  - Taper / trapezoid rejection: `>= 0.46`
-  - Viewfinder HUD (`app/components/drawcode/DetectionOverlay.vue`) draws red corner targets; candidate ranking rewards `cornerProxBonus`.
-  - Auto-zoom is disabled by default (`autoZoomEnabled: false` in `useCamera.ts`).
-- **Thresholds (`shared/drawcode/config.ts`, `shared/drawcode/similarity.ts`)**:
-  - `ACCEPT_THRESHOLD = 0.78`, `MARGIN_THRESHOLD = 0.08`, `CONSISTENCY_THRESHOLD = 0.82`, `DUPLICATE_REJECT_THRESHOLD = 0.72`, `ROTATION_CHECK_THRESHOLD = 0.95`.
-  - Score blend: `exactScore * 0.30 + dilatedScore * 0.70`; consensus `averageBitmaps` threshold `0.50`.
+1. **`@dropnote/ui` Nitro Separation:** Any file reachable by Nitro/SSR (`shared/`, `server/`, `nuxt.config.ts`) **must** import tokens or avatar utilities via subpaths (`@dropnote/ui/tokens`, `@dropnote/ui/avatar`), **never** the bare `@dropnote/ui` barrel, otherwise Rollup/Nitro attempts to parse `.vue` SFCs directly during server bundling. Also keep `@dropnote/ui` components free of `import.meta.client` (use `typeof window !== "undefined"` if needed).
+2. **`apiClient` Only in `app/`:** Feature composables and pages must call `useApiClient()` (`app/adapters/web/apiClient.ts`). Direct `apiGet` / `apiPost` calls are confined strictly to `app/utils/api.ts` and `app/adapters/web/apiClient.ts`.
+3. **No Direct Supabase in UI Components:** `getSupabaseClient` must **never** appear in `app/components/`.
+4. **No In-Memory Mock DB Fallback:** `shared/supabase/mock-db.ts` is permanently retired. Repository interfaces in `packages/backend` are the testing seam (vitest unit tests inject in-memory fakes per module).
+5. **Presence Metadata Isolation:** `devices.label` access inside `packages/backend` must go exclusively through `PresenceRepository`.
+6. **Package TS Rules:** All 6 packages have standalone `tsconfig.json` (`strict: true`, `noEmit: true`, `allowImportingTsExtensions: true`), verified independently via `npm run verify:packages`.
 
 ---
 
-## 3. Directory & File Reference
+## 2. Domain, Security, Vision & Print Kit Invariants
+
+### A. Anonymous Device & Email Account Lifecycle
+1. **Strict Ownership Boundary (`packages/backend/src/modules/identity/`, `server/utils/`):**
+   - Server identity resolution **must deny** access (`deviceMismatch: true`, `requiresRotation: true`, HTTP `409`) whenever `mb_device` references an email-owned device (`devices.user_id != null`) that does not match the caller's verified `userId`, or lacks an auth header when signed out.
+   - Once a chat slot (`participant_a_id` / `participant_b_id`) or QR (`owner_id`) is bound to an email `userId`, **only** matching `userId` grants access—never fall back to `anonToken` or `deviceId`.
+2. **Multi-Device Sync & Consolidation:**
+   - Up to **`5` active devices** seen within **30 days** stay linked per `userId` (`userInboxChannelName(userId)`).
+   - Always call `migrateDevicesIntoTarget()` before deleting retired/excess device rows so chats, QRs, deduplicated `contact_requests` (`contact_requests_pair_pending`), Spaces, offer redemptions, and 24h cooldown logs transfer cleanly.
+   - Deduplicate `kind = 'contact'` rows in `reconcileContactQrsForUser()` before updating `owner_device_id` (`qr_codes_contact_per_device` constraint).
+3. **Sign-Out, Rotation & Deletion:**
+   - Wrap manual sign-out / delete flows in `setManualAuthTransition(true/false)` so `bootstrap.client.ts` does not double-rotate concurrently; keep `rotateDeviceIdentity()` single-flight.
+   - Signed-in `/api/account/delete` broadcasts `"account_deleted"` to sibling active devices; signed-out `/api/device/delete` wipes only strictly unbound rows (`user_id IS NULL`, `owner_id IS NULL`). Always keep **Delete account & all data** visible in `app/pages/profile/account.vue`.
+
+### B. Offline PWA, Errors, Mobile Chat & `short_id`
+- **Sanitized Errors:** All API/network errors shown to users must pass through `sanitizeErrorMessage()` or `ApiClientError`—never expose stack traces, `FetchError`, or `/api/...` URLs.
+- **Service Worker (`public/sw-push.js`):** Update `KEY_ROUTES` / `APP_SHELL_ASSETS` and bump `CACHE_VERSION` when changing precached routes (`/about` or new legal pages if precached). Return sanitized `503` JSON for failed `/api/*` GETs. Clear cached chats on sign-out/switch/wipe (`clearUserBrowserCaches`, `wipeAllDeviceData`).
+- **Mobile Chat Keyboard:** Keep `interactive-widget=resizes-content` in `nuxt.config.ts`; `app/pages/chat/[chatId].vue` uses `useMobileKeyboard()` so only `messagesContainerRef` scrolls and `BottomNav.vue` hides while typing.
+- **`short_id` Single Source of Truth:** `qr_codes.short_id` is the only 6-digit code (`make6DigitCode()` in `100000–999999`) for URLs (`/n/:shortId`), QRs, and manual backup claim codes.
+
+### C. DropCode Computer Vision Geometry (`packages/vision-core`)
+- **Topology:** Top-Left Donut (`○`) or Solid Square (`■`), plus 3 Solid Circles (`●`), enclosing a center drawing.
+- **Square Gates (`detectMarkers.ts`):** corner angle `maxCos <= cos(50°)`; parallelism `parCos >= cos(38°)`; diagonal ratio `>= 0.58`; squareness `>= 0.50`; taper `>= 0.46`; auto-zoom off (`autoZoomEnabled: false`).
+- **Thresholds (`config.ts`, `similarity.ts`):** `ACCEPT_THRESHOLD = 0.78`, `MARGIN_THRESHOLD = 0.08`, `CONSISTENCY_THRESHOLD = 0.82`, `DUPLICATE_REJECT_THRESHOLD = 0.72`, `ROTATION_CHECK_THRESHOLD = 0.95`. Blend: `0.30 * exact + 0.70 * dilated`.
+
+### D. Print Kit (`/print`), `/about` & On-Screen QR Policy
+1. **No Blank / Pre-Printed Note QR Cards:** Physical cards in Print Kit are strictly **hand-drawn DropCode templates**—never pre-printed Note QR pools—preventing physical QR phishing/forgery.
+2. **Mini Tarot Geometry (`app/features/print-kit/types.ts`):**
+   - `45 × 75 mm` Mini Tarot cards: pure white top **`45 × 45 mm`** marker zone (`9.2%` diam, `5%` inset, `46%` donut cutout, `22.5%` guide box), **`5.5 mm` untouched pure white quiet buffer** (`QUIET_BUFFER_MM`), `24.5 mm` bottom caption strip.
+   - **1:1 Duplex A4 (`12 cards/page`, `4 × 3`):** `4 mm` X gutter, `8 mm` Y gutter, **`9 mm`** symmetric left/right margins, **`28 mm`** symmetric top/bottom margins, `mirrorRowsForDuplex(..., 4)`, corner crop marks (`0.6 mm` offset, `1.3 mm` length), and outer trim ticks matching 1:1 between `.print-sheet-exact` (`@page print-a4-exact`) and `printPdf.ts` (lazy-loaded `jsPDF`).
+   - **Foldable (`6/page`, `2 × 3`):** `90 × 75 mm` strips with `8 mm` X/Y gutters and `11 mm` side / `28 mm` vertical margins.
+3. **Copy & Age Phrasing:**
+   - Default copy distinguishes drawn cards (*"You got a Note!"*) vs. blank cards (*"Drop a Note"*), places `"Read this entire guide and safety info first!"` (`backNotice`) above Step 1, formats Receiver & Sender guides as newline-delimited bullet steps (`parseStepLines`), uses **Ink-Saver Color** pastels (`public/icon.svg`) or **Pure B&W**, splits **Age 18 & Above** + **Your Safety First**, and displays `More info & Help: dropnote.ch/about`.
+   - **Never use `18+` or `+18` shorthand** on cards/flyers (avoids adult-content confusion); spell out *"18 years old or above"*.
+4. **Access & Navigation Boundaries:**
+   - Keep `/print` linked from Host Mode (`/host`, `HostPoolCard.vue`), **NOT** on `/about` (Print Kit will be role-gated to admins/marketing/verified Hosts in a future milestone).
+   - Keep `/about` linked directly below *"How DropNote works"* on `/` (`index.vue`), in `Settings`, and on printed cards.
+   - **On-Screen QR Policy (Never Printed for Chats/Contacts):** Across `/`, `/about`, `/drop/qr`, `/scan`, `MyContactCode.vue`, `/settings`, guides state clearly that chat/contact QRs are **on-screen only** (like WhatsApp QR, keeping phone numbers private), verify `dropnote.ch` origin, are **not recommended to print/distribute**, and that **anonymous never means unaccountable** (private phone verification coming soon). There is no Print button on `/n/[shortId]`.
+
+---
+
+## 3. Open Topics & Planned Features (Pickup Blueprint)
+
+Full strategic/legal drafts live in `demo-ideas/dropnote-governance-and-strategy/`. Planned next milestones:
+
+### Phase 1 · Core Safety UX, Age/Consent Gate & Zero-URL Pipeline
+1. **Legal Pages & One-Time Versioned Consent Gate (`modules/safety`):**
+   - Add `/privacy` and `/terms` (from `demo-ideas/dropnote-governance-and-strategy/04-privacy-policy-and-terms.md`).
+   - Create `consent_acceptances` (`terms_version`, `privacy_version`, `confirmed_18_plus: true`, `context`: `drop | scan | space_join | host_create`, `space_id?`, `region_code?`) + local storage version flag.
+   - Enforce **`403 CONSENT_REQUIRED`** before Drop, Scan/Reply, Space Check-In (`/spaces`, `/join/:poolId`), and Host Space Creation (also requiring adult-venue 18+ placement confirmation). Prompt once per policy version; Space Join still shows a 1-line live visibility notice.
+2. **Persistent `"Do you need help?"` Drawer (`@dropnote/ui` `SafetyHelpDrawer`):**
+   - **Leave/Drop Chat** (`POST /api/chats/:id/leave`), **DSA Art. 16 Report & Block** (`POST /api/reports` with `legal_hold = true`), **Under-18 Immediate Exit** (wipes local session/consent and locks screen), and locale-aware **`tel:` helplines**.
+3. **Platform-Wide `text/plain` + Zero-URL Blocker (`LINK_NOT_ALLOWED`):**
+   - Synchronously validate all notes, Space names/blurbs/offers/captions, and chat messages (48h + Kept) to reject URLs, TLDs, IP links, obfuscated domains (`example[.]com`), and unverified-window handle luring (`@user`). Keep zero media upload paths.
+
+### Phase 2 · Phone Number Verification, Passkeys & Receiver Sandbox
+1. **Dropper & Host Verification (`modules/identity`):**
+   - **Pre-SMS VoIP & Carrier Lookup + Turnstile:** Reject `voip`, `non_fixed_voip`, `virtual`, `toll_free`, `landline`, and disposable SMS numbers *before* spending OTP quota.
+   - **Cascading Phone OTP + Peer Blindness:** WhatsApp/Telegram → SMS OTP fallback; store `phone_hmac = HMAC_SHA256(pepper, normalized_e164_phone)` in `verified_subjects` (raw phone never exposed to peers or Radar/Chat DTOs).
+   - **Passwordless Multi-Device Auth:** Offer WebAuthn **Passkey** immediately post-OTP + optional post-phone **Recovery Email OTP** (recovery email can never bypass a `phone_hmac` ban; zero traditional passwords).
+2. **Receiver Anonymous Sandbox (`modules/chats`):**
+   - Issue server-signed HTTP-only `receiver_sandbox_token` (`chat_id`, `anon_device_token`, `ip_prefix_hash`, `reply_quota_max = 3`, configurable `2–4`). Sender cannot send a 2nd message until Receiver replies.
+   - At reply `#4`, **Keep Permanently**, or **Drop/Host**, return **`403 STEP_UP_VERIFICATION_REQUIRED`** and open an inline verification drawer preserving the unsent draft.
+
+### Phase 3 · AI Moderation, 180-Day KMS Compliance Vault & Admin Print Kit
+- Multilingual toxicity/CSAM screening + strike/cooldown limits (`3` active unaccepted / `10` daily drops).
+- Operational `48h` hard-purge vs. isolated append-only `compliance_vault_events` (`180-day` AES-256-GCM KMS envelope encryption excluding pinpoint GPS; operational roles have zero read access; dual-approver + `(report_id | warrant_ref)` break-glass audit; Day-180 auto-shred cron).
+- Role-gate `/print` for admins/marketing/verified Hosts and wire Space paired-perk decks.
+
+---
+
+## 4. Directory Map & Runbooks
 
 ```text
+packages/
+├── contracts/src/          # chats, common, contacts, identity, location, notes, notifications, openapi, profile, radar
+├── app-core/src/           # client/createApiClient.ts, ports/, storage/chatCache.ts
+├── backend/src/            # composition/, kernel/, modules/{chats,contacts,identity,location,notes,notifications,profile,radar}
+├── ui/src/                 # primitives/, widgets/, tokens/, utils/{avatar.ts,cn.ts}
+├── vision-core/src/        # detectMarkers.ts, normalize.ts, similarity.ts, findBestMatch.ts, config.ts, etc.
+└── vision-web/src/         # decodeQr.ts, imageFile.ts, sound.ts
+
 app/
-├── components/
-│   ├── BottomNav.vue               # Persistent nav (badges, lock icon, hides when keyboard opens)
-│   ├── drawcode/
-│   │   ├── DetectionOverlay.vue    # Viewfinder HUD: red corner targets, quad box, status
-│   │   ├── DrawCodeScannerView.vue # Unified camera + photo upload frame
-│   │   ├── DropConfirmedView.vue   # Post-drop summary with 6-digit code & QR
-│   │   ├── ScanContactCard.vue     # Post-scan Contact QR actions (Connect / Open Chat / Chats)
-│   │   ├── ScanMatchedCard.vue     # Post-scan Note/DrawCode actions (Open Chat / Chats)
-│   │   └── ScanNoMatchCard.vue     # Fallback 6-digit manual code entry
-│   └── matchbox/
-│       ├── AppShell.vue            # Page header & layout shell
-│       ├── MyContactCode.vue       # Personal Contact QR (/n/:shortId), reloads on identity swap
-│       ├── OfflineFallbackCard.vue # Sanitized offline recovery UI
-│       └── OfflineIndicator.vue    # Persistent offline banner
-├── composables/
-│   ├── useAuthed.ts                # Reactive Supabase auth session
-│   ├── useDeviceIdentity.ts        # Single-flight device init, rotation & account bind
-│   ├── useMobileKeyboard.ts        # visualViewport keyboard detector for mobile chat
-│   ├── useNotifications.ts         # Realtime inbox, unread state, account_deleted handler
-│   ├── useOnlineStatus.ts          # navigator.onLine + health check verifier
-│   ├── useSignOut.ts               # Shared reactive sign-out progress & stage state
-│   └── useCamera.ts / useVisionLoop.ts / useVisionWorker.ts
-├── pages/
-│   ├── index.vue                   # Guided Drop Hub (3-step overview, Mode Picker & Scan CTA)
-│   ├── drop/
-│   │   ├── dropcode.vue            # Standalone DropCode Studio (auto-camera, consensus & GPS/OSM lock)
-│   │   └── qr.vue                  # Standalone Quick QR / Link Note creator (with GPS/OSM lock)
-│   ├── scan.vue                    # Universal QR + DropCode scanner + 6-digit fallback
-│   ├── chats.vue                   # Active & pending chats list + pending contact requests
-│   ├── chat/[chatId].vue           # Real-time mobile-keyboard-optimized chat thread
-│   ├── n/[shortId].vue             # Public Note / Personal Contact QR landing view
-│   ├── offline.vue                 # Cached PWA offline fallback page
-│   ├── auth.vue                    # 6-digit email OTP & password sign-in
-│   └── profile/account.vue         # Email/password management, sign-out & anonymous/email deletion
-├── plugins/
-│   └── bootstrap.client.ts         # SW registration, crypto boot, cross-account switch isolation
-└── utils/
-    ├── api.ts                      # Auth-aware $fetch wrapper emitting ApiClientError
-    ├── chat-cache.ts               # Offline localStorage message & chat summary cache
-    ├── device-identity.ts          # WebCrypto ECDSA P-256 IndexedDB session & rotation
-    ├── sanitize-error.ts           # Network/API error sanitizer (hides URLs & internals)
-    ├── sign-out.ts                 # Shared signOutAndRotateDevice() flow
-    └── wipe-device.ts              # clearUserBrowserCaches() & wipeAllDeviceData()
+├── adapters/web/           # apiClient.ts, avatarStorage.ts
+├── features/               # chats/, contacts/, location/, print-kit/, profile/, radar/, scanner/
+├── components/             # Thin wrappers + drawcode/ & matchbox/ components
+├── composables/            # useAuthed, useCamera, useDeviceIdentity, useMatchbox, useMobileKeyboard, useNotifications, useOnlineStatus, usePushNotifications, useSignOut, useTheme, useVisionLoop, useWakeLock
+└── pages/                  # /, /about, /auth, /chats, /chat/[chatId], /drop/{dropcode,qr}, /host, /join/[poolId], /n/[shortId], /offline, /print, /profile/*, /radar, /scan, /settings, /spaces/*
 
 server/
-├── api/
-│   ├── account/delete.post.ts      # Permanent email account erase + multi-device broadcast
-│   ├── chats/{bind,get,list,send}.post.ts
-│   ├── contacts/{my-code,resolve,request,respond,keep,list-requests,remove}.post.ts
-│   ├── device/{register,challenge,verify,identity,logout-session,delete}.post.ts
-│   └── sparks/{create,match,claim,update}.post.ts
-└── utils/
-    ├── identity.ts                 # resolveIdentity() & requireIdentity() strict boundaries
-    ├── device-consolidation.ts     # migrateDevicesIntoTarget() & reconcileContactQrsForUser()
-    ├── contacts.ts                 # findContactChat(), acceptRequest(), popDmOpeningNote()
-    ├── server-utils.ts             # slotFor(), make6DigitCode(), makeShortId(), haversineMeters()
-    └── supabase.ts                 # supabaseAdmin client + mock-db fallback
-
-shared/
-├── drawcode/*                      # Bitmap packing, config, detectMarkers, geo, normalize, similarity, thinning
-├── matchbox/*                      # Types, pool helpers, notification events
-├── qr/decodeQr.ts                  # jsqr decoder + target parser
-└── supabase/mock-db.ts             # In-memory query builder mimicking PostgREST
+├── api/                    # 43 Nitro endpoints matching docs/openapi.json
+└── utils/container.ts      # Composition container wiring @dropnote/backend
 ```
 
----
+### Verification Commands (Run After Changes)
+```sh
+npm run openapi:generate   # Regenerate docs/openapi.json from @dropnote/contracts
+npm run verify:packages    # Standalone tsc / vue-tsc across all 6 workspaces
+npm run test               # Vitest suite (17 files, 58 tests)
+npm run typecheck          # Full Nuxt/App vue-tsc --noEmit
+npm run lint               # ESLint across app, server, shared, packages
+npm run build              # Production Nuxt + Nitro build (requires ~/.nuxtrc read outside sandbox)
+```
 
-## 4. Key Developer Runbooks
-
-### Runbook 1: Modifying Identity, Auth, or Multi-Device Endpoints
-- Always pass mutations through `resolveIdentity()` or `requireIdentity()` and check `identity.requiresRotation` / `409`.
-- Never trust client-supplied `anonToken` alone if the target `chat`, `qr_code`, or `device` already has a non-null `participant_*_id` / `owner_id` / `user_id`.
-- Before deleting any `devices` row belonging to an email account (unless deleting the entire email account), migrate its rows via `migrateDevicesIntoTarget()`.
-- Verify every query operator added against `shared/supabase/mock-db.ts` (`.eq`, `.neq`, `.is`, `.in`, `.or`, `.order`, `.limit`, `.single`, `.maybeSingle`, `.delete`, `.update`).
-
-### Runbook 2: Adjusting Marker Detection & Scan Fallbacks
-- Marker constraints live in `shared/drawcode/detectMarkers.ts` (`filterAndOrderMarkers()`). Preserve relaxed hand-drawn angle/parallelism tolerances and corner proximity sorting (`cornerProxBonus`).
-- Backup 6-digit claims route through `POST /api/sparks/claim` with `{ shortId, anonToken }` and navigate directly to `/chat/:chatId`.
-
-### Runbook 3: Testing & Verification
-- **Dev Server**: `npm run dev` (runs on port `3000`).
-- **Type Check**: `npm run typecheck` (`vue-tsc --noEmit`).
-- **Lint**: `npm run lint` (`eslint app server shared`).
-- **Build**: `npm run build` (must succeed cleanly before shipping).
+**Boundary Sanity Greps:**
+- `grep -rn "apiPost\|apiGet" app/` → must match **only** `app/utils/api.ts` and `app/adapters/web/apiClient.ts`.
+- `grep -rn "getSupabaseClient" app/components/` → must return **0** matches.
+- `grep -rn "mock-db\|memoryStore" app/ server/ shared/ packages/` → must return **0** matches.
