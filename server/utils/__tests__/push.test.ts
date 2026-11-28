@@ -5,6 +5,7 @@ import {
   deriveVapidPublicKey,
   getVapidConfig,
   isRetryablePushNetworkError,
+  isStalePushSubscriptionError,
   resetVapidConfigCache,
 } from "../push";
 
@@ -73,6 +74,34 @@ describe("VAPID push configuration", () => {
     process.env.NODE_ENV = "production";
 
     await expect(getVapidConfig()).rejects.toThrow(VapidConfigError);
+  });
+
+  it("rejects localhost https VAPID_SUBJECT in production for APNs compatibility", async () => {
+    const pair = webpush.generateVAPIDKeys();
+    process.env.VAPID_PUBLIC_KEY = pair.publicKey;
+    process.env.VAPID_PRIVATE_KEY = pair.privateKey;
+    process.env.VAPID_SUBJECT = "https://localhost:3000";
+    process.env.NODE_ENV = "production";
+
+    await expect(getVapidConfig()).rejects.toThrow(VapidConfigError);
+
+    resetVapidConfigCache();
+    process.env.VAPID_SUBJECT = "https://dropnote.ch";
+    await expect(getVapidConfig()).resolves.toMatchObject({ subject: "https://dropnote.ch" });
+  });
+});
+
+describe("isStalePushSubscriptionError", () => {
+  it("detects APNs and FCM expired/invalid endpoint errors", () => {
+    expect(isStalePushSubscriptionError(410, "", "")).toBe(true);
+    expect(isStalePushSubscriptionError(404, "", "")).toBe(true);
+    expect(isStalePushSubscriptionError(400, '{"reason":"BadDeviceToken"}', "")).toBe(true);
+    expect(isStalePushSubscriptionError(400, '{"reason":"DeviceTokenNotForTopic"}', "")).toBe(true);
+    expect(isStalePushSubscriptionError(403, "VapidPkHashMismatch", "")).toBe(true);
+
+    expect(isStalePushSubscriptionError(429, "TooManyRequests", "")).toBe(false);
+    expect(isStalePushSubscriptionError(500, "InternalServerError", "")).toBe(false);
+    expect(isStalePushSubscriptionError(400, '{"reason":"MissingTopic"}', "")).toBe(false);
   });
 });
 

@@ -3,7 +3,36 @@ import { apiClient } from "~/adapters/web/apiClient";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { getActiveNuxtApp, runInNuxtContext } from "~/utils/nuxt-context";
 import { useAnonToken } from "~/composables/useAnonToken";
+import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
+
+const PUSH_SYNC_FP_KEY = "dn_push_sync_fp";
+let lastSyncedFingerprint: string | null = null;
+
+function getSyncedPushFingerprint(): string | null {
+  if (lastSyncedFingerprint !== null) return lastSyncedFingerprint;
+  if (typeof sessionStorage === "undefined") return null;
+  try {
+    lastSyncedFingerprint = sessionStorage.getItem(PUSH_SYNC_FP_KEY);
+    return lastSyncedFingerprint;
+  } catch {
+    return null;
+  }
+}
+
+function setSyncedPushFingerprint(fp: string | null): void {
+  lastSyncedFingerprint = fp;
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    if (fp === null) {
+      sessionStorage.removeItem(PUSH_SYNC_FP_KEY);
+    } else {
+      sessionStorage.setItem(PUSH_SYNC_FP_KEY, fp);
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+}
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -72,6 +101,7 @@ function getPushStates() {
       vapidPublicKey: useState<string | null>("dn-push-vapid-key", () => null),
       anonToken: useAnonToken(),
       device: useDeviceIdentity(),
+      auth: useAuthed(),
     }),
     nuxtApp,
   );
@@ -92,19 +122,27 @@ async function getServerVapidPublicKey(forceRefresh = false): Promise<string | n
   return vapidPublicKey.value;
 }
 
-async function upsertSubscriptionToServer(sub: PushSubscription): Promise<void> {
-  const { anonToken } = getPushStates();
+async function upsertSubscriptionToServer(
+  sub: PushSubscription,
+  options?: { force?: boolean },
+): Promise<void> {
+  const { anonToken, device, auth } = getPushStates();
   const p256dh = bufferToBase64Url(sub.getKey("p256dh"));
-  const auth = bufferToBase64Url(sub.getKey("auth"));
-  if (!p256dh || !auth) {
+  const authKey = bufferToBase64Url(sub.getKey("auth"));
+  if (!p256dh || !authKey) {
     throw new Error("Could not read browser push encryption keys.");
+  }
+  const fp = `${sub.endpoint}|${device.deviceId.value ?? ""}|${auth.session.value?.user?.id ?? ""}|${p256dh}`;
+  if (!options?.force && getSyncedPushFingerprint() === fp) {
+    return;
   }
   await apiClient.push.subscribe({
     endpoint: sub.endpoint,
     p256dh,
-    auth,
+    auth: authKey,
     anonToken: anonToken.value || undefined,
   });
+  setSyncedPushFingerprint(fp);
 }
 
 let inflightSync: Promise<void> | null = null;
@@ -136,16 +174,40 @@ export async function syncPushSubscriptionIfActive(): Promise<void> {
         return;
       }
       let existing = await reg.pushManager.getSubscription();
+      if (existing && states.permission.value === "denied") {
+        const revokedEndpoint = existing.endpoint;
+        await existing.unsubscribe().catch(() => {});
+        setSyncedPushFingerprint(null);
+        states.subscribed.value = false;
+        if (states.device.ready.value && navigator.onLine) {
+          await apiClient.push
+            .unsubscribe({
+              endpoint: revokedEndpoint,
+              anonToken: states.anonToken.value || undefined,
+            })
+            .catch(() => {});
+        }
+        return;
+      }
+
       states.subscribed.value = Boolean(existing);
-      if (!existing || !states.device.ready.value || !navigator.onLine) return;
+      if (
+        !existing ||
+        states.permission.value !== "granted" ||
+        !states.device.ready.value ||
+        !navigator.onLine
+      ) {
+        return;
+      }
 
       const serverKey = await getServerVapidPublicKey();
-      if (serverKey && states.permission.value === "granted") {
+      if (serverKey) {
         const expectedBytes = urlBase64ToUint8Array(serverKey);
         const existingKey = existing.options?.applicationServerKey ?? null;
         if (existingKey && !arrayBuffersEqual(existingKey, expectedBytes)) {
           const staleEndpoint = existing.endpoint;
           await existing.unsubscribe().catch(() => {});
+          setSyncedPushFingerprint(null);
           await apiClient.push
             .unsubscribe({
               endpoint: staleEndpoint,
@@ -202,6 +264,7 @@ export async function detachBrowserPushSubscription(): Promise<void> {
   } catch {
     // ignore push detach errors
   } finally {
+    setSyncedPushFingerprint(null);
     states.subscribed.value = false;
   }
 }
@@ -213,8 +276,6 @@ export function usePushNotifications() {
     const ok = hasBrowserPushSupport();
     supported.value = ok;
     if (ok) {
-      // Pre-fetch VAPID key ahead of user tap so iOS Safari's permission gesture never expires mid-flight
-      void getServerVapidPublicKey().catch(() => {});
       void syncPushSubscriptionIfActive();
     } else if (typeof window !== "undefined" && "Notification" in window) {
       permission.value = Notification.permission;
@@ -277,7 +338,7 @@ export function usePushNotifications() {
         });
       }
 
-      await upsertSubscriptionToServer(sub);
+      await upsertSubscriptionToServer(sub, { force: true });
       subscribed.value = true;
       return { ok: true as const };
     } catch (err) {

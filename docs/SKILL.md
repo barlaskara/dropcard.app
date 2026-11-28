@@ -155,7 +155,7 @@ server/
 ```sh
 npm run openapi:generate   # Regenerate docs/openapi.json from @dropnote/contracts
 npm run verify:packages    # Standalone tsc / vue-tsc across all 6 workspaces
-npm run test               # Vitest suite (20 files, 81 tests)
+npm run test               # Vitest suite (20 files, 83 tests)
 npm run typecheck          # Full Nuxt/App vue-tsc --noEmit
 npm run lint               # ESLint across app, server, shared, packages
 npm run build              # Production Nuxt + Nitro build (requires ~/.nuxtrc read outside sandbox)

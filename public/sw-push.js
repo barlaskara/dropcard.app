@@ -626,6 +626,9 @@ self.addEventListener("pushsubscriptionchange", (event) => {
   event.waitUntil(
     (async () => {
       try {
+        if (typeof Notification !== "undefined" && Notification.permission !== "granted") {
+          return;
+        }
         let newSub = event.newSubscription || null;
         if (!newSub) {
           const keyRes = await fetch("/api/push/public-key", {

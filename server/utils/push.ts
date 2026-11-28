@@ -17,7 +17,7 @@ const PUSH_TIMEOUT_MS = 5_000;
 const PUSH_RETRY_DELAY_MS = 300;
 const STRICT_BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
 const STALE_TOKEN_ERROR_RE =
-  /unregistered|NotRegistered|InvalidRegistration|DeviceTokenNotForTopic|VapidPkHashMismatch|MismatchSenderId/i;
+  /unregistered|NotRegistered|InvalidRegistration|BadDeviceToken|DeviceTokenNotForTopic|VapidPkHashMismatch|MismatchSenderId/i;
 const RETRYABLE_NETWORK_CODES = new Set([
   "ECONNRESET",
   "ETIMEDOUT",
@@ -68,19 +68,36 @@ export function deriveVapidPublicKey(privateKey: string): string {
   return pubBuf.toString("base64url");
 }
 
-function isValidVapidSubject(subject: string): boolean {
+function isLocalhostVapidHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === "localhost" || lower === "127.0.0.1" || lower === "[::1]" || lower === "::1";
+}
+// Filter out localhost mailto: and https:// URLs in production
+function isValidVapidSubject(subject: string, isProd = false): boolean {
   if (!subject.startsWith("mailto:") && !subject.startsWith("https://")) return false;
   try {
-    new URL(subject);
+    const parsed = new URL(subject);
+    if (isProd && parsed.protocol === "https:" && isLocalhostVapidHost(parsed.hostname)) {
+      return false;
+    }
     return true;
   } catch {
     return false;
   }
 }
 
-function validateVapidKeys(pub: string, priv: string, subject: string): VapidKeys {
-  if (!isValidVapidSubject(subject)) {
-    throw new VapidConfigError("VAPID_SUBJECT must be a valid mailto: or https:// URL.");
+function validateVapidKeys(
+  pub: string,
+  priv: string,
+  subject: string,
+  isProd = false,
+): VapidKeys {
+  if (!isValidVapidSubject(subject, isProd)) {
+    throw new VapidConfigError(
+      isProd
+        ? "VAPID_SUBJECT must be a non-localhost mailto: or https:// URL in production."
+        : "VAPID_SUBJECT must be a valid mailto: or https:// URL.",
+    );
   }
   if (
     !STRICT_BASE64URL_RE.test(pub) ||
@@ -143,13 +160,13 @@ export async function getVapidConfig(): Promise<VapidKeys> {
   const isProd = process.env.NODE_ENV === "production";
 
   if (envPub && envPriv) {
-    cachedKeys = validateVapidKeys(envPub, envPriv, subject);
+    cachedKeys = validateVapidKeys(envPub, envPriv, subject, isProd);
     return cachedKeys;
   }
 
   if (envPriv && !envPub) {
     const derivedPub = deriveVapidPublicKey(envPriv);
-    cachedKeys = validateVapidKeys(derivedPub, envPriv, subject);
+    cachedKeys = validateVapidKeys(derivedPub, envPriv, subject, isProd);
     console.warn(
       "[push] VAPID_PUBLIC_KEY not set; derived matching public key from VAPID_PRIVATE_KEY.",
     );
@@ -216,6 +233,18 @@ function extractNetworkErrorCode(err: unknown): string | undefined {
     if (typeof nested === "string" && nested.trim()) return nested.trim();
   }
   return undefined;
+}
+
+export function isStalePushSubscriptionError(
+  status: number,
+  body: string,
+  message: string,
+): boolean {
+  return (
+    status === 404 ||
+    status === 410 ||
+    ((status === 400 || status === 403) && STALE_TOKEN_ERROR_RE.test(`${body} ${message}`))
+  );
 }
 
 export function isRetryablePushNetworkError(err: unknown): boolean {
@@ -314,10 +343,7 @@ export async function notifyDevicesPush({
             ? String((err as { body?: unknown }).body ?? "")
             : "";
         const message = err instanceof Error ? err.message : "";
-        const shouldPrune =
-          status === 404 ||
-          status === 410 ||
-          ((status === 400 || status === 403) && STALE_TOKEN_ERROR_RE.test(`${body} ${message}`));
+        const shouldPrune = isStalePushSubscriptionError(status, body, message);
 
         if (shouldPrune) {
           staleIds.push(sub.id);
