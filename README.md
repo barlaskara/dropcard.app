@@ -54,7 +54,7 @@ Requires Node.js and npm.
 ```sh
 npm install
 npm run dev              # Start Nuxt 4 dev server + Nitro API on port 3000
-npm run test             # Run Vitest unit & contract suites (19 files, 75 tests)
+npm run test             # Run Vitest unit & contract suites (20 files, 81 tests)
 npm run typecheck        # Run vue-tsc --noEmit across app/, server/, shared/
 npm run verify:packages  # Standalone tsc / vue-tsc --noEmit across all 6 workspaces
 npm run lint             # ESLint across app/, server/, shared/, packages/

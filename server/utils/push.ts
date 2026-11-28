@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -11,9 +13,60 @@ let cachedKeys: VapidKeys | null = null;
 const RUNTIME_VAPID_FILE = path.join(os.tmpdir(), "dropnote-vapid-keys.json");
 const LEGACY_VAPID_FILE = path.join(os.tmpdir(), "matchbox-vapid-keys.json");
 const MAX_PUSH_PAYLOAD_BYTES = 3500;
+const PUSH_TIMEOUT_MS = 5_000;
+const PUSH_RETRY_DELAY_MS = 300;
 const STRICT_BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
 const STALE_TOKEN_ERROR_RE =
   /unregistered|NotRegistered|InvalidRegistration|DeviceTokenNotForTopic|VapidPkHashMismatch|MismatchSenderId/i;
+const RETRYABLE_NETWORK_CODES = new Set([
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+  "ENOTFOUND",
+  "ECONNREFUSED",
+  "EPIPE",
+  "ERR_SOCKET_CLOSED",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ESOCKETTIMEDOUT",
+]);
+const RETRYABLE_NETWORK_MESSAGE_RE =
+  /socket timeout|socket hang up|econnreset|etimedout|tls/i;
+
+// Disable socket keep-alive so frozen serverless containers do not reuse stale FCM/APNs sockets.
+const PUSH_HTTPS_AGENT = new https.Agent({ keepAlive: false });
+
+export class VapidConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "VapidConfigError";
+  }
+}
+
+export function resetVapidConfigCache(): void {
+  cachedKeys = null;
+}
+
+async function loadWebPush(): Promise<typeof import("web-push")> {
+  const mod = await import("web-push");
+  return (mod as unknown as { default?: typeof import("web-push") }).default ?? mod;
+}
+
+export function deriveVapidPublicKey(privateKey: string): string {
+  const priv = privateKey.trim();
+  if (!STRICT_BASE64URL_RE.test(priv) || decodedBase64UrlLength(priv) !== 32) {
+    throw new VapidConfigError(
+      "VAPID_PRIVATE_KEY must be a valid 32-byte base64url string.",
+    );
+  }
+  const ecdh = crypto.createECDH("prime256v1");
+  ecdh.setPrivateKey(Buffer.from(priv, "base64url"));
+  let pubBuf = ecdh.getPublicKey();
+  if (pubBuf.length < 65) {
+    pubBuf = Buffer.concat([Buffer.alloc(65 - pubBuf.length), pubBuf]);
+  }
+  return pubBuf.toString("base64url");
+}
 
 function isValidVapidSubject(subject: string): boolean {
   if (!subject.startsWith("mailto:") && !subject.startsWith("https://")) return false;
@@ -27,7 +80,7 @@ function isValidVapidSubject(subject: string): boolean {
 
 function validateVapidKeys(pub: string, priv: string, subject: string): VapidKeys {
   if (!isValidVapidSubject(subject)) {
-    throw new Error("VAPID_SUBJECT must be a valid mailto: or https:// URL.");
+    throw new VapidConfigError("VAPID_SUBJECT must be a valid mailto: or https:// URL.");
   }
   if (
     !STRICT_BASE64URL_RE.test(pub) ||
@@ -35,7 +88,12 @@ function validateVapidKeys(pub: string, priv: string, subject: string): VapidKey
     decodedBase64UrlLength(pub) !== 65 ||
     decodedBase64UrlLength(priv) !== 32
   ) {
-    throw new Error("VAPID keys must be valid uncompressed P-256 base64url strings.");
+    throw new VapidConfigError(
+      "VAPID keys must be valid uncompressed P-256 base64url strings.",
+    );
+  }
+  if (deriveVapidPublicKey(priv) !== pub) {
+    throw new VapidConfigError("VAPID_PUBLIC_KEY does not match VAPID_PRIVATE_KEY.");
   }
   return { publicKey: pub, privateKey: priv, subject };
 }
@@ -84,16 +142,30 @@ export async function getVapidConfig(): Promise<VapidKeys> {
   const subject = process.env.VAPID_SUBJECT?.trim() || "mailto:push@dropnote.ch";
   const isProd = process.env.NODE_ENV === "production";
 
-  if (envPub || envPriv) {
-    if (!envPub || !envPriv) {
-      throw new Error("Both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be configured together.");
-    }
+  if (envPub && envPriv) {
     cachedKeys = validateVapidKeys(envPub, envPriv, subject);
     return cachedKeys;
   }
 
+  if (envPriv && !envPub) {
+    const derivedPub = deriveVapidPublicKey(envPriv);
+    cachedKeys = validateVapidKeys(derivedPub, envPriv, subject);
+    console.warn(
+      "[push] VAPID_PUBLIC_KEY not set; derived matching public key from VAPID_PRIVATE_KEY.",
+    );
+    return cachedKeys;
+  }
+
+  if (envPub && !envPriv) {
+    throw new VapidConfigError(
+      "VAPID_PRIVATE_KEY must be configured when VAPID_PUBLIC_KEY is set.",
+    );
+  }
+
   if (isProd) {
-    throw new Error("VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set in production.");
+    throw new VapidConfigError(
+      "VAPID_PRIVATE_KEY (and VAPID_PUBLIC_KEY) must be set in production.",
+    );
   }
 
   try {
@@ -113,7 +185,7 @@ export async function getVapidConfig(): Promise<VapidKeys> {
     // regenerate below if unreadable or invalid
   }
 
-  const webpush = (await import("web-push")).default;
+  const webpush = await loadWebPush();
   const generated = webpush.generateVAPIDKeys();
   cachedKeys = validateVapidKeys(generated.publicKey, generated.privateKey, subject);
   try {
@@ -132,6 +204,43 @@ export interface PushPayload {
   body: string;
   url?: string;
   tag?: string;
+}
+
+function extractNetworkErrorCode(err: unknown): string | undefined {
+  if (typeof err !== "object" || err === null) return undefined;
+  const direct = (err as { code?: unknown }).code;
+  if (typeof direct === "string" && direct.trim()) return direct.trim();
+  const cause = (err as { cause?: unknown }).cause;
+  if (typeof cause === "object" && cause !== null) {
+    const nested = (cause as { code?: unknown }).code;
+    if (typeof nested === "string" && nested.trim()) return nested.trim();
+  }
+  return undefined;
+}
+
+export function isRetryablePushNetworkError(err: unknown): boolean {
+  const status =
+    typeof err === "object" && err !== null && "statusCode" in err
+      ? Number((err as { statusCode?: number }).statusCode)
+      : 0;
+  if (status > 0) return false;
+
+  const code = extractNetworkErrorCode(err);
+  if (code && RETRYABLE_NETWORK_CODES.has(code)) return true;
+
+  const message = err instanceof Error ? err.message : "";
+  return RETRYABLE_NETWORK_MESSAGE_RE.test(message);
+}
+
+function formatPushFailureReason(err: unknown): { code: string; reason: string } {
+  const code = extractNetworkErrorCode(err) ?? "none";
+  const rawMessage = err instanceof Error ? err.message : String(err ?? "");
+  const sanitized = rawMessage.replace(/https?:\/\/\S+/gi, "[url]").trim().slice(0, 120);
+  return { code, reason: sanitized || "unknown" };
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export async function notifyDevicesPush({
@@ -164,31 +273,36 @@ export async function notifyDevicesPush({
   const rows = subs ?? [];
   if (rows.length === 0) return { sent: 0 };
 
-  const webpush = (await import("web-push")).default;
+  const webpush = await loadWebPush();
   const keys = await getVapidConfig();
   const jsonPayload = buildPushPayloadJson(payload);
   const topic = sanitizeWebPushTopic(payload.tag);
+  const requestOptions = {
+    TTL: 86_400,
+    urgency: "high" as const,
+    timeout: PUSH_TIMEOUT_MS,
+    agent: PUSH_HTTPS_AGENT,
+    vapidDetails: keys,
+    ...(topic ? { topic } : {}),
+  };
 
   const staleIds: string[] = [];
   let sent = 0;
 
   await Promise.allSettled(
     rows.map(async (sub) => {
+      const subscription = {
+        endpoint: sub.endpoint,
+        keys: { p256dh: sub.p256dh, auth: sub.auth },
+      };
       try {
-        await webpush.sendNotification(
-          {
-            endpoint: sub.endpoint,
-            keys: { p256dh: sub.p256dh, auth: sub.auth },
-          },
-          jsonPayload,
-          {
-            TTL: 86_400,
-            urgency: "high",
-            timeout: 4_000,
-            vapidDetails: keys,
-            ...(topic ? { topic } : {}),
-          },
-        );
+        try {
+          await webpush.sendNotification(subscription, jsonPayload, requestOptions);
+        } catch (firstErr: unknown) {
+          if (!isRetryablePushNetworkError(firstErr)) throw firstErr;
+          await sleepMs(PUSH_RETRY_DELAY_MS);
+          await webpush.sendNotification(subscription, jsonPayload, requestOptions);
+        }
         sent++;
       } catch (err: unknown) {
         const status =
@@ -208,8 +322,9 @@ export async function notifyDevicesPush({
         if (shouldPrune) {
           staleIds.push(sub.id);
         } else {
+          const { code, reason } = formatPushFailureReason(err);
           console.warn(
-            `[push] delivery failed host=${safeEndpointHost(sub.endpoint)} status=${status || "network"}`,
+            `[push] delivery failed host=${safeEndpointHost(sub.endpoint)} status=${status || "network"} code=${code} reason=${JSON.stringify(reason)}`,
           );
         }
       }
