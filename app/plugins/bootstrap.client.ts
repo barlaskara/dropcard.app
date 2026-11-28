@@ -27,6 +27,56 @@ import {
  * `nuxtApp.isHydrating` becomes `false`), guaranteeing identical server &
  * client VNodes with zero hydration mismatches.
  */
+function isStandalonePwa(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
+function isSaveDataEnabled(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  return Boolean(conn?.saveData);
+}
+
+function scheduleInstalledPwaWarm(forceCheckStandalone = true): void {
+  if (typeof window === "undefined" || import.meta.dev || !navigator.onLine) return;
+  if (!("serviceWorker" in navigator) || isSaveDataEnabled()) return;
+  if (forceCheckStandalone && !isStandalonePwa()) return;
+
+  try {
+    if (window.sessionStorage.getItem("dn_sw_pwa_warmed_v5")) return;
+  } catch {
+    // proceed if sessionStorage is unavailable
+  }
+
+  const runWarm = () => {
+    if (!navigator.onLine || isSaveDataEnabled()) return;
+    navigator.serviceWorker.ready
+      .then((reg) => {
+        if (!reg.active) return;
+        try {
+          window.sessionStorage.setItem("dn_sw_pwa_warmed_v5", "1");
+        } catch {
+          // ignore storage errors
+        }
+        reg.active.postMessage({ type: "WARM_PWA_HEAVY" });
+      })
+      .catch(() => {});
+  };
+
+  const idleWin = window as Window & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+  };
+  if (typeof idleWin.requestIdleCallback === "function") {
+    idleWin.requestIdleCallback(runWarm, { timeout: 4_000 });
+  } else {
+    setTimeout(runWarm, 2_500);
+  }
+}
+
 export default defineNuxtPlugin((nuxtApp) => {
   let booted = false;
 
@@ -45,19 +95,23 @@ export default defineNuxtPlugin((nuxtApp) => {
           .then((reg) => {
             if (import.meta.dev || !navigator.onLine || !reg.active) return;
             try {
-              if (!window.sessionStorage.getItem("dn_sw_warmed_v4")) {
-                window.sessionStorage.setItem("dn_sw_warmed_v4", "1");
+              if (!window.sessionStorage.getItem("dn_sw_warmed_v5")) {
+                window.sessionStorage.setItem("dn_sw_warmed_v5", "1");
                 reg.active.postMessage({ type: "WARM_CACHE" });
               }
             } catch {
               reg.active.postMessage({ type: "WARM_CACHE" });
             }
+            scheduleInstalledPwaWarm();
           })
           .catch(() => {});
       }
 
-      // 2. Capture PWA install prompt
+      // 2. Capture PWA install prompt & warm OpenCV/core PWA shell only once installed
       initPWAInstall();
+      window.addEventListener("appinstalled", () => {
+        scheduleInstalledPwaWarm(false);
+      });
 
       // 3. Hydrate local DropNote state, theme preference, persistence watcher, and pool/reconcile intervals
       const matchbox = useMatchbox();
@@ -99,6 +153,7 @@ export default defineNuxtPlugin((nuxtApp) => {
               reg?.active?.postMessage({ type: "WARM_CACHE" });
             })
             .catch(() => {});
+          scheduleInstalledPwaWarm();
         }
       });
 

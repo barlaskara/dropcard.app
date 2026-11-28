@@ -77,7 +77,10 @@ export function mergeMessages(
   }
 
   return Array.from(byId.values())
-    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+    .sort((a, b) => {
+      const diff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
+    })
     .slice(-MAX_MESSAGES_PER_CHAT);
 }
 
@@ -99,19 +102,36 @@ export function createChatCacheStore(
   }
 
   function writeMap(map: ChatCacheMap): void {
-    try {
-      const now = nowFn();
-      const entries = Object.entries(map).filter(([, entry]) => {
-        if (!entry || !Array.isArray(entry.messages)) return false;
-        if (isExpiredIso(entry.expiresAt, now)) return false;
-        return true;
-      });
+    const now = nowFn();
+    const entries = Object.entries(map).filter(([, entry]) => {
+      if (!entry || !Array.isArray(entry.messages)) return false;
+      if (isExpiredIso(entry.expiresAt, now)) return false;
+      return true;
+    });
 
-      entries.sort((a, b) => (b[1].updatedAt ?? 0) - (a[1].updatedAt ?? 0));
-      const trimmed = Object.fromEntries(entries.slice(0, MAX_CHATS));
-      storage.setItem(CACHE_KEY, JSON.stringify(trimmed));
-    } catch {
-      // Ignore storage quota / private-mode errors
+    entries.sort((a, b) => (b[1].updatedAt ?? 0) - (a[1].updatedAt ?? 0));
+
+    const candidates: Array<{ chats: number; maxMessages: number }> = [
+      { chats: MAX_CHATS, maxMessages: MAX_MESSAGES_PER_CHAT },
+      { chats: Math.max(1, Math.ceil(entries.length / 2)), maxMessages: MAX_MESSAGES_PER_CHAT },
+      { chats: 10, maxMessages: 50 },
+      { chats: 3, maxMessages: 30 },
+      { chats: 1, maxMessages: 20 },
+    ];
+
+    for (const plan of candidates) {
+      const sliced = entries.slice(0, plan.chats).map(([id, entry]) => [
+        id,
+        plan.maxMessages < entry.messages.length
+          ? { ...entry, messages: entry.messages.slice(-plan.maxMessages) }
+          : entry,
+      ]);
+      try {
+        storage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(sliced)));
+        return;
+      } catch {
+        // Retry with smaller slice on QuotaExceededError
+      }
     }
   }
 
@@ -211,6 +231,15 @@ export function createChatCacheStore(
     }
   }
 
+  function clearAll(): void {
+    try {
+      storage.removeItem(CACHE_KEY);
+    } catch {
+      // ignore
+    }
+    clearCachedChatsSnapshot();
+  }
+
   return {
     readCachedMessages,
     readCachedChat,
@@ -219,5 +248,6 @@ export function createChatCacheStore(
     readCachedChatsSnapshot,
     writeCachedChatsSnapshot,
     clearCachedChatsSnapshot,
+    clearAll,
   };
 }

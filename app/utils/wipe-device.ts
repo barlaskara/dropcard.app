@@ -1,3 +1,4 @@
+import { clearAllChatCaches } from "./chat-cache";
 import { clearAnonToken } from "./anon";
 import { clearDeviceIdentityStorage } from "./device-identity";
 import { getActiveNuxtApp, runInNuxtContext } from "./nuxt-context";
@@ -19,6 +20,7 @@ const LOCAL_KEYS_TO_REMOVE = [
   "matchbox.device_id",
   "matchbox_crypto_identity_v2",
   "matchbox.drop.guide.hidden",
+  "matchbox.sync_dismissed_chats.v1",
   "dropnote.notifications.v1",
   "dropnote.chats_snapshot.v1",
 ];
@@ -49,6 +51,7 @@ export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean
   const nuxtApp = getActiveNuxtApp();
 
   clearAnonToken();
+  clearAllChatCaches();
 
   try {
     const keysToRemove = [
@@ -56,6 +59,7 @@ export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean
       "matchbox.anon_token",
       "matchbox.device_id",
       "matchbox_crypto_identity_v2",
+      "matchbox.sync_dismissed_chats.v1",
       "dropnote.notifications.v1",
       "dropnote.chats_snapshot.v1",
     ];

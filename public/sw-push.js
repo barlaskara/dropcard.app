@@ -1,10 +1,13 @@
 /* DropNote Service Worker — Offline App Shell Caching + Push & Notifications */
 
-const CACHE_VERSION = "v4";
+const CACHE_VERSION = "v5";
 const SHELL_CACHE = `dropnote-shell-${CACHE_VERSION}`;
 const PAGES_CACHE = `dropnote-pages-${CACHE_VERSION}`;
 const ASSETS_CACHE = `dropnote-assets-${CACHE_VERSION}`;
-const CURRENT_CACHES = new Set([SHELL_CACHE, PAGES_CACHE, ASSETS_CACHE]);
+const OPENCV_CACHE = "dropnote-opencv-v1";
+const CURRENT_CACHES = new Set([SHELL_CACHE, PAGES_CACHE, ASSETS_CACHE, OPENCV_CACHE]);
+const MAX_ASSET_ENTRIES = 80;
+const NAV_TIMEOUT_MS = 3_000;
 
 const APP_SHELL_ASSETS = [
   "/manifest.webmanifest",
@@ -15,25 +18,24 @@ const APP_SHELL_ASSETS = [
   "/pwa-maskable-512x512.png",
   "/apple-touch-icon.png",
   "/notification-badge-96.png",
-  "/opencv/opencv.js",
-  "/opencv/opencv.wasm",
 ];
 
-const KEY_ROUTES = [
+const OPENCV_ASSETS = ["/opencv/opencv.js", "/opencv/opencv.wasm"];
+const PWA_CORE_ROUTES = ["/", "/chats", "/scan", "/offline"];
+
+const CACHEABLE_PAGE_ROUTES = new Set([
   "/",
+  "/chats",
+  "/scan",
   "/drop/dropcode",
   "/drop/qr",
-  "/scan",
-  "/chats",
-  "/profile",
-  "/profile/account",
-  "/profile/radar",
   "/settings",
+  "/profile",
   "/offline",
-  "/radar",
-  "/spaces",
-  "/host",
-];
+  "/about",
+]);
+
+let lastEntryScriptUrl = null;
 
 function isFontOrigin(url) {
   return url.origin === "https://fonts.googleapis.com" || url.origin === "https://fonts.gstatic.com";
@@ -67,8 +69,11 @@ function isViteDevHtml(html) {
 }
 
 function responseMatchesDestination(request, response) {
-  if (!response) return false;
+  if (!response || response.type === "opaque") return false;
+  const cacheControl = (response.headers.get("cache-control") || "").toLowerCase();
+  if (cacheControl.includes("no-store")) return false;
   const contentType = (response.headers.get("content-type") || "").toLowerCase();
+  if (contentType.includes("text/html")) return false;
   if (request.destination === "style") {
     return contentType.includes("text/css");
   }
@@ -92,7 +97,7 @@ function isStaticAssetPath(pathname) {
 
 function extractBundledAssetUrls(htmlText, origin) {
   const discovered = new Set();
-  const re = /(?:href|src|from)\s*[:=]\s*["'](\/(?:_nuxt|_fonts|opencv)\/[^"'\s<>)]+)["']/gi;
+  const re = /(?:href|src|from)\s*[:=]\s*["'](\/(?:_nuxt|_fonts)\/[^"'\s<>)]+)["']/gi;
   let m;
   while ((m = re.exec(htmlText)) !== null) {
     if (m[1]) {
@@ -115,6 +120,47 @@ function extractBundledAssetUrls(htmlText, origin) {
   return Array.from(discovered);
 }
 
+function extractEntryScriptUrl(htmlText, origin) {
+  const urls = extractBundledAssetUrls(htmlText, origin);
+  for (const assetUrl of urls) {
+    const pathname = new URL(assetUrl).pathname;
+    if (pathname.startsWith("/_nuxt/") && /\.(?:js|mjs)$/i.test(pathname)) {
+      return assetUrl;
+    }
+  }
+  return null;
+}
+
+async function trimCache(cache, maxEntries) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= maxEntries) return;
+    const excess = keys.slice(0, keys.length - maxEntries);
+    await Promise.all(excess.map((req) => cache.delete(req)));
+  } catch {
+    // ignore trim errors
+  }
+}
+
+async function purgeStaleNuxtAssets(assetsCache) {
+  try {
+    const keys = await assetsCache.keys();
+    await Promise.all(
+      keys
+        .filter((req) => {
+          try {
+            return new URL(req.url).pathname.startsWith("/_nuxt/");
+          } catch {
+            return false;
+          }
+        })
+        .map((req) => assetsCache.delete(req)),
+    );
+  } catch {
+    // ignore purge errors
+  }
+}
+
 let warmInFlight = null;
 
 async function cacheAssetUrl(cache, url, skipIfCached = false) {
@@ -125,8 +171,12 @@ async function cacheAssetUrl(cache, url, skipIfCached = false) {
     }
     const req = new Request(url, { cache: "no-cache" });
     const res = await fetch(req);
-    if (res && res.ok) {
-      await cache.put(url, res.clone());
+    if (res && res.ok && res.type !== "opaque") {
+      const cc = (res.headers.get("cache-control") || "").toLowerCase();
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (!cc.includes("no-store") && !ct.includes("text/html")) {
+        await cache.put(url, res.clone());
+      }
     }
   } catch {
     // Best-effort precaching; never fail entire SW install
@@ -146,25 +196,70 @@ async function warmAppShellAndPages() {
 
     const assetUrlsToWarm = new Set();
 
+    try {
+      const res = await fetch("/offline", {
+        headers: { Accept: "text/html" },
+        cache: "no-cache",
+      });
+      if (res && res.ok) {
+        const html = await res.clone().text();
+        if (!isViteDevHtml(html)) {
+          await pagesCache.put("/offline", res);
+          for (const assetUrl of extractBundledAssetUrls(html, origin)) {
+            assetUrlsToWarm.add(assetUrl);
+          }
+        }
+      }
+    } catch {
+      // Ignore /offline warm failure when offline
+    }
+
+    if (assetUrlsToWarm.size > 0) {
+      await Promise.allSettled(
+        Array.from(assetUrlsToWarm).map((assetUrl) => cacheAssetUrl(assetsCache, assetUrl, true)),
+      );
+      await trimCache(assetsCache, MAX_ASSET_ENTRIES);
+    }
+  })().finally(() => {
+    warmInFlight = null;
+  });
+  return warmInFlight;
+}
+
+let heavyWarmInFlight = null;
+
+async function warmInstalledPwaAssets() {
+  if (heavyWarmInFlight) return heavyWarmInFlight;
+  heavyWarmInFlight = (async () => {
+    const opencvCache = await caches.open(OPENCV_CACHE);
+    const pagesCache = await caches.open(PAGES_CACHE);
+    const assetsCache = await caches.open(ASSETS_CACHE);
+    const origin = self.location.origin;
+
+    await Promise.allSettled(OPENCV_ASSETS.map((path) => cacheAssetUrl(opencvCache, path, true)));
+
+    const assetUrlsToWarm = new Set();
     await Promise.allSettled(
-      KEY_ROUTES.map(async (routePath) => {
+      PWA_CORE_ROUTES.map(async (routePath) => {
         try {
           const res = await fetch(routePath, {
             headers: { Accept: "text/html" },
             cache: "no-cache",
           });
           if (res && res.ok) {
-            const clone = res.clone();
-            const html = await clone.text();
+            const cc = (res.headers.get("cache-control") || "").toLowerCase();
+            const html = await res.clone().text();
             if (!isViteDevHtml(html)) {
-              await pagesCache.put(routePath, res);
+              if (!cc.includes("no-store")) {
+                await pagesCache.put(routePath, res);
+              }
               for (const assetUrl of extractBundledAssetUrls(html, origin)) {
                 assetUrlsToWarm.add(assetUrl);
               }
             }
           }
         } catch {
-          // Ignore individual page warm failure
+          // Best-effort warming; ignore individual route failures
         }
       }),
     );
@@ -173,11 +268,12 @@ async function warmAppShellAndPages() {
       await Promise.allSettled(
         Array.from(assetUrlsToWarm).map((assetUrl) => cacheAssetUrl(assetsCache, assetUrl, true)),
       );
+      await trimCache(assetsCache, MAX_ASSET_ENTRIES);
     }
   })().finally(() => {
-    warmInFlight = null;
+    heavyWarmInFlight = null;
   });
-  return warmInFlight;
+  return heavyWarmInFlight;
 }
 
 self.addEventListener("install", (event) => {
@@ -202,8 +298,20 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "WARM_CACHE") {
     event.waitUntil(warmAppShellAndPages());
+  } else if (event.data && event.data.type === "WARM_PWA_HEAVY") {
+    event.waitUntil(warmInstalledPwaAssets());
   }
 });
+
+async function fetchWithTimeout(request, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(request, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function handleApiGetOfflineSafe(request) {
   try {
@@ -228,18 +336,38 @@ async function handleApiGetOfflineSafe(request) {
 async function handleNavigateRequest(request, url) {
   const pagesCache = await caches.open(PAGES_CACHE);
   const assetsCache = await caches.open(ASSETS_CACHE);
+  const isCacheableRoute = CACHEABLE_PAGE_ROUTES.has(url.pathname);
+  const hasCachedFallback = isCacheableRoute
+    ? Boolean(
+        (await pagesCache.match(url.pathname)) ||
+          (await pagesCache.match("/offline")) ||
+          (await pagesCache.match("/")),
+      )
+    : false;
 
   try {
-    const res = await fetch(request);
+    const res = hasCachedFallback
+      ? await fetchWithTimeout(request, NAV_TIMEOUT_MS)
+      : await fetch(request);
     if (res && res.ok) {
       const cloneForCache = res.clone();
-      const cloneForExtract = res.clone();
-      const html = await cloneForExtract.text();
+      const html = await res.clone().text();
 
       if (!isViteDevHtml(html)) {
-        await pagesCache.put(url.pathname, cloneForCache);
+        const entryScriptUrl = extractEntryScriptUrl(html, url.origin);
+        if (entryScriptUrl && entryScriptUrl !== lastEntryScriptUrl) {
+          if (lastEntryScriptUrl !== null) {
+            await purgeStaleNuxtAssets(assetsCache);
+          }
+          lastEntryScriptUrl = entryScriptUrl;
+        }
 
-        // Opportunistically cache any newly referenced Nuxt production assets
+        const cacheControl = (res.headers.get("cache-control") || "").toLowerCase();
+        if (CACHEABLE_PAGE_ROUTES.has(url.pathname) && !cacheControl.includes("no-store")) {
+          await pagesCache.put(url.pathname, cloneForCache);
+        }
+
+        // Opportunistically cache newly referenced Nuxt production assets for this build
         const urls = extractBundledAssetUrls(html, url.origin);
         Promise.allSettled(
           urls.map(async (assetUrl) => {
@@ -248,14 +376,18 @@ async function handleNavigateRequest(request, url) {
               await cacheAssetUrl(assetsCache, assetUrl);
             }
           }),
-        ).catch(() => {});
+        )
+          .then(() => trimCache(assetsCache, MAX_ASSET_ENTRIES))
+          .catch(() => {});
       }
     }
     return res;
   } catch {
-    const cachedExact =
-      (await pagesCache.match(url.pathname)) || (await pagesCache.match(request));
-    if (cachedExact) return cachedExact;
+    if (CACHEABLE_PAGE_ROUTES.has(url.pathname)) {
+      const cachedExact =
+        (await pagesCache.match(url.pathname)) || (await pagesCache.match(request));
+      if (cachedExact) return cachedExact;
+    }
 
     const cachedOffline = await pagesCache.match("/offline");
     if (cachedOffline) return cachedOffline;
@@ -275,9 +407,11 @@ async function handleNavigateRequest(request, url) {
 
 async function handleStaticAsset(request, url) {
   const cacheName =
-    url.origin === self.location.origin && APP_SHELL_ASSETS.includes(url.pathname)
-      ? SHELL_CACHE
-      : ASSETS_CACHE;
+    url.origin === self.location.origin && url.pathname.startsWith("/opencv/")
+      ? OPENCV_CACHE
+      : url.origin === self.location.origin && APP_SHELL_ASSETS.includes(url.pathname)
+        ? SHELL_CACHE
+        : ASSETS_CACHE;
   const cache = await caches.open(cacheName);
 
   const isNuxtAsset = url.pathname.startsWith("/_nuxt/");
@@ -291,24 +425,27 @@ async function handleStaticAsset(request, url) {
   const isHashedBundle =
     isNuxtAsset && /\.[a-zA-Z0-9_-]{6,}\.(?:js|mjs|css)$/i.test(url.pathname);
 
-  // Cache-First for immutable public icons, OpenCV wasm/script, and content-hashed Vite bundles
+  // Cache-First for immutable public icons, OpenCV wasm/script, fonts, and content-hashed Vite bundles
   if (
     cached &&
     (isHashedBundle ||
       url.pathname.startsWith("/opencv/") ||
+      isFontOrigin(url) ||
       /\.(?:png|svg|ico|webp|jpg|jpeg|wasm|woff2?)$/i.test(url.pathname))
   ) {
     return cached;
   }
 
-  // Stale-While-Revalidate for Nuxt JS/CSS chunks & Google Fonts stylesheets
+  // Stale-While-Revalidate for unhashed JS/CSS/manifest assets
   if (cached) {
     fetch(request)
-      .then((res) => {
+      .then(async (res) => {
         if (res && res.ok && responseMatchesDestination(request, res)) {
-          return cache.put(request, res.clone());
+          await cache.put(request, res.clone());
+          if (cacheName === ASSETS_CACHE) {
+            await trimCache(cache, MAX_ASSET_ENTRIES);
+          }
         }
-        return undefined;
       })
       .catch(() => {});
     return cached;
@@ -318,9 +455,15 @@ async function handleStaticAsset(request, url) {
     const res = await fetch(request);
     if (res && res.ok && responseMatchesDestination(request, res)) {
       await cache.put(request, res.clone());
+      if (cacheName === ASSETS_CACHE) {
+        void trimCache(cache, MAX_ASSET_ENTRIES);
+      }
     }
     return res;
   } catch {
+    if (isNuxtAsset) {
+      return Response.error();
+    }
     return new Response("", { status: 504, statusText: "Offline" });
   }
 }

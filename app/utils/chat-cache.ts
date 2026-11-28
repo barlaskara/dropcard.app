@@ -44,3 +44,4 @@ export const removeCachedChat = store.removeCachedChat;
 export const readCachedChatsSnapshot = store.readCachedChatsSnapshot;
 export const writeCachedChatsSnapshot = store.writeCachedChatsSnapshot;
 export const clearCachedChatsSnapshot = store.clearCachedChatsSnapshot;
+export const clearAllChatCaches = store.clearAll;

@@ -1,6 +1,18 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from "vue";
-import { ArrowLeft, ArrowUp, Clock, Lock, MapPin, Pencil, PenTool, QrCode, WifiOff } from "lucide-vue-next";
+import {
+  ArrowLeft,
+  ArrowUp,
+  Clock,
+  Lock,
+  MapPin,
+  Pencil,
+  PenTool,
+  QrCode,
+  RotateCw,
+  WifiOff,
+  X,
+} from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { ChatGetOutput } from "@dropnote/contracts";
 import BaseModal from "~/components/BaseModal.vue";
@@ -51,8 +63,16 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 type Msg = CachedChatMessage;
 type ChatState = ChatGetOutput;
+type OutboxMessage = {
+  clientId: string;
+  body: string;
+  created_at: string;
+  status: "sending" | "failed";
+  error?: string;
+};
 
 function formatCountdown(expiresAt: string, nowMs: number): string {
+  if (nowMs <= 0) return "";
   const diff = Math.max(0, new Date(expiresAt).getTime() - nowMs);
   if (diff <= 0) return "Expired";
   const h = Math.floor(diff / 3_600_000);
@@ -111,7 +131,7 @@ const error = ref<string | null>(
 );
 const loadingChat = ref(false);
 const draft = ref("");
-const sending = ref(false);
+const outbox = ref<OutboxMessage[]>([]);
 const dismissedSync = ref(false);
 const safetyOpen = ref(false);
 const slipModalOpen = ref(false);
@@ -172,7 +192,7 @@ const {
   handleInputFocus,
   handleInputBlur,
 } = useChatScroll({
-  messageCount: computed(() => state.value?.messages.length ?? 0),
+  messageCount: computed(() => (state.value?.messages.length ?? 0) + outbox.value.length),
 });
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -383,6 +403,7 @@ watch(
   chatId,
   (id) => {
     queuedRealtimeMsgs = [];
+    outbox.value = [];
     dismissedSync.value = isSyncDismissedForChat(id);
     if (UUID_RE.test(id)) {
       setActiveChat(id);
@@ -506,41 +527,77 @@ onUnmounted(() => {
   if (clockTimer) clearInterval(clockTimer);
 });
 
-async function handleSend() {
-  if (sending.value || !state.value) return;
-  if (!isOnline.value) {
-    toast.error("You are currently offline. Reconnect to send replies.");
-    return;
-  }
-  const body = draft.value.trim();
-  if (!body) return;
-  sending.value = true;
+async function deliverOutboxItem(targetChatId: string, clientId: string) {
+  const target = outbox.value.find((m) => m.clientId === clientId);
+  if (!target) return;
+  outbox.value = outbox.value.map((m) =>
+    m.clientId === clientId ? { ...m, status: "sending", error: undefined } : m,
+  );
+
   try {
     const res = await apiClient.chats.send({
-      chatId: chatId.value,
+      chatId: targetChatId,
       anonToken: anonToken.value || undefined,
-      body,
+      body: target.body,
     });
-    draft.value = "";
+    if (!alive || chatId.value !== targetChatId) return;
 
+    outbox.value = outbox.value.filter((m) => m.clientId !== clientId);
     if (res?.message && state.value) {
       const sentMsg = res.message;
       const merged = mergeAndCacheMessages(
-        chatId.value,
+        targetChatId,
         [sentMsg],
         state.value.chat.expires_at,
         { ...state.value.chat, role: state.value.role },
       );
       state.value = { ...state.value, messages: merged };
-      markChatRead(chatId.value, sentMsg.created_at);
+      markChatRead(targetChatId, sentMsg.created_at);
     } else {
       await loadChat();
     }
   } catch (e) {
-    toast.error(sanitizeErrorMessage(e, "Could not send message right now."));
-  } finally {
-    sending.value = false;
+    if (!alive || chatId.value !== targetChatId) return;
+    const errMsg = sanitizeErrorMessage(e, "Could not send message right now.", {
+      offlineMessage: "Offline — tap retry when reconnected.",
+    });
+    outbox.value = outbox.value.map((m) =>
+      m.clientId === clientId ? { ...m, status: "failed", error: errMsg } : m,
+    );
   }
+}
+
+function handleSend() {
+  if (!state.value || isChatExpiredNow.value) return;
+  const body = draft.value.trim();
+  if (!body) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Reconnect to send replies.");
+    return;
+  }
+
+  const targetChatId = chatId.value;
+  const item: OutboxMessage = {
+    clientId: `outbox-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    body,
+    created_at: new Date().toISOString(),
+    status: "sending",
+  };
+  draft.value = "";
+  outbox.value = [...outbox.value, item];
+  void deliverOutboxItem(targetChatId, item.clientId);
+}
+
+function retryOutboxItem(clientId: string) {
+  if (!isOnline.value) {
+    toast.error("Still offline — reconnect to retry sending.");
+    return;
+  }
+  void deliverOutboxItem(chatId.value, clientId);
+}
+
+function discardOutboxItem(clientId: string) {
+  outbox.value = outbox.value.filter((m) => m.clientId !== clientId);
 }
 
 async function handleKeepToggle() {
@@ -600,6 +657,15 @@ const peerLabel = computed(() => {
   return c.bound ? cleanLabel || "Matched Note" : `Anonymous #${chatId.value.slice(0, 4)}`;
 });
 
+const isChatExpiredNow = computed(() =>
+  Boolean(
+    state.value?.chat.kind === "note" &&
+      state.value.chat.expires_at &&
+      nowMs.value > 0 &&
+      new Date(state.value.chat.expires_at).getTime() <= nowMs.value,
+  ),
+);
+
 const timerLabel = computed(() =>
   state.value?.chat.kind === "note" && state.value.chat.expires_at
     ? formatCountdown(state.value.chat.expires_at, nowMs.value)
@@ -611,6 +677,7 @@ const headerSubtitle = computed(() => {
   if (!c) return "";
   if (c.kind === "contact") return realtimeActive.value ? "Kept contact · Live" : "Kept contact";
   if (timerLabel.value) {
+    if (timerLabel.value === "Expired") return "Expired";
     if (waitingForJoin.value) return `Pending · expires in ${timerLabel.value}`;
     return realtimeActive.value
       ? `Expires in ${timerLabel.value} · Live`
@@ -829,7 +896,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
 
         <div class="space-y-2.5">
           <p
-            v-if="state.messages.length === 0"
+            v-if="state.messages.length === 0 && outbox.length === 0"
             class="py-10 text-center text-xs text-muted-foreground"
           >
             {{
@@ -885,6 +952,45 @@ function isSecretNoteMessage(m: Msg, idx: number) {
               {{ clockTime(new Date(m.created_at).getTime()) }}
             </span>
           </div>
+          <div
+            v-for="m in outbox"
+            :key="m.clientId"
+            :class="
+              cn(
+                'ml-auto max-w-[82%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm',
+                m.status === 'failed'
+                  ? 'border border-destructive/40 bg-destructive/12 text-foreground'
+                  : 'bg-primary/75 font-medium text-primary-foreground',
+              )
+            "
+          >
+            <p class="text-pretty leading-relaxed">{{ m.body }}</p>
+            <div class="mt-1 flex items-center justify-end gap-2 text-[10px]">
+              <span
+                :class="m.status === 'failed' ? 'text-destructive' : 'text-primary-foreground/80'"
+              >
+                {{ m.status === "failed" ? m.error || "Failed to send" : "Sending…" }}
+              </span>
+              <template v-if="m.status === 'failed'">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 rounded-md bg-background/80 px-2 py-0.5 font-semibold text-foreground hover:bg-background"
+                  @click="retryOutboxItem(m.clientId)"
+                >
+                  <RotateCw class="size-2.5" aria-hidden="true" />
+                  <span>Retry</span>
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex items-center rounded-md p-0.5 text-muted-foreground hover:text-foreground"
+                  aria-label="Discard failed message"
+                  @click="discardOutboxItem(m.clientId)"
+                >
+                  <X class="size-3" aria-hidden="true" />
+                </button>
+              </template>
+            </div>
+          </div>
         </div>
 
         <div
@@ -935,14 +1041,24 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       "
       @submit.prevent="handleSend"
     >
-      <div class="surface-card mx-auto flex max-w-md items-center gap-2 bg-card/95 p-1.5 shadow-soft">
+      <div
+        v-if="isChatExpiredNow"
+        class="surface-card mx-auto flex max-w-md items-center justify-center gap-2 border-amber-500/35 bg-card/95 px-4 py-3 text-xs font-medium text-muted-foreground shadow-soft"
+      >
+        <Clock class="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+        <span>This 48h note has expired — replies are closed.</span>
+      </div>
+      <div
+        v-else
+        class="surface-card mx-auto flex max-w-md items-center gap-2 bg-card/95 p-1.5 shadow-soft"
+      >
         <input
           ref="inputRef"
           v-model="draft"
           type="text"
           maxlength="500"
           enterkeyhint="send"
-          :disabled="!isOnline"
+          :disabled="!isOnline || isChatExpiredNow"
           :placeholder="isOnline ? 'Write a message…' : 'Offline — reconnect to reply'"
           class="min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-60 sm:text-sm"
           @focus="handleInputFocus"
@@ -950,7 +1066,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
         />
         <button
           type="submit"
-          :disabled="!isOnline || sending || !draft.trim()"
+          :disabled="!isOnline || isChatExpiredNow || !draft.trim()"
           class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
           aria-label="Send"
           @mousedown.prevent

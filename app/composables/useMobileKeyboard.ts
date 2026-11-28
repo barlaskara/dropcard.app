@@ -2,8 +2,14 @@ import { onMounted } from "vue";
 
 let listenersBound = false;
 let blurTimer: ReturnType<typeof setTimeout> | null = null;
+let focusTimers: ReturnType<typeof setTimeout>[] = [];
 let baselineHeight = 0;
 let lastWidth = 0;
+
+function clearFocusTimers() {
+  for (const t of focusTimers) clearTimeout(t);
+  focusTimers = [];
+}
 
 function isTextInputElement(el: Element | null): boolean {
   if (!el || !(el instanceof HTMLElement)) return false;
@@ -84,12 +90,14 @@ export function useMobileKeyboard() {
       clearTimeout(blurTimer);
       blurTimer = null;
     }
+    clearFocusTimers();
     syncViewport();
-    setTimeout(syncViewport, 120);
-    setTimeout(syncViewport, 280);
+    focusTimers.push(setTimeout(syncViewport, 120));
+    focusTimers.push(setTimeout(syncViewport, 280));
   };
 
   const handleFocusOut = () => {
+    clearFocusTimers();
     if (blurTimer) clearTimeout(blurTimer);
     blurTimer = setTimeout(() => {
       blurTimer = null;
@@ -115,7 +123,7 @@ export function useMobileKeyboard() {
       vv.addEventListener("scroll", syncViewport);
     }
     window.addEventListener("resize", syncViewport);
-    window.addEventListener("orientationchange", () => {
+    window.screen?.orientation?.addEventListener?.("change", () => {
       setTimeout(() => {
         baselineHeight = 0;
         syncViewport();

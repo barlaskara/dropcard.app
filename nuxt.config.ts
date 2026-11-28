@@ -154,6 +154,16 @@ export default defineNuxtConfig({
   },
 
   routeRules: {
+    "/_nuxt/**": {
+      headers: {
+        "Cache-Control": "public, max-age=31536000, immutable",
+      },
+    },
+    "/manifest.webmanifest": {
+      headers: {
+        "Cache-Control": "public, max-age=3600",
+      },
+    },
     "/api/**": {
       headers: {
         "Cache-Control": "no-store",

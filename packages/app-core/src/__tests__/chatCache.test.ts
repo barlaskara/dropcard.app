@@ -78,4 +78,63 @@ describe("@dropnote/app-core createChatCacheStore", () => {
     store.clearCachedChatsSnapshot();
     expect(store.readCachedChatsSnapshot()).toEqual([]);
   });
+
+  it("sorts equal-timestamp messages deterministically and progressively evicts on quota errors", () => {
+    const sorted = mergeMessages(
+      [
+        {
+          id: "msg-b",
+          sender_slot: "a",
+          body: "Second",
+          created_at: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      [
+        {
+          id: "msg-a",
+          sender_slot: "b",
+          body: "First",
+          created_at: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    );
+    expect(sorted.map((m) => m.id)).toEqual(["msg-a", "msg-b"]);
+
+    const backing = new Map<string, string>();
+    const quotaStorage: SyncStoragePort = {
+      getItem: (k) => backing.get(k) ?? null,
+      setItem: (k, v) => {
+        if (v.length > 2200) {
+          throw new Error("QuotaExceededError");
+        }
+        backing.set(k, v);
+      },
+      removeItem: (k) => {
+        backing.delete(k);
+      },
+    };
+
+    let nowMs = 1_700_000_000_000;
+    const store = createChatCacheStore(quotaStorage, { now: () => nowMs });
+    for (let i = 0; i < 6; i++) {
+      nowMs += 1000;
+      store.mergeAndCacheMessages(
+        `chat-${i}`,
+        [
+          {
+            id: `m-${i}`,
+            sender_slot: "a",
+            body: "x".repeat(400),
+            created_at: new Date(nowMs).toISOString(),
+          },
+        ],
+        null,
+      );
+    }
+
+    // Most recent chat survived quota eviction without crashing
+    expect(store.readCachedMessages("chat-5")).toHaveLength(1);
+    store.clearAll();
+    expect(store.readCachedMessages("chat-5")).toEqual([]);
+  });
 });
