@@ -51,6 +51,39 @@ function extractHostname(raw: string): string | null {
   }
 }
 
+function expandWwwSiblingOrigins(origins: string[]): string[] {
+  const expanded: string[] = [];
+  for (const raw of origins) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      const origin = parsed.origin;
+      expanded.push(origin);
+
+      const host = parsed.hostname.toLowerCase();
+      const isIpOrLocal =
+        host === "localhost" || /^\d+(\.\d+){3}$/.test(host) || host.includes(":");
+      if (parsed.protocol !== "https:" || isIpOrLocal) {
+        continue;
+      }
+
+      const portSuffix = parsed.port ? `:${parsed.port}` : "";
+      if (host.startsWith("www.")) {
+        const apex = host.slice(4);
+        if (apex.includes(".")) {
+          expanded.push(`${parsed.protocol}//${apex}${portSuffix}`);
+        }
+      } else if (host.split(".").length === 2) {
+        expanded.push(`${parsed.protocol}//www.${host}${portSuffix}`);
+      }
+    } catch {
+      expanded.push(trimmed);
+    }
+  }
+  return Array.from(new Set(expanded));
+}
+
 function resolveMode(env: Record<string, string | undefined>): DropNoteRuntimeMode {
   const override = env.DROPNOTE_ENV?.trim().toLowerCase();
   if (override === "production" || override === "prod") {
@@ -103,13 +136,11 @@ export function resolveDropNoteRuntimeEnv(
 
   const webauthnOrigins =
     parsedOrigins.length > 0
-      ? Array.from(new Set(parsedOrigins))
-      : Array.from(
-          new Set(
-            isProduction
-              ? [betterAuthUrl, "https://dropnote.ch", "https://www.dropnote.ch"]
-              : [betterAuthUrl, "http://localhost:3000", "http://127.0.0.1:3000"],
-          ),
+      ? expandWwwSiblingOrigins([betterAuthUrl, ...parsedOrigins])
+      : expandWwwSiblingOrigins(
+          isProduction
+            ? [betterAuthUrl, "https://dropnote.ch", "https://www.dropnote.ch"]
+            : [betterAuthUrl, "http://localhost:3000", "http://127.0.0.1:3000"],
         );
 
   const rawTurnstileHostnames = pickEnv(env, isProduction, {

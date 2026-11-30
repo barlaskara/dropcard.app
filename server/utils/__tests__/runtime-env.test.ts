@@ -102,6 +102,34 @@ describe("resolveDropNoteRuntimeEnv", () => {
     expect(resolved.turnstileAllowedHostnames).toEqual(["dropnote.ch", "www.dropnote.ch"]);
   });
 
+  it("pairs apex and www HTTPS sibling origins when only apex is configured", () => {
+    const resolved = resolveDropNoteRuntimeEnv({
+      NODE_ENV: "production",
+      BETTER_AUTH_URL_PROD: "https://dropnote.ch",
+      WEBAUTHN_ORIGINS_PROD: "https://dropnote.ch",
+    });
+
+    expect(resolved.webauthnOrigins).toEqual([
+      "https://dropnote.ch",
+      "https://www.dropnote.ch",
+    ]);
+    expect(resolved.turnstileAllowedHostnames).toEqual(["dropnote.ch", "www.dropnote.ch"]);
+  });
+
+  it("pairs www and apex HTTPS sibling origins when only www is configured", () => {
+    const resolved = resolveDropNoteRuntimeEnv({
+      NODE_ENV: "production",
+      BETTER_AUTH_URL_PROD: "https://www.dropnote.ch",
+      WEBAUTHN_ORIGINS_PROD: "https://www.dropnote.ch",
+    });
+
+    expect(resolved.webauthnOrigins).toEqual([
+      "https://www.dropnote.ch",
+      "https://dropnote.ch",
+    ]);
+    expect(resolved.turnstileAllowedHostnames).toEqual(["www.dropnote.ch", "dropnote.ch"]);
+  });
+
   it("falls back to single shared env keys when *_LOCAL and *_PROD are absent", () => {
     const resolved = resolveDropNoteRuntimeEnv({
       NODE_ENV: "development",
