@@ -23,6 +23,7 @@ export interface SupabaseIdentityRepositoryDeps {
     deviceIds: string[];
   }) => Promise<void>;
   hasConfiguredAdmin: () => boolean;
+  deletePortableUser?: (userId: string) => Promise<{ email: string | null }>;
 }
 
 export class SupabaseIdentityRepository implements IdentityRepository {
@@ -460,6 +461,7 @@ export class SupabaseIdentityRepository implements IdentityRepository {
     deletedSpaces: number;
     deletedNotes: number;
     deletedDevices: number;
+    deletedEmail?: string | null;
   }> {
     const { userId, activeDeviceId, fallbackAnonToken } = input;
     const deviceIds = new Set<string>();
@@ -690,12 +692,22 @@ export class SupabaseIdentityRepository implements IdentityRepository {
       } catch {
         // Non-fatal if bucket does not exist or has no objects
       }
+    }
 
-      const { error: authDelErr } = await this.deps.supabase.auth.admin.deleteUser(userId);
-      if (authDelErr) {
-        console.error("[account/delete] Failed to delete auth user:", authDelErr);
+    let deletedEmail: string | null = null;
+    if (this.deps.deletePortableUser) {
+      try {
+        const deleted = await this.deps.deletePortableUser(userId);
+        deletedEmail = deleted.email ?? null;
+      } catch (err) {
+        console.error("[account/delete] Failed to delete portable user:", err);
         throw new InternalError("Could not complete account deletion. Please try again.");
       }
+    }
+
+    if (this.deps.hasConfiguredAdmin()) {
+      // Best-effort cleanup of legacy Supabase auth.users row if present
+      await this.deps.supabase.auth.admin.deleteUser(userId).catch(() => {});
     }
 
     return {
@@ -705,6 +717,7 @@ export class SupabaseIdentityRepository implements IdentityRepository {
       deletedSpaces: hostedSpaceMap.size,
       deletedNotes: qrIdList.length,
       deletedDevices: ownedDeviceList.length,
+      deletedEmail,
     };
   }
 }

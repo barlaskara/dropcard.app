@@ -10,7 +10,7 @@ import {
   writeCachedChatsSnapshot,
 } from "~/utils/chat-cache";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
-import { getSupabaseClient } from "~/utils/supabase";
+import { realtimeClient, type RealtimeSubscription } from "~/adapters/web/realtimeClient";
 import { useAuthed } from "~/composables/useAuthed";
 import {
   rotateDeviceIdentity,
@@ -18,14 +18,10 @@ import {
   useDeviceIdentity,
 } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { usePendingRequestCount } from "~/composables/usePendingRequestCount";
 import { syncPushSubscriptionIfActive } from "~/composables/usePushNotifications";
-import {
-  deviceInboxChannelName,
-  userInboxChannelName,
-  type AppNotificationItem,
-  type InboxRealtimeEvent,
-} from "@dropnote/contracts";
+import type { AppNotificationItem, InboxRealtimeEvent } from "@dropnote/contracts";
 
 export type ChatSummaryRow = ChatSummaryDto;
 
@@ -675,185 +671,19 @@ export function useNotifications() {
 
     const { deviceId, ready: deviceReady } = useDeviceIdentity();
     const { authed, session } = useAuthed();
-    const supabase = getSupabaseClient();
+    const isOnline = useOnlineStatus();
 
-    let deviceChannel: ReturnType<typeof supabase.channel> | null = null;
-    let userChannel: ReturnType<typeof supabase.channel> | null = null;
-    let deviceConnected = false;
-    let userConnected = false;
-    let deviceReconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    let userReconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    let deviceReconnectAttempt = 0;
-    let userReconnectAttempt = 0;
-    let subscriptionGen = 0;
-    let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+    let inboxSub: RealtimeSubscription | null = null;
     let lastResumeAt = 0;
 
     let currentReady = false;
-    let currentDeviceId: string | null = null;
-    let currentAuthed = false;
-    let currentUserId: string | null = null;
-
-    const updateRealtimeConnected = () => {
-      const expectsDevice = Boolean(currentReady && currentDeviceId);
-      const expectsUser = Boolean(currentReady && currentAuthed && currentUserId);
-      if (!expectsDevice && !expectsUser) {
-        realtimeConnected.value = false;
-        return;
-      }
-      realtimeConnected.value =
-        (!expectsDevice || deviceConnected) && (!expectsUser || userConnected);
-    };
-
-    const clearDeviceReconnectTimer = () => {
-      if (deviceReconnectTimer) {
-        clearTimeout(deviceReconnectTimer);
-        deviceReconnectTimer = null;
-      }
-    };
-
-    const clearUserReconnectTimer = () => {
-      if (userReconnectTimer) {
-        clearTimeout(userReconnectTimer);
-        userReconnectTimer = null;
-      }
-    };
 
     const cleanupChannels = () => {
-      subscriptionGen += 1;
-      clearDeviceReconnectTimer();
-      clearUserReconnectTimer();
-      if (deviceChannel) {
-        void supabase.removeChannel(deviceChannel);
-        deviceChannel = null;
+      if (inboxSub) {
+        inboxSub.dispose();
+        inboxSub = null;
       }
-      if (userChannel) {
-        void supabase.removeChannel(userChannel);
-        userChannel = null;
-      }
-      deviceConnected = false;
-      userConnected = false;
-      updateRealtimeConnected();
-    };
-
-    const subscribeDeviceChannel = async (dId: string, gen: number) => {
-      if (gen !== subscriptionGen || !currentReady || currentDeviceId !== dId) return;
-      clearDeviceReconnectTimer();
-      const prevChannel = deviceChannel;
-      deviceChannel = null;
-      deviceConnected = false;
-      updateRealtimeConnected();
-
-      if (prevChannel) {
-        await supabase.removeChannel(prevChannel).catch(() => {});
-      }
-      if (gen !== subscriptionGen || !currentReady || currentDeviceId !== dId) return;
-
-      const ch = supabase
-        .channel(deviceInboxChannelName(dId), { config: { private: false } })
-        .on("broadcast", { event: "notification" }, ({ payload }) => {
-          handleIncomingRealtimeEvent(
-            payload as InboxRealtimeEvent,
-            deviceId.value,
-            session.value?.user?.id ?? null,
-            "device",
-          );
-        });
-      deviceChannel = ch;
-
-      ch.subscribe((status) => {
-        if (gen !== subscriptionGen || deviceChannel !== ch) return;
-        if (status === "SUBSCRIBED") {
-          deviceConnected = true;
-          deviceReconnectAttempt = 0;
-          clearDeviceReconnectTimer();
-          updateRealtimeConnected();
-          void syncAll();
-        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-          deviceConnected = false;
-          updateRealtimeConnected();
-          if (
-            typeof navigator !== "undefined" &&
-            navigator.onLine !== false &&
-            !deviceReconnectTimer &&
-            currentReady &&
-            currentDeviceId === dId
-          ) {
-            const delayMs = Math.min(30_000, 2_000 * 2 ** deviceReconnectAttempt);
-            deviceReconnectAttempt = Math.min(deviceReconnectAttempt + 1, 5);
-            deviceReconnectTimer = setTimeout(() => {
-              deviceReconnectTimer = null;
-              void subscribeDeviceChannel(dId, gen);
-            }, delayMs);
-          }
-        }
-      });
-    };
-
-    const subscribeUserChannel = async (uId: string, token: string | null, gen: number) => {
-      if (gen !== subscriptionGen || !currentReady || !currentAuthed || currentUserId !== uId) {
-        return;
-      }
-      clearUserReconnectTimer();
-      const prevChannel = userChannel;
-      userChannel = null;
-      userConnected = false;
-      updateRealtimeConnected();
-
-      if (prevChannel) {
-        await supabase.removeChannel(prevChannel).catch(() => {});
-      }
-      if (gen !== subscriptionGen || !currentReady || !currentAuthed || currentUserId !== uId) {
-        return;
-      }
-
-      if (token) {
-        await supabase.realtime.setAuth(token).catch(() => {});
-      }
-      if (gen !== subscriptionGen || !currentReady || !currentAuthed || currentUserId !== uId) {
-        return;
-      }
-
-      const ch = supabase
-        .channel(userInboxChannelName(uId), { config: { private: true } })
-        .on("broadcast", { event: "notification" }, ({ payload }) => {
-          handleIncomingRealtimeEvent(
-            payload as InboxRealtimeEvent,
-            deviceId.value,
-            session.value?.user?.id ?? null,
-            "user",
-          );
-        });
-      userChannel = ch;
-
-      ch.subscribe((status) => {
-        if (gen !== subscriptionGen || userChannel !== ch) return;
-        if (status === "SUBSCRIBED") {
-          userConnected = true;
-          userReconnectAttempt = 0;
-          clearUserReconnectTimer();
-          updateRealtimeConnected();
-          void syncAll();
-        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-          userConnected = false;
-          updateRealtimeConnected();
-          if (
-            typeof navigator !== "undefined" &&
-            navigator.onLine !== false &&
-            !userReconnectTimer &&
-            currentReady &&
-            currentAuthed &&
-            currentUserId === uId
-          ) {
-            const delayMs = Math.min(30_000, 2_000 * 2 ** userReconnectAttempt);
-            userReconnectAttempt = Math.min(userReconnectAttempt + 1, 5);
-            userReconnectTimer = setTimeout(() => {
-              userReconnectTimer = null;
-              void subscribeUserChannel(uId, session.value?.access_token ?? null, gen);
-            }, delayMs);
-          }
-        }
-      });
+      realtimeConnected.value = false;
     };
 
     activeTeardown = cleanupChannels;
@@ -868,39 +698,18 @@ export function useNotifications() {
 
     watch(
       [deviceReady, deviceId, authed, () => session.value?.user?.id ?? null],
-      ([isReady, dId, isAuthed, uId]) => {
+      ([isReady]) => {
         cleanupChannels();
         currentReady = isReady;
-        currentDeviceId = dId ?? null;
-        currentAuthed = isAuthed;
-        currentUserId = uId ?? null;
-        deviceReconnectAttempt = 0;
-        userReconnectAttempt = 0;
-
         if (!isReady) return;
 
-        const gen = subscriptionGen;
-        if (dId) {
-          void subscribeDeviceChannel(dId, gen);
-        }
-        if (isAuthed && uId) {
-          void subscribeUserChannel(uId, session.value?.access_token ?? null, gen);
-        }
-
-        void syncAll();
-
-        if (fallbackTimer) {
-          clearInterval(fallbackTimer);
-        }
-        // Only poll frequently if Realtime is not connected and device is online
-        fallbackTimer = setInterval(
-          () => {
-            if (!realtimeConnected.value && navigator.onLine !== false) {
-              void syncAll();
-            }
+        inboxSub = realtimeClient.subscribeInbox({
+          isOnline,
+          onSync: () => syncAll(),
+          onConnectedChange: (connected) => {
+            realtimeConnected.value = connected;
           },
-          10_000,
-        );
+        });
       },
       { immediate: true },
     );
@@ -916,21 +725,8 @@ export function useNotifications() {
       lastResumeAt = now;
 
       if (currentReady && typeof navigator !== "undefined" && navigator.onLine !== false) {
-        const gen = subscriptionGen;
-        if (currentDeviceId && (!deviceConnected || deviceChannel?.state !== "joined")) {
-          deviceReconnectAttempt = 0;
-          void subscribeDeviceChannel(currentDeviceId, gen);
-        }
-        if (
-          currentAuthed &&
-          currentUserId &&
-          (!userConnected || userChannel?.state !== "joined")
-        ) {
-          userReconnectAttempt = 0;
-          void subscribeUserChannel(currentUserId, session.value?.access_token ?? null, gen);
-        }
+        inboxSub?.nudge();
       }
-      void syncAll();
     };
 
     const onVisibilityChange = () => {

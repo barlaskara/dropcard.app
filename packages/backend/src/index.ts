@@ -1,5 +1,6 @@
 export * from "./kernel/errors";
 export * from "./kernel/context";
+export * from "./kernel/email";
 export * from "./modules/location";
 export * from "./modules/notifications";
 export * from "./modules/notes";

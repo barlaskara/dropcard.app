@@ -42,9 +42,8 @@ import {
   isSessionExpiredError,
   sanitizeErrorMessage,
 } from "~/utils/sanitize-error";
-import { getSupabaseClient } from "~/utils/supabase";
 import { useAnonToken } from "~/composables/useAnonToken";
-import { useAuthed } from "~/composables/useAuthed";
+import { refreshAuthSession, useAuthed } from "~/composables/useAuthed";
 import { bindCurrentDeviceToAccount, useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
@@ -351,9 +350,7 @@ async function loadChat() {
       (isExpiredOrMissingError(e) || (e instanceof ApiClientError && e.isExpired));
 
     if (isSessionExpired) {
-      void getSupabaseClient()
-        .auth.refreshSession()
-        .catch(() => {});
+      void refreshAuthSession(false).catch(() => {});
       if (!state.value && !hydrateCachedChat(id)) {
         errorKind.value = "error";
         error.value = sanitizeErrorMessage(e, "Your session has expired. Please sign in again.");
@@ -414,7 +411,7 @@ watch(
   { immediate: true },
 );
 
-const { realtimeActive } = useChatRealtime({
+const { realtimeActive, nudgeRealtime } = useChatRealtime({
   chatId,
   deviceReady,
   isOnline,
@@ -561,6 +558,7 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
       );
       state.value = { ...state.value, messages: merged };
       markChatRead(targetChatId, sentMsg.created_at);
+      nudgeRealtime();
     } else {
       await loadChat();
     }

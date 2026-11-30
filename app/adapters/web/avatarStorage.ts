@@ -1,25 +1,21 @@
 import type { AvatarStoragePort, AvatarUploadResult } from "@dropnote/app-core";
-import { getSupabaseClient } from "~/utils/supabase";
 
 export function createWebAvatarStorage(): AvatarStoragePort {
   return {
     async uploadProfilePhoto(blob: Blob): Promise<AvatarUploadResult | null> {
-      const supabase = getSupabaseClient();
-      const { data: userData } = await supabase.auth.getUser();
-      const uid = userData.user?.id;
-      if (!uid) return null;
+      const formData = new FormData();
+      const ext =
+        blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
+      formData.append("file", blob, `avatar.${ext}`);
 
-      const path = `${uid}/avatar-${Date.now()}.jpg`;
-      const { error } = await supabase.storage
-        .from("profile-photos")
-        .upload(path, blob, { upsert: true, contentType: "image/jpeg", cacheControl: "3600" });
-      if (error) throw error;
+      const res = await $fetch<{ remoteUrl: string }>("/api/profile/avatar", {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+        timeout: 15_000,
+      });
 
-      const { data: signed } = await supabase.storage
-        .from("profile-photos")
-        .createSignedUrl(path, 60 * 60 * 24 * 365);
-
-      return signed?.signedUrl ? { remoteUrl: signed.signedUrl } : null;
+      return res?.remoteUrl ? { remoteUrl: res.remoteUrl } : null;
     },
   };
 }

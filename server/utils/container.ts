@@ -15,6 +15,8 @@ import {
   type PushChannelPort,
   type RealtimePort,
 } from "@dropnote/backend";
+import { getDbPool, hasConfiguredDatabase } from "./db";
+import { getEmailSender } from "./email";
 import {
   cleanupChatArtifacts,
   cleanupPoolArtifacts,
@@ -119,6 +121,15 @@ export function getBackendServices(): BackendServices {
       migrateDevicesIntoTarget,
       reconcileContactQrsForUser,
       hasConfiguredAdmin: hasConfiguredSupabaseAdmin,
+      deletePortableUser: async (userId) => {
+        if (!hasConfiguredDatabase()) return { email: null };
+        const res = await getDbPool().query(
+          `DELETE FROM public.users WHERE id = $1 RETURNING email`,
+          [userId],
+        );
+        const row = res.rows[0] as { email?: string | null } | undefined;
+        return { email: row?.email ?? null };
+      },
     });
 
     const contactRepo = new SupabaseContactRepository({
@@ -177,6 +188,7 @@ export function getBackendServices(): BackendServices {
       presenceRepo,
       radarRepo,
       deviceCrypto,
+      emailSender: getEmailSender(),
       onBackgroundCleanup: () => {
         void maybeRunScheduledCleanup().catch(() => {});
       },

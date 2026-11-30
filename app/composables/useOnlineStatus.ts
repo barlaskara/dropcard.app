@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted } from "vue";
+import { getCurrentInstance, onMounted } from "vue";
 import { getActiveNuxtApp, runInNuxtContext } from "~/utils/nuxt-context";
 
 let listenersBound = false;
@@ -65,20 +65,22 @@ export function useOnlineStatus() {
     isOnline.value = false;
   };
 
-  onMounted(() => {
+  const bindListeners = () => {
     if (typeof navigator !== "undefined" && typeof navigator.onLine === "boolean") {
       isOnline.value = navigator.onLine;
     }
-    if (!listenersBound) {
+    if (!listenersBound && typeof window !== "undefined") {
       listenersBound = true;
       window.addEventListener("online", handleOnline);
       window.addEventListener("offline", handleOffline);
     }
-  });
+  };
 
-  onUnmounted(() => {
-    // Keep global state synchronized while any mounted client page is active
-  });
+  if (getCurrentInstance()) {
+    onMounted(bindListeners);
+  } else if (typeof window !== "undefined") {
+    bindListeners();
+  }
 
   return isOnline;
 }

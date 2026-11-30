@@ -16,6 +16,7 @@ import {
   UnauthorizedError,
   ValidationError,
 } from "../../../kernel/errors";
+import { renderAccountDeletedEmail, type EmailSenderPort } from "../../../kernel/email";
 import type { NotificationService } from "../../notifications";
 import { evaluateDeviceAccess, selectDevicesToRetire } from "../domain/IdentityPolicy";
 import type { DeviceCryptoPort, IdentityRepository } from "../ports/IdentityPorts";
@@ -24,6 +25,7 @@ export interface IdentityServiceDeps {
   repo: IdentityRepository;
   crypto: DeviceCryptoPort;
   notifications: NotificationService;
+  emailSender?: EmailSenderPort;
   now?: () => number;
   onBackgroundCleanup?: () => void;
 }
@@ -32,6 +34,7 @@ export class IdentityService {
   private readonly repo: IdentityRepository;
   private readonly crypto: DeviceCryptoPort;
   private readonly notifications: NotificationService;
+  private readonly emailSender?: EmailSenderPort;
   private readonly now: () => number;
   private readonly onBackgroundCleanup?: () => void;
 
@@ -39,6 +42,7 @@ export class IdentityService {
     this.repo = deps.repo;
     this.crypto = deps.crypto;
     this.notifications = deps.notifications;
+    this.emailSender = deps.emailSender;
     this.now = deps.now ?? (() => Date.now());
     this.onBackgroundCleanup = deps.onBackgroundCleanup;
   }
@@ -397,6 +401,21 @@ export class IdentityService {
           senderUserId: input.userId,
         },
       }),
+      ...(res.deletedEmail && this.emailSender
+        ? [
+            (() => {
+              const rendered = renderAccountDeletedEmail({
+                timestampIso: new Date(nowMs).toISOString(),
+              });
+              return this.emailSender.send({
+                to: res.deletedEmail!,
+                subject: rendered.subject,
+                html: rendered.html,
+                text: rendered.text,
+              });
+            })(),
+          ]
+        : []),
     ]);
 
     return {

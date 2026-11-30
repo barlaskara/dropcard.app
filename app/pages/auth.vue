@@ -1,13 +1,27 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
-import { z } from "zod";
-import { Mail, Lock, KeyRound, ArrowLeft, RefreshCw, ShieldCheck, Eye, EyeOff, WifiOff } from "lucide-vue-next";
+import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
+import {
+  ArrowLeft,
+  Fingerprint,
+  KeyRound,
+  Mail,
+  RefreshCw,
+  ShieldCheck,
+  WifiOff,
+} from "lucide-vue-next";
 import { toast } from "vue-sonner";
-import { getSupabaseClient } from "~/utils/supabase";
+import {
+  normalizeAndValidateTrustedEmail,
+  type AuthConfigOutput,
+} from "@dropnote/contracts";
+import CaptchaWidget from "~/components/auth/CaptchaWidget.vue";
+import { authClient, isPlatformPasskeyAvailable } from "~/adapters/web/authClient";
+import { apiClient } from "~/adapters/web/apiClient";
+import { bindCurrentDeviceToAccount } from "~/composables/useDeviceIdentity";
+import { refreshAuthSession, useAuthed } from "~/composables/useAuthed";
+import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
-import { bindCurrentDeviceToAccount } from "~/composables/useDeviceIdentity";
-import { useOnlineStatus } from "~/composables/useOnlineStatus";
 
 definePageMeta({
   layout: "minimal",
@@ -17,10 +31,6 @@ useSeoMeta({
   title: "DropNote · Sign in",
   robots: "noindex",
 });
-
-type AuthTab = "code" | "password";
-type PasswordMode = "signin" | "signup";
-type OtpPurpose = "email" | "signup";
 
 const route = useRoute();
 
@@ -36,39 +46,66 @@ function sanitizeNextPath(raw: unknown): string {
   return trimmed;
 }
 
+function defaultPasskeyLabel(): string {
+  if (typeof navigator === "undefined") return "This device";
+  const ua = navigator.userAgent;
+  if (/iPhone/i.test(ua)) return "iPhone Passkey";
+  if (/iPad/i.test(ua)) return "iPad Passkey";
+  if (/Macintosh/i.test(ua)) return "Mac Passkey";
+  if (/Android/i.test(ua)) return "Android Passkey";
+  if (/Windows/i.test(ua)) return "Windows Passkey";
+  return "Browser Passkey";
+}
+
 const safeNext = computed(() => sanitizeNextPath(route.query.next));
 
 const isOnline = useOnlineStatus();
-const tab = ref<AuthTab>("code");
-const passwordMode = ref<PasswordMode>("signin");
+const { authed, ready: authReady } = useAuthed();
+
 const email = ref("");
-const password = ref("");
-const showPassword = ref(false);
+const canonicalEmail = ref("");
+const acceptedPolicy = ref(false);
 const busy = ref(false);
 const err = ref<string | null>(null);
 const info = ref<string | null>(null);
-const emailExistsNotice = ref(false);
 
-// 6-digit confirmation code step
+function readPublicCaptchaConfig(): AuthConfigOutput {
+  const pub = useRuntimeConfig().public;
+  const enabled = String(pub.captchaEnabled).toLowerCase() === "true";
+  const provider = pub.captchaProvider === "hcaptcha" ? "hcaptcha" : "turnstile";
+  const siteKey =
+    provider === "hcaptcha" ? String(pub.hcaptchaSiteKey || "") : String(pub.turnstileSiteKey || "");
+  return {
+    captchaEnabled: enabled && Boolean(siteKey),
+    captchaProvider: enabled && siteKey ? provider : null,
+    captchaSiteKey: enabled && siteKey ? siteKey : null,
+  };
+}
+
+// Optional CAPTCHA config + token
+const captchaConfig = ref<AuthConfigOutput>(readPublicCaptchaConfig());
+const captchaToken = ref<string | null>(null);
+const captchaRef = ref<{ reset: () => void } | null>(null);
+
+// Step 2: 6-digit confirmation code
 const otpStep = ref(false);
-const otpPurpose = ref<OtpPurpose>("email");
 const otpDigits = ref<string[]>(["", "", "", "", "", ""]);
 const otpInputRefs = ref<(HTMLInputElement | null)[]>([]);
 const resendCooldown = ref(0);
 
-// Optional Set Password step shown after 6-digit email verification
-const setPasswordStep = ref(false);
-const alreadyHasPassword = ref(false);
-const newPassword = ref("");
-const confirmNewPassword = ref("");
-const showNewPassword = ref(false);
+// Step 3: Mandatory Passkey Check (with escape hatch)
+const passkeyStep = ref(false);
+const passkeyAvailable = ref(true);
+const passkeyAttemptFailed = ref(false);
+const alreadyHasPasskey = ref(false);
 
 const otpCode = computed(() => otpDigits.value.join(""));
+const canContinueWithoutPasskey = computed(
+  () => alreadyHasPasskey.value || !passkeyAvailable.value || passkeyAttemptFailed.value,
+);
 
-let authSub: { unsubscribe: () => void } | null = null;
 let cooldownTimer: ReturnType<typeof setInterval> | null = null;
 let finishingSignIn = false;
-let suppressAutoRedirect = false;
 
 function startCooldown(seconds = 45) {
   resendCooldown.value = seconds;
@@ -86,7 +123,7 @@ function startCooldown(seconds = 45) {
   }, 1000);
 }
 
-async function finishSignedIn() {
+async function finishSignedIn(targetPath?: string) {
   if (finishingSignIn) return;
   finishingSignIn = true;
   const nuxtApp = getActiveNuxtApp();
@@ -95,31 +132,29 @@ async function finishSignedIn() {
   } catch {
     /* non-fatal */
   }
-  await safeNavigateTo(safeNext.value, undefined, nuxtApp);
+  await safeNavigateTo(targetPath ?? safeNext.value, undefined, nuxtApp);
 }
 
-onMounted(() => {
-  const supabase = getSupabaseClient();
-  const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
-    if (event === "SIGNED_IN" && session) {
-      if (suppressAutoRedirect || otpStep.value || setPasswordStep.value) return;
+onMounted(async () => {
+  passkeyAvailable.value = await isPlatformPasskeyAvailable();
+
+  try {
+    captchaConfig.value = await apiClient.auth.config();
+  } catch {
+    captchaConfig.value = readPublicCaptchaConfig();
+  }
+
+  if (authReady.value && authed.value && !otpStep.value && !passkeyStep.value) {
+    await finishSignedIn();
+  } else if (!authReady.value) {
+    const sess = await refreshAuthSession(false);
+    if (sess && !otpStep.value && !passkeyStep.value) {
       await finishSignedIn();
     }
-  });
-  authSub = data.subscription;
-
-  void supabase.auth
-    .getSession()
-    .then(({ data: sessionData }) => {
-      if (sessionData.session && !otpStep.value && !setPasswordStep.value) {
-        void finishSignedIn();
-      }
-    })
-    .catch(() => {});
+  }
 });
 
 onUnmounted(() => {
-  authSub?.unsubscribe();
   if (cooldownTimer) clearInterval(cooldownTimer);
 });
 
@@ -143,7 +178,6 @@ function handleOtpInput(idx: number, e: Event) {
   err.value = null;
 
   if (digits.length > 1) {
-    // Handle paste or OS autofill into a single box
     const chars = digits.slice(0, 6).split("");
     const next = [...otpDigits.value];
     for (let i = 0; i < 6; i++) {
@@ -210,6 +244,34 @@ function handleOtpPaste(e: ClipboardEvent) {
   }
 }
 
+async function signInWithPasskey() {
+  if (busy.value) return;
+  err.value = null;
+  info.value = null;
+
+  if (!isOnline.value) {
+    err.value = "You are currently offline. Connect to sign in.";
+    return;
+  }
+
+  busy.value = true;
+  try {
+    const res = await authClient.signInWithPasskey();
+    if (res.error) {
+      throw new Error(res.error.message || "Passkey sign-in was cancelled.");
+    }
+    await refreshAuthSession(true);
+    await finishSignedIn();
+  } catch (e) {
+    err.value = sanitizeErrorMessage(
+      e,
+      "Passkey sign-in could not be completed. Use your email code below if needed.",
+    );
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function sendEmailCode() {
   if (busy.value) return;
   err.value = null;
@@ -220,136 +282,45 @@ async function sendEmailCode() {
     return;
   }
 
-  const cleanEmail = email.value.trim();
-  const parsedEmail = z.string().email().safeParse(cleanEmail);
-  if (!parsedEmail.success) {
-    err.value = "Please enter a valid email address.";
+  if (!acceptedPolicy.value) {
+    err.value = "Confirm that you are 18 or older and accept the text-only safety rules to continue.";
+    return;
+  }
+
+  const validation = normalizeAndValidateTrustedEmail(email.value);
+  if (!validation.ok) {
+    err.value = validation.message;
+    return;
+  }
+
+  if (captchaConfig.value.captchaEnabled && !captchaToken.value) {
+    err.value = "Please complete the bot protection check first.";
     return;
   }
 
   busy.value = true;
   try {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase.auth.signInWithOtp({
-      email: cleanEmail,
-      options: {
-        shouldCreateUser: true,
-      },
+    const res = await authClient.sendEmailOtp({
+      email: validation.canonicalEmail,
+      captchaToken: captchaToken.value,
     });
-    if (error) throw error;
+    if (res.error) {
+      throw new Error(res.error.message);
+    }
 
-    otpPurpose.value = "email";
+    canonicalEmail.value = validation.canonicalEmail;
     resetOtpDigits();
     otpStep.value = true;
     startCooldown(45);
-    info.value = "6-digit confirmation code sent. Check your inbox.";
+    info.value = validation.hadAliasStripped
+      ? `6-digit code sent to your normalized inbox (${validation.canonicalEmail}).`
+      : "6-digit confirmation code sent. Check your inbox.";
+    captchaRef.value?.reset();
     await nextTick();
     focusOtpIndex(0);
   } catch (e) {
+    captchaRef.value?.reset();
     err.value = sanitizeErrorMessage(e, "Could not send confirmation code.");
-  } finally {
-    busy.value = false;
-  }
-}
-
-function isEmailAlreadyExistsError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const e = error as { code?: unknown; message?: unknown; status?: unknown };
-  const code = typeof e.code === "string" ? e.code.toLowerCase() : "";
-  const msg = typeof e.message === "string" ? e.message.toLowerCase() : "";
-  return (
-    code === "user_already_exists" ||
-    code === "email_exists" ||
-    msg.includes("already registered") ||
-    msg.includes("already been registered") ||
-    msg.includes("already exists") ||
-    msg.includes("user_already_exists")
-  );
-}
-
-async function submitPasswordAuth() {
-  if (busy.value) return;
-  err.value = null;
-  info.value = null;
-  emailExistsNotice.value = false;
-
-  if (!isOnline.value) {
-    err.value = "You are currently offline. Connect to sign in.";
-    return;
-  }
-
-  const cleanEmail = email.value.trim();
-  const parsedEmail = z.string().email().safeParse(cleanEmail);
-  if (!parsedEmail.success) {
-    err.value = "Please enter a valid email address.";
-    return;
-  }
-  if (password.value.length < 8) {
-    err.value = "Password must be at least 8 characters.";
-    return;
-  }
-
-  busy.value = true;
-  suppressAutoRedirect = true;
-  try {
-    const supabase = getSupabaseClient();
-    if (passwordMode.value === "signup") {
-      const { data, error } = await supabase.auth.signUp({
-        email: cleanEmail,
-        password: password.value,
-        options: {
-          data: { has_password: true },
-        },
-      });
-      if (error) {
-        if (isEmailAlreadyExistsError(error)) {
-          suppressAutoRedirect = false;
-          emailExistsNotice.value = true;
-          return;
-        }
-        throw error;
-      }
-
-      // When email confirmation is enabled in Supabase, signing up with an already-registered
-      // confirmed email returns error=null with an empty user.identities array instead of throwing.
-      const identities = data.user?.identities;
-      if (!data.session && Array.isArray(identities) && identities.length === 0) {
-        suppressAutoRedirect = false;
-        emailExistsNotice.value = true;
-        return;
-      }
-
-      if (data.session) {
-        suppressAutoRedirect = false;
-        await finishSignedIn();
-        return;
-      }
-
-      suppressAutoRedirect = false;
-      otpPurpose.value = "signup";
-      resetOtpDigits();
-      otpStep.value = true;
-      startCooldown(45);
-      info.value = "Enter the 6-digit confirmation code sent to your email.";
-      await nextTick();
-      focusOtpIndex(0);
-    } else {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: cleanEmail,
-        password: password.value,
-      });
-      if (error) throw error;
-      if (data.user && data.user.user_metadata?.has_password !== true) {
-        await supabase.auth.updateUser({ data: { has_password: true } }).catch(() => {});
-      }
-      suppressAutoRedirect = false;
-      if (data.session) {
-        await finishSignedIn();
-      }
-    }
-  } catch (e) {
-    suppressAutoRedirect = false;
-    err.value = sanitizeErrorMessage(e, "Could not sign in right now. Please try again.");
   } finally {
     busy.value = false;
   }
@@ -366,49 +337,23 @@ async function verifySixDigitCode() {
   busy.value = true;
   err.value = null;
   info.value = null;
-  suppressAutoRedirect = true;
 
   try {
-    const supabase = getSupabaseClient();
-    const cleanEmail = email.value.trim();
-    const primaryType = otpPurpose.value;
-    const fallbackType: OtpPurpose = primaryType === "email" ? "signup" : "email";
-
-    let res = await supabase.auth.verifyOtp({
-      email: cleanEmail,
-      token: code,
-      type: primaryType,
+    const targetEmail = canonicalEmail.value || email.value.trim().toLowerCase();
+    const res = await authClient.verifyEmailOtp({
+      email: targetEmail,
+      otp: code,
     });
-
     if (res.error) {
-      const retry = await supabase.auth.verifyOtp({
-        email: cleanEmail,
-        token: code,
-        type: fallbackType,
-      });
-      if (!retry.error) {
-        res = retry;
-      }
+      throw new Error(res.error.message);
     }
 
-    if (res.error) throw res.error;
-    if (res.data?.session) {
-      // If user signed up with a password already, continue straight in
-      if (otpPurpose.value === "signup") {
-        suppressAutoRedirect = false;
-        await finishSignedIn();
-        return;
-      }
-      alreadyHasPassword.value = res.data.user?.user_metadata?.has_password === true;
-      newPassword.value = "";
-      confirmNewPassword.value = "";
-      otpStep.value = false;
-      setPasswordStep.value = true;
-    } else {
-      info.value = "Email verified! Signing you in…";
-    }
+    const sess = await refreshAuthSession(true);
+    alreadyHasPasskey.value = Boolean(sess?.user?.hasPasskey);
+    passkeyAttemptFailed.value = false;
+    otpStep.value = false;
+    passkeyStep.value = true;
   } catch (e) {
-    suppressAutoRedirect = false;
     err.value = sanitizeErrorMessage(e, "That 6-digit code is invalid or expired. Try again.");
     resetOtpDigits();
     await nextTick();
@@ -418,40 +363,36 @@ async function verifySixDigitCode() {
   }
 }
 
-async function savePasswordAfterOtp() {
+async function enrollPasskey() {
   if (busy.value) return;
   err.value = null;
-
-  if (newPassword.value.length < 8) {
-    err.value = "Password must be at least 8 characters.";
-    return;
-  }
-  if (newPassword.value !== confirmNewPassword.value) {
-    err.value = "Passwords do not match.";
-    return;
-  }
-
+  info.value = null;
   busy.value = true;
+
   try {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase.auth.updateUser({
-      password: newPassword.value,
-      data: { has_password: true },
+    const res = await authClient.addPasskey({
+      name: defaultPasskeyLabel(),
     });
-    if (error) throw error;
-    toast.success("Password saved — you can now sign in with email & password anytime.");
-    suppressAutoRedirect = false;
+    if (res.error) {
+      passkeyAttemptFailed.value = true;
+      throw new Error(res.error.message);
+    }
+    await refreshAuthSession(true);
+    toast.success("Passkey saved — use 1-tap sign-in next time.");
     await finishSignedIn();
   } catch (e) {
-    err.value = sanitizeErrorMessage(e, "Could not save password.");
+    passkeyAttemptFailed.value = true;
+    err.value = sanitizeErrorMessage(
+      e,
+      "Passkey setup was cancelled or failed. You can retry or continue with Email OTP.",
+    );
   } finally {
     busy.value = false;
   }
 }
 
-async function skipPasswordSetup() {
+async function continueWithOtpInstead() {
   if (busy.value) return;
-  suppressAutoRedirect = false;
   await finishSignedIn();
 }
 
@@ -463,23 +404,20 @@ async function resendCode() {
     err.value = "You are currently offline. Connect to resend the code.";
     return;
   }
+
+  if (captchaConfig.value.captchaEnabled && !captchaToken.value) {
+    err.value = "Go back to complete the bot protection check before requesting a new code.";
+    return;
+  }
+
   busy.value = true;
   try {
-    const supabase = getSupabaseClient();
-    const cleanEmail = email.value.trim();
-    if (otpPurpose.value === "signup") {
-      const { error } = await supabase.auth.resend({
-        type: "signup",
-        email: cleanEmail,
-      });
-      if (error) throw error;
-    } else {
-      const { error } = await supabase.auth.signInWithOtp({
-        email: cleanEmail,
-        options: { shouldCreateUser: true },
-      });
-      if (error) throw error;
-    }
+    const targetEmail = canonicalEmail.value || email.value.trim().toLowerCase();
+    const res = await authClient.sendEmailOtp({
+      email: targetEmail,
+      captchaToken: captchaToken.value,
+    });
+    if (res.error) throw new Error(res.error.message);
     startCooldown(45);
     info.value = "A fresh 6-digit confirmation code was sent.";
   } catch (e) {
@@ -490,94 +428,47 @@ async function resendCode() {
 }
 
 function goBackToEmail() {
-  suppressAutoRedirect = false;
   otpStep.value = false;
   err.value = null;
   info.value = null;
-  emailExistsNotice.value = false;
   resetOtpDigits();
 }
 </script>
 
 <template>
-  <!-- Step 3: Set Password right after 6-Digit Email Verification -->
-  <section v-if="setPasswordStep" class="mx-auto max-w-md px-6 pt-16 pb-12">
+  <!-- Step 3: Mandatory-with-Escape-Hatch On-Device Passkey Enrollment -->
+  <section v-if="passkeyStep" class="mx-auto max-w-md px-6 pt-16 pb-12">
     <header class="mb-7">
       <p class="mb-2 inline-flex items-center gap-1.5 font-display text-xs font-semibold uppercase tracking-[0.22em] text-emerald-500">
         <ShieldCheck class="size-3.5" aria-hidden="true" />
         <span>Email Verified</span>
       </p>
       <h1 class="mb-2.5 font-display text-3xl font-bold text-foreground">
-        {{ alreadyHasPassword ? "Update your password?" : "Set a password." }}
+        {{ alreadyHasPasskey ? "Add a Passkey here?" : "Create your Passkey." }}
       </h1>
       <p class="text-sm text-muted-foreground">
         {{
-          alreadyHasPassword
-            ? "Your email is verified. Set a new password now if you'd like to reset it, or continue straight to DropNote."
-            : "Set a password now so you can sign in with your password next time without waiting for an email code."
+          alreadyHasPasskey
+            ? "You already have a Passkey on another device. Add one on this device for instant 1-tap login, or continue straight to DropNote."
+            : "Enable 1-tap biometric or device unlock so you can sign in instantly without waiting for email codes."
         }}
       </p>
     </header>
 
-    <form class="surface-card space-y-4 p-6" @submit.prevent="savePasswordAfterOtp">
-      <div class="space-y-2">
-        <label
-          for="otp-new-password"
-          class="block text-xs font-semibold uppercase tracking-widest text-muted-foreground"
-        >
-          {{ alreadyHasPassword ? "New Password" : "Password" }}
-        </label>
-        <div class="relative">
-          <Lock
-            class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <input
-            id="otp-new-password"
-            v-model="newPassword"
-            :type="showNewPassword ? 'text' : 'password'"
-            autocomplete="new-password"
-            required
-            minlength="8"
-            placeholder="At least 8 characters"
-            class="min-h-12 w-full rounded-xl border border-border bg-background pr-11 pl-10 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary"
-          />
-          <button
-            type="button"
-            class="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:text-foreground"
-            :aria-label="showNewPassword ? 'Hide password' : 'Show password'"
-            @click="showNewPassword = !showNewPassword"
-          >
-            <EyeOff v-if="showNewPassword" class="size-4" aria-hidden="true" />
-            <Eye v-else class="size-4" aria-hidden="true" />
-          </button>
-        </div>
+    <div class="surface-card space-y-4 p-6">
+      <div class="rounded-xl border border-border bg-surface-2 p-3.5 text-xs leading-relaxed text-muted-foreground">
+        <p class="font-semibold text-foreground">On-device privacy</p>
+        <p class="mt-1">
+          Your Face ID, Touch ID, or device PIN never leaves your hardware. DropNote stores only a public verification key. Email OTP stays active if you ever switch or lose a device.
+        </p>
       </div>
 
-      <div class="space-y-2">
-        <label
-          for="otp-confirm-password"
-          class="block text-xs font-semibold uppercase tracking-widest text-muted-foreground"
-        >
-          Confirm Password
-        </label>
-        <div class="relative">
-          <Lock
-            class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <input
-            id="otp-confirm-password"
-            v-model="confirmNewPassword"
-            :type="showNewPassword ? 'text' : 'password'"
-            autocomplete="new-password"
-            required
-            minlength="8"
-            placeholder="Re-enter password"
-            class="min-h-12 w-full rounded-xl border border-border bg-background pr-4 pl-10 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary"
-          />
-        </div>
-      </div>
+      <p
+        v-if="!passkeyAvailable"
+        class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
+      >
+        This browser does not support platform Passkeys. You can continue using Email OTP.
+      </p>
 
       <p
         v-if="err"
@@ -587,26 +478,39 @@ function goBackToEmail() {
       </p>
 
       <button
-        type="submit"
-        :disabled="busy || newPassword.length < 8"
+        v-if="passkeyAvailable"
+        type="button"
+        :disabled="busy"
         class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary font-display text-sm font-bold text-primary-foreground shadow-soft disabled:opacity-50"
+        @click="enrollPasskey"
       >
-        <ShieldCheck class="size-4" aria-hidden="true" />
-        <span>{{ busy ? "Saving password…" : "Save password & continue" }}</span>
+        <Fingerprint class="size-4" aria-hidden="true" />
+        <span>{{ busy ? "Waiting for device…" : "Create Passkey (1-Tap Login)" }}</span>
       </button>
 
       <button
+        v-if="canContinueWithoutPasskey"
         type="button"
         :disabled="busy"
-        class="theme-motion flex min-h-10 w-full items-center justify-center rounded-xl border border-border bg-secondary text-xs font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50"
-        @click="skipPasswordSetup"
+        class="theme-motion flex min-h-11 w-full items-center justify-center rounded-xl border border-border bg-secondary text-xs font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50"
+        @click="continueWithOtpInstead"
       >
-        Skip for now
+        {{ alreadyHasPasskey ? "Continue to DropNote" : "Continue with Email OTP instead" }}
       </button>
-    </form>
+
+      <button
+        v-if="alreadyHasPasskey"
+        type="button"
+        :disabled="busy"
+        class="theme-motion flex min-h-10 w-full items-center justify-center rounded-xl text-xs font-semibold text-primary hover:underline disabled:opacity-50"
+        @click="finishSignedIn('/profile/account')"
+      >
+        Manage or remove lost Passkeys
+      </button>
+    </div>
   </section>
 
-  <!-- Step 2: 6-Digit Supabase Confirmation Code Verification -->
+  <!-- Step 2: 6-Digit Email OTP Verification -->
   <section v-else-if="otpStep" class="mx-auto max-w-md px-6 pt-16 pb-12">
     <button
       type="button"
@@ -624,8 +528,7 @@ function goBackToEmail() {
       <h1 class="mb-2.5 font-display text-3xl font-bold text-foreground">Check your email.</h1>
       <p class="text-sm text-muted-foreground">
         Enter the 6-digit code we sent to
-        <span class="font-semibold text-foreground">{{ email.trim() }}</span
-        >.
+        <span class="font-semibold text-foreground">{{ canonicalEmail || email.trim() }}</span>.
       </p>
     </header>
 
@@ -634,10 +537,7 @@ function goBackToEmail() {
         <label class="block text-xs font-semibold uppercase tracking-widest text-muted-foreground">
           Verification code
         </label>
-        <div
-          class="grid grid-cols-6 gap-2"
-          @paste="handleOtpPaste"
-        >
+        <div class="grid grid-cols-6 gap-2" @paste="handleOtpPaste">
           <input
             v-for="idx in 6"
             :key="idx"
@@ -697,7 +597,7 @@ function goBackToEmail() {
     </div>
   </section>
 
-  <!-- Step 1: Email Entry -->
+  <!-- Step 1: Passkey 1-Tap Sign-In or Trusted Email OTP -->
   <section v-else class="mx-auto max-w-md px-6 pt-16 pb-12">
     <div
       v-if="!isOnline"
@@ -734,83 +634,33 @@ function goBackToEmail() {
         DropNote Account
       </p>
       <h1 class="mb-2.5 font-display text-3xl font-bold text-foreground">
-        {{ tab === "code" ? "Sign in with a code." : passwordMode === "signin" ? "Welcome back." : "Create account." }}
+        Private, passwordless sign-in.
       </h1>
       <p class="text-sm text-muted-foreground">
-        {{
-          tab === "code"
-            ? "We'll email you a 6-digit code to back up your anonymous device identity for multi-device access and unlock Radar & Spaces."
-            : passwordMode === "signin"
-              ? "Sign in with your email and password."
-              : "Sign up with a password — we'll send a 6-digit code to confirm your email."
-        }}
+        Verify once with a trusted email or sign in with your Passkey. Strangers never see your email address.
       </p>
     </header>
 
-    <!-- Auth method tabs -->
-    <div class="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-border bg-secondary p-1">
+    <!-- 1-Tap Passkey Sign-In for returning users -->
+    <div v-if="passkeyAvailable" class="surface-card mb-5 space-y-3 p-5">
       <button
         type="button"
-        :class="[
-          'flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors',
-          tab === 'code'
-            ? 'bg-primary text-primary-foreground shadow-sm'
-            : 'text-muted-foreground hover:text-foreground',
-        ]"
-        @click="
-          tab = 'code';
-          err = null;
-          info = null;
-          emailExistsNotice = false;
-        "
+        :disabled="busy || !isOnline"
+        class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary font-display text-sm font-bold text-primary-foreground shadow-soft disabled:opacity-50"
+        @click="signInWithPasskey"
       >
-        <KeyRound class="size-3.5" aria-hidden="true" />
-        <span>6-Digit Code</span>
+        <Fingerprint class="size-4" aria-hidden="true" />
+        <span>{{ busy ? "Checking Passkey…" : "Sign in with Passkey" }}</span>
       </button>
-      <button
-        type="button"
-        :class="[
-          'flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors',
-          tab === 'password'
-            ? 'bg-primary text-primary-foreground shadow-sm'
-            : 'text-muted-foreground hover:text-foreground',
-        ]"
-        @click="
-          tab = 'password';
-          err = null;
-          info = null;
-          emailExistsNotice = false;
-        "
-      >
-        <Lock class="size-3.5" aria-hidden="true" />
-        <span>Password</span>
-      </button>
+      <p class="text-center text-[11px] text-muted-foreground">
+        Already created an account? Tap above for instant 1-tap biometric sign-in.
+      </p>
     </div>
 
-    <form
-      class="surface-card space-y-4 p-6"
-      @submit.prevent="tab === 'code' ? sendEmailCode() : submitPasswordAuth()"
-    >
-      <div v-if="tab === 'password'" class="grid grid-cols-2 gap-1 rounded-lg bg-secondary/70 p-0.5">
-        <button
-          v-for="m in (['signin', 'signup'] as const)"
-          :key="m"
-          type="button"
-          :class="[
-            'rounded-md py-1.5 text-[11px] font-semibold uppercase tracking-wider transition-colors',
-            passwordMode === m
-              ? 'bg-card text-foreground shadow-sm'
-              : 'text-muted-foreground hover:text-foreground',
-          ]"
-          @click="
-            passwordMode = m;
-            err = null;
-            info = null;
-            emailExistsNotice = false;
-          "
-        >
-          {{ m === "signin" ? "Sign in" : "Sign up" }}
-        </button>
+    <form class="surface-card space-y-4 p-6" @submit.prevent="sendEmailCode">
+      <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+        <KeyRound class="size-3.5 text-primary" aria-hidden="true" />
+        <span>Verify with 6-Digit Email Code</span>
       </div>
 
       <div class="space-y-2">
@@ -818,7 +668,7 @@ function goBackToEmail() {
           for="auth-email"
           class="block text-xs font-semibold uppercase tracking-widest text-muted-foreground"
         >
-          Email
+          Trusted email address
         </label>
         <div class="relative">
           <Mail
@@ -830,137 +680,62 @@ function goBackToEmail() {
             v-model="email"
             type="email"
             autocomplete="email"
-            inputmode="email"
             required
-            placeholder="you@example.com"
+            placeholder="you@gmail.com"
             class="min-h-12 w-full rounded-xl border border-border bg-background pr-4 pl-10 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary"
-            @input="emailExistsNotice = false"
           />
         </div>
-      </div>
-
-      <div v-if="tab === 'password'" class="space-y-2">
-        <div class="flex items-center justify-between">
-          <label
-            for="auth-password"
-            class="block text-xs font-semibold uppercase tracking-widest text-muted-foreground"
-          >
-            Password
-          </label>
-          <button
-            v-if="passwordMode === 'signin'"
-            type="button"
-            class="text-[11px] font-semibold text-primary hover:underline"
-            @click="
-              tab = 'code';
-              err = null;
-              emailExistsNotice = false;
-              info = 'Verify with a 6-digit code to sign in or set a new password.';
-            "
-          >
-            Forgot password? Use 6-digit code
-          </button>
-        </div>
-        <div class="relative">
-          <Lock
-            class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <input
-            id="auth-password"
-            v-model="password"
-            :type="showPassword ? 'text' : 'password'"
-            :autocomplete="passwordMode === 'signin' ? 'current-password' : 'new-password'"
-            required
-            minlength="8"
-            placeholder="At least 8 characters"
-            class="min-h-12 w-full rounded-xl border border-border bg-background pr-11 pl-10 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary"
-          />
-          <button
-            type="button"
-            class="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:text-foreground"
-            :aria-label="showPassword ? 'Hide password' : 'Show password'"
-            @click="showPassword = !showPassword"
-          >
-            <EyeOff v-if="showPassword" class="size-4" aria-hidden="true" />
-            <Eye v-else class="size-4" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      <div
-        v-if="emailExistsNotice"
-        role="alert"
-        class="space-y-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-foreground"
-      >
-        <p class="font-semibold text-amber-600 dark:text-amber-400">
-          An account with this email already exists.
+        <p class="text-[11px] leading-relaxed text-muted-foreground">
+          Supported providers: Gmail, iCloud, Outlook/Hotmail/Live, Proton, Yahoo, GMX, Web.de, Bluewin, Hispeed, Sunrise, Posteo, Mailbox.org, T-Online, and Freenet. Disposable inboxes and Gmail dot/+ alias duplicates are blocked.
         </p>
-        <p class="text-muted-foreground">
-          Sign in with your password, or verify with a 6-digit email code to sign in and set a new password.
-        </p>
-        <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            class="rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-primary-foreground"
-            @click="
-              passwordMode = 'signin';
-              emailExistsNotice = false;
-              err = null;
-            "
-          >
-            Sign in with password
-          </button>
-          <button
-            type="button"
-            class="rounded-lg border border-border bg-background px-3 py-1.5 text-[11px] font-semibold text-foreground hover:bg-secondary"
-            @click="
-              tab = 'code';
-              emailExistsNotice = false;
-              err = null;
-              info = 'Click below to send a 6-digit code to this email.';
-            "
-          >
-            Use 6-digit code instead
-          </button>
-        </div>
       </div>
 
-      <p
-        v-if="err"
-        class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-      >
-        {{ err }}
-      </p>
+      <label class="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-surface-2 p-3 text-xs leading-relaxed text-muted-foreground">
+        <input
+          v-model="acceptedPolicy"
+          type="checkbox"
+          class="mt-0.5 size-4 shrink-0 accent-[var(--color-primary)]"
+        />
+        <span>
+          I confirm I am <strong class="text-foreground">18 years old or above</strong>, understand DropNote is strictly text-only (no links/URLs or media), and agree to the platform safety rules.
+          <NuxtLink to="/about" class="ml-1 font-semibold text-primary underline">
+            Learn more
+          </NuxtLink>
+        </span>
+      </label>
+
+      <CaptchaWidget
+        ref="captchaRef"
+        :enabled="captchaConfig.captchaEnabled"
+        :provider="captchaConfig.captchaProvider"
+        :site-key="captchaConfig.captchaSiteKey"
+        action="email-otp-signin"
+        @token="(t) => (captchaToken = t)"
+        @expired="captchaToken = null"
+        @error="(msg) => (err = msg)"
+      />
+
       <p
         v-if="info"
         class="rounded-xl border border-primary/25 bg-primary/10 px-3 py-2 text-xs text-primary"
       >
         {{ info }}
       </p>
+      <p
+        v-if="err"
+        class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+      >
+        {{ err }}
+      </p>
 
       <button
         type="submit"
-        :disabled="busy"
-        class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary font-display text-sm font-bold text-primary-foreground shadow-soft disabled:opacity-60"
+        :disabled="busy || !isOnline"
+        class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-secondary font-display text-sm font-bold text-foreground hover:bg-secondary/80 disabled:opacity-50"
       >
-        <span>
-          {{
-            busy
-              ? "Sending…"
-              : tab === "code"
-                ? "Send 6-digit code"
-                : passwordMode === "signin"
-                  ? "Sign in"
-                  : "Create account & get 6-digit code"
-          }}
-        </span>
+        <Mail class="size-4 text-primary" aria-hidden="true" />
+        <span>{{ busy ? "Sending code…" : "Send 6-digit code" }}</span>
       </button>
     </form>
-
-    <p class="mt-6 text-center text-[11px] leading-relaxed text-muted-foreground">
-      Swiss-grade privacy on dropnote.ch: signing in backs up your anonymous device identity for
-      multi-device access and unlocks Radar, Spaces, and Host Mode.
-    </p>
   </section>
 </template>

@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { resolveDropNoteRuntimeEnv } from "../runtime-env";
+
+describe("resolveDropNoteRuntimeEnv", () => {
+  it("defaults to localhost configuration in development mode", () => {
+    const resolved = resolveDropNoteRuntimeEnv({
+      NODE_ENV: "development",
+    });
+
+    expect(resolved.mode).toBe("local");
+    expect(resolved.isProduction).toBe(false);
+    expect(resolved.betterAuthUrl).toBe("http://localhost:3000");
+    expect(resolved.webauthnRpId).toBe("localhost");
+    expect(resolved.webauthnOrigins).toEqual([
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+    ]);
+    expect(resolved.turnstileAllowedHostnames).toEqual(["localhost", "127.0.0.1"]);
+    expect(resolved.emailProvider).toBe("");
+    expect(resolved.useSecureCookies).toBe(false);
+  });
+
+  it("defaults to dropnote.ch production configuration when NODE_ENV=production", () => {
+    const resolved = resolveDropNoteRuntimeEnv({
+      NODE_ENV: "production",
+    });
+
+    expect(resolved.mode).toBe("production");
+    expect(resolved.isProduction).toBe(true);
+    expect(resolved.betterAuthUrl).toBe("https://dropnote.ch");
+    expect(resolved.webauthnRpId).toBe("dropnote.ch");
+    expect(resolved.webauthnOrigins).toEqual([
+      "https://dropnote.ch",
+      "https://www.dropnote.ch",
+    ]);
+    expect(resolved.turnstileAllowedHostnames).toEqual(["dropnote.ch", "www.dropnote.ch"]);
+    expect(resolved.emailProvider).toBe("");
+    expect(resolved.useSecureCookies).toBe(true);
+  });
+
+  it("allows DROPNOTE_ENV=local to override NODE_ENV=production for local preview", () => {
+    const resolved = resolveDropNoteRuntimeEnv({
+      NODE_ENV: "production",
+      DROPNOTE_ENV: "local",
+    });
+
+    expect(resolved.mode).toBe("local");
+    expect(resolved.isProduction).toBe(false);
+    expect(resolved.betterAuthUrl).toBe("http://localhost:3000");
+    expect(resolved.webauthnRpId).toBe("localhost");
+    expect(resolved.turnstileAllowedHostnames).toEqual(["localhost", "127.0.0.1"]);
+    expect(resolved.emailProvider).toBe("");
+    expect(resolved.useSecureCookies).toBe(false);
+  });
+
+  it("selects *_LOCAL or *_PROD overrides from a single env file without collision", () => {
+    const sharedEnv = {
+      BETTER_AUTH_URL_LOCAL: "http://localhost:3000/",
+      BETTER_AUTH_URL_PROD: "https://dropnote.ch/",
+      WEBAUTHN_RP_ID_LOCAL: "localhost",
+      WEBAUTHN_RP_ID_PROD: "dropnote.ch",
+      WEBAUTHN_ORIGINS_LOCAL: "http://localhost:3000",
+      WEBAUTHN_ORIGINS_PROD: "https://dropnote.ch, https://www.dropnote.ch",
+      TURNSTILE_HOSTNAMES_LOCAL: "localhost,127.0.0.1",
+      TURNSTILE_HOSTNAMES_PROD: "dropnote.ch,www.dropnote.ch",
+      EMAIL_PROVIDER_LOCAL: "console",
+      EMAIL_PROVIDER_PROD: "smtp",
+    };
+
+    const localResolved = resolveDropNoteRuntimeEnv({
+      ...sharedEnv,
+      NODE_ENV: "development",
+    });
+    expect(localResolved.betterAuthUrl).toBe("http://localhost:3000");
+    expect(localResolved.webauthnRpId).toBe("localhost");
+    expect(localResolved.webauthnOrigins).toEqual(["http://localhost:3000"]);
+    expect(localResolved.turnstileAllowedHostnames).toEqual(["localhost", "127.0.0.1"]);
+    expect(localResolved.emailProvider).toBe("console");
+    expect(localResolved.useSecureCookies).toBe(false);
+
+    const prodResolved = resolveDropNoteRuntimeEnv({
+      ...sharedEnv,
+      NODE_ENV: "production",
+    });
+    expect(prodResolved.betterAuthUrl).toBe("https://dropnote.ch");
+    expect(prodResolved.webauthnRpId).toBe("dropnote.ch");
+    expect(prodResolved.webauthnOrigins).toEqual([
+      "https://dropnote.ch",
+      "https://www.dropnote.ch",
+    ]);
+    expect(prodResolved.turnstileAllowedHostnames).toEqual(["dropnote.ch", "www.dropnote.ch"]);
+    expect(prodResolved.emailProvider).toBe("smtp");
+    expect(prodResolved.useSecureCookies).toBe(true);
+  });
+
+  it("strips localhost and 127.0.0.1 from turnstileAllowedHostnames in production", () => {
+    const resolved = resolveDropNoteRuntimeEnv({
+      NODE_ENV: "production",
+      TURNSTILE_HOSTNAMES: "localhost, 127.0.0.1, dropnote.ch, https://www.dropnote.ch/",
+    });
+
+    expect(resolved.turnstileAllowedHostnames).toEqual(["dropnote.ch", "www.dropnote.ch"]);
+  });
+
+  it("falls back to single shared env keys when *_LOCAL and *_PROD are absent", () => {
+    const resolved = resolveDropNoteRuntimeEnv({
+      NODE_ENV: "development",
+      BETTER_AUTH_URL: "http://localhost:4100/",
+      WEBAUTHN_RP_ID: "localhost",
+      WEBAUTHN_ORIGINS: "http://localhost:4100",
+      EMAIL_PROVIDER: "smtp",
+    });
+
+    expect(resolved.betterAuthUrl).toBe("http://localhost:4100");
+    expect(resolved.webauthnRpId).toBe("localhost");
+    expect(resolved.webauthnOrigins).toEqual(["http://localhost:4100"]);
+    expect(resolved.turnstileAllowedHostnames).toEqual(["localhost", "127.0.0.1"]);
+    expect(resolved.emailProvider).toBe("smtp");
+    expect(resolved.useSecureCookies).toBe(false);
+  });
+});

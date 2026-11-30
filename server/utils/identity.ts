@@ -6,7 +6,7 @@ import {
   extractDeviceSessionToken,
   type ActorIdentity,
 } from "@dropnote/backend";
-import { getOptionalSupabaseAuth } from "./auth";
+import { getOptionalAuth } from "./auth";
 import { getBackendServices, handleDomainError } from "./container";
 import { DEVICE_COOKIE } from "./device-session";
 
@@ -23,7 +23,7 @@ export async function resolveIdentity(
     headerToken: getHeader(event, DEVICE_SESSION_HEADER),
   });
 
-  const auth = await getOptionalSupabaseAuth(event);
+  const auth = await getOptionalAuth(event);
 
   return await getBackendServices().identity.resolve({
     sessionToken,
@@ -44,7 +44,7 @@ export async function requireIdentity(
     headerToken: getHeader(event, DEVICE_SESSION_HEADER),
   });
 
-  const auth = await getOptionalSupabaseAuth(event);
+  const auth = await getOptionalAuth(event);
 
   try {
     return await getBackendServices().identity.require({

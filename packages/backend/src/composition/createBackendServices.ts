@@ -1,3 +1,4 @@
+import type { EmailSenderPort } from "../kernel/email";
 import { ChatService, InMemoryChatRepository, type ChatRepository } from "../modules/chats";
 import {
   ContactService,
@@ -44,6 +45,7 @@ export interface BackendDependencies {
   presenceRepo?: PresenceRepository;
   radarRepo?: RadarRepository;
   deviceCrypto?: DeviceCryptoPort;
+  emailSender?: EmailSenderPort;
   onBackgroundCleanup?: () => void;
 }
 
@@ -91,6 +93,7 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
       repo: identityRepo,
       crypto: deviceCrypto,
       notifications,
+      emailSender: deps.emailSender,
       onBackgroundCleanup: deps.onBackgroundCleanup,
     }),
     contacts: new ContactService({

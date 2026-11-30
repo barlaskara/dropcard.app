@@ -3,6 +3,8 @@ import {
   type ChatGetInput,
   type ChatGetOutput,
   type ChatListOutput,
+  type ChatPollInput,
+  type ChatPollOutput,
   type ChatSendInput,
   type ChatSendOutput,
   type ChatSummaryDto,
@@ -249,6 +251,40 @@ export class ChatService {
       ok: true,
       paywall: false,
       message: sentMessage,
+    };
+  }
+
+  async poll(input: ChatPollInput, actor: ActorIdentity): Promise<ChatPollOutput> {
+    const { chat, role } = await this.getAccessibleActiveChat(
+      input.chatId,
+      actor,
+      "Chat not found or expired.",
+    );
+
+    const messages = input.since
+      ? await this.repo.findMessagesAfter(chat.id, input.since)
+      : normalizeOpeningMessage(
+          chat.id,
+          chat.created_at,
+          chat.qr_codes?.message?.trim() || null,
+          await this.repo.findMessagesForChat(chat.id),
+        );
+
+    const waitingForJoin =
+      (chat.kind ?? "note") === "note" && isChatPendingUnjoined(chat);
+
+    return {
+      chat: {
+        expires_at: chat.expires_at,
+        bound: chat.bound_at != null,
+        waiting_for_join: waitingForJoin,
+        kind: (chat.kind ?? "note") as "note" | "contact",
+        my_keep: role === "a" ? Boolean(chat.keep_a) : Boolean(chat.keep_b),
+        their_keep: role === "a" ? Boolean(chat.keep_b) : Boolean(chat.keep_a),
+        last_activity_at: chat.last_activity_at,
+      },
+      role,
+      messages,
     };
   }
 }

@@ -77,6 +77,23 @@ export default tseslint.config(
     },
   },
   {
+    files: ["app/**/*.{ts,vue}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@supabase/*", "~/utils/supabase", "**/utils/supabase"],
+              message:
+                "Client app code must never import Supabase directly; route through server/api/ endpoints.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["packages/**/*.{ts,vue}"],
     rules: {
       "@typescript-eslint/no-unused-vars": [

@@ -1,28 +1,12 @@
-import { supabase } from "~/utils/supabase";
-
 /**
- * Provides a Nuxt `$api` ($fetch) client that automatically injects the
- * Supabase Bearer token on client requests and normalizes Nitro error messages.
+ * Provides a Nuxt `$api` ($fetch) client for server-backed Nitro API calls.
+ * Sessions travel via HttpOnly cookies (`mb_device`, `better-auth.session_token`)
+ * protected by same-origin CSRF middleware.
  */
 export default defineNuxtPlugin(() => {
   const api = $fetch.create({
     timeout: 15_000,
-    async onRequest({ options }) {
-      if (!import.meta.client) return;
-      try {
-        const { data } = await supabase.auth.getSession();
-        const token = data?.session?.access_token;
-        if (token) {
-          const headers = new Headers(options.headers as HeadersInit | undefined);
-          if (!headers.has("Authorization")) {
-            headers.set("Authorization", `Bearer ${token}`);
-          }
-          options.headers = headers;
-        }
-      } catch {
-        // ignore
-      }
-    },
+    credentials: "include",
   });
 
   return {

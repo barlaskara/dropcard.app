@@ -28,7 +28,6 @@ import { useAuthed } from "~/composables/useAuthed";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { useSignOut } from "~/composables/useSignOut";
 import { apiClient } from "~/adapters/web/apiClient";
-import { getSupabaseClient } from "~/utils/supabase";
 import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { saveCryptoIdentity } from "~~/shared/identity/identity";
@@ -149,16 +148,7 @@ watch(
       })
       .catch(() => {});
 
-    const supabase = getSupabaseClient();
-    void supabase.auth
-      .getUser()
-      .then(({ data }) => {
-        const u = data.user ?? session.value?.user;
-        email.value = u?.email ?? "";
-      })
-      .catch(() => {
-        email.value = session.value?.user?.email ?? "";
-      });
+    email.value = session.value?.user?.email ?? "";
   },
   { immediate: true },
 );

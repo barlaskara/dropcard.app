@@ -20,6 +20,7 @@ export interface ChatRepository {
   findPeerNames(userIds: string[]): Promise<Map<string, string | null>>;
   findChatById(chatId: string): Promise<ChatRowRecord | null>;
   findMessagesForChat(chatId: string): Promise<ChatMessageRecord[]>;
+  findMessagesAfter(chatId: string, sinceIso: string): Promise<ChatMessageRecord[]>;
   insertMessage(
     chatId: string,
     senderSlot: "a" | "b",

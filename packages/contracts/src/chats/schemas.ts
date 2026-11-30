@@ -87,6 +87,28 @@ export const chatSendOutputSchema = z.object({
   message: chatMessageSchema,
 });
 
+export const chatPollInputSchema = z.object({
+  chatId: z.string().uuid(),
+  since: z.string().datetime({ offset: true }).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
+});
+
+export const chatPollStateSchema = z.object({
+  expires_at: z.string().nullable(),
+  bound: z.boolean(),
+  waiting_for_join: z.boolean(),
+  kind: z.enum(["note", "contact"]),
+  my_keep: z.boolean(),
+  their_keep: z.boolean(),
+  last_activity_at: z.string(),
+});
+
+export const chatPollOutputSchema = z.object({
+  chat: chatPollStateSchema,
+  role: z.enum(["a", "b"]),
+  messages: z.array(chatMessageSchema),
+});
+
 export type ChatMessageDto = z.infer<typeof chatMessageSchema>;
 export type ChatSummaryDto = z.infer<typeof chatSummarySchema>;
 export type ChatListInput = z.infer<typeof chatListInputSchema>;
@@ -96,3 +118,6 @@ export type ChatDetailDto = z.infer<typeof chatDetailSchema>;
 export type ChatGetOutput = z.infer<typeof chatGetOutputSchema>;
 export type ChatSendInput = z.infer<typeof chatSendInputSchema>;
 export type ChatSendOutput = z.infer<typeof chatSendOutputSchema>;
+export type ChatPollInput = z.infer<typeof chatPollInputSchema>;
+export type ChatPollStateDto = z.infer<typeof chatPollStateSchema>;
+export type ChatPollOutput = z.infer<typeof chatPollOutputSchema>;

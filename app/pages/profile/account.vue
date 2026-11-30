@@ -1,42 +1,40 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import { toast } from "vue-sonner";
+import type { AuthPasskeySummaryDto } from "@dropnote/contracts";
 import {
   AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-  Eye,
-  EyeOff,
+  Fingerprint,
   Loader2,
-  Lock,
   LogOut,
   Mail,
+  Plus,
   ShieldCheck,
   Trash2,
   WifiOff,
 } from "lucide-vue-next";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
-import { useAuthed } from "~/composables/useAuthed";
+import { authClient, isPlatformPasskeyAvailable } from "~/adapters/web/authClient";
+import { apiClient } from "~/adapters/web/apiClient";
+import { refreshAuthSession, useAuthed } from "~/composables/useAuthed";
 import {
   rotateDeviceIdentity,
   setManualAuthTransition,
 } from "~/composables/useDeviceIdentity";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useSignOut } from "~/composables/useSignOut";
-import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
-import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
-import { getSupabaseClient } from "~/utils/supabase";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { wipeAllDeviceData } from "~/utils/wipe-device";
 
 useSeoMeta({
   title: "Account — DropNote",
   description:
-    "Manage your verified email, set or change your account password, sign out, or permanently delete your DropNote account or anonymous device data.",
+    "Manage your verified email, on-device Passkeys, recovery options, sign out, or permanently delete your DropNote account or anonymous device data.",
   ogTitle: "Account — DropNote",
-  ogDescription: "Email sign-in, password management, and account deletion on dropnote.ch.",
+  ogDescription: "Passkeys, email verification, and account deletion on dropnote.ch.",
 });
 
 const { authed, session, ready: authReady } = useAuthed();
@@ -44,42 +42,70 @@ const isOnline = useOnlineStatus();
 const { signingOut, signOutStage, signOut } = useSignOut();
 
 const email = ref("");
-const hasPassword = ref(false);
-const showPasswordSection = ref(false);
-const currentPassword = ref("");
-const newPassword = ref("");
-const confirmNewPassword = ref("");
-const showPasswordInputs = ref(false);
-const savingPassword = ref(false);
-const passwordError = ref<string | null>(null);
+const passkeys = ref<AuthPasskeySummaryDto[]>([]);
+const loadingPasskeys = ref(false);
+const passkeyBusy = ref(false);
+const passkeyError = ref<string | null>(null);
+const passkeySupported = ref(false);
 
 const deleteAccountOpen = ref(false);
 const deleteConfirmText = ref("");
 const deletingAccount = ref(false);
 const deleteAccountError = ref<string | null>(null);
 
+function defaultPasskeyLabel(): string {
+  if (typeof navigator === "undefined") return "This device";
+  const ua = navigator.userAgent;
+  if (/iPhone/i.test(ua)) return "iPhone Passkey";
+  if (/iPad/i.test(ua)) return "iPad Passkey";
+  if (/Macintosh/i.test(ua)) return "Mac Passkey";
+  if (/Android/i.test(ua)) return "Android Passkey";
+  if (/Windows/i.test(ua)) return "Windows Passkey";
+  return "Browser Passkey";
+}
+
+function formatDate(iso: string | null): string {
+  if (!iso) return "Recently added";
+  try {
+    return new Date(iso).toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  } catch {
+    return "Recently added";
+  }
+}
+
+async function loadPasskeys() {
+  if (!authed.value || !isOnline.value) return;
+  loadingPasskeys.value = true;
+  passkeyError.value = null;
+  try {
+    const res = await authClient.listPasskeys();
+    if (res.error) {
+      throw new Error(res.error.message);
+    }
+    passkeys.value = res.data ?? [];
+  } catch (e) {
+    passkeyError.value = sanitizeErrorMessage(e, "Could not load passkeys.");
+  } finally {
+    loadingPasskeys.value = false;
+  }
+}
+
 watch(
-  [authed, signingOut],
-  ([isAuthed, isSigningOut]) => {
+  [authed, signingOut, () => session.value?.user?.email ?? ""],
+  async ([isAuthed, isSigningOut, sessEmail]) => {
     if (!isAuthed) {
       if (isSigningOut) return;
       email.value = "";
-      hasPassword.value = false;
+      passkeys.value = [];
       return;
     }
-    const supabase = getSupabaseClient();
-    void supabase.auth
-      .getUser()
-      .then(({ data }) => {
-        const u = data.user ?? session.value?.user;
-        email.value = u?.email ?? "";
-        hasPassword.value = u?.user_metadata?.has_password === true;
-      })
-      .catch(() => {
-        const u = session.value?.user;
-        email.value = u?.email ?? "";
-        hasPassword.value = u?.user_metadata?.has_password === true;
-      });
+    email.value = sessEmail;
+    passkeySupported.value = await isPlatformPasskeyAvailable();
+    await loadPasskeys();
   },
   { immediate: true },
 );
@@ -92,63 +118,46 @@ async function handleSignOut() {
     toast.error(sanitizeErrorMessage(e, "Could not sign out right now."));
   } finally {
     email.value = "";
-    hasPassword.value = false;
+    passkeys.value = [];
   }
 }
 
-async function handleSavePassword() {
-  if (savingPassword.value) return;
-  passwordError.value = null;
-
-  if (hasPassword.value && !currentPassword.value) {
-    passwordError.value = "Enter your current password.";
-    return;
-  }
-  if (newPassword.value.length < 8) {
-    passwordError.value = "New password must be at least 8 characters.";
-    return;
-  }
-  if (newPassword.value !== confirmNewPassword.value) {
-    passwordError.value = "New passwords do not match.";
-    return;
-  }
-
-  savingPassword.value = true;
+async function handleAddPasskey() {
+  if (passkeyBusy.value || !isOnline.value) return;
+  passkeyBusy.value = true;
+  passkeyError.value = null;
   try {
-    const supabase = getSupabaseClient();
-
-    if (hasPassword.value) {
-      if (!email.value) {
-        passwordError.value = "Account email could not be resolved. Please sign in again.";
-        return;
-      }
-      const { error: verifyErr } = await supabase.auth.signInWithPassword({
-        email: email.value,
-        password: currentPassword.value,
-      });
-      if (verifyErr) {
-        passwordError.value = "Current password is incorrect.";
-        return;
-      }
-    }
-
-    const { error } = await supabase.auth.updateUser({
-      password: newPassword.value,
-      data: { has_password: true },
+    const res = await authClient.addPasskey({
+      name: defaultPasskeyLabel(),
     });
-    if (error) throw error;
-
-    const wasChanging = hasPassword.value;
-    hasPassword.value = true;
-    currentPassword.value = "";
-    newPassword.value = "";
-    confirmNewPassword.value = "";
-    showPasswordSection.value = false;
-    toast.success(wasChanging ? "Password updated" : "Password set for your account");
+    if (res.error) {
+      throw new Error(res.error.message);
+    }
+    toast.success("Passkey added for this device");
+    await Promise.all([loadPasskeys(), refreshAuthSession(true)]);
   } catch (e) {
-    passwordError.value = sanitizeErrorMessage(e, "Could not update password.");
+    passkeyError.value = sanitizeErrorMessage(e, "Could not add Passkey right now.");
   } finally {
-    savingPassword.value = false;
+    passkeyBusy.value = false;
+  }
+}
+
+async function handleDeletePasskey(id: string) {
+  if (passkeyBusy.value || !isOnline.value) return;
+  passkeyBusy.value = true;
+  passkeyError.value = null;
+  try {
+    const res = await authClient.deletePasskey(id);
+    if (res.error) {
+      throw new Error(res.error.message);
+    }
+    passkeys.value = passkeys.value.filter((p) => p.id !== id);
+    await refreshAuthSession(true);
+    toast.success("Passkey removed");
+  } catch (e) {
+    passkeyError.value = sanitizeErrorMessage(e, "Could not remove Passkey.");
+  } finally {
+    passkeyBusy.value = false;
   }
 }
 
@@ -186,7 +195,7 @@ async function handleDeleteAccount() {
     await runInNuxtContext(() => wipeAllDeviceData(), nuxtApp);
     deleteAccountOpen.value = false;
     email.value = "";
-    hasPassword.value = false;
+    passkeys.value = [];
 
     toast.success(
       wasAuthed
@@ -212,7 +221,7 @@ async function handleDeleteAccount() {
 <template>
   <AppShell
     title="Account"
-    subtitle="Email, password & account deletion"
+    subtitle="Passkeys, recovery email & deletion"
     :back="{ to: '/profile', label: 'Profile' }"
   >
     <div
@@ -232,21 +241,24 @@ async function handleDeleteAccount() {
         <p class="leading-relaxed">
           {{
             authed
-              ? "You're offline — updating your password or permanently deleting your account requires an internet connection."
+              ? "You're offline — managing passkeys or permanently deleting your account requires an internet connection."
               : "You're offline — signing in requires a connection, though you can still clear local browser data below."
           }}
         </p>
       </div>
 
-      <!-- Signed-out view: compact Sign in card + clear explanation -->
-      <section v-if="!authed && !signingOut" class="surface-card flex flex-wrap items-center justify-between gap-3 p-5">
+      <!-- Signed-out view -->
+      <section
+        v-if="!authed && !signingOut"
+        class="surface-card flex flex-wrap items-center justify-between gap-3 p-5"
+      >
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex items-center gap-2">
             <Mail class="size-4 shrink-0 text-primary" aria-hidden="true" />
             <span class="text-sm font-semibold text-foreground">Anonymous device mode</span>
           </div>
           <p class="text-xs leading-relaxed text-muted-foreground">
-            Sign in with your email to sync chats across devices, set a password, or manage your email account.
+            Sign in with a Passkey or trusted email code to sync chats across devices and unlock Spaces.
           </p>
         </div>
 
@@ -266,7 +278,7 @@ async function handleDeleteAccount() {
             <div class="min-w-0 flex-1 space-y-1">
               <div class="flex items-center gap-2">
                 <ShieldCheck class="size-4 shrink-0 text-emerald-500" aria-hidden="true" />
-                <span class="text-sm font-semibold text-foreground">Email-backed account</span>
+                <span class="text-sm font-semibold text-foreground">Verified passwordless account</span>
               </div>
               <p class="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
                 <Mail class="size-3.5 shrink-0" aria-hidden="true" />
@@ -297,148 +309,98 @@ async function handleDeleteAccount() {
           </p>
         </section>
 
-        <!-- 2. Set / Change Password (Collapsible Dropdown) -->
-        <section :class="['surface-card overflow-hidden transition-opacity', signingOut ? 'pointer-events-none opacity-60' : '']">
-          <button
-            type="button"
-            :aria-expanded="showPasswordSection"
-            class="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2"
-            @click="
-              showPasswordSection = !showPasswordSection;
-              passwordError = null;
-            "
-          >
-            <div class="min-w-0">
+        <!-- 2. Passkeys & Account Recovery -->
+        <section
+          :class="[
+            'surface-card space-y-4 p-5 transition-opacity',
+            signingOut ? 'pointer-events-none opacity-60' : '',
+          ]"
+        >
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0 flex-1 space-y-1">
               <div class="flex items-center gap-2">
-                <Lock class="size-4 shrink-0 text-primary" aria-hidden="true" />
-                <span class="text-sm font-semibold text-foreground">
-                  {{ hasPassword ? "Change Password" : "Set Password" }}
-                </span>
+                <Fingerprint class="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <h2 class="text-sm font-semibold text-foreground">Passkeys &amp; Recovery</h2>
               </div>
-              <p class="truncate text-xs text-muted-foreground">
-                {{
-                  hasPassword
-                    ? "Update your email & password sign-in credential"
-                    : "Add a password so you can sign in without waiting for an email code"
-                }}
+              <p class="text-xs leading-relaxed text-muted-foreground">
+                Sign in with 1-tap biometrics on your device. If you ever lose a device, sign in with your email's 6-digit code, delete the lost passkey below, and register a new one.
               </p>
             </div>
-            <ChevronUp
-              v-if="showPasswordSection"
-              class="size-4 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <ChevronDown v-else class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          </button>
-
-          <form
-            v-if="showPasswordSection"
-            class="space-y-3 border-t border-border p-4"
-            @submit.prevent="handleSavePassword"
-          >
-            <div v-if="hasPassword" class="space-y-1">
-              <label
-                for="account-current-password"
-                class="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
-              >
-                Current password
-              </label>
-              <input
-                id="account-current-password"
-                v-model="currentPassword"
-                :type="showPasswordInputs ? 'text' : 'password'"
-                autocomplete="current-password"
-                required
-                placeholder="Enter current password"
-                class="min-h-11 w-full rounded-xl border border-border bg-surface-2 px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-              />
-            </div>
-
-            <div class="space-y-1">
-              <label
-                for="account-new-password"
-                class="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
-              >
-                {{ hasPassword ? "New password" : "Password" }}
-              </label>
-              <div class="relative">
-                <input
-                  id="account-new-password"
-                  v-model="newPassword"
-                  :type="showPasswordInputs ? 'text' : 'password'"
-                  autocomplete="new-password"
-                  required
-                  minlength="8"
-                  placeholder="At least 8 characters"
-                  class="min-h-11 w-full rounded-xl border border-border bg-surface-2 pr-10 pl-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-                />
-                <button
-                  type="button"
-                  class="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:text-foreground"
-                  :aria-label="showPasswordInputs ? 'Hide passwords' : 'Show passwords'"
-                  @click="showPasswordInputs = !showPasswordInputs"
-                >
-                  <EyeOff v-if="showPasswordInputs" class="size-4" aria-hidden="true" />
-                  <Eye v-else class="size-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            <div class="space-y-1">
-              <label
-                for="account-confirm-password"
-                class="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
-              >
-                Confirm {{ hasPassword ? "new " : "" }}password
-              </label>
-              <input
-                id="account-confirm-password"
-                v-model="confirmNewPassword"
-                :type="showPasswordInputs ? 'text' : 'password'"
-                autocomplete="new-password"
-                required
-                minlength="8"
-                placeholder="Re-enter password"
-                class="min-h-11 w-full rounded-xl border border-border bg-surface-2 px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-              />
-            </div>
-
-            <p
-              v-if="passwordError"
-              class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-            >
-              {{ passwordError }}
-            </p>
 
             <button
-              type="submit"
-              :disabled="savingPassword"
-              class="min-h-11 w-full rounded-xl bg-primary font-display text-sm font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
+              v-if="passkeySupported"
+              type="button"
+              :disabled="passkeyBusy || !isOnline"
+              class="theme-motion inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-soft disabled:opacity-50"
+              @click="handleAddPasskey"
             >
-              {{
-                savingPassword
-                  ? "Saving…"
-                  : hasPassword
-                    ? "Update Password"
-                    : "Set Password"
-              }}
+              <Plus class="size-3.5" aria-hidden="true" />
+              <span>{{ passkeyBusy ? "Adding…" : "Add Passkey" }}</span>
             </button>
+          </div>
 
-            <p v-if="hasPassword" class="text-[11px] leading-relaxed text-muted-foreground">
-              Forgot your current password? Sign out and sign back in using a 6-digit email code to
-              set a new password.
-            </p>
-          </form>
+          <p
+            v-if="passkeyError"
+            class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            {{ passkeyError }}
+          </p>
+
+          <div
+            v-if="loadingPasskeys"
+            class="flex items-center gap-2 py-2 text-xs text-muted-foreground"
+          >
+            <Loader2 class="size-3.5 animate-spin text-primary" aria-hidden="true" />
+            <span>Loading passkeys…</span>
+          </div>
+
+          <div
+            v-else-if="passkeys.length === 0"
+            class="rounded-xl border border-border bg-surface-2 p-3.5 text-xs text-muted-foreground"
+          >
+            No Passkeys registered yet. Add one for instant 1-tap login without waiting for email codes.
+          </div>
+
+          <ul v-else class="space-y-2">
+            <li
+              v-for="pk in passkeys"
+              :key="pk.id"
+              class="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-2 px-3.5 py-2.5"
+            >
+              <div class="min-w-0">
+                <p class="truncate text-xs font-semibold text-foreground">
+                  {{ pk.name || "Device Passkey" }}
+                </p>
+                <p class="text-[11px] text-muted-foreground">
+                  {{ pk.backedUp ? "Synced" : "On-device" }} · Added {{ formatDate(pk.createdAt) }}
+                </p>
+              </div>
+              <button
+                type="button"
+                :disabled="passkeyBusy || !isOnline"
+                class="theme-motion inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-destructive/25 bg-destructive/10 px-2.5 text-[11px] font-semibold text-destructive hover:bg-destructive/20 disabled:opacity-50"
+                @click="handleDeletePasskey(pk.id)"
+              >
+                <Trash2 class="size-3" aria-hidden="true" />
+                <span>Remove</span>
+              </button>
+            </li>
+          </ul>
         </section>
       </template>
 
       <!-- 3. Delete Account / Anonymous Device Danger Zone (always visible) -->
-      <section :class="['surface-card flex flex-wrap items-center justify-between gap-3 border-destructive/30 bg-destructive/5 p-5 transition-opacity', signingOut ? 'pointer-events-none opacity-60' : '']">
+      <section
+        :class="[
+          'surface-card flex flex-wrap items-center justify-between gap-3 border-destructive/30 bg-destructive/5 p-5 transition-opacity',
+          signingOut ? 'pointer-events-none opacity-60' : '',
+        ]"
+      >
         <div class="min-w-0 flex-1 space-y-1">
           <p class="text-sm font-semibold text-destructive">Delete account &amp; all data</p>
           <p class="text-xs leading-relaxed text-muted-foreground">
             <template v-if="authed">
-              Permanently deletes your account, chats, contacts, Notes, hosted Spaces, and all on-device data.
+              Permanently deletes your account, passkeys, chats, contacts, Notes, hosted Spaces, and all on-device data.
             </template>
             <template v-else>
               Deletes this anonymous browser identity and its local chats, contacts, Notes, and cache. Signing out already switched you to a fresh anonymous identity, so any email-backed account, chats, and contacts stay safe on the server.
@@ -489,7 +451,7 @@ async function handleDeleteAccount() {
         v-if="authed"
         class="space-y-1 rounded-xl border border-border bg-surface-2 p-3 text-xs text-muted-foreground"
       >
-        <li>• Your Supabase account, email login &amp; Radar profile</li>
+        <li>• Your verified account, Passkeys &amp; Radar profile</li>
         <li>• All chats, messages, and contact requests</li>
         <li>• All dropped Notes &amp; personal QR codes</li>
         <li>• All hosted Spaces (visitors checked out automatically)</li>

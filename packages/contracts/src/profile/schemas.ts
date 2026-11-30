@@ -58,8 +58,13 @@ export const profileUpdateOutputSchema = z.object({
   ok: z.literal(true),
 });
 
+export const profileAvatarUploadOutputSchema = z.object({
+  remoteUrl: z.string().url(),
+});
+
 export type ProfileLocationDto = z.infer<typeof profileLocationSchema>;
 export type ProfileFiltersDto = z.infer<typeof profileFiltersSchema>;
 export type ProfileGetOutput = z.infer<typeof profileGetOutputSchema>;
 export type ProfileUpdateInput = z.infer<typeof profileUpdateInputSchema>;
 export type ProfileUpdateOutput = z.infer<typeof profileUpdateOutputSchema>;
+export type ProfileAvatarUploadOutput = z.infer<typeof profileAvatarUploadOutputSchema>;

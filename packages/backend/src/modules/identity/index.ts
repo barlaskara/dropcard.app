@@ -1,3 +1,9 @@
+export { computeEmailHmac } from "./domain/EmailHmac";
+export {
+  createDropNoteAuth,
+  type DropNoteAuth,
+  type DropNoteAuthConfig,
+} from "./infra/createDropNoteAuth";
 export { IdentityService, type IdentityServiceDeps } from "./application/IdentityService";
 export type {
   DeletedChatTarget,

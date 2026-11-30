@@ -107,6 +107,19 @@ export class InMemoryChatRepository implements ChatRepository {
       }));
   }
 
+  async findMessagesAfter(chatId: string, sinceIso: string): Promise<ChatMessageRecord[]> {
+    const sinceMs = Date.parse(sinceIso);
+    return this.messages
+      .filter((m) => m.chat_id === chatId && Date.parse(m.created_at) > sinceMs)
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+      .map(({ id, sender_slot, body, created_at }) => ({
+        id,
+        sender_slot,
+        body,
+        created_at,
+      }));
+  }
+
   async insertMessage(
     chatId: string,
     senderSlot: "a" | "b",

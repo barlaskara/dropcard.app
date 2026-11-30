@@ -1,9 +1,15 @@
 import { z } from "zod";
 import {
+  authConfigOutputSchema,
+  authSessionOutputSchema,
+} from "../auth/schemas";
+import {
   chatGetInputSchema,
   chatGetOutputSchema,
   chatListInputSchema,
   chatListOutputSchema,
+  chatPollInputSchema,
+  chatPollOutputSchema,
   chatSendInputSchema,
   chatSendOutputSchema,
 } from "../chats/schemas";
@@ -65,7 +71,12 @@ import {
   pushUnsubscribeInputSchema,
   pushUnsubscribeOutputSchema,
 } from "../notifications/schemas";
-import { profileGetOutputSchema, profileUpdateInputSchema, profileUpdateOutputSchema } from "../profile/schemas";
+import {
+  profileAvatarUploadOutputSchema,
+  profileGetOutputSchema,
+  profileUpdateInputSchema,
+  profileUpdateOutputSchema,
+} from "../profile/schemas";
 import {
   spaceCheckinInputSchema,
   spaceCheckinOutputSchema,
@@ -132,6 +143,22 @@ export const API_ENDPOINTS: OpenApiEndpointDef[] = [
     responseSchema: locationReverseOutputSchema,
   },
   {
+    method: "get",
+    path: "/api/auth/session",
+    tag: "Auth",
+    summary: "Read current authenticated user session and passkey status",
+    auth: "none",
+    responseSchema: authSessionOutputSchema,
+  },
+  {
+    method: "get",
+    path: "/api/auth/config",
+    tag: "Auth",
+    summary: "Read public auth and optional CAPTCHA configuration",
+    auth: "none",
+    responseSchema: authConfigOutputSchema,
+  },
+  {
     method: "post",
     path: "/api/sparks/create",
     tag: "Notes",
@@ -193,6 +220,15 @@ export const API_ENDPOINTS: OpenApiEndpointDef[] = [
     auth: "device",
     bodySchema: chatSendInputSchema,
     responseSchema: chatSendOutputSchema,
+  },
+  {
+    method: "post",
+    path: "/api/chats/poll",
+    tag: "Chats",
+    summary: "Poll incremental chat messages and state since a cursor timestamp",
+    auth: "device",
+    bodySchema: chatPollInputSchema,
+    responseSchema: chatPollOutputSchema,
   },
   {
     method: "post",
@@ -343,6 +379,14 @@ export const API_ENDPOINTS: OpenApiEndpointDef[] = [
     auth: "supabase",
     bodySchema: profileUpdateInputSchema,
     responseSchema: profileUpdateOutputSchema,
+  },
+  {
+    method: "post",
+    path: "/api/profile/avatar",
+    tag: "Profile",
+    summary: "Upload a profile avatar photo via Nitro storage proxy",
+    auth: "supabase",
+    responseSchema: profileAvatarUploadOutputSchema,
   },
   {
     method: "post",

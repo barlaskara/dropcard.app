@@ -1,13 +1,13 @@
 import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
+import { authClient } from "~/adapters/web/authClient";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
-import { getSupabaseClient } from "~/utils/supabase";
 import { clearUserBrowserCaches } from "~/utils/wipe-device";
 import {
   rotateDeviceIdentity,
   setManualAuthTransition,
 } from "~/composables/useDeviceIdentity";
-import { useAuthed } from "~/composables/useAuthed";
+import { setAuthSessionState } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { detachBrowserPushSubscription } from "~/composables/usePushNotifications";
 import { getOrCreateCryptoIdentity, saveCryptoIdentity } from "~~/shared/identity/identity";
@@ -34,7 +34,6 @@ export function signOutAndRotateDevice(options?: SignOutOptions): Promise<void> 
   const nuxtApp = getActiveNuxtApp();
   const signingOut = runInNuxtContext(() => useState<boolean>("dn-signing-out", () => false), nuxtApp);
   const signOutStage = runInNuxtContext(() => useState<string>("dn-sign-out-stage", () => ""), nuxtApp);
-  const authedState = runInNuxtContext(() => useAuthed(), nuxtApp);
   const matchbox = runInNuxtContext(() => useMatchbox(), nuxtApp);
 
   signingOut.value = true;
@@ -55,14 +54,13 @@ export function signOutAndRotateDevice(options?: SignOutOptions): Promise<void> 
 
       signOutStage.value = "Clearing local data…";
       try {
-        const supabase = getSupabaseClient();
-        await supabase.auth.signOut({ scope: "local" });
+        await authClient.signOut();
       } catch {
         // ignore
       }
 
       try {
-        authedState.session.value = null;
+        runInNuxtContext(() => setAuthSessionState(null, true), nuxtApp);
       } catch {
         // ignore
       }

@@ -1,33 +1,93 @@
 import { computed } from "vue";
-import type { Session } from "@supabase/supabase-js";
-import { supabase } from "~/utils/supabase";
+import type { AuthSessionUserDto } from "@dropnote/contracts";
+import { apiClient } from "~/adapters/web/apiClient";
 
-export function useAuthed() {
-  const session = useState<Session | null>("mb-auth-session", () => null);
-  const ready = useState<boolean>("mb-auth-ready", () => false);
-  const authed = computed(() => !!session.value);
-  return { authed, session, ready };
+export interface AppAuthSession {
+  user: AuthSessionUserDto;
 }
 
-/**
- * Called once from `app/plugins/bootstrap.client.ts` to hydrate the optional
- * Supabase session and subscribe to auth state changes.
- */
-export function initAuthed() {
+const AUTH_CHANNEL_NAME = "dropnote-auth";
+let authBc: BroadcastChannel | null = null;
+let inflightRefresh: Promise<AppAuthSession | null> | null = null;
+
+function getAuthBroadcastChannel(): BroadcastChannel | null {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return null;
+  if (!authBc) {
+    try {
+      authBc = new BroadcastChannel(AUTH_CHANNEL_NAME);
+    } catch {
+      authBc = null;
+    }
+  }
+  return authBc;
+}
+
+export function useAuthed() {
+  const session = useState<AppAuthSession | null>("mb-auth-session", () => null);
+  const ready = useState<boolean>("mb-auth-ready", () => false);
+  const user = computed(() => session.value?.user ?? null);
+  const authed = computed(() => Boolean(session.value?.user?.id));
+  return { authed, session, user, ready };
+}
+
+export function setAuthSessionState(next: AppAuthSession | null, broadcast = false): void {
   const { session, ready } = useAuthed();
-  void supabase.auth
-    .getSession()
-    .then(({ data }) => {
-      session.value = data.session;
-      void supabase.realtime.setAuth(data.session?.access_token ?? null).catch(() => {});
+  session.value = next;
+  ready.value = true;
+  if (broadcast) {
+    try {
+      getAuthBroadcastChannel()?.postMessage({ kind: "auth-changed" });
+    } catch {
+      // ignore BroadcastChannel errors
+    }
+  }
+}
+
+export function refreshAuthSession(broadcast = false): Promise<AppAuthSession | null> {
+  if (typeof window === "undefined") return Promise.resolve(null);
+  if (inflightRefresh) return inflightRefresh;
+
+  const { session, ready } = useAuthed();
+  inflightRefresh = apiClient.auth
+    .session()
+    .then((res) => {
+      const next = res.authenticated && res.user ? { user: res.user } : null;
+      session.value = next;
       ready.value = true;
+      if (broadcast) {
+        try {
+          getAuthBroadcastChannel()?.postMessage({ kind: "auth-changed" });
+        } catch {
+          // ignore
+        }
+      }
+      return next;
     })
     .catch(() => {
       ready.value = true;
+      return session.value;
+    })
+    .finally(() => {
+      inflightRefresh = null;
     });
-  supabase.auth.onAuthStateChange((_event, nextSession) => {
-    session.value = nextSession;
-    void supabase.realtime.setAuth(nextSession?.access_token ?? null).catch(() => {});
-    ready.value = true;
-  });
+
+  return inflightRefresh;
+}
+
+/**
+ * Called once from `app/plugins/bootstrap.client.ts` to hydrate the server-backed
+ * Better Auth session and subscribe to cross-tab auth transitions.
+ */
+export function initAuthed(): void {
+  void refreshAuthSession(false);
+
+  const bc = getAuthBroadcastChannel();
+  if (bc) {
+    bc.onmessage = (ev) => {
+      const msg = ev.data as { kind?: string } | null;
+      if (msg?.kind === "auth-changed") {
+        void refreshAuthSession(false);
+      }
+    };
+  }
 }

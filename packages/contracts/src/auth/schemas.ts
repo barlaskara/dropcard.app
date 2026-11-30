@@ -1,0 +1,41 @@
+import { z } from "zod";
+
+export const authUserRoleSchema = z.enum(["user", "admin"]);
+
+export const authSessionUserSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  role: authUserRoleSchema,
+  hasPasskey: z.boolean(),
+  passkeyCount: z.number().int().min(0),
+});
+
+export const authSessionOutputSchema = z.object({
+  authenticated: z.boolean(),
+  user: authSessionUserSchema.nullable(),
+});
+
+export const authPasskeySummarySchema = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  deviceType: z.string(),
+  backedUp: z.boolean(),
+  createdAt: z.string().nullable(),
+});
+
+export const authPasskeyListOutputSchema = z.object({
+  passkeys: z.array(authPasskeySummarySchema),
+});
+
+export const authConfigOutputSchema = z.object({
+  captchaEnabled: z.boolean(),
+  captchaProvider: z.enum(["turnstile", "hcaptcha"]).nullable(),
+  captchaSiteKey: z.string().nullable(),
+});
+
+export type AuthUserRole = z.infer<typeof authUserRoleSchema>;
+export type AuthSessionUserDto = z.infer<typeof authSessionUserSchema>;
+export type AuthSessionOutput = z.infer<typeof authSessionOutputSchema>;
+export type AuthPasskeySummaryDto = z.infer<typeof authPasskeySummarySchema>;
+export type AuthPasskeyListOutput = z.infer<typeof authPasskeyListOutputSchema>;
+export type AuthConfigOutput = z.infer<typeof authConfigOutputSchema>;

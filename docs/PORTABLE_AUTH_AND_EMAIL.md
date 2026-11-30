@@ -1,0 +1,81 @@
+# Portable Auth, Passkeys, Email & Realtime Boundary (Milestone 1)
+
+**Last Updated:** 2026-11-30  
+**Scope:** Governance & Architecture Milestone 1 — Passwordless Email OTP + WebAuthn Passkeys, Portable Nodemailer Email, Adaptive Nitro Chat Polling, and Zero Direct Browser-to-Supabase Calls.
+
+---
+
+## 1. Strict Client-Server-Database Boundary
+
+DropNote routes every browser interaction through Nuxt/Nitro (`database -> server/api/ -> app/`):
+
+- **Zero browser Supabase SDK usage:** Legacy `app/utils/supabase.ts` and `app/utils/previewAuthStorage.ts` are removed. ESLint (`eslint.config.js`) rejects any import matching `@supabase/*` or `~/utils/supabase` across `app/**/*.{ts,vue}`.
+- **Storage proxy:** Avatar uploads from `app/adapters/web/avatarStorage.ts` post `FormData` to `POST /api/profile/avatar` instead of calling Supabase Storage from the browser.
+- **Anonymous device identity preserved:** WebCrypto `ECDSA P-256` (`mb_device` HttpOnly cookie, up to 5 synced devices within 30 days) remains intact alongside Better Auth (`server/utils/auth.ts`, `server/utils/identity.ts`). `server/middleware/csrf.ts` enforces same-origin checks for both `mb_device` and Better Auth cookies.
+
+---
+
+## 2. Standard PostgreSQL Schema (`Migration 08`)
+
+`supabase/migrations/20261130000008_08_portable_auth_passkeys.sql` decouples auth tables from Supabase's proprietary `auth` schema so the database can move to Neon or self-hosted PostgreSQL without schema rewrites:
+
+| Table | Purpose |
+| :--- | :--- |
+| `public.users` | Core portable user table (`email`, `email_verified`, `email_hmac UNIQUE`, `email_domain`, `region_code`, `role`, `strike_count`, `banned_at`, `ban_reason`). |
+| `public.auth_sessions` | Better Auth session storage. |
+| `public.auth_accounts` | Better Auth account links. |
+| `public.auth_verifications` | Hashed OTP & WebAuthn challenge records. |
+| `public.user_passkeys` | WebAuthn public keys, credential IDs, `device_type`, `backed_up`, `counter BIGINT`. |
+| `public.banned_email_hashes` | HMAC-SHA256 hashes retaining permanent bans even after account deletion. |
+
+All 11 application foreign keys across 9 tables (`profiles`, `devices`, `qr_codes`, `chats`, `contact_requests`, `spaces`, `pool_checkins`, `offer_redemptions`, `push_subscriptions`) reference `public.users(id)`, with the profile auto-creation trigger moved from `auth.users` onto `public.users` and conditional `auth.users` backfill guarded for vanilla PostgreSQL.
+
+---
+
+## 3. Trusted Email Allowlist, Alias Normalization & Ban Hashing
+
+Defined in `packages/contracts/src/auth/emailPolicy.ts` (`normalizeAndValidateTrustedEmail`) and enforced on both client (`app/pages/auth.vue`) and server (`createDropNoteAuth.ts`):
+
+- **35 trusted DACH & international consumer domains:** Google (`gmail.com`, `googlemail.com`), Apple (`icloud.com`, `me.com`, `mac.com`), Microsoft (`outlook.*`, `hotmail.*`, `live.*`, `msn.com`), Proton (`proton.me`, `protonmail.com`, `protonmail.ch`, `pm.me`), DACH/CH providers (`bluewin.ch`, `hispeed.ch`, `sunrise.ch`, `gmx.*`, `web.de`, `t-online.de`, `posteo.*`, `mailbox.org`, `freenet.de`), and Yahoo. Disposable inboxes are rejected.
+- **Anti-abuse canonicalization:** Maps `googlemail.com -> gmail.com`, strips `+alias` subaddressing across all allowlisted domains, strips dots (`.`) in `gmail.com` local-parts, and blocks non-ASCII / homograph characters.
+- **Zero-cleartext ban checks:** `computeEmailHmac(canonicalEmail, EMAIL_HMAC_PEPPER)` (`packages/backend/src/modules/identity/domain/EmailHmac.ts`) blocks banned emails in `hooks.before` and `databaseHooks.user.create.before`, and records permanent bans into `banned_email_hashes`.
+
+---
+
+## 4. Passwordless Email OTP & On-Device Passkeys
+
+Implemented in `packages/backend/src/modules/identity/infra/createDropNoteAuth.ts` (Better Auth + `emailOTP` + `@better-auth/passkey` + `pg.Pool`) and `app/adapters/web/authClient.ts`:
+
+- **No passwords:** `emailAndPassword.enabled = false`.
+- **6-digit hashed OTPs:** `emailOTP({ otpLength: 6, expiresIn: 600, allowedAttempts: 5, storeOTP: "hashed", rateLimit: { window: 60, max: 5 } })`.
+- **WebAuthn Passkeys (`rpID` anchored to `dropnote.ch` / `localhost` in dev):** Configured with `residentKey: "required"`, `userVerification: "preferred"`, and `authenticatorAttachment: "platform"`.
+  - **iOS / iPadOS:** Stores discoverable keys in **iCloud Keychain** / Apple Passwords (works across Safari, iOS Chrome, and Home Screen PWAs; `multiDevice`, `backed_up: true`).
+  - **Android:** Stores discoverable keys in **Google Password Manager** / Android Credential Manager (`multiDevice`, `backed_up: true`), falling back locally only when sync/manager is disabled.
+- **Mandatory-with-Escape-Hatch UX (`app/pages/auth.vue`):** After 6-digit OTP verification, prompts to create a Passkey and reveals `"Continue with Email OTP instead"` only when platform passkeys are unavailable or after a cancellation/failure once. Returning users get 1-Tap Passkey login, plus **Passkeys & Account Recovery** management in `app/pages/profile/account.vue` (list/add/remove passkeys while Email OTP stays active for lost-device recovery).
+
+---
+
+## 5. Portable Email (`EmailSenderPort` + Nodemailer)
+
+Located in `packages/backend/src/kernel/email/`:
+
+- **`EmailSenderPort`:** Decouples auth & account lifecycle emails from SMTP so an HTTP mail API adapter (e.g., Resend, Infomaniak Mail API, Postmark) can replace SMTP in one file later.
+- **`NodemailerEmailAdapter`:** Uses `pool: false` with `5s`/`10s` timeouts for Vercel Serverless safety; `resolveSmtpTlsOptions` enforces STARTTLS (`secure: false, requireTLS: true`) on port `587` and implicit TLS (`secure: true, requireTLS: false`) on port `465`. All transactional sends are `await`ed inside non-fatal `try/catch` blocks so serverless functions never freeze mid-handshake.
+- **`ConsoleEmailAdapter`:** Prints formatted OTP codes and emails to the server terminal when `SMTP_HOST` is blank or `EMAIL_PROVIDER=console`.
+- **`emailTemplates.ts`:** Centralized HTML + plain-text templates (`renderOtpLoginEmail`, `renderWelcomeEmail`, `renderPasskeyChangedEmail`, `renderAccountDeletedEmail`, `renderEnforcementNoticeEmail`).
+
+---
+
+## 6. Optional Bot Protection (Turnstile Default)
+
+Controlled by `CAPTCHA_ENABLED` and `CAPTCHA_PROVIDER` via `server/api/auth/config.get.ts` and `app/components/auth/CaptchaWidget.vue`:
+
+- **Cloudflare Turnstile (default):** Lazily injects `challenges.cloudflare.com/turnstile/v0/api.js?render=explicit` only on `/auth` when enabled, binds `action: "email-otp-signin"`, and validates `expectedAction` + `allowedHostnames` server-side in Better Auth's `captcha()` plugin (automatically stripping `localhost`/`127.0.0.1` in production).
+- **hCaptcha optional fallback:** Zero extra npm packages; `js.hcaptcha.com/1/api.js` is never loaded unless `CAPTCHA_PROVIDER=hcaptcha` is configured.
+
+---
+
+## 7. Portable Realtime Polling & Single-`.env` Runtime Resolution
+
+- **`RealtimeClientPort` (`app/adapters/web/realtimeClient.ts`):** Replaces browser-side `supabase.channel(...)` in `useChatRealtime.ts` and `useNotifications.ts` with visibility- and network-aware adaptive cursor polling against `POST /api/chats/poll` (`2.5s -> 5s -> 8s`, pauses when hidden/offline) paired with existing VAPID Web Push, ready for future swap to Nitro SSE or Centrifugo.
+- **`resolveDropNoteRuntimeEnv` (`server/utils/runtime-env.ts`):** Resolves `local` vs `production` settings from a single `.env` (`DROPNOTE_ENV` or `NODE_ENV`), supporting optional `*_LOCAL` / `*_PROD` overrides (`BETTER_AUTH_URL_*`, `WEBAUTHN_RP_ID_*`, `WEBAUTHN_ORIGINS_*`, `TURNSTILE_HOSTNAMES_*`, `EMAIL_PROVIDER_*`) and deriving `useSecureCookies` from `https://`.

@@ -1,10 +1,14 @@
 import type {
   AccountDeleteInput,
   AccountDeleteOutput,
+  AuthConfigOutput,
+  AuthSessionOutput,
   ChatGetInput,
   ChatGetOutput,
   ChatListInput,
   ChatListOutput,
+  ChatPollInput,
+  ChatPollOutput,
   ChatSendInput,
   ChatSendOutput,
   ContactKeepInput,
@@ -96,6 +100,14 @@ export function createApiClient(options: ApiClientOptions) {
   const { transport, baseUrl = "" } = options;
 
   return {
+    auth: {
+      session(): Promise<AuthSessionOutput> {
+        return transport.get<AuthSessionOutput>(joinUrl(baseUrl, "/api/auth/session"));
+      },
+      config(): Promise<AuthConfigOutput> {
+        return transport.get<AuthConfigOutput>(joinUrl(baseUrl, "/api/auth/config"));
+      },
+    },
     location: {
       search(input: LocationSearchInput): Promise<LocationSearchOutput> {
         return transport.get<LocationSearchOutput>(joinUrl(baseUrl, "/api/location/search"), {
@@ -153,6 +165,12 @@ export function createApiClient(options: ApiClientOptions) {
       send(input: ChatSendInput): Promise<ChatSendOutput> {
         return transport.post<ChatSendOutput>(
           joinUrl(baseUrl, "/api/chats/send"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      poll(input: ChatPollInput): Promise<ChatPollOutput> {
+        return transport.post<ChatPollOutput>(
+          joinUrl(baseUrl, "/api/chats/poll"),
           input as unknown as Record<string, unknown>,
         );
       },

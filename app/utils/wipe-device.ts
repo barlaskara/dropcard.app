@@ -2,9 +2,9 @@ import { clearAllChatCaches } from "./chat-cache";
 import { clearAnonToken } from "./anon";
 import { clearDeviceIdentityStorage } from "./device-identity";
 import { getActiveNuxtApp, runInNuxtContext } from "./nuxt-context";
-import { getSupabaseClient } from "./supabase";
+import { authClient } from "~/adapters/web/authClient";
 import { createInitialState } from "~~/shared/matchbox/seed";
-import { useAuthed } from "~/composables/useAuthed";
+import { setAuthSessionState } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { useTheme } from "~/composables/useTheme";
@@ -119,8 +119,7 @@ export async function wipeAllDeviceData(): Promise<void> {
   await detachBrowserPushSubscription();
 
   try {
-    const supabase = getSupabaseClient();
-    await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+    await authClient.signOut().catch(() => {});
   } catch {
     // ignore signout errors
   }
@@ -164,8 +163,7 @@ export async function wipeAllDeviceData(): Promise<void> {
 
   runInNuxtContext(() => {
     try {
-      const { session } = useAuthed();
-      session.value = null;
+      setAuthSessionState(null, true);
     } catch {
       // ignore
     }

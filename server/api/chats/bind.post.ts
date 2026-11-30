@@ -2,7 +2,7 @@ import { deviceBindInputSchema, type DeviceBindOutput } from "@dropnote/contract
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event): Promise<DeviceBindOutput> => {
-  const auth = await requireSupabaseAuth(event);
+  const auth = await requireAuth(event);
   const data = await readValidatedBodySafe(event, deviceBindInputSchema, { allowEmpty: true });
   const identity = await resolveIdentity(event, data.anonToken);
   try {

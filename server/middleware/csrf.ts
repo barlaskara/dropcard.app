@@ -25,7 +25,11 @@ export default defineEventHandler((event) => {
   if (hasBearer || hasDeviceHeader) return;
 
   const hasDeviceCookie = Boolean(getCookie(event, DEVICE_COOKIE));
-  if (!hasDeviceCookie) return;
+  const hasAuthCookie = Boolean(
+    getCookie(event, "better-auth.session_token") ||
+      getCookie(event, "__Secure-better-auth.session_token"),
+  );
+  if (!hasDeviceCookie && !hasAuthCookie) return;
 
   const secFetchSite = getHeader(event, "sec-fetch-site")?.toLowerCase().trim();
   if (secFetchSite === "cross-site") {

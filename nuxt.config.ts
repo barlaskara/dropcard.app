@@ -2,8 +2,10 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { UNSUPPORTED_BROWSER_GUARD_SCRIPT } from "./shared/browser-guard";
 import { buildThemeInitScript } from "./packages/ui/src/tokens/themes";
+import { resolveDropNoteRuntimeEnv } from "./server/utils/runtime-env";
 
 const THEME_INIT_SCRIPT = buildThemeInitScript();
+const resolvedRuntimeEnv = resolveDropNoteRuntimeEnv(process.env);
 
 const UUID_POLYFILL_SCRIPT = `(function(){try{var w=window;if(!w||w.__dnUnsupportedBrowser)return;if(!w.crypto){w.crypto=w.msCrypto||{};}var c=w.crypto;if(typeof c.randomUUID!=='function'){var p=function(){if(c.getRandomValues){var b=new Uint8Array(16);c.getRandomValues(b);b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;var h=[];for(var i=0;i<16;i++){var s=b[i].toString(16);h.push(s.length===1?'0'+s:s);}return h[0]+h[1]+h[2]+h[3]+'-'+h[4]+h[5]+'-'+h[6]+h[7]+'-'+h[8]+h[9]+'-'+h[10]+h[11]+h[12]+h[13]+h[14]+h[15];}return'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(ch){var r=(Math.random()*16)|0;return(ch==='x'?r:(r&3)|8).toString(16);});};try{c.randomUUID=p;}catch(e1){try{Object.defineProperty(c,'randomUUID',{value:p,writable:true,configurable:true,enumerable:true});}catch(e2){}}if(w.Crypto&&w.Crypto.prototype&&!w.Crypto.prototype.randomUUID){try{w.Crypto.prototype.randomUUID=p;}catch(e3){try{Object.defineProperty(w.Crypto.prototype,'randomUUID',{value:p,writable:true,configurable:true,enumerable:true});}catch(e4){}}}}}catch(e){}})();`;
 
@@ -74,21 +76,38 @@ export default defineNuxtConfig({
   },
 
   runtimeConfig: {
+    dropnoteEnv: resolvedRuntimeEnv.mode,
+    databaseUrl: process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || "",
+    betterAuthSecret: process.env.BETTER_AUTH_SECRET || process.env.AUTH_SECRET || "",
+    betterAuthUrl: resolvedRuntimeEnv.betterAuthUrl,
+    webauthnRpId: resolvedRuntimeEnv.webauthnRpId,
+    webauthnOrigins: resolvedRuntimeEnv.webauthnOrigins.join(","),
+    emailHmacPepper: process.env.EMAIL_HMAC_PEPPER || "",
+    emailProvider: resolvedRuntimeEnv.emailProvider,
+    smtpHost: process.env.SMTP_HOST || "",
+    smtpPort: process.env.SMTP_PORT || "",
+    smtpSecure: process.env.SMTP_SECURE || "",
+    smtpUser: process.env.SMTP_USER || "",
+    smtpPass: process.env.SMTP_PASS || "",
+    emailFrom: process.env.EMAIL_FROM || "",
+    emailReplyTo: process.env.EMAIL_REPLY_TO || "",
+    captchaEnabled: process.env.CAPTCHA_ENABLED || "false",
+    captchaProvider: process.env.CAPTCHA_PROVIDER || "turnstile",
+    turnstileSecretKey: process.env.TURNSTILE_SECRET_KEY || "",
+    hcaptchaSecretKey: process.env.HCAPTCHA_SECRET_KEY || "",
     supabaseUrl: process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "",
     supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || "",
     supabasePublishableKey:
       process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || "",
     public: {
-      supabaseUrl:
-        process.env.NUXT_PUBLIC_SUPABASE_URL ||
-        process.env.VITE_SUPABASE_URL ||
-        process.env.SUPABASE_URL ||
-        "",
-      supabasePublishableKey:
-        process.env.NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-        process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-        process.env.SUPABASE_PUBLISHABLE_KEY ||
-        "",
+      captchaEnabled:
+        process.env.NUXT_PUBLIC_CAPTCHA_ENABLED || process.env.CAPTCHA_ENABLED || "false",
+      captchaProvider:
+        process.env.NUXT_PUBLIC_CAPTCHA_PROVIDER || process.env.CAPTCHA_PROVIDER || "turnstile",
+      turnstileSiteKey:
+        process.env.NUXT_PUBLIC_TURNSTILE_SITE_KEY || process.env.TURNSTILE_SITE_KEY || "",
+      hcaptchaSiteKey:
+        process.env.NUXT_PUBLIC_HCAPTCHA_SITE_KEY || process.env.HCAPTCHA_SITE_KEY || "",
     },
   },
 

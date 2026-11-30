@@ -1,11 +1,10 @@
 import { onUnmounted, ref, watch, type Ref } from "vue";
-import {
-  chatLiveChannelName,
-  type ChatKeepEventPayload,
-  type NoteClaimedEventPayload,
-} from "@dropnote/contracts";
+import type { ChatKeepEventPayload, NoteClaimedEventPayload } from "@dropnote/contracts";
+import { apiClient } from "~/adapters/web/apiClient";
+import { realtimeClient, type RealtimeSubscription } from "~/adapters/web/realtimeClient";
+import { getAnonToken } from "~/utils/anon";
 import type { CachedChatMessage } from "~/utils/chat-cache";
-import { getSupabaseClient } from "~/utils/supabase";
+import { ApiClientError, getErrorStatusCode } from "~/utils/sanitize-error";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -22,180 +21,141 @@ export interface UseChatRealtimeOptions {
 }
 
 /**
- * Manages the per-thread Supabase Realtime broadcast channel, exponential
- * backoff reconnection, and visibility/focus/pageshow resynchronization for an
- * active chat thread.
+ * Manages portable per-thread realtime updates via Nitro adaptive cursor
+ * polling (`POST /api/chats/poll`) behind `RealtimeClientPort`, paired with
+ * Service Worker push wakeups and visibility/focus resynchronization.
  */
 export function useChatRealtime(options: UseChatRealtimeOptions) {
   const realtimeActive = ref(false);
-  let channelRef: ReturnType<ReturnType<typeof getSupabaseClient>["channel"]> | null = null;
-  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  let reconnectAttempt = 0;
-  let lastResumeAt = 0;
-  let resubscribeFn: (() => void) | null = null;
+  let activeSub: RealtimeSubscription | null = null;
 
   watch(
     [options.chatId, options.deviceReady],
     ([id, ready], _prev, onCleanup) => {
       if (!UUID_RE.test(id) || !ready) return;
-      const supabase = getSupabaseClient();
+
       let disposed = false;
-      let subscribeGen = 0;
+      let latestCursorIso: string | undefined;
+      let prevWaitingForJoin: boolean | null = null;
+      let prevMyKeep: boolean | null = null;
+      let prevTheirKeep: boolean | null = null;
+      let prevKind: "note" | "contact" | null = null;
 
-      const clearReconnectTimer = () => {
-        if (reconnectTimer) {
-          clearTimeout(reconnectTimer);
-          reconnectTimer = null;
-        }
-      };
+      void options.onSubscribedLoad();
 
-      const teardownChannel = () => {
-        subscribeGen += 1;
-        clearReconnectTimer();
-        if (channelRef) {
-          const prevChannel = channelRef;
-          channelRef = null;
-          void supabase.removeChannel(prevChannel);
-        }
-        realtimeActive.value = false;
-      };
-
-      const scheduleReconnect = () => {
-        if (disposed || !options.isOnline.value || reconnectTimer) return;
-        const delayMs = Math.min(30_000, 2_000 * 2 ** reconnectAttempt);
-        reconnectAttempt = Math.min(reconnectAttempt + 1, 5);
-        reconnectTimer = setTimeout(() => {
-          reconnectTimer = null;
-          if (!disposed && options.isOnline.value) {
-            void subscribeChannel();
-          }
-        }, delayMs);
-      };
-
-      const subscribeChannel = async () => {
-        if (disposed) return;
-        const gen = ++subscribeGen;
-        clearReconnectTimer();
-        const prevChannel = channelRef;
-        channelRef = null;
-        realtimeActive.value = false;
-
-        if (prevChannel) {
-          await supabase.removeChannel(prevChannel).catch(() => {});
-        }
-        if (disposed || gen !== subscribeGen) return;
-
-        const channel = supabase
-          .channel(chatLiveChannelName(id), { config: { broadcast: { self: false } } })
-          .on("broadcast", { event: "message" }, ({ payload }) => {
-            const row = payload as CachedChatMessage | undefined;
-            if (!row?.id || !row.body) return;
-            options.onIncomingMessage({
-              id: row.id,
-              sender_slot: row.sender_slot,
-              body: row.body,
-              created_at: row.created_at || new Date().toISOString(),
+      const sub = realtimeClient.subscribeChat({
+        isOnline: options.isOnline,
+        onConnectedChange: (connected) => {
+          if (!disposed) realtimeActive.value = connected;
+        },
+        onResumeSync: () => {
+          if (!disposed) options.onWindowFocusSync();
+        },
+        onPoll: async () => {
+          if (disposed) return false;
+          try {
+            const res = await apiClient.chats.poll({
+              chatId: id,
+              since: latestCursorIso,
+              anonToken: getAnonToken() || undefined,
             });
-          })
-          .on("broadcast", { event: "note_claimed" }, ({ payload }) => {
-            const data = payload as NoteClaimedEventPayload | undefined;
-            if (data && data.chatId === id) {
-              options.onNoteClaimed(data);
-            }
-          })
-          .on("broadcast", { event: "keep_updated" }, ({ payload }) => {
-            const data = payload as ChatKeepEventPayload | undefined;
-            if (data && data.chatId === id) {
-              options.onKeepUpdated(data);
-            }
-          })
-          .on("broadcast", { event: "chat_removed" }, () => {
-            options.onChatRemoved();
-          });
+            if (disposed) return false;
 
-        channelRef = channel;
+            let hadChanges = false;
+            if (res.messages.length > 0) {
+              hadChanges = true;
+              for (const msg of res.messages) {
+                if (!latestCursorIso || msg.created_at > latestCursorIso) {
+                  latestCursorIso = msg.created_at;
+                }
+                options.onIncomingMessage({
+                  id: msg.id,
+                  sender_slot: msg.sender_slot,
+                  body: msg.body,
+                  created_at: msg.created_at,
+                });
+              }
+            }
 
-        channel.subscribe((status) => {
-          if (disposed || gen !== subscribeGen || channelRef !== channel) return;
-          if (status === "SUBSCRIBED") {
-            realtimeActive.value = true;
-            reconnectAttempt = 0;
-            clearReconnectTimer();
-            void options.onSubscribedLoad();
-          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-            realtimeActive.value = false;
-            scheduleReconnect();
+            if (prevWaitingForJoin === true && res.chat.waiting_for_join === false) {
+              hadChanges = true;
+              options.onNoteClaimed({
+                chatId: id,
+                waiting_for_join: false,
+              });
+            }
+            prevWaitingForJoin = res.chat.waiting_for_join;
+
+            const keepChanged =
+              prevKind !== null &&
+              (prevKind !== res.chat.kind ||
+                prevMyKeep !== res.chat.my_keep ||
+                prevTheirKeep !== res.chat.their_keep);
+
+            if (keepChanged) {
+              hadChanges = true;
+              const mySlot = res.role;
+              const keepA = mySlot === "a" ? res.chat.my_keep : res.chat.their_keep;
+              const keepB = mySlot === "a" ? res.chat.their_keep : res.chat.my_keep;
+              const actorSlot = prevTheirKeep !== res.chat.their_keep ? (mySlot === "a" ? "b" : "a") : mySlot;
+              options.onKeepUpdated({
+                chatId: id,
+                kind: res.chat.kind,
+                keep_a: keepA,
+                keep_b: keepB,
+                actorSlot,
+              });
+            }
+            prevKind = res.chat.kind;
+            prevMyKeep = res.chat.my_keep;
+            prevTheirKeep = res.chat.their_keep;
+
+            return hadChanges;
+          } catch (err) {
+            const status = getErrorStatusCode(err);
+            const isExpired = err instanceof ApiClientError && err.isExpired;
+            if (status === 404 || status === 410 || status === 403 || isExpired) {
+              options.onChatRemoved();
+              sub.dispose();
+            }
+            return false;
           }
-        });
-      };
+        },
+      });
 
-      resubscribeFn = () => {
-        void subscribeChannel();
-      };
-      void subscribeChannel();
+      activeSub = sub;
 
-      const handleResume = (forceReconnect = false) => {
-        if (disposed || !options.isOnline.value) return;
-        const now = Date.now();
-        if (!forceReconnect && now - lastResumeAt < 1_500) return;
-        lastResumeAt = now;
-
-        if (!realtimeActive.value || channelRef?.state !== "joined") {
-          reconnectAttempt = 0;
-          void subscribeChannel();
-        } else {
-          options.onWindowFocusSync();
+      const onSwMessage = (ev: MessageEvent) => {
+        const msg = ev.data as { kind?: string } | null;
+        if (msg?.kind === "push-received") {
+          sub.nudge();
         }
       };
 
-      const handleVisibilitySync = () => {
-        if (typeof document !== "undefined" && document.visibilityState === "visible") {
-          handleResume(false);
-        }
-      };
-      const handleFocusSync = () => handleResume(false);
-      const handlePageShow = (ev: PageTransitionEvent) => {
-        if (ev.persisted) {
-          handleResume(true);
-        }
-      };
-
-      window.addEventListener("focus", handleFocusSync);
-      window.addEventListener("pageshow", handlePageShow);
-      document.addEventListener("visibilitychange", handleVisibilitySync);
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.addEventListener("message", onSwMessage);
+      }
 
       onCleanup(() => {
         disposed = true;
-        resubscribeFn = null;
-        window.removeEventListener("focus", handleFocusSync);
-        window.removeEventListener("pageshow", handlePageShow);
-        document.removeEventListener("visibilitychange", handleVisibilitySync);
-        teardownChannel();
+        if (activeSub === sub) activeSub = null;
+        sub.dispose();
+        if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+          navigator.serviceWorker.removeEventListener("message", onSwMessage);
+        }
       });
     },
     { immediate: true },
   );
 
-  watch(options.isOnline, (online, prev) => {
-    if (online && prev === false && resubscribeFn) {
-      if (!realtimeActive.value || channelRef?.state !== "joined") {
-        reconnectAttempt = 0;
-        resubscribeFn();
-      }
-    }
-  });
-
   onUnmounted(() => {
     realtimeActive.value = false;
-    resubscribeFn = null;
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
-    channelRef = null;
+    activeSub?.dispose();
+    activeSub = null;
   });
 
   return {
     realtimeActive,
+    nudgeRealtime: () => activeSub?.nudge(),
   };
 }

@@ -153,6 +153,16 @@ export class SupabaseChatRepository implements ChatRepository {
     return (data ?? []) as ChatMessageRecord[];
   }
 
+  async findMessagesAfter(chatId: string, sinceIso: string): Promise<ChatMessageRecord[]> {
+    const { data } = await this.deps.supabase
+      .from("messages")
+      .select("id, sender_slot, body, created_at")
+      .eq("chat_id", chatId)
+      .gt("created_at", sinceIso)
+      .order("created_at", { ascending: true });
+    return (data ?? []) as ChatMessageRecord[];
+  }
+
   async insertMessage(
     chatId: string,
     senderSlot: "a" | "b",

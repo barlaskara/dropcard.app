@@ -69,5 +69,6 @@ export interface IdentityRepository {
     deletedSpaces: number;
     deletedNotes: number;
     deletedDevices: number;
+    deletedEmail?: string | null;
   }>;
 }

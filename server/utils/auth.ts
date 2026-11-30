@@ -1,117 +1,90 @@
+import process from "node:process";
 import type { H3Event } from "h3";
-import { getHeader } from "h3";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "../../shared/supabase/types";
-import { supabaseAdmin } from "./supabase";
+import { getHeader, getRequestHeaders } from "h3";
+import { getDropNoteAuth } from "./better-auth";
+import { hasConfiguredDatabase } from "./db";
 
-export interface SupabaseAuthContext {
-  supabase: SupabaseClient<Database>;
+export interface AuthContext {
   userId: string;
   email: string | null;
+  role: "user" | "admin";
   claims: { sub: string };
 }
 
-export async function requireSupabaseAuth(event: H3Event): Promise<SupabaseAuthContext> {
-  const supabaseUrl =
-    process.env.SUPABASE_URL ||
-    process.env.NUXT_PUBLIC_SUPABASE_URL ||
-    process.env.VITE_SUPABASE_URL;
-  const supabaseKey =
-    process.env.SUPABASE_PUBLISHABLE_KEY ||
-    process.env.NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-
-  const isConfigured = Boolean(
-    supabaseUrl &&
-      !supabaseUrl.includes("placeholder") &&
-      supabaseKey &&
-      !supabaseKey.includes("placeholder"),
-  );
-
-  const authHeader = getHeader(event, "authorization");
-  if (!authHeader) {
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Sign in required to access this feature.",
-    });
-  }
-  if (!authHeader.startsWith("Bearer ")) {
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Unauthorized: Invalid authorization scheme.",
-    });
-  }
-  const token = authHeader.slice("Bearer ".length).trim();
-  if (!token) {
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Sign in required to access this feature.",
-    });
-  }
-
-  if (!isConfigured) {
-    if (process.env.NODE_ENV === "production") {
-      throw createError({
-        statusCode: 503,
-        statusMessage: "Authentication service is not configured.",
-      });
+function buildHeadersFromEvent(event: H3Event): Headers {
+  const raw = getRequestHeaders(event);
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === "string") {
+      headers.set(k, v);
     }
-    // Only accept explicit mock-dev tokens in unconfigured local dev
-    if (!token.startsWith("mock-session-")) {
-      throw createError({
-        statusCode: 401,
-        statusMessage: "Sign in required to access this feature.",
-      });
-    }
-    const userId = token.slice("mock-session-".length, "mock-session-".length + 36) || "mock-authed-user";
-    return {
-      supabase: supabaseAdmin,
-      userId,
-      email: null,
-      claims: { sub: userId },
-    };
   }
-
-  const supabase = createClient<Database>(supabaseUrl!, supabaseKey!, {
-    global: {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    },
-    auth: {
-      storage: undefined,
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-  });
-
-  // Verify token server-side with Supabase Auth (catches revoked/expired sessions)
-  const { data: userData, error: userErr } = await supabase.auth.getUser(token);
-  if (userErr || !userData?.user?.id) {
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Unauthorized: Session expired or invalid. Please sign in again.",
-    });
-  }
-
-  return {
-    supabase,
-    userId: userData.user.id,
-    email: userData.user.email ?? null,
-    claims: { sub: userData.user.id },
-  };
+  return headers;
 }
 
-/**
- * Verifies an optional Supabase Bearer token if present on the request.
- * Returns null when the user is anonymous (no Authorization header) or token is invalid.
- */
-export async function getOptionalSupabaseAuth(event: H3Event): Promise<SupabaseAuthContext | null> {
-  const authHeader = getHeader(event, "authorization");
-  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
-  try {
-    return await requireSupabaseAuth(event);
-  } catch {
+export async function getOptionalAuth(event: H3Event): Promise<AuthContext | null> {
+  if (!hasConfiguredDatabase()) {
+    if (process.env.NODE_ENV === "production") {
+      return null;
+    }
+    const authHeader = getHeader(event, "authorization");
+    if (authHeader?.startsWith("Bearer mock-session-")) {
+      const token = authHeader.slice("Bearer ".length).trim();
+      const userId =
+        token.slice("mock-session-".length, "mock-session-".length + 36) || "mock-authed-user";
+      return {
+        userId,
+        email: null,
+        role: "user",
+        claims: { sub: userId },
+      };
+    }
     return null;
   }
+
+  try {
+    const auth = getDropNoteAuth();
+    const result = await auth.api.getSession({
+      headers: buildHeadersFromEvent(event),
+    });
+    const user = result?.user as
+      | { id?: string; email?: string | null; role?: string | null; bannedAt?: unknown }
+      | undefined;
+    if (!user?.id) return null;
+    if (user.bannedAt != null) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: "This account has been suspended.",
+      });
+    }
+    return {
+      userId: user.id,
+      email: user.email ?? null,
+      role: user.role === "admin" ? "admin" : "user",
+      claims: { sub: user.id },
+    };
+  } catch (err) {
+    if (err && typeof err === "object" && "statusCode" in err && (err as { statusCode?: number }).statusCode === 403) {
+      throw err;
+    }
+    return null;
+  }
+}
+
+export async function requireAuth(event: H3Event): Promise<AuthContext> {
+  if (!hasConfiguredDatabase() && process.env.NODE_ENV === "production") {
+    throw createError({
+      statusCode: 503,
+      statusMessage: "Authentication service is not configured.",
+    });
+  }
+
+  const ctx = await getOptionalAuth(event);
+  if (!ctx) {
+    throw createError({
+      statusCode: 401,
+      statusMessage: "Sign in required to access this feature.",
+    });
+  }
+  return ctx;
 }

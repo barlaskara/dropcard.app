@@ -1,4 +1,3 @@
-import { supabase } from "./supabase";
 import {
   ApiClientError,
   getErrorStatusCode,
@@ -54,18 +53,6 @@ async function getFetcher() {
   return $fetch;
 }
 
-async function getFallbackAuthHeaders(): Promise<Record<string, string>> {
-  if (typeof window === "undefined") return {};
-  try {
-    const { data } = await supabase.auth.getSession();
-    const token = data?.session?.access_token;
-    if (token) return { Authorization: `Bearer ${token}` };
-  } catch {
-    // ignore
-  }
-  return {};
-}
-
 export async function apiPost<T>(path: string, body?: Record<string, unknown>): Promise<T> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     reportNetworkOffline();
@@ -74,11 +61,10 @@ export async function apiPost<T>(path: string, body?: Record<string, unknown>): 
     });
   }
   const fetcher = await getFetcher();
-  const headers = fetcher === $fetch ? await getFallbackAuthHeaders() : undefined;
   try {
     const res = (await fetcher(path, {
       method: "POST",
-      headers,
+      credentials: "include",
       body: body ?? {},
       timeout: 15_000,
     })) as T;
@@ -100,11 +86,10 @@ export async function apiGet<T>(
     });
   }
   const fetcher = await getFetcher();
-  const headers = fetcher === $fetch ? await getFallbackAuthHeaders() : undefined;
   try {
     const res = (await fetcher(path, {
       method: "GET",
-      headers,
+      credentials: "include",
       query,
       timeout: 15_000,
     })) as T;
