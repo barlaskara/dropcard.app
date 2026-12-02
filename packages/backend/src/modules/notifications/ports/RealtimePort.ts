@@ -4,7 +4,7 @@ export interface RealtimePort {
   broadcastChatMessage(chatId: string, message: ChatRealtimeMessage): Promise<void>;
   broadcastChatState(
     chatId: string,
-    event: "note_claimed" | "keep_updated" | "chat_removed",
+    event: "note_claimed" | "keep_updated" | "chat_left" | "chat_removed",
     payload: Record<string, unknown>,
   ): Promise<void>;
   broadcastInboxNotification(input: {

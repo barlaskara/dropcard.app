@@ -146,6 +146,24 @@ export class InMemoryChatRepository implements ChatRepository {
     if (chat) chat.last_activity_at = nowIso;
   }
 
+  async markSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void> {
+    const chat = this.chats.get(chatId);
+    if (!chat) return;
+    if (slot === "a") chat.left_a_at = nowIso;
+    else chat.left_b_at = nowIso;
+  }
+
+  async updateSlotTitle(
+    chatId: string,
+    slot: "a" | "b",
+    title: string | null,
+  ): Promise<void> {
+    const chat = this.chats.get(chatId);
+    if (!chat) return;
+    if (slot === "a") chat.title_a = title;
+    else chat.title_b = title;
+  }
+
   async cleanupExpiredChat(
     chat: Pick<
       ChatRowRecord,

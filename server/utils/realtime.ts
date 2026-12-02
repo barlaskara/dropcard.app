@@ -79,7 +79,7 @@ export async function broadcastChatMessage(
 
 export async function broadcastChatState(
   chatId: string,
-  event: "note_claimed" | "keep_updated" | "chat_removed",
+  event: "note_claimed" | "keep_updated" | "chat_left" | "chat_removed",
   payload: Record<string, unknown>,
 ): Promise<void> {
   if (!isSafePostgrestValue(chatId)) return;

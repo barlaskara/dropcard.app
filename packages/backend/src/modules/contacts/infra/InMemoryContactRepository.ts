@@ -118,6 +118,7 @@ export class InMemoryContactRepository implements ContactRepository {
 
     for (const c of this.chats) {
       if ((c.kind ?? "note") !== "contact") continue;
+      if (c.left_a_at != null || c.left_b_at != null) continue;
       const sideAMatchesX =
         c.participant_a_id != null
           ? Boolean(userX && c.participant_a_id === userX)
@@ -322,6 +323,13 @@ export class InMemoryContactRepository implements ContactRepository {
       keep_b: keepB,
       kind: match.kind === "contact" ? "contact" : "note",
     };
+  }
+
+  async markChatSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void> {
+    const match = this.chats.find((c) => c.id === chatId);
+    if (!match) return;
+    if (slot === "a") match.left_a_at = nowIso;
+    else match.left_b_at = nowIso;
   }
 
   async cleanupChat(args: {

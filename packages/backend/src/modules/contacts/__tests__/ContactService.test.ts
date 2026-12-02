@@ -344,7 +344,7 @@ describe("ContactService", () => {
 
   it("promotes chat to permanent contact on mutual keep, blocks unauthorized keep/remove, and cleans up expired chat", async () => {
     const nowMs = 1_700_000_000_000;
-    const { repo, realtime, service } = setupContacts(nowMs);
+    const { push, repo, realtime, service } = setupContacts(nowMs);
 
     repo.chats.push(
       {
@@ -417,12 +417,42 @@ describe("ContactService", () => {
     expect(repo.chats.find((c) => c.id === "chat-1")?.expires_at).toBeNull();
     expect(realtime.chatStates.some((s) => s.event === "keep_updated")).toBe(true);
 
-    const removed = await service.removeChat(makeActor({ userId: "user-a" }), {
+    // First remove soft-leaves for user-a without sending a push notification
+    const pushCountBeforeRemove = push.deliveries.length;
+    const removedA = await service.removeChat(makeActor({ userId: "user-a" }), {
       chatId: "chat-1",
     });
-    expect(removed).toEqual({ ok: true });
-    expect(repo.cleanedUpChats).toContain("chat-1");
+    expect(removedA).toEqual({ ok: true });
+    expect(repo.cleanedUpChats).not.toContain("chat-1");
+    expect(realtime.chatStates.some((s) => s.event === "chat_left")).toBe(true);
     expect(realtime.chatStates.some((s) => s.event === "chat_removed")).toBe(true);
+    expect(push.deliveries).toHaveLength(pushCountBeforeRemove);
+
+    // Remaining peer cannot Keep a chat after the other side left
+    await expect(
+      service.setKeep(makeActor({ deviceId: "dev-b", userId: "user-b" }), {
+        chatId: "chat-1",
+        keep: true,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof ForbiddenError && err.details?.code === "PEER_LEFT",
+    );
+
+    // Reconnecting ignores left contact chats
+    expect(
+      await repo.findExistingContactChat("dev-a", "dev-b", {
+        userX: "user-a",
+        userY: "user-b",
+      }),
+    ).toBeNull();
+
+    // Second remove hard-deletes chat-1
+    const removedB = await service.removeChat(
+      makeActor({ deviceId: "dev-b", userId: "user-b" }),
+      { chatId: "chat-1" },
+    );
+    expect(removedB).toEqual({ ok: true });
+    expect(repo.cleanedUpChats).toContain("chat-1");
 
     // Idempotent when chat already absent
     await expect(

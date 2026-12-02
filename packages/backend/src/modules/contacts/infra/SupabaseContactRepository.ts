@@ -352,7 +352,7 @@ export class SupabaseContactRepository implements ContactRepository {
     const { data } = await this.deps.supabase
       .from("chats")
       .select(
-        "id, kind, qr_code_id, keep_a, keep_b, expires_at, last_activity_at, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id",
+        "id, kind, qr_code_id, keep_a, keep_b, expires_at, last_activity_at, left_a_at, left_b_at, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id",
       )
       .eq("id", chatId)
       .maybeSingle();
@@ -418,6 +418,17 @@ export class SupabaseContactRepository implements ContactRepository {
     }
 
     return { keep_a: keepA, keep_b: keepB, kind };
+  }
+
+  async markChatSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void> {
+    const col = slot === "a" ? "left_a_at" : "left_b_at";
+    const { error } = await this.deps.supabase
+      .from("chats")
+      .update({ [col]: nowIso })
+      .eq("id", chatId);
+    if (error) {
+      throw new InternalError("Could not update chat leave status.");
+    }
   }
 
   async cleanupChat(args: {

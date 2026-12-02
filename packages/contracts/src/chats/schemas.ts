@@ -33,6 +33,8 @@ export const chatSummarySchema = z.object({
   incoming_ats: z.array(z.string()),
   peer_name: z.string().nullable(),
   frozen: z.boolean(),
+  peer_left: z.boolean(),
+  custom_title: z.string().nullable(),
 });
 
 export const chatListInputSchema = z.object({
@@ -67,6 +69,8 @@ export const chatDetailSchema = z.object({
   last_activity_at: z.string(),
   peer_name: z.string().nullable().optional(),
   frozen: z.boolean(),
+  peer_left: z.boolean(),
+  custom_title: z.string().nullable(),
   anon_replies_used: z.number(),
   anon_replies_limit: z.number().nullable(),
 });
@@ -106,6 +110,8 @@ export const chatPollStateSchema = z.object({
   their_keep: z.boolean(),
   last_activity_at: z.string(),
   frozen: z.boolean(),
+  peer_left: z.boolean(),
+  custom_title: z.string().nullable(),
   anon_replies_used: z.number(),
   anon_replies_limit: z.number().nullable(),
 });
@@ -114,6 +120,17 @@ export const chatPollOutputSchema = z.object({
   chat: chatPollStateSchema,
   role: z.enum(["a", "b"]),
   messages: z.array(chatMessageSchema),
+});
+
+export const chatRenameInputSchema = z.object({
+  chatId: z.string().uuid(),
+  title: z.string().max(60).nullable(),
+  anonToken: safeAnonTokenSchema.optional(),
+});
+
+export const chatRenameOutputSchema = z.object({
+  ok: z.literal(true),
+  custom_title: z.string().nullable(),
 });
 
 export type ChatMessageDto = z.infer<typeof chatMessageSchema>;
@@ -128,3 +145,5 @@ export type ChatSendOutput = z.infer<typeof chatSendOutputSchema>;
 export type ChatPollInput = z.infer<typeof chatPollInputSchema>;
 export type ChatPollStateDto = z.infer<typeof chatPollStateSchema>;
 export type ChatPollOutput = z.infer<typeof chatPollOutputSchema>;
+export type ChatRenameInput = z.infer<typeof chatRenameInputSchema>;
+export type ChatRenameOutput = z.infer<typeof chatRenameOutputSchema>;

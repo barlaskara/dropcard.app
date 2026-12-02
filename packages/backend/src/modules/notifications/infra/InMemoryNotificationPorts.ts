@@ -11,7 +11,7 @@ export class InMemoryRealtimeAdapter implements RealtimePort {
   readonly chatMessages: Array<{ chatId: string; message: ChatRealtimeMessage }> = [];
   readonly chatStates: Array<{
     chatId: string;
-    event: "note_claimed" | "keep_updated" | "chat_removed";
+    event: "note_claimed" | "keep_updated" | "chat_left" | "chat_removed";
     payload: Record<string, unknown>;
   }> = [];
   readonly inboxEvents: Array<{
@@ -26,7 +26,7 @@ export class InMemoryRealtimeAdapter implements RealtimePort {
 
   async broadcastChatState(
     chatId: string,
-    event: "note_claimed" | "keep_updated" | "chat_removed",
+    event: "note_claimed" | "keep_updated" | "chat_left" | "chat_removed",
     payload: Record<string, unknown>,
   ): Promise<void> {
     this.chatStates.push({ chatId, event, payload });

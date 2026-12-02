@@ -40,7 +40,7 @@ export class NotificationService {
 
   async broadcastChatState(
     chatId: string,
-    event: "note_claimed" | "keep_updated" | "chat_removed",
+    event: "note_claimed" | "keep_updated" | "chat_left" | "chat_removed",
     payload: Record<string, unknown>,
   ): Promise<void> {
     await this.realtime.broadcastChatState(chatId, event, payload);
@@ -313,6 +313,41 @@ export class NotificationService {
       );
     }
 
+    await Promise.allSettled(tasks);
+  }
+
+  async notifyPeerLeft(input: {
+    chatId: string;
+    targetDeviceId: string | null | undefined;
+    targetUserId: string | null | undefined;
+    actorDeviceId: string | null;
+    actorUserId: string | null;
+  }): Promise<void> {
+    const nowMs = this.now();
+    const deviceIds = cleanTargetIds([input.targetDeviceId]);
+    const userIds = cleanTargetIds([input.targetUserId]);
+    const tasks: Promise<unknown>[] = [
+      this.realtime.broadcastChatState(input.chatId, "chat_left", { chatId: input.chatId }),
+    ];
+    if (deviceIds.length > 0 || userIds.length > 0) {
+      tasks.push(
+        this.realtime.broadcastInboxNotification({
+          deviceIds,
+          userIds,
+          event: {
+            id: `chat-left-${input.chatId}-${nowMs}`,
+            type: "chat_left",
+            title: "Conversation ended",
+            body: "The other person left this conversation.",
+            url: `/chat/${input.chatId}`,
+            createdAt: new Date(nowMs).toISOString(),
+            chatId: input.chatId,
+            senderDeviceId: input.actorDeviceId,
+            senderUserId: input.actorUserId,
+          },
+        }),
+      );
+    }
     await Promise.allSettled(tasks);
   }
 

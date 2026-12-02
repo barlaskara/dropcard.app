@@ -11,6 +11,8 @@ import type {
   ChatListOutput,
   ChatPollInput,
   ChatPollOutput,
+  ChatRenameInput,
+  ChatRenameOutput,
   ChatSendInput,
   ChatSendOutput,
   ContactKeepInput,
@@ -192,6 +194,12 @@ export function createApiClient(options: ApiClientOptions) {
       leave(input: ChatLeaveInput): Promise<ChatLeaveOutput> {
         return transport.post<ChatLeaveOutput>(
           joinUrl(baseUrl, "/api/chats/leave"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      rename(input: ChatRenameInput): Promise<ChatRenameOutput> {
+        return transport.post<ChatRenameOutput>(
+          joinUrl(baseUrl, "/api/chats/rename"),
           input as unknown as Record<string, unknown>,
         );
       },

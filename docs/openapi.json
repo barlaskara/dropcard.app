@@ -1138,6 +1138,15 @@
                           },
                           "frozen": {
                             "type": "boolean"
+                          },
+                          "peer_left": {
+                            "type": "boolean"
+                          },
+                          "custom_title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -1164,7 +1173,9 @@
                           "last_from_me",
                           "incoming_ats",
                           "peer_name",
-                          "frozen"
+                          "frozen",
+                          "peer_left",
+                          "custom_title"
                         ],
                         "additionalProperties": false
                       }
@@ -1314,6 +1325,15 @@
                         "frozen": {
                           "type": "boolean"
                         },
+                        "peer_left": {
+                          "type": "boolean"
+                        },
+                        "custom_title": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "anon_replies_used": {
                           "type": "number"
                         },
@@ -1340,6 +1360,8 @@
                         "their_keep",
                         "last_activity_at",
                         "frozen",
+                        "peer_left",
+                        "custom_title",
                         "anon_replies_used",
                         "anon_replies_limit"
                       ],
@@ -1586,6 +1608,15 @@
                         "frozen": {
                           "type": "boolean"
                         },
+                        "peer_left": {
+                          "type": "boolean"
+                        },
+                        "custom_title": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "anon_replies_used": {
                           "type": "number"
                         },
@@ -1605,6 +1636,8 @@
                         "their_keep",
                         "last_activity_at",
                         "frozen",
+                        "peer_left",
+                        "custom_title",
                         "anon_replies_used",
                         "anon_replies_limit"
                       ],
@@ -1813,6 +1846,91 @@
                 },
                 "required": [
                   "chatId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chats/rename": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "summary": "Set or clear the private per-user title of a chat or contact",
+        "security": [
+          {
+            "deviceSessionHeader": []
+          },
+          {
+            "deviceSessionCookie": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "custom_title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "custom_title"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 60
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "anonToken": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9._:-]+$"
+                  }
+                },
+                "required": [
+                  "chatId",
+                  "title"
                 ],
                 "additionalProperties": false
               }

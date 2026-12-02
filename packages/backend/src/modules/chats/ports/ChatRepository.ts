@@ -27,6 +27,8 @@ export interface ChatRepository {
     body: string,
   ): Promise<ChatMessageRecord>;
   touchChatActivity(chatId: string, nowIso: string): Promise<void>;
+  markSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void>;
+  updateSlotTitle(chatId: string, slot: "a" | "b", title: string | null): Promise<void>;
   cleanupExpiredChat(
     chat: Pick<
       ChatRowRecord,

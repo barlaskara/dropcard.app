@@ -7,11 +7,18 @@ export {
 export { InMemoryChatRepository } from "./infra/InMemoryChatRepository";
 export {
   ANON_PREVIEW_LIMIT,
+  RECEIVER_ANON_REPLY_LIMIT,
+  countAnonReceiverReplies,
+  getSlotCustomTitle,
+  hasPeerLeft,
+  hasSlotLeft,
+  isChatFrozen,
   isChatPendingUnjoined,
   isChatRecordExpired,
   isSafeFilterValue,
   normalizeOpeningMessage,
   resolveChatSlot,
+  shouldHardDeleteOnLeave,
   type ChatMessageRecord,
   type ChatQrMeta,
   type ChatRowRecord,

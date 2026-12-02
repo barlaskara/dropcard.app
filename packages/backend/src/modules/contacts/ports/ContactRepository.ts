@@ -45,6 +45,8 @@ export interface ContactChatRecord {
   anon_token_b: string | null;
   participant_a_id: string | null;
   participant_b_id: string | null;
+  left_a_at?: string | null;
+  left_b_at?: string | null;
 }
 
 export interface ContactProfileSummary {
@@ -129,6 +131,7 @@ export interface ContactRepository {
       nowIso: string;
     },
   ): Promise<{ keep_a: boolean; keep_b: boolean; kind: "note" | "contact" }>;
+  markChatSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void>;
   cleanupChat(args: {
     chatId: string;
     qrCodeId: string | null;

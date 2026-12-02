@@ -5,6 +5,7 @@ export type NotificationEventType =
   | "contact_accepted"
   | "mutual_hi"
   | "chat_keep"
+  | "chat_left"
   | "chat_removed"
   | "space_removed"
   | "account_deleted";

@@ -39,7 +39,7 @@ export class SupabaseChatRepository implements ChatRepository {
     const { data: rows } = await this.deps.supabase
       .from("chats")
       .select(
-        "id, kind, qr_code_id, keep_a, keep_b, last_activity_at, expires_at, created_at, bound_at, frozen_at, frozen_reason, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id, qr_codes(message, short_id, label, claim_limit, claims_used, doodle_hex, lat, lng, radius_m, location_label)",
+        "id, kind, qr_code_id, keep_a, keep_b, last_activity_at, expires_at, created_at, bound_at, frozen_at, frozen_reason, left_a_at, left_b_at, title_a, title_b, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id, qr_codes(message, short_id, label, claim_limit, claims_used, doodle_hex, lat, lng, radius_m, location_label)",
       )
       .or(ors.join(","))
       .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
@@ -185,6 +185,32 @@ export class SupabaseChatRepository implements ChatRepository {
       .from("chats")
       .update({ last_activity_at: nowIso })
       .eq("id", chatId);
+  }
+
+  async markSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void> {
+    const col = slot === "a" ? "left_a_at" : "left_b_at";
+    const { error } = await this.deps.supabase
+      .from("chats")
+      .update({ [col]: nowIso })
+      .eq("id", chatId);
+    if (error) {
+      throw new InternalError("Could not update chat leave status.");
+    }
+  }
+
+  async updateSlotTitle(
+    chatId: string,
+    slot: "a" | "b",
+    title: string | null,
+  ): Promise<void> {
+    const col = slot === "a" ? "title_a" : "title_b";
+    const { error } = await this.deps.supabase
+      .from("chats")
+      .update({ [col]: title })
+      .eq("id", chatId);
+    if (error) {
+      throw new InternalError("Could not rename chat.");
+    }
   }
 
   async cleanupExpiredChat(

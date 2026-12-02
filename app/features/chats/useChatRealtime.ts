@@ -16,6 +16,8 @@ export interface UseChatRealtimeOptions {
   onIncomingMessage: (msg: CachedChatMessage) => void;
   onNoteClaimed: (payload: NoteClaimedEventPayload) => void;
   onKeepUpdated: (payload: ChatKeepEventPayload) => void;
+  onPeerLeft?: () => void;
+  onTitleUpdated?: (title: string | null) => void;
   onChatRemoved: () => void;
   onWindowFocusSync: () => void;
 }
@@ -40,6 +42,8 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
       let prevMyKeep: boolean | null = null;
       let prevTheirKeep: boolean | null = null;
       let prevKind: "note" | "contact" | null = null;
+      let prevPeerLeft = false;
+      let prevCustomTitle: string | null | undefined = undefined;
 
       void options.onSubscribedLoad();
 
@@ -109,6 +113,20 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
             prevKind = res.chat.kind;
             prevMyKeep = res.chat.my_keep;
             prevTheirKeep = res.chat.their_keep;
+
+            if (!prevPeerLeft && res.chat.peer_left) {
+              hadChanges = true;
+              prevPeerLeft = true;
+              options.onPeerLeft?.();
+            } else {
+              prevPeerLeft = res.chat.peer_left;
+            }
+
+            if (prevCustomTitle !== undefined && prevCustomTitle !== res.chat.custom_title) {
+              hadChanges = true;
+              options.onTitleUpdated?.(res.chat.custom_title);
+            }
+            prevCustomTitle = res.chat.custom_title;
 
             return hadChanges;
           } catch (err) {

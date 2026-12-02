@@ -302,9 +302,111 @@ describe("ChatService & ChatPolicy", () => {
       service.send({ chatId: "chat-quota", body: "Blocked" }, dropper),
     ).rejects.toBeInstanceOf(ForbiddenError);
 
-    // leave() cleans up chat
+    // First leave soft-leaves for dropper; second leave from receiver hard-deletes chat
     expect(safety).toBeDefined();
     await service.leave({ chatId: "chat-quota" }, dropper);
+    expect(repo.chats.get("chat-quota")?.left_a_at).toBeTruthy();
+    expect(repo.cleanedUpChatIds).not.toContain("chat-quota");
+    await service.leave({ chatId: "chat-quota" }, anonReceiver);
     expect(repo.cleanedUpChatIds).toContain("chat-quota");
+  });
+
+  it("supports per-side soft deletion ('party left') without OS push, hard-deletes on second leave or pending note, and private per-side rename", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, realtime, push, service } = setupChats(nowMs);
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const bob = makeActor({ deviceId: "dev-b", userId: "usr-b", anonToken: "tok-b" });
+
+    repo.seedChat({
+      id: "chat-pair",
+      kind: "contact",
+      qr_code_id: null,
+      keep_a: true,
+      keep_b: true,
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-b",
+      bound_at: new Date(nowMs).toISOString(),
+      expires_at: null,
+      last_activity_at: new Date(nowMs).toISOString(),
+      created_at: new Date(nowMs - 20_000).toISOString(),
+    });
+    repo.seedMessage({
+      id: "m-alice",
+      chat_id: "chat-pair",
+      sender_slot: "a",
+      body: "Hey Bob!",
+      created_at: new Date(nowMs - 10_000).toISOString(),
+    });
+    repo.seedMessage({
+      id: "m-bob",
+      chat_id: "chat-pair",
+      sender_slot: "b",
+      body: "Hi Alice!",
+      created_at: new Date(nowMs - 5_000).toISOString(),
+    });
+
+    // Private per-side titles (link validation + independent slots + reset to null)
+    await expect(
+      service.rename({ chatId: "chat-pair", title: "see example.com" }, alice),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof ValidationError && err.details?.code === "LINK_NOT_ALLOWED",
+    );
+    const renamedAlice = await service.rename({ chatId: "chat-pair", title: "  Coffee Bob  " }, alice);
+    expect(renamedAlice).toEqual({ ok: true, custom_title: "Coffee Bob" });
+
+    expect((await service.get({ chatId: "chat-pair" }, alice)).chat.custom_title).toBe("Coffee Bob");
+    expect((await service.get({ chatId: "chat-pair" }, bob)).chat.custom_title).toBeNull();
+    expect((await service.list(alice)).chats[0]!.custom_title).toBe("Coffee Bob");
+
+    const resetAlice = await service.rename({ chatId: "chat-pair", title: "   " }, alice);
+    expect(resetAlice).toEqual({ ok: true, custom_title: null });
+
+    // Alice leaves: Alice loses access, Bob keeps full history + peer_left = true, zero push notifications
+    await service.leave({ chatId: "chat-pair" }, alice);
+    expect((await service.list(alice)).chats).toHaveLength(0);
+    await expect(service.get({ chatId: "chat-pair" }, alice)).rejects.toBeInstanceOf(NotFoundError);
+
+    const bobList = await service.list(bob);
+    expect(bobList.chats).toHaveLength(1);
+    expect(bobList.chats[0]!.peer_left).toBe(true);
+
+    const bobGet = await service.get({ chatId: "chat-pair" }, bob);
+    expect(bobGet.chat.peer_left).toBe(true);
+    expect(bobGet.messages.map((m) => m.body)).toEqual(["Hey Bob!", "Hi Alice!"]);
+
+    await expect(
+      service.send({ chatId: "chat-pair", body: "Are you still there?" }, bob),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof ForbiddenError && err.details?.code === "PEER_LEFT",
+    );
+    expect(realtime.chatStates.some((s) => s.chatId === "chat-pair" && s.event === "chat_left")).toBe(true);
+    expect(push.deliveries).toHaveLength(0);
+
+    // Bob now deletes -> hard-deletes chat-pair
+    await service.leave({ chatId: "chat-pair" }, bob);
+    expect(repo.cleanedUpChatIds).toContain("chat-pair");
+
+    // Unjoined pending note hard-deletes immediately on leave
+    repo.seedChat({
+      id: "chat-pending",
+      kind: "note",
+      qr_code_id: "qr-pending",
+      device_a: "dev-a",
+      device_b: null,
+      anon_token_a: "tok-a",
+      anon_token_b: null,
+      participant_a_id: "usr-a",
+      participant_b_id: null,
+      bound_at: null,
+      expires_at: new Date(nowMs + 3600_000).toISOString(),
+      last_activity_at: new Date(nowMs).toISOString(),
+      created_at: new Date(nowMs).toISOString(),
+    });
+    await service.leave({ chatId: "chat-pending" }, alice);
+    expect(repo.cleanedUpChatIds).toContain("chat-pending");
   });
 });

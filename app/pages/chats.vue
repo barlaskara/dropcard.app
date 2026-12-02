@@ -37,7 +37,7 @@ import { MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
 import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { hexToBytes, unpackBitmap } from "@dropnote/vision-core";
-import { normalizeNoteLabel } from "@dropnote/contracts";
+import { normalizeNoteLabel, validateTextNoLinks } from "@dropnote/contracts";
 import { countdown, timeAgo } from "~~/shared/matchbox/time";
 
 useSeoMeta({
@@ -62,7 +62,7 @@ function decodeDoodleThumb(hex: string): Uint8Array | null {
   }
 }
 
-function chatTitle(c: ChatRow): string {
+function defaultChatTitle(c: ChatRow): string {
   if (c.peer_name) return c.peer_name;
   if (c.kind === "contact") return `Contact · ${c.id.slice(0, 4)}`;
   const cleanLabel = normalizeNoteLabel(c.label);
@@ -70,6 +70,11 @@ function chatTitle(c: ChatRow): string {
     return cleanLabel || (c.short_id ? `Note · ${c.short_id.toUpperCase()}` : "Pending Note");
   }
   return c.bound ? cleanLabel || "Matched Note" : `Stranger #${c.id.slice(0, 4)}`;
+}
+
+function chatTitle(c: ChatRow): string {
+  const custom = c.custom_title?.trim();
+  return custom || defaultChatTitle(c);
 }
 
 const anonToken = useAnonToken();
@@ -96,7 +101,48 @@ const viewingSlip = ref<ChatRow | null>(null);
 const editingNoteChat = ref<ChatRow | null>(null);
 const editNoteDraft = ref("");
 const savingNote = ref(false);
+const renamingChat = ref<ChatRow | null>(null);
+const renameDraft = ref("");
+const savingRename = ref(false);
 const removing = ref(false);
+
+function openRenameChat(c: ChatRow) {
+  renamingChat.value = c;
+  renameDraft.value = c.custom_title ?? "";
+}
+
+async function handleSaveRename() {
+  const target = renamingChat.value;
+  if (!target || savingRename.value) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to rename this chat.");
+    return;
+  }
+  const trimmed = renameDraft.value.trim();
+  if (trimmed) {
+    const linkCheck = validateTextNoLinks(trimmed);
+    if (!linkCheck.ok) {
+      toast.error(linkCheck.message);
+      return;
+    }
+  }
+  savingRename.value = true;
+  try {
+    const res = await apiClient.chats.rename({
+      chatId: target.id,
+      title: trimmed || null,
+      anonToken: anonToken.value || undefined,
+    });
+    target.custom_title = res.custom_title;
+    writeCachedChatsSnapshot(chats.value);
+    renamingChat.value = null;
+    toast.success(res.custom_title ? "Title updated" : "Restored default title");
+  } catch (err: unknown) {
+    toast.error(sanitizeErrorMessage(err, "Failed to update title."));
+  } finally {
+    savingRename.value = false;
+  }
+}
 
 function openEditNote(c: ChatRow) {
   editingNoteChat.value = c;
@@ -445,7 +491,13 @@ const chatSections = computed(() => [
                         >
                           {{ unreadCountFor(c.id) > 99 ? "99+" : unreadCountFor(c.id) }}
                         </span>
-                        <template v-if="c.kind === 'contact'">
+                        <span
+                          v-if="c.peer_left"
+                          class="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400"
+                        >
+                          Left chat
+                        </span>
+                        <template v-else-if="c.kind === 'contact'">
                           <span
                             v-if="idleWarning(c.last_activity_at)"
                             class="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-destructive"
@@ -479,7 +531,13 @@ const chatSections = computed(() => [
 
                     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px]">
                       <span
-                        v-if="c.kind === 'note'"
+                        v-if="c.peer_left"
+                        class="font-medium text-amber-600 dark:text-amber-400"
+                      >
+                        Other person left · read-only history
+                      </span>
+                      <span
+                        v-else-if="c.kind === 'note'"
                         :class="
                           c.waiting_for_join
                             ? 'font-semibold text-amber-500 dark:text-amber-400'
@@ -531,6 +589,14 @@ const chatSections = computed(() => [
                   >
                     <Pencil class="size-3.5 text-primary" aria-hidden="true" />
                     <span>Edit note</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="flex items-center gap-1.5 px-3 py-2.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                    @click="openRenameChat(c)"
+                  >
+                    <Pencil class="size-3.5 text-primary" aria-hidden="true" />
+                    <span>Rename</span>
                   </button>
                   <button
                     type="button"
@@ -629,8 +695,10 @@ const chatSections = computed(() => [
           <p class="text-xs leading-relaxed text-muted-foreground">
             {{
               confirmRemove.waiting_for_join
-                ? "This removes the pending chat and its Note from your list."
-                : "The conversation and its messages are deleted for both of you. This can't be undone."
+                ? "This removes the pending chat and its Note permanently."
+                : confirmRemove.peer_left
+                  ? "Since the other person already left, deleting this removes the conversation permanently."
+                  : "This deletes only your copy of the conversation. The other person will see that you left until they delete theirs or the timer expires."
             }}
           </p>
         </div>
@@ -708,6 +776,52 @@ const chatSections = computed(() => [
           @click="handleSaveEditedNote"
         >
           {{ savingNote ? "Saving…" : "Save Note" }}
+        </button>
+      </div>
+    </BaseModal>
+
+    <BaseModal
+      :open="renamingChat !== null"
+      label="Rename conversation"
+      variant="dialog"
+      panel-class="max-w-md p-5 space-y-4"
+      @close="renamingChat = null"
+    >
+      <div class="space-y-1">
+        <h3 class="font-display text-base font-bold text-foreground">Rename privately</h3>
+        <p class="text-xs text-muted-foreground">
+          Only visible to you. Leave blank to restore the default title.
+        </p>
+      </div>
+      <div class="space-y-1.5">
+        <input
+          v-model="renameDraft"
+          type="text"
+          maxlength="60"
+          :placeholder="renamingChat ? defaultChatTitle(renamingChat) : 'Custom title…'"
+          class="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary placeholder:text-muted-foreground/60"
+          @keydown.enter.prevent="handleSaveRename"
+        />
+        <div class="flex justify-between text-[11px] text-muted-foreground tabular-nums">
+          <span>Synced across your devices</span>
+          <span>{{ renameDraft.length }}/60</span>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 border-t border-border pt-2">
+        <button
+          type="button"
+          class="rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+          @click="renamingChat = null"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          :disabled="savingRename"
+          class="rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          @click="handleSaveRename"
+        >
+          {{ savingRename ? "Saving…" : renameDraft.trim() ? "Save title" : "Reset title" }}
         </button>
       </div>
     </BaseModal>

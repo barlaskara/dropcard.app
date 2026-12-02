@@ -23,14 +23,20 @@ export type Database = {
           device_a: string | null
           device_b: string | null
           expires_at: string | null
+          frozen_at: string | null
+          frozen_reason: string | null
           id: string
           keep_a: boolean
           keep_b: boolean
           kind: string
           last_activity_at: string
+          left_a_at: string | null
+          left_b_at: string | null
           participant_a_id: string | null
           participant_b_id: string | null
           qr_code_id: string | null
+          title_a: string | null
+          title_b: string | null
         }
         Insert: {
           anon_token_a: string
@@ -40,14 +46,20 @@ export type Database = {
           device_a?: string | null
           device_b?: string | null
           expires_at?: string | null
+          frozen_at?: string | null
+          frozen_reason?: string | null
           id?: string
           keep_a?: boolean
           keep_b?: boolean
           kind?: string
           last_activity_at?: string
+          left_a_at?: string | null
+          left_b_at?: string | null
           participant_a_id?: string | null
           participant_b_id?: string | null
           qr_code_id?: string | null
+          title_a?: string | null
+          title_b?: string | null
         }
         Update: {
           anon_token_a?: string
@@ -57,14 +69,20 @@ export type Database = {
           device_a?: string | null
           device_b?: string | null
           expires_at?: string | null
+          frozen_at?: string | null
+          frozen_reason?: string | null
           id?: string
           keep_a?: boolean
           keep_b?: boolean
           kind?: string
           last_activity_at?: string
+          left_a_at?: string | null
+          left_b_at?: string | null
           participant_a_id?: string | null
           participant_b_id?: string | null
           qr_code_id?: string | null
+          title_a?: string | null
+          title_b?: string | null
         }
         Relationships: [
           {

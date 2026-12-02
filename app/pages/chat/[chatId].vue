@@ -183,6 +183,54 @@ const nowMs = ref(0);
 const isEditingNote = ref(false);
 const editNoteDraft = ref("");
 const savingNote = ref(false);
+const isRenamingChat = ref(false);
+const renameChatDraft = ref("");
+const savingRename = ref(false);
+
+function openRenameChatModal() {
+  renameChatDraft.value = state.value?.chat.custom_title ?? "";
+  isRenamingChat.value = true;
+}
+
+async function handleSaveRenameChat() {
+  if (!state.value || savingRename.value) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to rename this chat.");
+    return;
+  }
+  const trimmed = renameChatDraft.value.trim();
+  if (trimmed) {
+    const linkCheck = validateTextNoLinks(trimmed);
+    if (!linkCheck.ok) {
+      toast.error(linkCheck.message);
+      return;
+    }
+  }
+  savingRename.value = true;
+  try {
+    const res = await apiClient.chats.rename({
+      chatId: chatId.value,
+      title: trimmed || null,
+      anonToken: anonToken.value || undefined,
+    });
+    const nextChat = {
+      ...state.value.chat,
+      custom_title: res.custom_title,
+    };
+    state.value = { ...state.value, chat: nextChat };
+    mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+      ...nextChat,
+      role: state.value.role,
+    });
+    isRenamingChat.value = false;
+    void syncChats();
+    toast.success(res.custom_title ? "Title updated" : "Restored default title");
+  } catch (err: unknown) {
+    toast.error(sanitizeErrorMessage(err, "Failed to update title."));
+  } finally {
+    savingRename.value = false;
+  }
+}
 
 function dismissSyncBanner() {
   dismissedSync.value = true;
@@ -298,7 +346,9 @@ function hydrateCachedChat(id: string): boolean {
         their_keep: cached.meta.their_keep,
         last_activity_at: cached.meta.last_activity_at,
         peer_name: cached.meta.peer_name,
-        frozen: false,
+        frozen: cached.meta.frozen ?? false,
+        peer_left: cached.meta.peer_left ?? false,
+        custom_title: cached.meta.custom_title ?? null,
         anon_replies_used: 0,
         anon_replies_limit: null,
       },
@@ -329,6 +379,8 @@ function hydrateCachedChat(id: string): boolean {
         last_activity_at: snapshotRow.last_activity_at,
         peer_name: snapshotRow.peer_name,
         frozen: snapshotRow.frozen ?? false,
+        peer_left: snapshotRow.peer_left ?? false,
+        custom_title: snapshotRow.custom_title ?? null,
         anon_replies_used: 0,
         anon_replies_limit: null,
       },
@@ -357,6 +409,8 @@ function hydrateCachedChat(id: string): boolean {
         their_keep: false,
         last_activity_at: cached.messages[cached.messages.length - 1]!.created_at,
         frozen: false,
+        peer_left: false,
+        custom_title: null,
         anon_replies_used: 0,
         anon_replies_limit: null,
       },
@@ -542,6 +596,26 @@ const { realtimeActive, nudgeRealtime } = useChatRealtime({
       );
     }
   },
+  onPeerLeft: () => {
+    if (!state.value || state.value.chat.peer_left) return;
+    const nextChat = { ...state.value.chat, peer_left: true };
+    state.value = { ...state.value, chat: nextChat };
+    mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+      ...nextChat,
+      role: state.value.role,
+    });
+    void syncChats();
+    toast.info("The other person left this conversation.");
+  },
+  onTitleUpdated: (title) => {
+    if (!state.value) return;
+    const nextChat = { ...state.value.chat, custom_title: title };
+    state.value = { ...state.value, chat: nextChat };
+    mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+      ...nextChat,
+      role: state.value.role,
+    });
+  },
   onChatRemoved: () => {
     if (!alive) return;
     removeCachedChat(chatId.value);
@@ -669,7 +743,7 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
 }
 
 function handleSend() {
-  if (!state.value || isChatExpiredNow.value || state.value.chat.frozen) return;
+  if (!state.value || isChatExpiredNow.value || state.value.chat.frozen || state.value.chat.peer_left) return;
   const body = draft.value.trim();
   if (!body) return;
   const linkCheck = validateTextNoLinks(body);
@@ -795,7 +869,7 @@ async function handleBindAnon() {
 
 const waitingForJoin = computed(() => state.value?.chat.waiting_for_join ?? false);
 
-const peerLabel = computed(() => {
+const defaultPeerLabel = computed(() => {
   const c = state.value?.chat;
   if (!c) return "Chat";
   if (c.peer_name) return c.peer_name;
@@ -805,6 +879,11 @@ const peerLabel = computed(() => {
     return cleanLabel || (c.short_id ? `Note · ${c.short_id.toUpperCase()}` : "Pending Note");
   }
   return c.bound ? cleanLabel || "Matched Note" : `Anonymous #${chatId.value.slice(0, 4)}`;
+});
+
+const peerLabel = computed(() => {
+  const custom = state.value?.chat.custom_title?.trim();
+  return custom || defaultPeerLabel.value;
 });
 
 const isChatExpiredNow = computed(() =>
@@ -902,16 +981,27 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       <div class="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 pt-3.5 pb-3 pr-16">
         <BackButton to="/chats" label="Chats" />
         <div class="min-w-0 flex-1">
-          <h1 class="truncate font-display text-lg font-bold leading-tight text-foreground">
-            {{ peerLabel }}
-          </h1>
+          <div class="flex items-center gap-1.5">
+            <h1 class="truncate font-display text-lg font-bold leading-tight text-foreground">
+              {{ peerLabel }}
+            </h1>
+            <button
+              type="button"
+              class="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+              title="Rename privately"
+              aria-label="Rename chat privately"
+              @click="openRenameChatModal"
+            >
+              <Pencil class="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
           <p v-if="headerSubtitle" class="truncate text-xs text-muted-foreground">
             {{ headerSubtitle }}
           </p>
         </div>
         <div class="flex shrink-0 items-center gap-1.5">
           <button
-            v-if="state.chat.kind === 'note' && !waitingForJoin"
+            v-if="state.chat.kind === 'note' && !waitingForJoin && !state.chat.peer_left"
             type="button"
             :title="
               state.chat.my_keep
@@ -1209,6 +1299,23 @@ function isSecretNoteMessage(m: Msg, idx: number) {
         <span>This 48h note has expired — replies are closed.</span>
       </div>
       <div
+        v-else-if="state.chat.peer_left"
+        class="surface-card mx-auto flex max-w-md flex-col items-center gap-2.5 border-amber-500/35 bg-card/95 p-3.5 text-center shadow-soft"
+      >
+        <p class="text-xs leading-relaxed text-muted-foreground">
+          The other person left this conversation. You can still read past messages or delete this chat.
+        </p>
+        <button
+          type="button"
+          :disabled="leavingChat"
+          class="theme-motion flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive/12 px-4 text-xs font-semibold text-destructive hover:bg-destructive/20 disabled:opacity-50"
+          @click="handleLeaveChat"
+        >
+          <LogOut class="size-3.5" aria-hidden="true" />
+          <span>{{ leavingChat ? "Deleting…" : "Delete chat" }}</span>
+        </button>
+      </div>
+      <div
         v-else-if="stepUpRequired && anonRepliesLimit !== null && anonRepliesRemaining === 0"
         class="surface-card mx-auto flex max-w-md flex-col items-center gap-2.5 border-primary/35 bg-card/95 p-3.5 text-center shadow-soft"
       >
@@ -1353,10 +1460,17 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       @close="leaveOpen = false"
     >
       <div class="space-y-1.5">
-        <h3 class="font-display text-base font-bold text-foreground">Leave this chat?</h3>
+        <h3 class="font-display text-base font-bold text-foreground">
+          {{ state.chat.kind === "contact" ? "Remove contact?" : "Leave this chat?" }}
+        </h3>
         <p class="text-xs leading-relaxed text-muted-foreground">
-          This removes the conversation permanently for you. If you just want to stop unwanted contact
-          from someone, use Block / Report instead.
+          {{
+            waitingForJoin
+              ? "This cancels the pending note and removes it permanently."
+              : state.chat.peer_left
+                ? "Since the other person already left, this deletes the conversation permanently."
+                : "This deletes only your copy of the conversation. The other person will see that you left until they delete theirs or the timer expires."
+          }}
         </p>
       </div>
       <div class="flex justify-end gap-2 border-t border-border pt-3">
@@ -1373,7 +1487,53 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           class="rounded-xl bg-destructive px-4 py-2 text-xs font-bold text-destructive-foreground hover:opacity-90 disabled:opacity-50"
           @click="handleLeaveChat"
         >
-          {{ leavingChat ? "Leaving…" : "Leave chat" }}
+          {{ leavingChat ? "Leaving…" : "Yes, leave" }}
+        </button>
+      </div>
+    </BaseModal>
+
+    <BaseModal
+      :open="isRenamingChat"
+      label="Rename conversation"
+      variant="dialog"
+      panel-class="max-w-md p-5 space-y-4"
+      @close="isRenamingChat = false"
+    >
+      <div class="space-y-1">
+        <h3 class="font-display text-base font-bold text-foreground">Rename privately</h3>
+        <p class="text-xs text-muted-foreground">
+          Only visible to you. Leave blank to restore the default title.
+        </p>
+      </div>
+      <div class="space-y-1.5">
+        <input
+          v-model="renameChatDraft"
+          type="text"
+          maxlength="60"
+          :placeholder="defaultPeerLabel"
+          class="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base text-foreground outline-none focus:border-primary placeholder:text-muted-foreground/60 sm:text-sm"
+          @keydown.enter.prevent="handleSaveRenameChat"
+        />
+        <div class="flex justify-between text-[11px] text-muted-foreground tabular-nums">
+          <span>Synced across your devices</span>
+          <span>{{ renameChatDraft.length }}/60</span>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 border-t border-border pt-2">
+        <button
+          type="button"
+          class="rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+          @click="isRenamingChat = false"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          :disabled="savingRename"
+          class="rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          @click="handleSaveRenameChat"
+        >
+          {{ savingRename ? "Saving…" : renameChatDraft.trim() ? "Save title" : "Reset title" }}
         </button>
       </div>
     </BaseModal>

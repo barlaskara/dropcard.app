@@ -431,6 +431,9 @@ export class SupabaseRadarRepository implements RadarRepository {
       .select(
         "id, kind, device_a, device_b, participant_a_id, participant_b_id, expires_at, last_activity_at",
       )
+      .is("left_a_at", null)
+      .is("left_b_at", null)
+      .is("frozen_at", null)
       .or(filters.join(","));
     return (data ?? []) as RadarChatSummary[];
   }

@@ -22,9 +22,12 @@ import {
   ValidationError,
 } from "../../../kernel/errors";
 import {
+  hasPeerLeft,
+  hasSlotLeft,
   isChatPendingUnjoined,
   isChatRecordExpired,
   resolveChatSlot,
+  shouldHardDeleteOnLeave,
 } from "../../chats";
 import type { NotificationService } from "../../notifications";
 import type { SafetyService } from "../../safety";
@@ -372,6 +375,14 @@ export class ContactService {
     if (!slot) {
       throw new ForbiddenError("You don't have access to this chat.");
     }
+    if (hasSlotLeft(chat, slot)) {
+      throw new NotFoundError("Chat not found.");
+    }
+    if (hasPeerLeft(chat, slot)) {
+      throw new ForbiddenError("The other person has left this conversation.", {
+        code: "PEER_LEFT",
+      });
+    }
 
     if (input.keep && !actor.userId) {
       throw new ForbiddenError(
@@ -497,22 +508,53 @@ export class ContactService {
     if (!slot) {
       throw new ForbiddenError("You don't have access to this chat.");
     }
+    if (hasSlotLeft(chat, slot)) {
+      return { ok: true };
+    }
 
-    await this.repo.cleanupChat({
-      chatId: chat.id,
-      qrCodeId: chat.qr_code_id,
-      wasPendingUnjoined: isChatPendingUnjoined(chat),
-    });
+    const selfDeviceId = slot === "a" ? chat.device_a : chat.device_b;
+    const selfUserId = slot === "a" ? chat.participant_a_id : chat.participant_b_id;
+    const peerDeviceId = slot === "a" ? chat.device_b : chat.device_a;
+    const peerUserId = slot === "a" ? chat.participant_b_id : chat.participant_a_id;
 
-    await this.notifications
-      .notifyChatRemoved({
+    if (shouldHardDeleteOnLeave(chat, slot)) {
+      await this.repo.cleanupChat({
         chatId: chat.id,
-        deviceIds: [chat.device_a, chat.device_b],
-        userIds: [chat.participant_a_id, chat.participant_b_id],
+        qrCodeId: chat.qr_code_id,
+        wasPendingUnjoined: isChatPendingUnjoined(chat),
+      });
+
+      await this.notifications
+        .notifyChatRemoved({
+          chatId: chat.id,
+          deviceIds: [selfDeviceId],
+          userIds: [selfUserId],
+          actorDeviceId: actor.deviceId,
+          actorUserId: actor.userId,
+        })
+        .catch(() => {});
+
+      return { ok: true };
+    }
+
+    await this.repo.markChatSlotLeft(chat.id, slot, new Date(this.now()).toISOString());
+
+    await Promise.allSettled([
+      this.notifications.notifyChatRemoved({
+        chatId: chat.id,
+        deviceIds: [selfDeviceId],
+        userIds: [selfUserId],
         actorDeviceId: actor.deviceId,
         actorUserId: actor.userId,
-      })
-      .catch(() => {});
+      }),
+      this.notifications.notifyPeerLeft({
+        chatId: chat.id,
+        targetDeviceId: peerDeviceId,
+        targetUserId: peerUserId,
+        actorDeviceId: actor.deviceId,
+        actorUserId: actor.userId,
+      }),
+    ]);
 
     return { ok: true };
   }

@@ -23,9 +23,12 @@ export async function findContactChat(
   const { data } = await supabaseAdmin
     .from("chats")
     .select(
-      "id, kind, qr_code_id, device_a, device_b, participant_a_id, participant_b_id, anon_token_b, expires_at, last_activity_at",
+      "id, kind, qr_code_id, device_a, device_b, participant_a_id, participant_b_id, anon_token_b, expires_at, last_activity_at, left_a_at, left_b_at, frozen_at",
     )
     .eq("kind", "contact")
+    .is("left_a_at", null)
+    .is("left_b_at", null)
+    .is("frozen_at", null)
     .or(xFilters.join(","));
 
   const nowMs = Date.now();

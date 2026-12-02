@@ -10,6 +10,8 @@ import {
   chatListOutputSchema,
   chatPollInputSchema,
   chatPollOutputSchema,
+  chatRenameInputSchema,
+  chatRenameOutputSchema,
   chatSendInputSchema,
   chatSendOutputSchema,
 } from "../chats/schemas";
@@ -258,6 +260,15 @@ export const API_ENDPOINTS: OpenApiEndpointDef[] = [
     auth: "device",
     bodySchema: chatLeaveInputSchema,
     responseSchema: chatLeaveOutputSchema,
+  },
+  {
+    method: "post",
+    path: "/api/chats/rename",
+    tag: "Chats",
+    summary: "Set or clear the private per-user title of a chat or contact",
+    auth: "device",
+    bodySchema: chatRenameInputSchema,
+    responseSchema: chatRenameOutputSchema,
   },
   {
     method: "post",

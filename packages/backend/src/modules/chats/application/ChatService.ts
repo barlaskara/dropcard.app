@@ -9,6 +9,8 @@ import {
   type ChatListOutput,
   type ChatPollInput,
   type ChatPollOutput,
+  type ChatRenameInput,
+  type ChatRenameOutput,
   type ChatSendInput,
   type ChatSendOutput,
   type ChatSummaryDto,
@@ -25,12 +27,16 @@ import type { SafetyService } from "../../safety";
 import {
   RECEIVER_ANON_REPLY_LIMIT,
   countAnonReceiverReplies,
+  getSlotCustomTitle,
+  hasPeerLeft,
+  hasSlotLeft,
   isChatFrozen,
   isChatPendingUnjoined,
   isChatRecordExpired,
   isSafeFilterValue,
   normalizeOpeningMessage,
   resolveChatSlot,
+  shouldHardDeleteOnLeave,
   type ChatRowRecord,
 } from "../domain/ChatPolicy";
 import type { ChatRepository } from "../ports/ChatRepository";
@@ -83,6 +89,9 @@ export class ChatService {
     if (!role) {
       throw new ForbiddenError("You don't have access to this chat.");
     }
+    if (hasSlotLeft(chat, role)) {
+      throw new NotFoundError(missingMessage);
+    }
     return { chat, role };
   }
 
@@ -113,6 +122,7 @@ export class ChatService {
         continue;
       }
       if (isChatFrozen(r)) continue;
+      if (hasSlotLeft(r, slot)) continue;
       const peerUserId = slot === "a" ? r.participant_b_id : r.participant_a_id;
       const peerDeviceId = slot === "a" ? r.device_b : r.device_a;
       if (
@@ -184,6 +194,8 @@ export class ChatService {
         incoming_ats: incomingAts,
         peer_name: peerName,
         frozen: isChatFrozen(c),
+        peer_left: hasPeerLeft(c, mine),
+        custom_title: getSlotCustomTitle(c, mine),
       };
     });
 
@@ -241,6 +253,8 @@ export class ChatService {
         last_activity_at: chat.last_activity_at,
         peer_name: peerName,
         frozen,
+        peer_left: hasPeerLeft(chat, role),
+        custom_title: getSlotCustomTitle(chat, role),
         anon_replies_used: anonRepliesUsed,
         anon_replies_limit: anonRepliesLimit,
       },
@@ -261,6 +275,12 @@ export class ChatService {
     if (isChatFrozen(chat)) {
       throw new ForbiddenError("This conversation is no longer active.", {
         code: "CHAT_FROZEN",
+      });
+    }
+
+    if (hasPeerLeft(chat, role)) {
+      throw new ForbiddenError("The other person has left this conversation.", {
+        code: "PEER_LEFT",
       });
     }
 
@@ -371,11 +391,36 @@ export class ChatService {
         their_keep: role === "a" ? Boolean(chat.keep_b) : Boolean(chat.keep_a),
         last_activity_at: chat.last_activity_at,
         frozen: isChatFrozen(chat),
+        peer_left: hasPeerLeft(chat, role),
+        custom_title: getSlotCustomTitle(chat, role),
         anon_replies_used: anonRepliesUsed,
         anon_replies_limit: anonRepliesLimit,
       },
       role,
       messages,
+    };
+  }
+
+  async rename(input: ChatRenameInput, actor: ActorIdentity): Promise<ChatRenameOutput> {
+    const { chat, role } = await this.getAccessibleActiveChat(
+      input.chatId,
+      actor,
+      "Chat not found or expired.",
+    );
+
+    const trimmed = input.title?.trim() ?? "";
+    const normalized = trimmed.length > 0 ? trimmed : null;
+    if (normalized) {
+      const check = validateTextNoLinks(normalized);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
+      }
+    }
+
+    await this.repo.updateSlotTitle(chat.id, role, normalized);
+    return {
+      ok: true,
+      custom_title: normalized,
     };
   }
 
@@ -387,18 +432,47 @@ export class ChatService {
     if (!role) {
       throw new ForbiddenError("You don't have access to this chat.");
     }
+    if (hasSlotLeft(chat, role)) {
+      return { ok: true };
+    }
 
-    await this.repo.cleanupExpiredChat(chat);
+    const selfDeviceId = role === "a" ? chat.device_a : chat.device_b;
+    const selfUserId = role === "a" ? chat.participant_a_id : chat.participant_b_id;
+    const peerDeviceId = role === "a" ? chat.device_b : chat.device_a;
+    const peerUserId = role === "a" ? chat.participant_b_id : chat.participant_a_id;
 
-    await this.notifications
-      .notifyChatRemoved({
+    if (shouldHardDeleteOnLeave(chat, role)) {
+      await this.repo.cleanupExpiredChat(chat);
+      await this.notifications
+        .notifyChatRemoved({
+          chatId: chat.id,
+          deviceIds: [selfDeviceId],
+          userIds: [selfUserId],
+          actorDeviceId: actor.deviceId,
+          actorUserId: actor.userId,
+        })
+        .catch(() => {});
+      return { ok: true };
+    }
+
+    await this.repo.markSlotLeft(chat.id, role, new Date(this.now()).toISOString());
+
+    await Promise.allSettled([
+      this.notifications.notifyChatRemoved({
         chatId: chat.id,
-        deviceIds: [chat.device_a, chat.device_b],
-        userIds: [chat.participant_a_id, chat.participant_b_id],
+        deviceIds: [selfDeviceId],
+        userIds: [selfUserId],
         actorDeviceId: actor.deviceId,
         actorUserId: actor.userId,
-      })
-      .catch(() => {});
+      }),
+      this.notifications.notifyPeerLeft({
+        chatId: chat.id,
+        targetDeviceId: peerDeviceId,
+        targetUserId: peerUserId,
+        actorDeviceId: actor.deviceId,
+        actorUserId: actor.userId,
+      }),
+    ]);
 
     return { ok: true };
   }

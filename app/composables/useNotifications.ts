@@ -584,6 +584,11 @@ export function useNotifications() {
       return;
     }
 
+    if (evt.type === "chat_left" && evt.chatId) {
+      void syncChats();
+      return;
+    }
+
     if (evt.type === "chat_removed" && evt.chatId) {
       const s = store.value;
       const nextUnread = { ...s.unreadByChat };

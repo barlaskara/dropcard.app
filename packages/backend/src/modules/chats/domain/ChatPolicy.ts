@@ -38,6 +38,10 @@ export interface ChatRowRecord extends ChatSlots {
   created_at: string;
   frozen_at?: string | null;
   frozen_reason?: string | null;
+  left_a_at?: string | null;
+  left_b_at?: string | null;
+  title_a?: string | null;
+  title_b?: string | null;
   qr_codes?: ChatQrMeta | null;
 }
 
@@ -93,6 +97,39 @@ export function isChatPendingUnjoined(
 
 export function isChatFrozen(chat: Pick<ChatRowRecord, "frozen_at">): boolean {
   return chat.frozen_at != null;
+}
+
+export function hasSlotLeft(
+  chat: Pick<ChatRowRecord, "left_a_at" | "left_b_at">,
+  slot: "a" | "b",
+): boolean {
+  return (slot === "a" ? chat.left_a_at : chat.left_b_at) != null;
+}
+
+export function hasPeerLeft(
+  chat: Pick<ChatRowRecord, "left_a_at" | "left_b_at">,
+  slot: "a" | "b",
+): boolean {
+  return (slot === "a" ? chat.left_b_at : chat.left_a_at) != null;
+}
+
+export function getSlotCustomTitle(
+  chat: Pick<ChatRowRecord, "title_a" | "title_b">,
+  slot: "a" | "b",
+): string | null {
+  const raw = slot === "a" ? chat.title_a : chat.title_b;
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : null;
+}
+
+export function shouldHardDeleteOnLeave(
+  chat: Pick<
+    ChatRowRecord,
+    "anon_token_b" | "device_b" | "participant_b_id" | "left_a_at" | "left_b_at"
+  >,
+  slot: "a" | "b",
+): boolean {
+  return isChatPendingUnjoined(chat) || hasPeerLeft(chat, slot);
 }
 
 export function countAnonReceiverReplies(

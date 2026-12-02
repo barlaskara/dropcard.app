@@ -23,6 +23,9 @@ export type CachedChatMeta = {
   their_keep: boolean;
   last_activity_at: string;
   peer_name?: string | null;
+  frozen?: boolean;
+  peer_left?: boolean;
+  custom_title?: string | null;
   role: "a" | "b";
 };
 
