@@ -137,7 +137,14 @@ Detailed strategic, legal, business, and compliance drafts live in `demo-ideas/`
    - **Active Operational DB (`0–48h`):** Unkept notes/chats expire at 48h and hard-delete from operational UI & tables (`chats`, `messages`, `qr_codes`); kept contacts expire after 30 days of inactivity.
    - **Isolated Compliance Vault (`Day 0–180`):** Append-only `compliance_vault_events` schema using monthly-rotated KMS envelope encryption (`AES-256-GCM`) storing `{ event_id, chat_id_hash, qr_short_id, actor_subject_hmac, ciphertext_blob (excludes pinpoint GPS), retention_expires_at, legal_hold, hold_reason }`. Operational web/app roles have **zero `SELECT` privilege**; break-glass compliance access requires `(report_id OR warrant_ref) + dual-approver audit log`; nightly cron shreds rows at Day 180 when `legal_hold = false`.
 
-### 4. Recommended Staged Rollout
+### 4. Rich Avatar Studio & Transient Photo-to-Primitives AI Cartoonizer (Idea / Future)
+
+- **Current Status (Untouched For Now):** `AvatarEditorSheet.vue` ("Avatar Studio") and `POST /api/profile/avatar` (`profile-photos` storage proxy) remain intentionally untouched for now while this direction is explored.
+- **Richer Vector Primitives (`AvatarCustomConfig`):** Expand `packages/ui/src/utils/avatar.ts` and `CartoonAvatar.vue` with richer composable vector primitives (more hair styles, expressions, eyewear/glasses with independent colors, accessories, palettes, and optional Space status-adaptive cues/props as sketched in `demo-ideas/`).
+- **Transient Photo-to-Primitives AI Cartoonizer:** Let a user optionally supply a selfie/photo and run a fast AI mapper that outputs **the exact same `AvatarCustomConfig` primitive schema** (not a baked raster image) so the user can immediately finish and tweak any trait inside Avatar Studio (e.g., changing glasses color, hair style, or palette) in real time.
+- **Privacy & Zero-Photo Path (Rule L3):** Because the photo is only used transiently to infer vector primitives (never stored or shown to peers), this provides a clean path to eventually retire `profile-photos` uploads—eliminating photo moderation/CSAM risk while preserving an IRL visual clue in Spaces and Radar.
+
+### 5. Recommended Staged Rollout
 
 | Phase | Scope | Primary Package Targets | External Dependencies |
 | :--- | :--- | :--- | :--- |
@@ -145,6 +152,7 @@ Detailed strategic, legal, business, and compliance drafts live in `demo-ideas/`
 | **Milestone 2A (Done) · Safety Backend, Quotas, Per-Side Leave & Passkey UX** | Zero-link text policy (`LINK_NOT_ALLOWED`), `modules/safety` (Report/Block/Unblock, 3-reporter auto-suspension, silent freeze), `DropAuthGate`, 4-reply Receiver quota (`STEP_UP_VERIFICATION_REQUIRED`), per-side soft chat deletion (`left_a_at`/`left_b_at`, `chat_left`), private custom titles (`/api/chats/rename`), and Passkey speed/progress UI. | `@dropnote/contracts` (`safety`, `chats`), `@dropnote/backend` (`safety`, `chats`, `notes`, `contacts`, `radar`, `identity`), `server/`, `app/`. | None (PostgreSQL + internal code only). |
 | **Milestone 2B (Next) · Legal Pages, Consent UX & Helplines Drawer** | `/privacy` & `/terms`, versioned `consent_acceptances` + `403 CONSENT_REQUIRED` gate, Under-18 exit guard, and `"Do you need help?"` locale helpline drawer (`@dropnote/ui`). | `@dropnote/contracts`, `@dropnote/backend`, `@dropnote/ui` (`ConsentGateModal`, `SafetyHelpDrawer`), `app/` routes. | Legal review / entity placeholders. |
 | **Milestone 3 · Admin / Moderation Portal & KMS Compliance Vault** | Self-hosted `admin()` `/admin` moderation queue (DSA reports, appeals, `banned_email_hashes`), pre-delivery toxicity/CSAM screening, append-only `AES-256-GCM` KMS `compliance_vault_events` + Day-180 purge cron, and role-gating `/print` (Admin / Marketing / Verified Hosts). | `@dropnote/backend` (`modules/identity`, `modules/safety`, `modules/compliance`), `server/api/admin/*`, `app/pages/admin/`, `app/pages/print.vue`. | KMS provider + Text Moderation API. |
+| **Milestone 4 (Exploration) · Rich Avatar Studio & Space Presence Upgrade** | Expanded `AvatarCustomConfig` vector primitives, fast transient AI photo-to-primitives mapper (editable live in Avatar Studio, e.g., glasses color/traits), optional Space status-adaptive avatar cues, and eventual retirement of `profile-photos` storage. | `@dropnote/ui`, `@dropnote/contracts`, `app/components/matchbox/AvatarEditorSheet.vue`, `server/api/profile/`. | Lightweight vision/cartoonizer inference provider (optional). |
 
 ### Open Decisions for Milestone 2B
 1. Finalize legal entity details, EU Art. 27 / representative placeholders, and `/privacy` + `/terms` copy from `demo-ideas/`.

@@ -39,7 +39,7 @@ ESLint `no-restricted-imports` rules in [eslint.config.js](./eslint.config.js) s
 
 ## Documentation & Open Roadmap
 
-- **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)**: Full Layered Vertical Split architecture, workspace dependency graph, Print Kit geometry/QR rules, implemented safety/quota/per-side-leave/Passkey systems, and **Open Topics / Planned Roadmap** (Legal pages & Versioned 18+ Consent Gate, `"Do you need help?"` helplines drawer, Admin Moderation Portal, and 180-day KMS Compliance Vault).
+- **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)**: Full Layered Vertical Split architecture, workspace dependency graph, Print Kit geometry/QR rules, implemented safety/quota/per-side-leave/Passkey systems, and **Open Topics / Planned Roadmap** (Legal pages & Versioned 18+ Consent Gate, `"Do you need help?"` helplines drawer, Admin Moderation Portal, 180-day KMS Compliance Vault, and Rich Avatar Studio (Photo-to-Primitives)).
 - **[docs/PORTABLE_AUTH_AND_EMAIL.md](./docs/PORTABLE_AUTH_AND_EMAIL.md)**: Deep-dive on Better Auth Email OTP + WebAuthn Passkeys (incl. Passkey latency optimization & progress UI), Nodemailer `EmailSenderPort`, optional Turnstile/hCaptcha, and adaptive `RealtimeClientPort` polling.
 - **[docs/SKILL.md](./docs/SKILL.md)**: AI Agent operational runbook with exact ESLint import boundaries, Nitro subpath rules, identity/safety/quota invariants, vision & Print Kit constants, and verification checklists.
 - **[docs/PWA_AND_NOTIFICATIONS_SKILL.md](./docs/PWA_AND_NOTIFICATIONS_SKILL.md)**: Deep-dive runbook for in-app notifications, VAPID Web Push (Android/FCM & iOS/APNs), `sw-push.js` `v5` PWA caching, and subscription state transitions.

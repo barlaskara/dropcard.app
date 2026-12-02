@@ -137,6 +137,10 @@ Full strategic/legal drafts live in `demo-ideas/`. Remaining governance & compli
 - Operational `48h` hard-purge vs. isolated append-only `compliance_vault_events` (`180-day` AES-256-GCM KMS envelope encryption excluding pinpoint GPS; operational roles have zero read access; dual-approver + `(report_id | warrant_ref)` break-glass audit; Day-180 auto-shred cron).
 - Role-gate `/print` for admins/marketing/verified Hosts and wire Space paired-perk decks.
 
+### Future Exploration · Rich Avatar Studio (Transient Photo-to-Primitives)
+- Existing `profile-photos` (`avatarStorage.ts` + `POST /api/profile/avatar`) and `AvatarEditorSheet.vue` are **intentionally untouched for now**.
+- **Planned Direction:** Expand `AvatarCustomConfig` (`packages/ui/src/utils/avatar.ts` / `CartoonAvatar.vue`) with richer customizable primitives (expressions, eyewear/glasses with independent colors, accessories, palettes); add a fast transient AI photo-to-primitives cartoonizer that outputs **those exact same Avatar Studio primitives** (never an opaque raster image) so users can immediately fine-tune details like glasses color or hair inside Avatar Studio; optionally pair with Space status-adaptive visual cues (`demo-ideas/`) so DropNote can eventually drop stored user photos in line with Rule L3.
+
 ---
 
 ## 4. Directory Map & Runbooks

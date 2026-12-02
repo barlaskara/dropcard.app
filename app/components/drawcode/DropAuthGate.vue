@@ -70,13 +70,6 @@ const authTarget = computed(() => {
         <span>Sign in or create account</span>
         <ArrowRight class="size-4" aria-hidden="true" />
       </NuxtLink>
-
-      <NuxtLink
-        to="/scan"
-        class="theme-motion flex min-h-10 w-full items-center justify-center rounded-xl border border-border bg-secondary text-xs font-medium text-secondary-foreground hover:bg-secondary/80"
-      >
-        Scan a Note anonymously instead
-      </NuxtLink>
     </div>
   </section>
 </template>
