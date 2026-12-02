@@ -53,18 +53,37 @@ describe("emailPolicy: normalizeAndValidateTrustedEmail", () => {
     });
   });
 
-  it("rejects disposable, custom, and unlisted domains", () => {
-    for (const bad of [
-      "bot@10minutemail.com",
-      "user@tempmail.org",
-      "user@mailinator.com",
+  it("rejects disposable, custom, and unlisted domains with clear guidance", () => {
+    for (const orgEmail of [
+      "student@ethz.ch",
+      "prof@uni-zurich.edu",
       "user@custom-company-domain.ch",
       "user@gmail.com.evil.com",
     ]) {
-      const res = normalizeAndValidateTrustedEmail(bad);
+      const res = normalizeAndValidateTrustedEmail(orgEmail);
       expect(res.ok).toBe(false);
       if (!res.ok) {
         expect(res.code).toBe("UNTRUSTED_DOMAIN");
+        expect(res.message).toContain("private personal email");
+        expect(res.message).toContain("organization");
+      }
+    }
+
+    for (const disposable of [
+      "bot@10minutemail.com",
+      "user@tempmail.org",
+      "user@mailinator.com",
+      "x@yopmail.com",
+    ]) {
+      const res = normalizeAndValidateTrustedEmail(disposable);
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.code).toBe("DISPOSABLE_DOMAIN");
+        expect(res.message).toContain("blocked");
+        const lower = res.message.toLowerCase();
+        for (const provider of ["gmail", "icloud", "outlook", "proton", "gmx", "web.de", "bluewin"]) {
+          expect(lower).not.toContain(provider);
+        }
       }
     }
   });
@@ -77,6 +96,7 @@ describe("emailPolicy: normalizeAndValidateTrustedEmail", () => {
       "jöhn@gmail.com",
       "user..name@gmx.de",
       "a@b@gmail.com",
+      "alice@invalid",
     ]) {
       const res = normalizeAndValidateTrustedEmail(malformed);
       expect(res.ok).toBe(false);

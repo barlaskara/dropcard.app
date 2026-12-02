@@ -15,7 +15,15 @@ import {
 } from "lucide-vue-next";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
-import { authClient, isPlatformPasskeyAvailable } from "~/adapters/web/authClient";
+import {
+  authClient,
+  clearDevicePasskeyPresent,
+  extractPasskeyIdFromResult,
+  getDevicePasskeyState,
+  isAlreadyRegisteredPasskeyError,
+  isPlatformPasskeyAvailable,
+  markDevicePasskeyPresent,
+} from "~/adapters/web/authClient";
 import { apiClient } from "~/adapters/web/apiClient";
 import { refreshAuthSession, useAuthed } from "~/composables/useAuthed";
 import {
@@ -47,6 +55,7 @@ const loadingPasskeys = ref(false);
 const passkeyBusy = ref(false);
 const passkeyError = ref<string | null>(null);
 const passkeySupported = ref(false);
+const hasPasskeyOnThisDevice = ref(false);
 
 const deleteAccountOpen = ref(false);
 const deleteConfirmText = ref("");
@@ -77,6 +86,22 @@ function formatDate(iso: string | null): string {
   }
 }
 
+function syncDevicePasskeyState() {
+  const userId = session.value?.user?.id ?? null;
+  if (!userId || passkeys.value.length === 0) {
+    if (userId) clearDevicePasskeyPresent(userId);
+    hasPasskeyOnThisDevice.value = false;
+    return;
+  }
+  const local = getDevicePasskeyState(userId);
+  if (local.passkeyId && !passkeys.value.some((p) => p.id === local.passkeyId)) {
+    clearDevicePasskeyPresent(userId);
+    hasPasskeyOnThisDevice.value = false;
+    return;
+  }
+  hasPasskeyOnThisDevice.value = local.present;
+}
+
 async function loadPasskeys() {
   if (!authed.value || !isOnline.value) return;
   loadingPasskeys.value = true;
@@ -87,6 +112,7 @@ async function loadPasskeys() {
       throw new Error(res.error.message);
     }
     passkeys.value = res.data ?? [];
+    syncDevicePasskeyState();
   } catch (e) {
     passkeyError.value = sanitizeErrorMessage(e, "Could not load passkeys.");
   } finally {
@@ -126,16 +152,36 @@ async function handleAddPasskey() {
   if (passkeyBusy.value || !isOnline.value) return;
   passkeyBusy.value = true;
   passkeyError.value = null;
+  const userId = session.value?.user?.id ?? null;
   try {
     const res = await authClient.addPasskey({
       name: defaultPasskeyLabel(),
     });
     if (res.error) {
+      if (isAlreadyRegisteredPasskeyError(res.error)) {
+        if (userId) markDevicePasskeyPresent(userId);
+        hasPasskeyOnThisDevice.value = true;
+        passkeyError.value = null;
+        toast.info("This device already has an active Passkey for your account.");
+        return;
+      }
       throw new Error(res.error.message);
+    }
+    const createdId = extractPasskeyIdFromResult(res.data);
+    if (userId) {
+      markDevicePasskeyPresent(userId, createdId);
+      hasPasskeyOnThisDevice.value = true;
     }
     toast.success("Passkey added for this device");
     await Promise.all([loadPasskeys(), refreshAuthSession(true)]);
   } catch (e) {
+    if (isAlreadyRegisteredPasskeyError(e)) {
+      if (userId) markDevicePasskeyPresent(userId);
+      hasPasskeyOnThisDevice.value = true;
+      passkeyError.value = null;
+      toast.info("This device already has an active Passkey for your account.");
+      return;
+    }
     passkeyError.value = sanitizeErrorMessage(e, "Could not add Passkey right now.");
   } finally {
     passkeyBusy.value = false;
@@ -146,12 +192,20 @@ async function handleDeletePasskey(id: string) {
   if (passkeyBusy.value || !isOnline.value) return;
   passkeyBusy.value = true;
   passkeyError.value = null;
+  const userId = session.value?.user?.id ?? null;
   try {
     const res = await authClient.deletePasskey(id);
     if (res.error) {
       throw new Error(res.error.message);
     }
     passkeys.value = passkeys.value.filter((p) => p.id !== id);
+    if (userId) {
+      const local = getDevicePasskeyState(userId);
+      if (passkeys.value.length === 0 || !local.passkeyId || local.passkeyId === id) {
+        clearDevicePasskeyPresent(userId);
+        hasPasskeyOnThisDevice.value = false;
+      }
+    }
     await refreshAuthSession(true);
     toast.success("Passkey removed");
   } catch (e) {
@@ -327,8 +381,16 @@ async function handleDeleteAccount() {
               </p>
             </div>
 
+            <span
+              v-if="passkeySupported && hasPasskeyOnThisDevice && !loadingPasskeys"
+              class="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-600 dark:text-emerald-400"
+            >
+              <ShieldCheck class="size-3.5" aria-hidden="true" />
+              <span>Active on this device</span>
+            </span>
+
             <button
-              v-if="passkeySupported"
+              v-else-if="passkeySupported && !loadingPasskeys"
               type="button"
               :disabled="passkeyBusy || !isOnline"
               class="theme-motion inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-soft disabled:opacity-50"
@@ -338,6 +400,13 @@ async function handleDeleteAccount() {
               <span>{{ passkeyBusy ? "Adding…" : "Add Passkey" }}</span>
             </button>
           </div>
+
+          <p
+            v-if="hasPasskeyOnThisDevice"
+            class="rounded-xl border border-border bg-surface-2 px-3 py-2 text-xs text-muted-foreground"
+          >
+            This device already has an active Passkey. Remove it below first if you want to re-register it.
+          </p>
 
           <p
             v-if="passkeyError"

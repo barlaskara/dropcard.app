@@ -19,6 +19,93 @@ function client() {
   return _client;
 }
 
+const PASSKEY_DEVICE_STORAGE_PREFIX = "dropnote.passkey_device.v1:";
+
+export interface DevicePasskeyState {
+  present: boolean;
+  passkeyId: string | null;
+}
+
+export function getDevicePasskeyState(userId: string): DevicePasskeyState {
+  if (typeof window === "undefined" || !userId) {
+    return { present: false, passkeyId: null };
+  }
+  try {
+    const raw = window.localStorage.getItem(`${PASSKEY_DEVICE_STORAGE_PREFIX}${userId}`);
+    if (!raw) return { present: false, passkeyId: null };
+    const parsed = JSON.parse(raw) as { present?: unknown; passkeyId?: unknown } | null;
+    if (parsed && parsed.present === true) {
+      return {
+        present: true,
+        passkeyId: typeof parsed.passkeyId === "string" && parsed.passkeyId ? parsed.passkeyId : null,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { present: false, passkeyId: null };
+}
+
+export function markDevicePasskeyPresent(userId: string, passkeyId?: string | null): void {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    const existing = getDevicePasskeyState(userId);
+    const resolvedId =
+      typeof passkeyId === "string" && passkeyId.trim() ? passkeyId.trim() : existing.passkeyId;
+    window.localStorage.setItem(
+      `${PASSKEY_DEVICE_STORAGE_PREFIX}${userId}`,
+      JSON.stringify({ present: true, passkeyId: resolvedId ?? null }),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearDevicePasskeyPresent(userId: string): void {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    window.localStorage.removeItem(`${PASSKEY_DEVICE_STORAGE_PREFIX}${userId}`);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function extractPasskeyIdFromResult(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null;
+  const record = data as Record<string, unknown>;
+  if (typeof record.id === "string" && record.id.trim()) {
+    return record.id.trim();
+  }
+  const nested = record.passkey;
+  if (nested && typeof nested === "object") {
+    const nestedId = (nested as Record<string, unknown>).id;
+    if (typeof nestedId === "string" && nestedId.trim()) {
+      return nestedId.trim();
+    }
+  }
+  return null;
+}
+
+export function isAlreadyRegisteredPasskeyError(err: unknown): boolean {
+  const parts: string[] = [];
+  if (typeof err === "string") {
+    parts.push(err);
+  } else if (err && typeof err === "object") {
+    const obj = err as { code?: unknown; name?: unknown; message?: unknown };
+    if (typeof obj.code === "string") parts.push(obj.code);
+    if (typeof obj.name === "string") parts.push(obj.name);
+    if (typeof obj.message === "string") parts.push(obj.message);
+  }
+  const combined = parts.join(" ").toLowerCase();
+  return (
+    combined.includes("invalidstateerror") ||
+    combined.includes("previously_registered") ||
+    combined.includes("previously registered") ||
+    combined.includes("already registered") ||
+    combined.includes("excludecredentials")
+  );
+}
+
 export interface AuthActionResult<T = unknown> {
   data: T | null;
   error: {

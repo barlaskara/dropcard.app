@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from "vue";
 import {
-  ArrowLeft,
   ArrowUp,
   Clock,
   Lock,
@@ -17,6 +16,7 @@ import { toast } from "vue-sonner";
 import type { ChatGetOutput } from "@dropnote/contracts";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import BackButton from "~/components/matchbox/BackButton.vue";
 import MatchOfferBanner from "~/components/matchbox/MatchOfferBanner.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import SafetyButton from "~/components/matchbox/SafetyButton.vue";
@@ -709,7 +709,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
 </script>
 
 <template>
-  <AppShell v-if="error" title="Chat" :back="{ to: '/chats' }" :hide-default-right="true">
+  <AppShell v-if="error" title="Chat" :back="{ to: '/chats', label: 'Chats' }" :hide-default-right="true">
     <OfflineFallbackCard
       v-if="errorKind === 'offline'"
       title="You are currently offline"
@@ -742,7 +742,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
     </div>
   </AppShell>
 
-  <AppShell v-else-if="!state" title="Chat" :back="{ to: '/chats' }" :hide-default-right="true">
+  <AppShell v-else-if="!state" title="Chat" :back="{ to: '/chats', label: 'Chats' }" :hide-default-right="true">
     <div class="flex min-h-[50vh] items-center justify-center text-sm text-muted-foreground">
       Loading chat…
     </div>
@@ -756,13 +756,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
     <!-- 1. Pinned Chat Header -->
     <header class="z-20 shrink-0 border-b border-border bg-background/90 backdrop-blur-md print:hidden">
       <div class="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 pt-3.5 pb-3 pr-16">
-        <NuxtLink
-          to="/chats"
-          class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl px-2 text-sm text-muted-foreground hover:bg-secondary hover:text-foreground"
-        >
-          <ArrowLeft class="size-4" aria-hidden="true" />
-          <span class="sr-only sm:not-sr-only">Back</span>
-        </NuxtLink>
+        <BackButton to="/chats" label="Chats" />
         <div class="min-w-0 flex-1">
           <h1 class="truncate font-display text-lg font-bold leading-tight text-foreground">
             {{ peerLabel }}

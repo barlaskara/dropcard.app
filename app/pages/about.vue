@@ -186,8 +186,8 @@ useSeoMeta({
         </p>
         <p class="text-xs leading-relaxed text-muted-foreground">
           <strong class="text-foreground">Anonymous does not mean unaccountable:</strong> report
-          and block controls work immediately, and private phone number verification (never shown to
-          other users) is coming soon to stop spam and irresponsible behavior.
+          and block controls work immediately, and private email and on-device Passkey verification
+          (never shown to other users) help stop spam and irresponsible behavior.
         </p>
       </section>
 

@@ -6,6 +6,7 @@ import {
   KeyRound,
   Mail,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   WifiOff,
 } from "lucide-vue-next";
@@ -15,7 +16,16 @@ import {
   type AuthConfigOutput,
 } from "@dropnote/contracts";
 import CaptchaWidget from "~/components/auth/CaptchaWidget.vue";
-import { authClient, isPlatformPasskeyAvailable } from "~/adapters/web/authClient";
+import BackButton from "~/components/matchbox/BackButton.vue";
+import {
+  authClient,
+  clearDevicePasskeyPresent,
+  extractPasskeyIdFromResult,
+  getDevicePasskeyState,
+  isAlreadyRegisteredPasskeyError,
+  isPlatformPasskeyAvailable,
+  markDevicePasskeyPresent,
+} from "~/adapters/web/authClient";
 import { apiClient } from "~/adapters/web/apiClient";
 import { bindCurrentDeviceToAccount } from "~/composables/useDeviceIdentity";
 import { refreshAuthSession, useAuthed } from "~/composables/useAuthed";
@@ -60,14 +70,52 @@ function defaultPasskeyLabel(): string {
 const safeNext = computed(() => sanitizeNextPath(route.query.next));
 
 const isOnline = useOnlineStatus();
-const { authed, ready: authReady } = useAuthed();
+const { authed, session, ready: authReady } = useAuthed();
+
+const AUTH_BLOCKED_STORAGE_KEY = "dropnote.auth_blocked_until.v1";
+const AUTH_BLOCK_DURATION_MS = 24 * 60 * 60 * 1000;
 
 const email = ref("");
 const canonicalEmail = ref("");
 const acceptedPolicy = ref(false);
+const authBlocked = ref(false);
 const busy = ref(false);
 const err = ref<string | null>(null);
 const info = ref<string | null>(null);
+
+function readAuthBlocked(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.localStorage.getItem(AUTH_BLOCKED_STORAGE_KEY);
+    if (!raw) return false;
+    const until = Number.parseInt(raw, 10);
+    if (Number.isFinite(until) && until > Date.now()) {
+      return true;
+    }
+    window.localStorage.removeItem(AUTH_BLOCKED_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
+function lockAuthAccess(): void {
+  authBlocked.value = true;
+  otpStep.value = false;
+  passkeyStep.value = false;
+  info.value = null;
+  err.value = null;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(
+        AUTH_BLOCKED_STORAGE_KEY,
+        String(Date.now() + AUTH_BLOCK_DURATION_MS),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
 
 function readPublicCaptchaConfig(): AuthConfigOutput {
   const pub = useRuntimeConfig().public;
@@ -136,6 +184,9 @@ async function finishSignedIn(targetPath?: string) {
 }
 
 onMounted(async () => {
+  authBlocked.value = readAuthBlocked();
+  if (authBlocked.value) return;
+
   passkeyAvailable.value = await isPlatformPasskeyAvailable();
 
   try {
@@ -260,7 +311,10 @@ async function signInWithPasskey() {
     if (res.error) {
       throw new Error(res.error.message || "Passkey sign-in was cancelled.");
     }
-    await refreshAuthSession(true);
+    const sess = await refreshAuthSession(true);
+    if (sess?.user?.id) {
+      markDevicePasskeyPresent(sess.user.id);
+    }
     await finishSignedIn();
   } catch (e) {
     err.value = sanitizeErrorMessage(
@@ -273,7 +327,7 @@ async function signInWithPasskey() {
 }
 
 async function sendEmailCode() {
-  if (busy.value) return;
+  if (busy.value || authBlocked.value) return;
   err.value = null;
   info.value = null;
 
@@ -289,6 +343,20 @@ async function sendEmailCode() {
 
   const validation = normalizeAndValidateTrustedEmail(email.value);
   if (!validation.ok) {
+    if (validation.code === "DISPOSABLE_DOMAIN") {
+      const rawAttempt = email.value.trim();
+      const token = captchaToken.value;
+      lockAuthAccess();
+      if (!captchaConfig.value.captchaEnabled || token) {
+        void authClient
+          .sendEmailOtp({
+            email: rawAttempt,
+            captchaToken: token,
+          })
+          .catch(() => {});
+      }
+      return;
+    }
     err.value = validation.message;
     return;
   }
@@ -305,6 +373,10 @@ async function sendEmailCode() {
       captchaToken: captchaToken.value,
     });
     if (res.error) {
+      if (res.error.status === 403) {
+        lockAuthAccess();
+        return;
+      }
       throw new Error(res.error.message);
     }
 
@@ -349,7 +421,22 @@ async function verifySixDigitCode() {
     }
 
     const sess = await refreshAuthSession(true);
-    alreadyHasPasskey.value = Boolean(sess?.user?.hasPasskey);
+    const userId = sess?.user?.id ?? null;
+    const hasServerPasskey = Boolean(sess?.user?.hasPasskey);
+
+    if (userId && !hasServerPasskey) {
+      clearDevicePasskeyPresent(userId);
+    }
+
+    const hasLocalPasskey = userId ? getDevicePasskeyState(userId).present : false;
+    if (hasServerPasskey && hasLocalPasskey) {
+      otpStep.value = false;
+      passkeyStep.value = false;
+      await finishSignedIn();
+      return;
+    }
+
+    alreadyHasPasskey.value = hasServerPasskey;
     passkeyAttemptFailed.value = false;
     otpStep.value = false;
     passkeyStep.value = true;
@@ -369,18 +456,37 @@ async function enrollPasskey() {
   info.value = null;
   busy.value = true;
 
+  const activeUserId = session.value?.user?.id ?? null;
   try {
     const res = await authClient.addPasskey({
       name: defaultPasskeyLabel(),
     });
     if (res.error) {
+      if (isAlreadyRegisteredPasskeyError(res.error)) {
+        if (activeUserId) markDevicePasskeyPresent(activeUserId);
+        await refreshAuthSession(true);
+        toast.success("A Passkey is already active on this device.");
+        await finishSignedIn();
+        return;
+      }
       passkeyAttemptFailed.value = true;
       throw new Error(res.error.message);
+    }
+    const createdId = extractPasskeyIdFromResult(res.data);
+    if (activeUserId) {
+      markDevicePasskeyPresent(activeUserId, createdId);
     }
     await refreshAuthSession(true);
     toast.success("Passkey saved — use 1-tap sign-in next time.");
     await finishSignedIn();
   } catch (e) {
+    if (isAlreadyRegisteredPasskeyError(e)) {
+      if (activeUserId) markDevicePasskeyPresent(activeUserId);
+      await refreshAuthSession(true);
+      toast.success("A Passkey is already active on this device.");
+      await finishSignedIn();
+      return;
+    }
     passkeyAttemptFailed.value = true;
     err.value = sanitizeErrorMessage(
       e,
@@ -417,7 +523,13 @@ async function resendCode() {
       email: targetEmail,
       captchaToken: captchaToken.value,
     });
-    if (res.error) throw new Error(res.error.message);
+    if (res.error) {
+      if (res.error.status === 403) {
+        lockAuthAccess();
+        return;
+      }
+      throw new Error(res.error.message);
+    }
     startCooldown(45);
     info.value = "A fresh 6-digit confirmation code was sent.";
   } catch (e) {
@@ -436,8 +548,27 @@ function goBackToEmail() {
 </script>
 
 <template>
+  <!-- Blocked State (e.g. disposable / temporary email abuse prevention) -->
+  <section v-if="authBlocked" class="mx-auto max-w-md px-6 pt-5 pb-12">
+    <div class="mb-6 flex items-center">
+      <BackButton label="Back" fallback="/" />
+    </div>
+    <div class="surface-card space-y-3 border-destructive/30 bg-destructive/5 p-6">
+      <div class="flex items-center gap-2 text-destructive">
+        <ShieldAlert class="size-5 shrink-0" aria-hidden="true" />
+        <h1 class="font-display text-xl font-bold text-foreground">Access blocked.</h1>
+      </div>
+      <p class="text-sm leading-relaxed text-muted-foreground">
+        Disposable or temporary email addresses are not permitted on DropNote. Further sign-in requests from this device are blocked.
+      </p>
+    </div>
+  </section>
+
   <!-- Step 3: Mandatory-with-Escape-Hatch On-Device Passkey Enrollment -->
-  <section v-if="passkeyStep" class="mx-auto max-w-md px-6 pt-16 pb-12">
+  <section v-else-if="passkeyStep" class="mx-auto max-w-md px-6 pt-5 pb-12">
+    <div class="mb-6 flex items-center">
+      <BackButton label="Back" fallback="/" />
+    </div>
     <header class="mb-7">
       <p class="mb-2 inline-flex items-center gap-1.5 font-display text-xs font-semibold uppercase tracking-[0.22em] text-emerald-500">
         <ShieldCheck class="size-3.5" aria-hidden="true" />
@@ -511,13 +642,13 @@ function goBackToEmail() {
   </section>
 
   <!-- Step 2: 6-Digit Email OTP Verification -->
-  <section v-else-if="otpStep" class="mx-auto max-w-md px-6 pt-16 pb-12">
+  <section v-else-if="otpStep" class="mx-auto max-w-md px-6 pt-5 pb-12">
     <button
       type="button"
-      class="mb-6 inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+      class="theme-motion mb-6 inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border/70 bg-surface-2/70 px-3 text-xs font-semibold text-foreground hover:bg-secondary sm:text-sm"
       @click="goBackToEmail"
     >
-      <ArrowLeft class="size-3.5" aria-hidden="true" />
+      <ArrowLeft class="size-4" aria-hidden="true" />
       <span>Change email</span>
     </button>
 
@@ -598,7 +729,10 @@ function goBackToEmail() {
   </section>
 
   <!-- Step 1: Passkey 1-Tap Sign-In or Trusted Email OTP -->
-  <section v-else class="mx-auto max-w-md px-6 pt-16 pb-12">
+  <section v-else class="mx-auto max-w-md px-6 pt-5 pb-12">
+    <div class="mb-6 flex items-center">
+      <BackButton label="Back" fallback="/" />
+    </div>
     <div
       v-if="!isOnline"
       role="status"
@@ -686,7 +820,7 @@ function goBackToEmail() {
           />
         </div>
         <p class="text-[11px] leading-relaxed text-muted-foreground">
-          Supported providers: Gmail, iCloud, Outlook/Hotmail/Live, Proton, Yahoo, GMX, Web.de, Bluewin, Hispeed, Sunrise, Posteo, Mailbox.org, T-Online, and Freenet. Disposable inboxes and Gmail dot/+ alias duplicates are blocked.
+          Use a private personal email (not bound to your university or organization). Supported providers: Gmail, iCloud, Outlook/Hotmail/Live, Proton, Yahoo, GMX, Web.de, Bluewin, Hispeed, Sunrise, Posteo, Mailbox.org, T-Online, and Freenet. Disposable inboxes and Gmail dot/+ alias duplicates are blocked.
         </p>
       </div>
 

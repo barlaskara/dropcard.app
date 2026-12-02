@@ -1,27 +1,38 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { UiAppShell } from "@dropnote/ui";
-import { ArrowLeft } from "lucide-vue-next";
+import BackButton from "~/components/matchbox/BackButton.vue";
 import HiBalanceChip from "~/components/matchbox/HiBalanceChip.vue";
 import PWAInstallButton from "~/components/matchbox/PWAInstallButton.vue";
 
-defineProps<{
+const BOTTOM_NAV_ROOT_PATHS = new Set(["/", "/radar", "/scan", "/chats", "/profile"]);
+
+const props = defineProps<{
   title: string;
   subtitle?: string;
   back?: { to: string; label?: string };
+  hideBack?: boolean;
   hideDefaultRight?: boolean;
 }>();
+
+const route = useRoute();
+
+const showBack = computed(() => {
+  if (props.hideBack) return false;
+  if (props.back) return true;
+  return !BOTTOM_NAV_ROOT_PATHS.has(route.path);
+});
 </script>
 
 <template>
   <UiAppShell :title="title" :subtitle="subtitle">
-    <template v-if="back" #back>
-      <NuxtLink
+    <template v-if="showBack" #back>
+      <BackButton
+        v-if="back"
         :to="back.to"
-        class="theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-xl px-2 text-sm text-muted-foreground hover:bg-secondary hover:text-foreground"
-      >
-        <ArrowLeft class="size-4" aria-hidden="true" />
-        <span class="sr-only sm:not-sr-only">{{ back.label ?? "Back" }}</span>
-      </NuxtLink>
+        :label="back.label ?? 'Back'"
+      />
+      <BackButton v-else label="Back" fallback="/" />
     </template>
 
     <template #right>

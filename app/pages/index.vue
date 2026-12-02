@@ -310,8 +310,8 @@ const HOW_IT_WORKS_STEPS = [
           contact sync only (like WhatsApp QR, without sharing your phone number)—not recommended to
           print or distribute, since unknown printed QRs risk phishing. Scanning in-app confirms the
           link comes from <strong class="text-foreground">dropnote.ch</strong>. Staying anonymous
-          never means unaccountable: private phone verification is coming soon to prevent spam and
-          abuse.
+          never means unaccountable: private email and on-device Passkey verification protect
+          accounts against spam and abuse while staying hidden from other users.
         </p>
       </div>
 

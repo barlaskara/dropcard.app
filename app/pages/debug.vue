@@ -17,6 +17,7 @@ import { useVisionLoop } from "~/composables/useVisionLoop";
 import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
 import DetectionOverlay from "~/components/drawcode/DetectionOverlay.vue";
 import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
+import BackButton from "~/components/matchbox/BackButton.vue";
 import type { MarkerDetectionResult, NormalizationResult, GridSize } from "~~/shared/drawcode";
 
 useSeoMeta({
@@ -124,7 +125,10 @@ async function handleToggleCamera() {
 </script>
 
 <template>
-  <div class="max-w-2xl mx-auto px-5 pt-16 pb-24 space-y-6">
+  <div class="max-w-2xl mx-auto px-5 pt-5 pb-24 space-y-6">
+    <div class="flex items-center">
+      <BackButton label="Back" fallback="/" />
+    </div>
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div>
         <div class="flex items-center gap-2">

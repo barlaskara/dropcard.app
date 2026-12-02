@@ -247,7 +247,7 @@ const pageSubtitle = computed(() =>
             sharing—similar to WhatsApp QR, while keeping your phone number private. Printing or
             handing out QRs is not recommended because unknown printed QRs risk phishing. Scanning in
             DropNote confirms the link comes from <strong class="text-foreground">dropnote.ch</strong>,
-            and private phone verification is coming soon to prevent spam and abuse.
+            and private email and on-device Passkey verification help prevent spam and abuse.
           </p>
         </div>
 

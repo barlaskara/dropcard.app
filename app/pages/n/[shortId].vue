@@ -4,6 +4,7 @@ import { Copy, Share2, MessageCircle, UserPlus, Check, Pencil } from "lucide-vue
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import CountdownBadge from "~/components/CountdownBadge.vue";
+import BackButton from "~/components/matchbox/BackButton.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import QRCodeView from "~/components/matchbox/QRCodeView.vue";
 import SparkCodeDisplay from "~/components/drawcode/SparkCodeDisplay.vue";
@@ -233,8 +234,11 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
   <!-- Personal contact code opened as a link -->
   <section
     v-if="resolved?.kind === 'contact' && !resolved.mine"
-    class="px-6 pt-16 pb-28 max-w-md mx-auto"
+    class="px-6 pt-5 pb-28 max-w-md mx-auto"
   >
+    <div class="mb-5 flex items-center">
+      <BackButton label="Back" fallback="/" />
+    </div>
     <div v-if="sent" class="text-center">
       <Check class="size-10 text-flare mx-auto mb-4" />
       <h1 class="font-display text-2xl mb-2">Request sent</h1>
@@ -277,8 +281,11 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
   </section>
 
   <!-- Drop Note or own contact code -->
-  <section v-else class="px-6 pt-16 pb-28">
+  <section v-else class="px-6 pt-5 pb-28">
     <div class="max-w-md mx-auto">
+      <div class="mb-5 flex items-center">
+        <BackButton label="Back" fallback="/" />
+      </div>
       <OfflineFallbackCard
         v-if="resolved === null && (!isOnline || offlineError)"
         title="You are currently offline"

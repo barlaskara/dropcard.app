@@ -94,7 +94,7 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + Supabase PWA structured as an **npm works
 4. **Access & Navigation Boundaries:**
    - Keep `/print` linked from Host Mode (`/host`, `HostPoolCard.vue`), **NOT** on `/about` (Print Kit will be role-gated to admins/marketing/verified Hosts in a future milestone).
    - Keep `/about` linked directly below *"How DropNote works"* on `/` (`index.vue`), in `Settings`, and on printed cards.
-   - **On-Screen QR Policy (Never Printed for Chats/Contacts):** Across `/`, `/about`, `/drop/qr`, `/scan`, `MyContactCode.vue`, `/settings`, guides state clearly that chat/contact QRs are **on-screen only** (like WhatsApp QR, keeping phone numbers private), verify `dropnote.ch` origin, are **not recommended to print/distribute**, and that **anonymous never means unaccountable** (private phone verification coming soon). There is no Print button on `/n/[shortId]`.
+   - **On-Screen QR Policy (Never Printed for Chats/Contacts):** Across `/`, `/about`, `/drop/qr`, `/scan`, `MyContactCode.vue`, `/settings`, guides state clearly that chat/contact QRs are **on-screen only** (like WhatsApp QR, keeping phone numbers private), verify `dropnote.ch` origin, are **not recommended to print/distribute**, and that **anonymous never means unaccountable** (private email and on-device Passkey verification). There is no Print button on `/n/[shortId]`.
 
 ---
 
