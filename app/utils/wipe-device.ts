@@ -116,7 +116,7 @@ export async function wipeAllDeviceData(): Promise<void> {
   if (typeof window === "undefined") return;
   const nuxtApp = getActiveNuxtApp();
 
-  await detachBrowserPushSubscription();
+  await detachBrowserPushSubscription({ markUserPaused: false });
 
   try {
     await authClient.signOut().catch(() => {});

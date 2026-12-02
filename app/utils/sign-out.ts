@@ -42,7 +42,7 @@ export function signOutAndRotateDevice(options?: SignOutOptions): Promise<void> 
   inflightSignOut = (async () => {
     setManualAuthTransition(true);
     try {
-      await detachBrowserPushSubscription();
+      await detachBrowserPushSubscription({ markUserPaused: false });
 
       // Detach device session server-side while Supabase Bearer is still attached
       signOutStage.value = "Detaching device…";

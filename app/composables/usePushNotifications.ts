@@ -285,7 +285,9 @@ export async function syncPushSubscriptionIfActive(): Promise<void> {
  * delete the endpoint row. Called on explicit disable, sign-out, account switch,
  * and device wipe.
  */
-export async function detachBrowserPushSubscription(): Promise<void> {
+export async function detachBrowserPushSubscription(
+  options?: { markUserPaused?: boolean },
+): Promise<void> {
   const states = getPushStates();
   try {
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
@@ -306,7 +308,9 @@ export async function detachBrowserPushSubscription(): Promise<void> {
     // ignore push detach errors
   } finally {
     setSyncedPushFingerprint(null);
-    setPushUserPaused(true);
+    if (options?.markUserPaused) {
+      setPushUserPaused(true);
+    }
     states.subscribed.value = false;
   }
 }
@@ -400,7 +404,7 @@ export function usePushNotifications() {
   async function disablePush() {
     busy.value = true;
     try {
-      await detachBrowserPushSubscription();
+      await detachBrowserPushSubscription({ markUserPaused: true });
     } finally {
       busy.value = false;
     }

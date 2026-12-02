@@ -199,7 +199,7 @@ export default defineNuxtPlugin((nuxtApp) => {
             switchingAccount = true;
             void (async () => {
               try {
-                await detachBrowserPushSubscription();
+                await detachBrowserPushSubscription({ markUserPaused: false });
                 await clearUserBrowserCaches({ preserveTheme: true });
                 await mintFreshCryptoHandle();
                 await nuxtApp.runWithContext(() => rotateDeviceIdentity());
@@ -224,7 +224,7 @@ export default defineNuxtPlugin((nuxtApp) => {
             switchingAccount = true;
             void (async () => {
               try {
-                await detachBrowserPushSubscription();
+                await detachBrowserPushSubscription({ markUserPaused: false });
                 await clearUserBrowserCaches({ preserveTheme: true });
                 await mintFreshCryptoHandle();
                 await nuxtApp.runWithContext(() => rotateDeviceIdentity());
