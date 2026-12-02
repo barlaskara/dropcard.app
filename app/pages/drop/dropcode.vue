@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { Camera, HelpCircle, RotateCcw, Upload, WifiOff, X } from "lucide-vue-next";
+import { validateTextNoLinks } from "@dropnote/contracts";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import LocationLockCard from "~/components/matchbox/LocationLockCard.vue";
+import DropAuthGate from "~/components/drawcode/DropAuthGate.vue";
 import MarkerGuide from "~/components/drawcode/MarkerGuide.vue";
 import DrawCodeScannerView from "~/components/drawcode/DrawCodeScannerView.vue";
 import DropConsensusStrip from "~/components/drawcode/DropConsensusStrip.vue";
@@ -12,6 +14,7 @@ import DropConfirmedView from "~/components/drawcode/DropConfirmedView.vue";
 import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { useAuthed } from "~/composables/useAuthed";
 import { useLocationLock } from "~/features/location/useLocationLock";
 import { useCameraVisionSession } from "~/features/scanner/useCameraVisionSession";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
@@ -41,6 +44,7 @@ useSeoMeta({
 
 type Stage = "capture" | "verify" | "confirmed";
 
+const { authed, ready: authReady } = useAuthed();
 const isOnline = useOnlineStatus();
 const stage = ref<Stage>("capture");
 const guideOpen = ref(false);
@@ -479,6 +483,11 @@ async function handleFinalDrop() {
     error.value = "Write a short message before creating this DropCode.";
     return;
   }
+  const linkCheck = validateTextNoLinks(trimmed);
+  if (!linkCheck.ok) {
+    error.value = linkCheck.message;
+    return;
+  }
   if (!isOnline.value) {
     error.value =
       "You are currently offline. Your DropCode draft stays ready on this screen — reconnect to publish it.";
@@ -604,7 +613,14 @@ const activeStepIndex = computed(() =>
       class="pointer-events-none fixed inset-0 z-50 bg-emerald-400/30 transition-opacity duration-150"
     />
 
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+    <div v-if="!authReady" class="surface-card mx-auto max-w-md space-y-3 p-8 text-center">
+      <div class="mx-auto size-10 animate-pulse rounded-2xl bg-primary/15" />
+      <p class="text-xs text-muted-foreground">Checking your verification status…</p>
+    </div>
+
+    <DropAuthGate v-else-if="!authed" next-path="/drop/dropcode" />
+
+    <div v-else class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
       <div class="space-y-4 lg:col-span-7">
         <!-- Clear Step Progress Indicator -->
         <ol

@@ -32,6 +32,11 @@ import {
   type PresenceRepository,
   type RadarRepository,
 } from "../modules/radar";
+import {
+  InMemorySafetyRepository,
+  SafetyService,
+  type SafetyRepository,
+} from "../modules/safety";
 
 export interface BackendDependencies {
   geocoder?: GeocoderPort;
@@ -44,14 +49,17 @@ export interface BackendDependencies {
   profileRepo?: ProfileRepository;
   presenceRepo?: PresenceRepository;
   radarRepo?: RadarRepository;
+  safetyRepo?: SafetyRepository;
   deviceCrypto?: DeviceCryptoPort;
   emailSender?: EmailSenderPort;
+  appUrl?: string;
   onBackgroundCleanup?: () => void;
 }
 
 export interface BackendServices {
   location: LocationService;
   notifications: NotificationService;
+  safety: SafetyService;
   notes: NoteService;
   chats: ChatService;
   identity: IdentityService;
@@ -74,19 +82,29 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
   const profileRepo = deps.profileRepo ?? new InMemoryProfileRepository();
   const presenceRepo = deps.presenceRepo ?? new InMemoryPresenceRepository();
   const radarRepo = deps.radarRepo ?? new InMemoryRadarRepository();
+  const safetyRepo = deps.safetyRepo ?? new InMemorySafetyRepository();
   const deviceCrypto = deps.deviceCrypto ?? new InMemoryDeviceCryptoAdapter();
+
+  const safety = new SafetyService({
+    repo: safetyRepo,
+    emailSender: deps.emailSender,
+    appUrl: deps.appUrl,
+  });
 
   return {
     location: new LocationService(geocoder),
     notifications,
+    safety,
     notes: new NoteService({
       repo: noteRepo,
       notifications,
+      safety,
       onBackgroundCleanup: deps.onBackgroundCleanup,
     }),
     chats: new ChatService({
       repo: chatRepo,
       notifications,
+      safety,
       onBackgroundCleanup: deps.onBackgroundCleanup,
     }),
     identity: new IdentityService({
@@ -99,6 +117,7 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
     contacts: new ContactService({
       repo: contactRepo,
       notifications,
+      safety,
     }),
     profile: new ProfileService({
       repo: profileRepo,
@@ -107,6 +126,7 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
       presence: presenceRepo,
       radar: radarRepo,
       notifications,
+      safety,
       onBackgroundCleanup: deps.onBackgroundCleanup,
     }),
   };

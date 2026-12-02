@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
 import { ArrowRight, QrCode, WifiOff } from "lucide-vue-next";
+import { validateTextNoLinks } from "@dropnote/contracts";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import LocationLockCard from "~/components/matchbox/LocationLockCard.vue";
+import DropAuthGate from "~/components/drawcode/DropAuthGate.vue";
 import DropConfirmedView from "~/components/drawcode/DropConfirmedView.vue";
 import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { useAuthed } from "~/composables/useAuthed";
 import { useLocationLock } from "~/features/location/useLocationLock";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { cn } from "~~/shared/utils";
@@ -19,6 +22,7 @@ useSeoMeta({
 
 type Stage = "compose" | "confirmed";
 
+const { authed, ready: authReady } = useAuthed();
 const isOnline = useOnlineStatus();
 const stage = ref<Stage>("compose");
 const message = ref("");
@@ -56,6 +60,11 @@ async function handleCreateQrNote() {
   const trimmed = message.value.trim();
   if (!trimmed) {
     error.value = "Write a short message before creating this QR Note.";
+    return;
+  }
+  const linkCheck = validateTextNoLinks(trimmed);
+  if (!linkCheck.ok) {
+    error.value = linkCheck.message;
     return;
   }
   if (!isOnline.value) {
@@ -119,7 +128,14 @@ const pageSubtitle = computed(() =>
 
 <template>
   <AppShell title="Quick QR / Link" :subtitle="pageSubtitle" :back="{ to: '/', label: 'Drop' }">
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+    <div v-if="!authReady" class="surface-card mx-auto max-w-md space-y-3 p-8 text-center">
+      <div class="mx-auto size-10 animate-pulse rounded-2xl bg-primary/15" />
+      <p class="text-xs text-muted-foreground">Checking your verification status…</p>
+    </div>
+
+    <DropAuthGate v-else-if="!authed" next-path="/drop/qr" />
+
+    <div v-else class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
       <div class="space-y-4 lg:col-span-7">
         <div
           v-if="!isOnline && stage !== 'confirmed'"

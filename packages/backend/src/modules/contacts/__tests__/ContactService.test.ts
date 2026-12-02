@@ -394,10 +394,25 @@ describe("ContactService", () => {
     });
     expect(oneSide).toEqual({ my_keep: true, their_keep: false, kind: "note" });
 
-    const mutual = await service.setKeep(makeActor({ deviceId: "dev-b" }), {
-      chatId: "chat-1",
-      keep: true,
-    });
+    // Anonymous peer cannot Keep permanently without authenticating
+    await expect(
+      service.setKeep(makeActor({ deviceId: "dev-b" }), {
+        chatId: "chat-1",
+        keep: true,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof ForbiddenError &&
+        err.details?.code === "STEP_UP_VERIFICATION_REQUIRED",
+    );
+
+    const mutual = await service.setKeep(
+      makeActor({ deviceId: "dev-b", userId: "user-b" }),
+      {
+        chatId: "chat-1",
+        keep: true,
+      },
+    );
     expect(mutual).toEqual({ my_keep: true, their_keep: true, kind: "contact" });
     expect(repo.chats.find((c) => c.id === "chat-1")?.expires_at).toBeNull();
     expect(realtime.chatStates.some((s) => s.event === "keep_updated")).toBe(true);

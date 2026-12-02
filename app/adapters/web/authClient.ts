@@ -106,6 +106,8 @@ export function isAlreadyRegisteredPasskeyError(err: unknown): boolean {
   );
 }
 
+export type PasskeyLoginStage = "preparing" | "biometric" | "verifying" | "syncing";
+
 export interface AuthActionResult<T = unknown> {
   data: T | null;
   error: {
@@ -155,12 +157,36 @@ export const authClient = {
     return { data: res.data, error: null };
   },
 
-  async signInWithPasskey(): Promise<AuthActionResult> {
-    const res = await client().signIn.passkey();
-    if (res.error) {
-      return { data: null, error: normalizeError(res.error, "Passkey sign-in failed.") };
+  async signInWithPasskey(options?: {
+    onStage?: (stage: PasskeyLoginStage) => void;
+  }): Promise<AuthActionResult> {
+    const onStage = options?.onStage;
+    onStage?.("preparing");
+
+    let biometricTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      onStage?.("biometric");
+    }, 280);
+    let verifyingTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      onStage?.("verifying");
+    }, 1800);
+
+    try {
+      const res = await client().signIn.passkey();
+      if (res.error) {
+        return { data: null, error: normalizeError(res.error, "Passkey sign-in failed.") };
+      }
+      onStage?.("syncing");
+      return { data: res.data, error: null };
+    } finally {
+      if (biometricTimer) {
+        clearTimeout(biometricTimer);
+        biometricTimer = null;
+      }
+      if (verifyingTimer) {
+        clearTimeout(verifyingTimer);
+        verifyingTimer = null;
+      }
     }
-    return { data: res.data, error: null };
   },
 
   async addPasskey(input?: { name?: string }): Promise<AuthActionResult> {

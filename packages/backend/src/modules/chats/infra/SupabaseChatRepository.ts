@@ -39,7 +39,7 @@ export class SupabaseChatRepository implements ChatRepository {
     const { data: rows } = await this.deps.supabase
       .from("chats")
       .select(
-        "id, kind, qr_code_id, keep_a, keep_b, last_activity_at, expires_at, created_at, bound_at, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id, qr_codes(message, short_id, label, claim_limit, claims_used, doodle_hex, lat, lng, radius_m, location_label)",
+        "id, kind, qr_code_id, keep_a, keep_b, last_activity_at, expires_at, created_at, bound_at, frozen_at, frozen_reason, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id, qr_codes(message, short_id, label, claim_limit, claims_used, doodle_hex, lat, lng, radius_m, location_label)",
       )
       .or(ors.join(","))
       .or(`expires_at.is.null,expires_at.gt.${nowIso}`)

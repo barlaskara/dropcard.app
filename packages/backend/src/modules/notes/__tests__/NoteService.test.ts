@@ -5,6 +5,7 @@ import {
   ConflictError,
   ExpiredError,
   ForbiddenError,
+  UnauthorizedError,
   ValidationError,
 } from "../../../kernel/errors";
 import {
@@ -62,9 +63,21 @@ function setupNotes(nowMs = 1_700_000_000_000) {
 }
 
 describe("NoteService", () => {
-  it("creates notes, validates doodle complexity, and rejects duplicates without leaking IDs", async () => {
+  it("creates notes, enforces Dropper auth & text-only links, and rejects duplicates without leaking IDs", async () => {
     const { repo, service } = setupNotes();
-    const actor = makeActor({ anonToken: "anon_owner_1234567890" });
+    const anonCreator = makeActor({ anonToken: "anon_owner_1234567890" });
+    await expect(
+      service.create({ message: "Unauthed note", claimLimit: 1 }, anonCreator),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof UnauthorizedError && err.details?.code === "ACCOUNT_REQUIRED",
+    );
+
+    const actor = makeActor({ userId: "user-owner", anonToken: "anon_owner_1234567890" });
+    await expect(
+      service.create({ message: "Check out https://evil.test", claimLimit: 1 }, actor),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof ValidationError && err.details?.code === "LINK_NOT_ALLOWED",
+    );
 
     await expect(
       service.create(
@@ -107,7 +120,7 @@ describe("NoteService", () => {
 
   it("matches geo-pinned doodles without leaking shortId or real title before GPS unlock", async () => {
     const { service } = setupNotes();
-    const actor = makeActor({ anonToken: "anon_owner_1234567890" });
+    const actor = makeActor({ userId: "user-owner", anonToken: "anon_owner_1234567890" });
     const doodleHex = makePatternHex(1);
 
     await service.create(
@@ -161,7 +174,11 @@ describe("NoteService", () => {
   it("handles claim invariants, geo-gating, notification fan-out, and claim_limit", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, realtime, push, service } = setupNotes(nowMs);
-    const owner = makeActor({ deviceId: "dev-owner", anonToken: "anon_owner_1234567890" });
+    const owner = makeActor({
+      deviceId: "dev-owner",
+      userId: "user-owner",
+      anonToken: "anon_owner_1234567890",
+    });
     const guest1 = makeActor({ deviceId: "dev-guest-1", anonToken: "anon_guest1_123456789" });
     const guest2 = makeActor({ deviceId: "dev-guest-2", anonToken: "anon_guest2_123456789" });
 
@@ -234,7 +251,7 @@ describe("NoteService", () => {
       boundOwner,
     );
 
-    // Stale anonToken without matching userId must NOT edit an account-bound note
+    // Stale anonToken without signed-in userId cannot edit a note
     const spoofingAnon = makeActor({
       deviceId: "dev-owner",
       userId: null,
@@ -242,7 +259,7 @@ describe("NoteService", () => {
     });
     await expect(
       service.update({ shortId: created.short_id, message: "Hacked" }, spoofingAnon),
-    ).rejects.toBeInstanceOf(ForbiddenError);
+    ).rejects.toBeInstanceOf(UnauthorizedError);
 
     // Different signed-in user cannot edit
     const otherUser = makeActor({

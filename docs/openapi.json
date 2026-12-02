@@ -348,12 +348,8 @@
         "summary": "Create a QR or hand-drawn DropCode note",
         "security": [
           {
-            "deviceSessionHeader": []
-          },
-          {
-            "deviceSessionCookie": []
-          },
-          {}
+            "bearerAuth": []
+          }
         ],
         "responses": {
           "200": {
@@ -926,12 +922,8 @@
         "summary": "Update the secret note body of an owner's note",
         "security": [
           {
-            "deviceSessionHeader": []
-          },
-          {
-            "deviceSessionCookie": []
-          },
-          {}
+            "bearerAuth": []
+          }
         ],
         "responses": {
           "200": {
@@ -1143,6 +1135,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "frozen": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -1168,7 +1163,8 @@
                           "last_at",
                           "last_from_me",
                           "incoming_ats",
-                          "peer_name"
+                          "peer_name",
+                          "frozen"
                         ],
                         "additionalProperties": false
                       }
@@ -1314,6 +1310,18 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "frozen": {
+                          "type": "boolean"
+                        },
+                        "anon_replies_used": {
+                          "type": "number"
+                        },
+                        "anon_replies_limit": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -1330,7 +1338,10 @@
                         "kind",
                         "my_keep",
                         "their_keep",
-                        "last_activity_at"
+                        "last_activity_at",
+                        "frozen",
+                        "anon_replies_used",
+                        "anon_replies_limit"
                       ],
                       "additionalProperties": false
                     },
@@ -1571,6 +1582,18 @@
                         },
                         "last_activity_at": {
                           "type": "string"
+                        },
+                        "frozen": {
+                          "type": "boolean"
+                        },
+                        "anon_replies_used": {
+                          "type": "number"
+                        },
+                        "anon_replies_limit": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -1580,7 +1603,10 @@
                         "kind",
                         "my_keep",
                         "their_keep",
-                        "last_activity_at"
+                        "last_activity_at",
+                        "frozen",
+                        "anon_replies_used",
+                        "anon_replies_limit"
                       ],
                       "additionalProperties": false
                     },
@@ -1723,6 +1749,396 @@
                   }
                 },
                 "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chats/leave": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "summary": "Leave or close a chat thread immediately",
+        "security": [
+          {
+            "deviceSessionHeader": []
+          },
+          {
+            "deviceSessionCookie": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "anonToken": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9._:-]+$"
+                  }
+                },
+                "required": [
+                  "chatId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/safety/report": {
+      "post": {
+        "tags": [
+          "Safety"
+        ],
+        "summary": "Report an abusive user, chat thread, or note (optionally blocking & freezing)",
+        "security": [
+          {
+            "deviceSessionHeader": []
+          },
+          {
+            "deviceSessionCookie": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "reportId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "blocked": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "reportId",
+                    "blocked"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetKind": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "peer",
+                      "note"
+                    ]
+                  },
+                  "targetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "harassment",
+                      "sexual-content",
+                      "spam",
+                      "impersonation",
+                      "other"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "alsoBlock": {
+                    "type": "boolean"
+                  },
+                  "anonToken": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9._:-]+$"
+                  }
+                },
+                "required": [
+                  "targetKind",
+                  "targetId",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/safety/block": {
+      "post": {
+        "tags": [
+          "Safety"
+        ],
+        "summary": "Block a chat peer, Radar peer, or note sender",
+        "security": [
+          {
+            "deviceSessionHeader": []
+          },
+          {
+            "deviceSessionCookie": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "blockId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "blockId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetKind": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "peer",
+                      "note"
+                    ]
+                  },
+                  "targetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  "anonToken": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9._:-]+$"
+                  }
+                },
+                "required": [
+                  "targetKind",
+                  "targetId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/safety/unblock": {
+      "post": {
+        "tags": [
+          "Safety"
+        ],
+        "summary": "Remove an active block by block ID",
+        "security": [
+          {
+            "deviceSessionHeader": []
+          },
+          {
+            "deviceSessionCookie": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "blockId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "blockId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/safety/blocks": {
+      "get": {
+        "tags": [
+          "Safety"
+        ],
+        "summary": "List peer-blind blocked entries for the current user/device",
+        "security": [
+          {
+            "deviceSessionHeader": []
+          },
+          {
+            "deviceSessionCookie": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "blocks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "source_kind": {
+                            "type": "string",
+                            "enum": [
+                              "chat",
+                              "peer",
+                              "note"
+                            ]
+                          },
+                          "target_label": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "source_kind",
+                          "target_label",
+                          "reason",
+                          "created_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "blocks"
+                  ],
+                  "additionalProperties": false
+                }
               }
             }
           }

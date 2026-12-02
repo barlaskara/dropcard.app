@@ -83,7 +83,9 @@ let inflightBind: Promise<string | null> | null = null;
  * Single-flight helper that attaches the active browser device + pre-login
  * anonymous chats/Notes to the signed-in email account and refreshes synced state.
  */
-export function bindCurrentDeviceToAccount(): Promise<string | null> {
+export function bindCurrentDeviceToAccount(
+  options: { awaitBackgroundSync?: boolean } = {},
+): Promise<string | null> {
   if (typeof window === "undefined") return Promise.resolve(null);
   if (inflightBind) return inflightBind;
 
@@ -124,16 +126,24 @@ export function bindCurrentDeviceToAccount(): Promise<string | null> {
       }
     }
 
-    try {
-      await runInNuxtContext(() => useNotifications().syncAll(), nuxtApp);
-    } catch {
-      // ignore
-    }
-    try {
-      const matchbox = runInNuxtContext(() => useMatchbox(), nuxtApp);
-      await Promise.all([matchbox.syncAccountBalance(), matchbox.syncPools()]);
-    } catch {
-      // ignore
+    const syncNotificationsAndMatchbox = async () => {
+      try {
+        await runInNuxtContext(() => useNotifications().syncAll(), nuxtApp);
+      } catch {
+        // ignore
+      }
+      try {
+        const matchbox = runInNuxtContext(() => useMatchbox(), nuxtApp);
+        await Promise.all([matchbox.syncAccountBalance(), matchbox.syncPools()]);
+      } catch {
+        // ignore
+      }
+    };
+
+    if (options.awaitBackgroundSync) {
+      await syncNotificationsAndMatchbox();
+    } else {
+      void syncNotificationsAndMatchbox();
     }
 
     return deviceId.value;

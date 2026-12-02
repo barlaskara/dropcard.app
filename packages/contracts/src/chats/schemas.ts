@@ -32,6 +32,7 @@ export const chatSummarySchema = z.object({
   last_from_me: z.boolean(),
   incoming_ats: z.array(z.string()),
   peer_name: z.string().nullable(),
+  frozen: z.boolean(),
 });
 
 export const chatListInputSchema = z.object({
@@ -65,6 +66,9 @@ export const chatDetailSchema = z.object({
   their_keep: z.boolean(),
   last_activity_at: z.string(),
   peer_name: z.string().nullable().optional(),
+  frozen: z.boolean(),
+  anon_replies_used: z.number(),
+  anon_replies_limit: z.number().nullable(),
 });
 
 export const chatGetOutputSchema = z.object({
@@ -101,6 +105,9 @@ export const chatPollStateSchema = z.object({
   my_keep: z.boolean(),
   their_keep: z.boolean(),
   last_activity_at: z.string(),
+  frozen: z.boolean(),
+  anon_replies_used: z.number(),
+  anon_replies_limit: z.number().nullable(),
 });
 
 export const chatPollOutputSchema = z.object({

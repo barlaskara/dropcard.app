@@ -5,6 +5,8 @@ import type {
   AuthSessionOutput,
   ChatGetInput,
   ChatGetOutput,
+  ChatLeaveInput,
+  ChatLeaveOutput,
   ChatListInput,
   ChatListOutput,
   ChatPollInput,
@@ -59,6 +61,13 @@ import type {
   PushTestOutput,
   PushUnsubscribeInput,
   PushUnsubscribeOutput,
+  SafetyBlockInput,
+  SafetyBlockOutput,
+  SafetyBlocksListOutput,
+  SafetyReportInput,
+  SafetyReportOutput,
+  SafetyUnblockInput,
+  SafetyUnblockOutput,
   SpaceCheckinInput,
   SpaceCheckinOutput,
   SpaceCheckoutInput,
@@ -177,6 +186,12 @@ export function createApiClient(options: ApiClientOptions) {
       bind(input: DeviceBindInput = {}): Promise<DeviceBindOutput> {
         return transport.post<DeviceBindOutput>(
           joinUrl(baseUrl, "/api/chats/bind"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      leave(input: ChatLeaveInput): Promise<ChatLeaveOutput> {
+        return transport.post<ChatLeaveOutput>(
+          joinUrl(baseUrl, "/api/chats/leave"),
           input as unknown as Record<string, unknown>,
         );
       },
@@ -374,6 +389,29 @@ export function createApiClient(options: ApiClientOptions) {
           joinUrl(baseUrl, "/api/push/test"),
           input as unknown as Record<string, unknown>,
         );
+      },
+    },
+    safety: {
+      report(input: SafetyReportInput): Promise<SafetyReportOutput> {
+        return transport.post<SafetyReportOutput>(
+          joinUrl(baseUrl, "/api/safety/report"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      block(input: SafetyBlockInput): Promise<SafetyBlockOutput> {
+        return transport.post<SafetyBlockOutput>(
+          joinUrl(baseUrl, "/api/safety/block"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      unblock(input: SafetyUnblockInput): Promise<SafetyUnblockOutput> {
+        return transport.post<SafetyUnblockOutput>(
+          joinUrl(baseUrl, "/api/safety/unblock"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listBlocks(): Promise<SafetyBlocksListOutput> {
+        return transport.get<SafetyBlocksListOutput>(joinUrl(baseUrl, "/api/safety/blocks"));
       },
     },
   };

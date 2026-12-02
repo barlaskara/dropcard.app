@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Clock,
   Lock,
+  LogOut,
   MapPin,
   Pencil,
   PenTool,
@@ -13,7 +14,7 @@ import {
   X,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
-import type { ChatGetOutput } from "@dropnote/contracts";
+import { validateTextNoLinks, type ChatGetOutput } from "@dropnote/contracts";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import BackButton from "~/components/matchbox/BackButton.vue";
@@ -91,6 +92,47 @@ const { ready: deviceReady } = useDeviceIdentity();
 const { setActiveChat, markChatRead, syncChats } = useNotifications();
 
 const SYNC_DISMISSED_KEY = "matchbox.sync_dismissed_chats.v1";
+const CHAT_DRAFT_SESSION_PREFIX = "dn_chat_draft:";
+
+function extractApiErrorCode(err: unknown): string | null {
+  if (!err || typeof err !== "object") return null;
+  const e = err as { data?: Record<string, unknown> };
+  const nested = e.data?.data as Record<string, unknown> | undefined;
+  if (typeof nested?.code === "string") return nested.code;
+  if (typeof e.data?.code === "string") return e.data.code;
+  return null;
+}
+
+function saveSessionDraft(id: string, text: string): void {
+  if (typeof window === "undefined" || !id) return;
+  try {
+    if (text.trim()) {
+      window.sessionStorage.setItem(`${CHAT_DRAFT_SESSION_PREFIX}${id}`, text);
+    } else {
+      window.sessionStorage.removeItem(`${CHAT_DRAFT_SESSION_PREFIX}${id}`);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readSessionDraft(id: string): string {
+  if (typeof window === "undefined" || !id) return "";
+  try {
+    return window.sessionStorage.getItem(`${CHAT_DRAFT_SESSION_PREFIX}${id}`) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function clearSessionDraft(id: string): void {
+  if (typeof window === "undefined" || !id) return;
+  try {
+    window.sessionStorage.removeItem(`${CHAT_DRAFT_SESSION_PREFIX}${id}`);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function readDismissedSyncChats(): string[] {
   if (typeof window === "undefined") return [];
@@ -133,6 +175,9 @@ const draft = ref("");
 const outbox = ref<OutboxMessage[]>([]);
 const dismissedSync = ref(false);
 const safetyOpen = ref(false);
+const leaveOpen = ref(false);
+const leavingChat = ref(false);
+const stepUpRequired = ref(false);
 const slipModalOpen = ref(false);
 const nowMs = ref(0);
 const isEditingNote = ref(false);
@@ -152,6 +197,11 @@ function openEditNoteModal() {
 async function handleSaveEditedNote() {
   const trimmed = editNoteDraft.value.trim();
   if (!trimmed || savingNote.value || !state.value) return;
+  const linkCheck = validateTextNoLinks(trimmed);
+  if (!linkCheck.ok) {
+    toast.error(linkCheck.message);
+    return;
+  }
   if (!isOnline.value) {
     toast.error("You are currently offline. Connect to update your secret note.");
     return;
@@ -248,6 +298,9 @@ function hydrateCachedChat(id: string): boolean {
         their_keep: cached.meta.their_keep,
         last_activity_at: cached.meta.last_activity_at,
         peer_name: cached.meta.peer_name,
+        frozen: false,
+        anon_replies_used: 0,
+        anon_replies_limit: null,
       },
       role: cached.meta.role,
       messages: cached.messages,
@@ -275,6 +328,9 @@ function hydrateCachedChat(id: string): boolean {
         their_keep: snapshotRow.their_keep,
         last_activity_at: snapshotRow.last_activity_at,
         peer_name: snapshotRow.peer_name,
+        frozen: snapshotRow.frozen ?? false,
+        anon_replies_used: 0,
+        anon_replies_limit: null,
       },
       role: snapshotRow.role,
       messages: cached.messages,
@@ -300,6 +356,9 @@ function hydrateCachedChat(id: string): boolean {
         my_keep: false,
         their_keep: false,
         last_activity_at: cached.messages[cached.messages.length - 1]!.created_at,
+        frozen: false,
+        anon_replies_used: 0,
+        anon_replies_limit: null,
       },
       role: "a",
       messages: cached.messages,
@@ -331,6 +390,11 @@ async function loadChat() {
       meta,
     );
     state.value = { ...res, messages: mergedMessages };
+    if (res.chat.anon_replies_limit !== null) {
+      stepUpRequired.value = res.chat.anon_replies_used >= res.chat.anon_replies_limit;
+    } else {
+      stepUpRequired.value = false;
+    }
     error.value = null;
     errorKind.value = null;
     const latest = mergedMessages[mergedMessages.length - 1]?.created_at ?? res.chat.last_activity_at;
@@ -401,7 +465,12 @@ watch(
   (id) => {
     queuedRealtimeMsgs = [];
     outbox.value = [];
+    stepUpRequired.value = false;
     dismissedSync.value = isSyncDismissedForChat(id);
+    if (!draft.value) {
+      const savedDraft = readSessionDraft(id);
+      if (savedDraft) draft.value = savedDraft;
+    }
     if (UUID_RE.test(id)) {
       setActiveChat(id);
     } else {
@@ -548,6 +617,7 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
     if (!alive || chatId.value !== targetChatId) return;
 
     outbox.value = outbox.value.filter((m) => m.clientId !== clientId);
+    clearSessionDraft(targetChatId);
     if (res?.message && state.value) {
       const sentMsg = res.message;
       const merged = mergeAndCacheMessages(
@@ -556,7 +626,24 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
         state.value.chat.expires_at,
         { ...state.value.chat, role: state.value.role },
       );
-      state.value = { ...state.value, messages: merged };
+      const nextUsed =
+        state.value.role === "b" && state.value.chat.anon_replies_limit !== null
+          ? state.value.chat.anon_replies_used + 1
+          : state.value.chat.anon_replies_used;
+      state.value = {
+        ...state.value,
+        chat: {
+          ...state.value.chat,
+          anon_replies_used: nextUsed,
+        },
+        messages: merged,
+      };
+      if (
+        state.value.chat.anon_replies_limit !== null &&
+        nextUsed >= state.value.chat.anon_replies_limit
+      ) {
+        stepUpRequired.value = true;
+      }
       markChatRead(targetChatId, sentMsg.created_at);
       nudgeRealtime();
     } else {
@@ -564,6 +651,14 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
     }
   } catch (e) {
     if (!alive || chatId.value !== targetChatId) return;
+    if (extractApiErrorCode(e) === "STEP_UP_VERIFICATION_REQUIRED") {
+      saveSessionDraft(targetChatId, target.body);
+      draft.value = target.body;
+      outbox.value = outbox.value.filter((m) => m.clientId !== clientId);
+      stepUpRequired.value = true;
+      toast.info("Verify your email or Passkey to send more replies.");
+      return;
+    }
     const errMsg = sanitizeErrorMessage(e, "Could not send message right now.", {
       offlineMessage: "Offline — tap retry when reconnected.",
     });
@@ -574,9 +669,23 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
 }
 
 function handleSend() {
-  if (!state.value || isChatExpiredNow.value) return;
+  if (!state.value || isChatExpiredNow.value || state.value.chat.frozen) return;
   const body = draft.value.trim();
   if (!body) return;
+  const linkCheck = validateTextNoLinks(body);
+  if (!linkCheck.ok) {
+    toast.error(linkCheck.message);
+    return;
+  }
+  if (
+    state.value.chat.anon_replies_limit !== null &&
+    state.value.chat.anon_replies_used >= state.value.chat.anon_replies_limit
+  ) {
+    saveSessionDraft(chatId.value, body);
+    stepUpRequired.value = true;
+    toast.info("You reached 4 free replies — sign in to continue this chat.");
+    return;
+  }
   if (!isOnline.value) {
     toast.error("You are currently offline. Reconnect to send replies.");
     return;
@@ -631,9 +740,44 @@ async function handleKeepToggle() {
       role: state.value.role,
     });
   } catch (e) {
+    if (extractApiErrorCode(e) === "STEP_UP_VERIFICATION_REQUIRED") {
+      if (draft.value.trim()) saveSessionDraft(chatId.value, draft.value);
+      stepUpRequired.value = true;
+      toast.info("Sign in with your email or Passkey to keep conversations permanently.");
+      return;
+    }
     toast.error(sanitizeErrorMessage(e, "Could not update Keep status right now."));
   }
 }
+
+async function handleLeaveChat() {
+  if (leavingChat.value) return;
+  leavingChat.value = true;
+  try {
+    await apiClient.chats.leave({
+      chatId: chatId.value,
+      anonToken: anonToken.value || undefined,
+    });
+    removeCachedChat(chatId.value);
+    clearSessionDraft(chatId.value);
+    leaveOpen.value = false;
+    toast.success("Left chat");
+    await navigateTo("/chats");
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not leave chat right now."));
+  } finally {
+    leavingChat.value = false;
+  }
+}
+
+const anonRepliesLimit = computed(() => state.value?.chat.anon_replies_limit ?? null);
+const anonRepliesRemaining = computed(() => {
+  const lim = anonRepliesLimit.value;
+  if (lim === null) return null;
+  const used = state.value?.chat.anon_replies_used ?? 0;
+  return Math.max(0, lim - used);
+});
+const authNextPath = computed(() => `/chat/${chatId.value}`);
 
 async function handleBindAnon() {
   if (!isOnline.value) {
@@ -804,6 +948,15 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           </button>
 
           <SafetyButton compact @click="safetyOpen = true" />
+          <button
+            type="button"
+            class="grid size-9 place-items-center rounded-xl border border-border bg-secondary text-muted-foreground hover:text-foreground"
+            title="Leave chat"
+            aria-label="Leave chat"
+            @click="leaveOpen = true"
+          >
+            <LogOut class="size-4" aria-hidden="true" />
+          </button>
         </div>
       </div>
     </header>
@@ -1042,37 +1195,86 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       @submit.prevent="handleSend"
     >
       <div
-        v-if="isChatExpiredNow"
+        v-if="state.chat.frozen"
+        class="surface-card mx-auto flex max-w-md items-center justify-center gap-2 border-border bg-card/95 px-4 py-3 text-xs font-medium text-muted-foreground shadow-soft"
+      >
+        <Lock class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span>This conversation is no longer active.</span>
+      </div>
+      <div
+        v-else-if="isChatExpiredNow"
         class="surface-card mx-auto flex max-w-md items-center justify-center gap-2 border-amber-500/35 bg-card/95 px-4 py-3 text-xs font-medium text-muted-foreground shadow-soft"
       >
         <Clock class="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
         <span>This 48h note has expired — replies are closed.</span>
       </div>
       <div
-        v-else
-        class="surface-card mx-auto flex max-w-md items-center gap-2 bg-card/95 p-1.5 shadow-soft"
+        v-else-if="stepUpRequired && anonRepliesLimit !== null && anonRepliesRemaining === 0"
+        class="surface-card mx-auto flex max-w-md flex-col items-center gap-2.5 border-primary/35 bg-card/95 p-3.5 text-center shadow-soft"
       >
-        <input
-          ref="inputRef"
-          v-model="draft"
-          type="text"
-          maxlength="500"
-          enterkeyhint="send"
-          :disabled="!isOnline || isChatExpiredNow"
-          :placeholder="isOnline ? 'Write a message…' : 'Offline — reconnect to reply'"
-          class="min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-60 sm:text-sm"
-          @focus="handleInputFocus"
-          @blur="handleInputBlur"
-        />
-        <button
-          type="submit"
-          :disabled="!isOnline || isChatExpiredNow || !draft.trim()"
-          class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
-          aria-label="Send"
-          @mousedown.prevent
+        <p class="text-xs leading-relaxed text-muted-foreground">
+          You&apos;ve sent all <strong class="text-foreground">{{ anonRepliesLimit }} free replies</strong>.
+          Verify once with Email or Passkey to keep chatting — your draft stays saved.
+        </p>
+        <NuxtLink
+          :to="{ path: '/auth', query: { next: authNextPath } }"
+          class="theme-motion flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground shadow-soft"
+          @click="saveSessionDraft(chatId, draft)"
         >
-          <ArrowUp class="size-4" :stroke-width="3" />
-        </button>
+          <Lock class="size-3.5" aria-hidden="true" />
+          <span>Sign in to continue</span>
+        </NuxtLink>
+      </div>
+      <div v-else class="mx-auto max-w-md space-y-1.5">
+        <div
+          v-if="stepUpRequired && (anonRepliesLimit === null || (anonRepliesRemaining ?? 1) > 0)"
+          class="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-[11px]"
+        >
+          <span class="text-foreground">Sign in to keep this conversation permanently.</span>
+          <NuxtLink
+            :to="{ path: '/auth', query: { next: authNextPath } }"
+            class="shrink-0 font-bold text-primary underline"
+            @click="saveSessionDraft(chatId, draft)"
+          >
+            Sign in
+          </NuxtLink>
+        </div>
+        <div
+          v-else-if="anonRepliesLimit !== null"
+          class="flex items-center justify-between px-1 text-[11px] text-muted-foreground"
+        >
+          <span>{{ anonRepliesRemaining }} of {{ anonRepliesLimit }} free replies remaining</span>
+          <NuxtLink
+            :to="{ path: '/auth', query: { next: authNextPath } }"
+            class="font-semibold text-primary hover:underline"
+            @click="saveSessionDraft(chatId, draft)"
+          >
+            Verify for unlimited
+          </NuxtLink>
+        </div>
+        <div class="surface-card flex items-center gap-2 bg-card/95 p-1.5 shadow-soft">
+          <input
+            ref="inputRef"
+            v-model="draft"
+            type="text"
+            maxlength="500"
+            enterkeyhint="send"
+            :disabled="!isOnline || isChatExpiredNow"
+            :placeholder="isOnline ? 'Write a message…' : 'Offline — reconnect to reply'"
+            class="min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-60 sm:text-sm"
+            @focus="handleInputFocus"
+            @blur="handleInputBlur"
+          />
+          <button
+            type="submit"
+            :disabled="!isOnline || isChatExpiredNow || !draft.trim()"
+            class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
+            aria-label="Send"
+            @mousedown.prevent
+          >
+            <ArrowUp class="size-4" :stroke-width="3" />
+          </button>
+        </div>
       </div>
     </form>
 
@@ -1139,6 +1341,39 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           @click="handleSaveEditedNote"
         >
           {{ savingNote ? "Saving…" : "Save Note" }}
+        </button>
+      </div>
+    </BaseModal>
+
+    <BaseModal
+      :open="leaveOpen"
+      label="Leave conversation"
+      variant="dialog"
+      panel-class="max-w-sm p-5 space-y-4"
+      @close="leaveOpen = false"
+    >
+      <div class="space-y-1.5">
+        <h3 class="font-display text-base font-bold text-foreground">Leave this chat?</h3>
+        <p class="text-xs leading-relaxed text-muted-foreground">
+          This removes the conversation permanently for you. If you just want to stop unwanted contact
+          from someone, use Block / Report instead.
+        </p>
+      </div>
+      <div class="flex justify-end gap-2 border-t border-border pt-3">
+        <button
+          type="button"
+          class="rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+          @click="leaveOpen = false"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          :disabled="leavingChat"
+          class="rounded-xl bg-destructive px-4 py-2 text-xs font-bold text-destructive-foreground hover:opacity-90 disabled:opacity-50"
+          @click="handleLeaveChat"
+        >
+          {{ leavingChat ? "Leaving…" : "Leave chat" }}
         </button>
       </div>
     </BaseModal>

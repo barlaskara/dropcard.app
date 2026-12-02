@@ -1,7 +1,11 @@
 import {
+  LINK_NOT_ALLOWED_CODE,
   normalizeNoteLabel,
+  validateTextNoLinks,
   type ChatGetInput,
   type ChatGetOutput,
+  type ChatLeaveInput,
+  type ChatLeaveOutput,
   type ChatListOutput,
   type ChatPollInput,
   type ChatPollOutput,
@@ -10,10 +14,18 @@ import {
   type ChatSummaryDto,
 } from "@dropnote/contracts";
 import type { ActorIdentity } from "../../../kernel/context";
-import { ExpiredError, ForbiddenError, NotFoundError } from "../../../kernel/errors";
-import type { NotificationService } from "../../notifications";
 import {
-  ANON_PREVIEW_LIMIT,
+  ExpiredError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../../../kernel/errors";
+import type { NotificationService } from "../../notifications";
+import type { SafetyService } from "../../safety";
+import {
+  RECEIVER_ANON_REPLY_LIMIT,
+  countAnonReceiverReplies,
+  isChatFrozen,
   isChatPendingUnjoined,
   isChatRecordExpired,
   isSafeFilterValue,
@@ -26,6 +38,7 @@ import type { ChatRepository } from "../ports/ChatRepository";
 export interface ChatServiceDeps {
   repo: ChatRepository;
   notifications: NotificationService;
+  safety?: SafetyService;
   now?: () => number;
   onBackgroundCleanup?: () => void;
 }
@@ -33,12 +46,14 @@ export interface ChatServiceDeps {
 export class ChatService {
   private readonly repo: ChatRepository;
   private readonly notifications: NotificationService;
+  private readonly safety?: SafetyService;
   private readonly now: () => number;
   private readonly onBackgroundCleanup?: () => void;
 
   constructor(deps: ChatServiceDeps) {
     this.repo = deps.repo;
     this.notifications = deps.notifications;
+    this.safety = deps.safety;
     this.now = deps.now ?? (() => Date.now());
     this.onBackgroundCleanup = deps.onBackgroundCleanup;
   }
@@ -78,17 +93,35 @@ export class ChatService {
     }
 
     const nowMs = this.now();
-    const rows = await this.repo.findCandidateChatsForActor(actor, new Date(nowMs).toISOString());
+    const [rows, blockedPeers] = await Promise.all([
+      this.repo.findCandidateChatsForActor(actor, new Date(nowMs).toISOString()),
+      this.safety
+        ? this.safety.getBlockedPeers(actor)
+        : Promise.resolve({ userIds: [], deviceIds: [] }),
+    ]);
+
+    const blockedUserSet = new Set(blockedPeers.userIds);
+    const blockedDeviceSet = new Set(blockedPeers.deviceIds);
 
     const activeList: ChatRowRecord[] = [];
     const expiredInList: ChatRowRecord[] = [];
     for (const r of rows) {
-      if (resolveChatSlot(r, actor) === null) continue;
+      const slot = resolveChatSlot(r, actor);
+      if (slot === null) continue;
       if (isChatRecordExpired(r, nowMs)) {
         expiredInList.push(r);
-      } else {
-        activeList.push(r);
+        continue;
       }
+      if (isChatFrozen(r)) continue;
+      const peerUserId = slot === "a" ? r.participant_b_id : r.participant_a_id;
+      const peerDeviceId = slot === "a" ? r.device_b : r.device_a;
+      if (
+        (peerUserId && blockedUserSet.has(peerUserId)) ||
+        (peerDeviceId && blockedDeviceSet.has(peerDeviceId))
+      ) {
+        continue;
+      }
+      activeList.push(r);
     }
 
     if (expiredInList.length > 0) {
@@ -150,6 +183,7 @@ export class ChatService {
         last_from_me: summary?.last_sender_slot ? summary.last_sender_slot === mine : false,
         incoming_ats: incomingAts,
         peer_name: peerName,
+        frozen: isChatFrozen(c),
       };
     });
 
@@ -181,8 +215,11 @@ export class ChatService {
 
     const waitingForJoin =
       (chat.kind ?? "note") === "note" && isChatPendingUnjoined(chat);
-    const mySlotLinked =
-      role === "a" ? chat.participant_a_id != null : chat.participant_b_id != null;
+    const frozen = isChatFrozen(chat);
+    const isAnonReceiver = role === "b" && !actor.userId && chat.participant_b_id == null;
+    const anonRepliesUsed = countAnonReceiverReplies(dbMessages);
+    const anonRepliesLimit = isAnonReceiver ? RECEIVER_ANON_REPLY_LIMIT : null;
+    const paywall = isAnonReceiver && anonRepliesUsed >= RECEIVER_ANON_REPLY_LIMIT;
 
     return {
       chat: {
@@ -203,11 +240,14 @@ export class ChatService {
         their_keep: role === "a" ? Boolean(chat.keep_b) : Boolean(chat.keep_a),
         last_activity_at: chat.last_activity_at,
         peer_name: peerName,
+        frozen,
+        anon_replies_used: anonRepliesUsed,
+        anon_replies_limit: anonRepliesLimit,
       },
       role,
       messages: normalizedMessages,
-      paywall: false,
-      suggestSync: !mySlotLinked && normalizedMessages.length > ANON_PREVIEW_LIMIT,
+      paywall,
+      suggestSync: paywall,
     };
   }
 
@@ -217,6 +257,45 @@ export class ChatService {
       actor,
       "Chat not found.",
     );
+
+    if (isChatFrozen(chat)) {
+      throw new ForbiddenError("This conversation is no longer active.", {
+        code: "CHAT_FROZEN",
+      });
+    }
+
+    const peerUserId = role === "a" ? chat.participant_b_id : chat.participant_a_id;
+    const peerDeviceId = role === "a" ? chat.device_b : chat.device_a;
+    if (
+      this.safety &&
+      (await this.safety.isBlockedBetween({ actor, peerUserId, peerDeviceId }))
+    ) {
+      throw new ForbiddenError("You can no longer message this conversation.", {
+        code: "BLOCKED",
+      });
+    }
+
+    const linkCheck = validateTextNoLinks(input.body);
+    if (!linkCheck.ok) {
+      throw new ValidationError(linkCheck.message, { code: LINK_NOT_ALLOWED_CODE });
+    }
+
+    const isAnonReceiver = role === "b" && !actor.userId && chat.participant_b_id == null;
+    if (isAnonReceiver) {
+      const existingMessages = await this.repo.findMessagesForChat(chat.id);
+      const anonRepliesUsed = countAnonReceiverReplies(existingMessages);
+      if (anonRepliesUsed >= RECEIVER_ANON_REPLY_LIMIT) {
+        throw new ForbiddenError(
+          "Sign in to keep chatting and save this conversation.",
+          {
+            code: "STEP_UP_VERIFICATION_REQUIRED",
+            chatId: chat.id,
+            anonRepliesUsed,
+            anonRepliesLimit: RECEIVER_ANON_REPLY_LIMIT,
+          },
+        );
+      }
+    }
 
     const inserted = await this.repo.insertMessage(chat.id, role, input.body);
     await this.repo.touchChatActivity(chat.id, new Date(this.now()).toISOString());
@@ -261,17 +340,26 @@ export class ChatService {
       "Chat not found or expired.",
     );
 
+    const isAnonReceiver = role === "b" && !actor.userId && chat.participant_b_id == null;
+    const allMessages = isAnonReceiver
+      ? await this.repo.findMessagesForChat(chat.id)
+      : null;
+
     const messages = input.since
       ? await this.repo.findMessagesAfter(chat.id, input.since)
       : normalizeOpeningMessage(
           chat.id,
           chat.created_at,
           chat.qr_codes?.message?.trim() || null,
-          await this.repo.findMessagesForChat(chat.id),
+          allMessages ?? (await this.repo.findMessagesForChat(chat.id)),
         );
 
     const waitingForJoin =
       (chat.kind ?? "note") === "note" && isChatPendingUnjoined(chat);
+    const anonRepliesUsed = allMessages
+      ? countAnonReceiverReplies(allMessages)
+      : countAnonReceiverReplies(messages);
+    const anonRepliesLimit = isAnonReceiver ? RECEIVER_ANON_REPLY_LIMIT : null;
 
     return {
       chat: {
@@ -282,9 +370,36 @@ export class ChatService {
         my_keep: role === "a" ? Boolean(chat.keep_a) : Boolean(chat.keep_b),
         their_keep: role === "a" ? Boolean(chat.keep_b) : Boolean(chat.keep_a),
         last_activity_at: chat.last_activity_at,
+        frozen: isChatFrozen(chat),
+        anon_replies_used: anonRepliesUsed,
+        anon_replies_limit: anonRepliesLimit,
       },
       role,
       messages,
     };
+  }
+
+  async leave(input: ChatLeaveInput, actor: ActorIdentity): Promise<ChatLeaveOutput> {
+    const chat = await this.repo.findChatById(input.chatId);
+    if (!chat) return { ok: true };
+
+    const role = resolveChatSlot(chat, actor);
+    if (!role) {
+      throw new ForbiddenError("You don't have access to this chat.");
+    }
+
+    await this.repo.cleanupExpiredChat(chat);
+
+    await this.notifications
+      .notifyChatRemoved({
+        chatId: chat.id,
+        deviceIds: [chat.device_a, chat.device_b],
+        userIds: [chat.participant_a_id, chat.participant_b_id],
+        actorDeviceId: actor.deviceId,
+        actorUserId: actor.userId,
+      })
+      .catch(() => {});
+
+    return { ok: true };
   }
 }

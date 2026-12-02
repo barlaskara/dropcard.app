@@ -25,10 +25,11 @@ import {
   isAlreadyRegisteredPasskeyError,
   isPlatformPasskeyAvailable,
   markDevicePasskeyPresent,
+  type PasskeyLoginStage,
 } from "~/adapters/web/authClient";
 import { apiClient } from "~/adapters/web/apiClient";
 import { bindCurrentDeviceToAccount } from "~/composables/useDeviceIdentity";
-import { refreshAuthSession, useAuthed } from "~/composables/useAuthed";
+import { refreshAuthSession, setAuthSessionState, useAuthed } from "~/composables/useAuthed";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
@@ -150,6 +151,20 @@ const alreadyHasPasskey = ref(false);
 const otpCode = computed(() => otpDigits.value.join(""));
 const canContinueWithoutPasskey = computed(
   () => alreadyHasPasskey.value || !passkeyAvailable.value || passkeyAttemptFailed.value,
+);
+
+const passkeyStage = ref<PasskeyLoginStage | null>(null);
+const PASSKEY_STAGE_META: Record<PasskeyLoginStage, { label: string; progressPct: number }> = {
+  preparing: { label: "Connecting securely…", progressPct: 25 },
+  biometric: { label: "Confirm with Face ID / Touch ID…", progressPct: 52 },
+  verifying: { label: "Verifying Passkey…", progressPct: 78 },
+  syncing: { label: "Syncing your account…", progressPct: 95 },
+};
+const passkeyStageLabel = computed(() =>
+  passkeyStage.value ? PASSKEY_STAGE_META[passkeyStage.value].label : "Checking Passkey…",
+);
+const passkeyProgressPct = computed(() =>
+  passkeyStage.value ? PASSKEY_STAGE_META[passkeyStage.value].progressPct : 0,
 );
 
 let cooldownTimer: ReturnType<typeof setInterval> | null = null;
@@ -295,6 +310,28 @@ function handleOtpPaste(e: ClipboardEvent) {
   }
 }
 
+function extractPasskeySessionUser(data: unknown): {
+  id: string;
+  email: string;
+  role: "user" | "admin";
+  hasPasskey: boolean;
+  passkeyCount: number;
+} | null {
+  if (!data || typeof data !== "object") return null;
+  const userObj = (data as { user?: Record<string, unknown> }).user;
+  if (!userObj || typeof userObj.id !== "string" || typeof userObj.email !== "string") {
+    return null;
+  }
+  const role = userObj.role === "admin" ? "admin" : "user";
+  return {
+    id: userObj.id,
+    email: userObj.email,
+    role,
+    hasPasskey: true,
+    passkeyCount: 1,
+  };
+}
+
 async function signInWithPasskey() {
   if (busy.value) return;
   err.value = null;
@@ -306,14 +343,28 @@ async function signInWithPasskey() {
   }
 
   busy.value = true;
+  passkeyStage.value = "preparing";
   try {
-    const res = await authClient.signInWithPasskey();
+    const res = await authClient.signInWithPasskey({
+      onStage: (stage) => {
+        passkeyStage.value = stage;
+      },
+    });
     if (res.error) {
       throw new Error(res.error.message || "Passkey sign-in was cancelled.");
     }
-    const sess = await refreshAuthSession(true);
-    if (sess?.user?.id) {
-      markDevicePasskeyPresent(sess.user.id);
+    passkeyStage.value = "syncing";
+
+    const quickUser = extractPasskeySessionUser(res.data);
+    if (quickUser) {
+      setAuthSessionState({ user: quickUser }, true);
+      markDevicePasskeyPresent(quickUser.id);
+      void refreshAuthSession(false);
+    } else {
+      const sess = await refreshAuthSession(true);
+      if (sess?.user?.id) {
+        markDevicePasskeyPresent(sess.user.id);
+      }
     }
     await finishSignedIn();
   } catch (e) {
@@ -323,6 +374,7 @@ async function signInWithPasskey() {
     );
   } finally {
     busy.value = false;
+    passkeyStage.value = null;
   }
 }
 
@@ -784,9 +836,20 @@ function goBackToEmail() {
         @click="signInWithPasskey"
       >
         <Fingerprint class="size-4" aria-hidden="true" />
-        <span>{{ busy ? "Checking Passkey…" : "Sign in with Passkey" }}</span>
+        <span>{{ busy && passkeyStage ? passkeyStageLabel : busy ? "Checking Passkey…" : "Sign in with Passkey" }}</span>
       </button>
-      <p class="text-center text-[11px] text-muted-foreground">
+      <div v-if="busy && passkeyStage" class="space-y-1.5 pt-0.5" aria-live="polite">
+        <div class="h-1.5 w-full overflow-hidden rounded-full bg-border">
+          <div
+            class="h-full rounded-full bg-primary transition-all duration-500 ease-out"
+            :style="{ width: `${passkeyProgressPct}%` }"
+          />
+        </div>
+        <p class="text-center text-[11px] font-medium text-muted-foreground">
+          {{ passkeyStageLabel }}
+        </p>
+      </div>
+      <p v-else class="text-center text-[11px] text-muted-foreground">
         Already created an account? Tap above for instant 1-tap biometric sign-in.
       </p>
     </div>

@@ -27,6 +27,7 @@ import {
   resolveChatSlot,
 } from "../../chats";
 import type { NotificationService } from "../../notifications";
+import type { SafetyService } from "../../safety";
 import {
   buildShortIdVariants,
   CONTACT_CODE_LENGTH,
@@ -42,6 +43,7 @@ import type { ContactRepository } from "../ports/ContactRepository";
 export interface ContactServiceDeps {
   repo: ContactRepository;
   notifications: NotificationService;
+  safety?: SafetyService;
   now?: () => number;
   generateShortId?: (len?: number) => string;
 }
@@ -49,12 +51,14 @@ export interface ContactServiceDeps {
 export class ContactService {
   private readonly repo: ContactRepository;
   private readonly notifications: NotificationService;
+  private readonly safety?: SafetyService;
   private readonly now: () => number;
   private readonly generateShortId: (len?: number) => string;
 
   constructor(deps: ContactServiceDeps) {
     this.repo = deps.repo;
     this.notifications = deps.notifications;
+    this.safety = deps.safety;
     this.now = deps.now ?? (() => Date.now());
     this.generateShortId = deps.generateShortId ?? ((len) => makeShortId(len));
   }
@@ -223,6 +227,19 @@ export class ContactService {
       throw new NotFoundError("That personal code is no longer active.");
     }
 
+    if (
+      this.safety &&
+      (await this.safety.isBlockedBetween({
+        actor,
+        peerUserId: qr.owner_id,
+        peerDeviceId: targetDeviceId,
+      }))
+    ) {
+      throw new ForbiddenError("You cannot send a connect request to this person.", {
+        code: "BLOCKED",
+      });
+    }
+
     const existingChat = await this.repo.findExistingContactChat(actor.deviceId, targetDeviceId, {
       userX: actor.userId,
       userY: qr.owner_id,
@@ -356,6 +373,16 @@ export class ContactService {
       throw new ForbiddenError("You don't have access to this chat.");
     }
 
+    if (input.keep && !actor.userId) {
+      throw new ForbiddenError(
+        "Verify an email or Passkey to keep this conversation permanently.",
+        {
+          code: "STEP_UP_VERIFICATION_REQUIRED",
+          chatId: chat.id,
+        },
+      );
+    }
+
     const updated = await this.repo.updateChatKeep(chat.id, {
       slot,
       keep: input.keep,
@@ -414,11 +441,23 @@ export class ContactService {
 
     if (activeRows.length === 0) return { requests: [] };
 
+    const blockedPeers = this.safety
+      ? await this.safety.getBlockedPeers(actor)
+      : { userIds: [], deviceIds: [] };
+    const blockedUserSet = new Set(blockedPeers.userIds);
+    const blockedDeviceSet = new Set(blockedPeers.deviceIds);
+    const visibleRows = activeRows.filter(
+      (r) =>
+        !(r.from_user && blockedUserSet.has(r.from_user)) &&
+        !(r.from_device && blockedDeviceSet.has(r.from_device)),
+    );
+    if (visibleRows.length === 0) return { requests: [] };
+
     const userIds = Array.from(
-      new Set(activeRows.map((r) => r.from_user).filter((v): v is string => Boolean(v))),
+      new Set(visibleRows.map((r) => r.from_user).filter((v): v is string => Boolean(v))),
     );
     const deviceIds = Array.from(
-      new Set(activeRows.map((r) => r.from_device).filter((v): v is string => Boolean(v))),
+      new Set(visibleRows.map((r) => r.from_device).filter((v): v is string => Boolean(v))),
     );
 
     const [profileMap, deviceMetaMap] = await Promise.all([
@@ -427,7 +466,7 @@ export class ContactService {
     ]);
 
     return {
-      requests: activeRows.map((r) => {
+      requests: visibleRows.map((r) => {
         const prof = r.from_user ? profileMap.get(r.from_user) : undefined;
         const meta = r.from_device ? deviceMetaMap.get(r.from_device) : undefined;
         const dmEntry = meta?.dmNotes?.[r.id];

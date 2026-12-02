@@ -1,7 +1,8 @@
 import type { ChatMessageDto } from "@dropnote/contracts";
 import type { ActorIdentity } from "../../../kernel/context";
 
-export const ANON_PREVIEW_LIMIT = 4;
+export const RECEIVER_ANON_REPLY_LIMIT = 4;
+export const ANON_PREVIEW_LIMIT = RECEIVER_ANON_REPLY_LIMIT;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const SAFE_POSTGREST_VALUE = /^[a-zA-Z0-9._:-]{1,128}$/;
 
@@ -35,6 +36,8 @@ export interface ChatRowRecord extends ChatSlots {
   expires_at: string | null;
   last_activity_at: string;
   created_at: string;
+  frozen_at?: string | null;
+  frozen_reason?: string | null;
   qr_codes?: ChatQrMeta | null;
 }
 
@@ -86,6 +89,20 @@ export function isChatPendingUnjoined(
     chat.device_b == null &&
     chat.participant_b_id == null
   );
+}
+
+export function isChatFrozen(chat: Pick<ChatRowRecord, "frozen_at">): boolean {
+  return chat.frozen_at != null;
+}
+
+export function countAnonReceiverReplies(
+  messages: ReadonlyArray<Pick<ChatMessageRecord, "sender_slot">>,
+): number {
+  let count = 0;
+  for (const m of messages) {
+    if (m.sender_slot === "b") count += 1;
+  }
+  return count;
 }
 
 export function isChatRecordExpired(

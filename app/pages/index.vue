@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ChevronRight,
   HelpCircle,
+  Lock,
   MapPin,
   MessagesSquare,
   PenTool,
@@ -14,6 +15,7 @@ import {
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import MarkerGuide from "~/components/drawcode/MarkerGuide.vue";
+import { useAuthed } from "~/composables/useAuthed";
 import { useNotifications } from "~/composables/useNotifications";
 
 useSeoMeta({
@@ -22,6 +24,7 @@ useSeoMeta({
     "Create a hand-drawn DropCode or Quick QR Note to open an anonymous 48h chat with Swiss-grade privacy on dropnote.ch.",
 });
 
+const { authed } = useAuthed();
 const { chatsSnapshot } = useNotifications();
 const pendingChatsCount = computed(
   () => chatsSnapshot.value.filter((c) => c.waiting_for_join).length,
@@ -236,9 +239,16 @@ const HOW_IT_WORKS_STEPS = [
             <PenTool class="size-5" aria-hidden="true" />
           </span>
           <span class="min-w-0 flex-1 space-y-0.5">
-            <span class="flex items-center gap-2 text-sm font-bold text-foreground">
+            <span class="flex flex-wrap items-center gap-2 text-sm font-bold text-foreground">
               <span>DropCode</span>
               <span class="text-[11px] font-medium text-primary">· Hand-drawn camera capture</span>
+              <span
+                v-if="!authed"
+                class="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
+              >
+                <Lock class="size-2.5" aria-hidden="true" />
+                Sign in required
+              </span>
             </span>
             <span class="block text-xs leading-relaxed text-muted-foreground">
               Draw 4 corners on paper, scan 3–5 angles, optionally lock via GPS / OpenStreetMap.
@@ -259,9 +269,16 @@ const HOW_IT_WORKS_STEPS = [
             <QrCode class="size-5" aria-hidden="true" />
           </span>
           <span class="min-w-0 flex-1 space-y-0.5">
-            <span class="flex items-center gap-2 text-sm font-bold text-foreground">
+            <span class="flex flex-wrap items-center gap-2 text-sm font-bold text-foreground">
               <span>Quick QR / Link</span>
               <span class="text-[11px] font-medium text-muted-foreground">· On-screen only</span>
+              <span
+                v-if="!authed"
+                class="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
+              >
+                <Lock class="size-2.5" aria-hidden="true" />
+                Sign in required
+              </span>
             </span>
             <span class="block text-xs leading-relaxed text-muted-foreground">
               Show an on-screen QR or link to open a live 48h chat (not recommended for printing —

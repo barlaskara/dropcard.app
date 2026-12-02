@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { ActorIdentity } from "../../../kernel/context";
-import { ExpiredError, ForbiddenError, NotFoundError } from "../../../kernel/errors";
+import {
+  ExpiredError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../../../kernel/errors";
 import {
   InMemoryPushChannelAdapter,
   InMemoryRealtimeAdapter,
   NotificationService,
 } from "../../notifications";
+import { InMemorySafetyRepository, SafetyService } from "../../safety";
 import {
   ChatService,
   InMemoryChatRepository,
@@ -32,12 +38,15 @@ function setupChats(nowMs = 1_700_000_000_000) {
     pushChannels: [push],
     now: () => nowMs,
   });
+  const safetyRepo = new InMemorySafetyRepository();
+  const safety = new SafetyService({ repo: safetyRepo });
   const service = new ChatService({
     repo,
     notifications,
+    safety,
     now: () => nowMs,
   });
-  return { repo, realtime, push, service };
+  return { repo, realtime, push, safetyRepo, safety, service };
 }
 
 describe("ChatService & ChatPolicy", () => {
@@ -230,5 +239,72 @@ describe("ChatService & ChatPolicy", () => {
 
     const fetched = await service.get({ chatId: "chat-busy" }, alice);
     expect(fetched.chat.peer_name).toBe("Lina");
+  });
+
+  it("enforces 4-reply quota for anonymous receivers, keeps droppers unrestricted, blocks links, handles freeze & leave", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, safety, service } = setupChats(nowMs);
+    const dropper = makeActor({ deviceId: "dev-drop", userId: "usr-drop", anonToken: "tok-a" });
+    const anonReceiver = makeActor({ deviceId: "dev-recv", userId: null, anonToken: "tok-b" });
+
+    repo.seedChat({
+      id: "chat-quota",
+      kind: "note",
+      qr_code_id: "qr-q",
+      device_a: "dev-drop",
+      device_b: "dev-recv",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: "usr-drop",
+      participant_b_id: null,
+      bound_at: null,
+      expires_at: new Date(nowMs + 3600_000).toISOString(),
+      last_activity_at: new Date(nowMs).toISOString(),
+      created_at: new Date(nowMs - 10_000).toISOString(),
+      qr_codes: { message: "First note", short_id: "111222" },
+    });
+
+    // Dropper can send follow-ups even before receiver replies
+    for (let i = 1; i <= 5; i++) {
+      const s = await service.send({ chatId: "chat-quota", body: `Dropper follow-up ${i}` }, dropper);
+      expect(s.ok).toBe(true);
+    }
+
+    // Links are rejected; @handles and decimals are allowed
+    await expect(
+      service.send({ chatId: "chat-quota", body: "Visit https://spam.example.com" }, anonReceiver),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof ValidationError && err.details?.code === "LINK_NOT_ALLOWED",
+    );
+    await service.send({ chatId: "chat-quota", body: "Ping @alex, I am 3.5 km away" }, anonReceiver);
+
+    // Replies 2, 3, 4 succeed; reply #5 triggers STEP_UP_VERIFICATION_REQUIRED
+    for (let i = 2; i <= 4; i++) {
+      await service.send({ chatId: "chat-quota", body: `Receiver reply ${i}` }, anonReceiver);
+    }
+    const afterFour = await service.get({ chatId: "chat-quota" }, anonReceiver);
+    expect(afterFour.chat.anon_replies_used).toBe(4);
+    expect(afterFour.chat.anon_replies_limit).toBe(4);
+    expect(afterFour.paywall).toBe(true);
+
+    await expect(
+      service.send({ chatId: "chat-quota", body: "Reply number 5" }, anonReceiver),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof ForbiddenError &&
+        err.details?.code === "STEP_UP_VERIFICATION_REQUIRED",
+    );
+
+    // Block & freeze hides chat from list() and prevents sending
+    repo.chats.get("chat-quota")!.frozen_at = new Date(nowMs).toISOString();
+    expect((await service.list(dropper)).chats).toHaveLength(0);
+    await expect(
+      service.send({ chatId: "chat-quota", body: "Blocked" }, dropper),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    // leave() cleans up chat
+    expect(safety).toBeDefined();
+    await service.leave({ chatId: "chat-quota" }, dropper);
+    expect(repo.cleanedUpChatIds).toContain("chat-quota");
   });
 });

@@ -3,7 +3,10 @@ import { ref, computed, watch } from "vue";
 import { Check, ShieldOff, X } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
+import { apiClient } from "~/adapters/web/apiClient";
 import { useMatchbox } from "~/composables/useMatchbox";
+import { useAnonToken } from "~/composables/useAnonToken";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import {
   REPORT_REASONS,
   type ReportReason,
@@ -14,7 +17,7 @@ import { cn } from "~~/shared/utils";
 const props = defineProps<{
   open: boolean;
   targetId: string;
-  targetKind: ReportTargetKind;
+  targetKind: ReportTargetKind | "note";
   targetLabel: string;
 }>();
 
@@ -23,10 +26,12 @@ const emit = defineEmits<{
   blocked: [];
 }>();
 
+const anonToken = useAnonToken();
 const { reportTarget, blockTarget, isBlocked } = useMatchbox();
 const reason = ref<ReportReason>("harassment");
 const note = ref("");
 const alsoBlock = ref(true);
+const busy = ref(false);
 const done = ref(false);
 const firstRef = ref<HTMLButtonElement | null>(null);
 
@@ -40,28 +45,48 @@ watch(
     note.value = "";
     reason.value = "harassment";
     alsoBlock.value = true;
+    busy.value = false;
     setTimeout(() => firstRef.value?.focus(), 0);
   },
 );
 
-function submit() {
-  reportTarget({
-    targetId: props.targetId,
-    targetKind: props.targetKind,
-    reason: reason.value,
-    note: note.value.trim().slice(0, 300) || undefined,
-    blocked: alsoBlock.value,
-  });
-  if (alsoBlock.value) {
-    blockTarget(props.targetId, props.targetKind);
-    toast.success("Reported and blocked", {
-      description: "They can't reach you here any more, and the conversation was removed.",
+async function submit() {
+  if (busy.value) return;
+  busy.value = true;
+  const apiTargetKind = props.targetKind === "thread" ? "chat" : props.targetKind;
+  const cleanNote = note.value.trim().slice(0, 300) || undefined;
+  try {
+    await apiClient.safety.report({
+      targetKind: apiTargetKind,
+      targetId: props.targetId,
+      reason: reason.value,
+      note: cleanNote,
+      alsoBlock: alsoBlock.value && !blocked.value,
+      anonToken: anonToken.value || undefined,
     });
-    emit("close");
-    emit("blocked");
-    return;
+
+    reportTarget({
+      targetId: props.targetId,
+      targetKind: props.targetKind === "note" ? "thread" : props.targetKind,
+      reason: reason.value,
+      note: cleanNote,
+      blocked: alsoBlock.value,
+    });
+    if (alsoBlock.value) {
+      blockTarget(props.targetId, props.targetKind === "note" ? "thread" : props.targetKind);
+      toast.success("Reported and blocked", {
+        description: "They can no longer reach you here, and the conversation was closed.",
+      });
+      emit("close");
+      emit("blocked");
+      return;
+    }
+    done.value = true;
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not send report right now."));
+  } finally {
+    busy.value = false;
   }
-  done.value = true;
 }
 </script>
 
@@ -169,14 +194,20 @@ function submit() {
 
       <button
         type="button"
-        class="theme-motion min-h-13 w-full rounded-xl bg-primary px-5 py-4 text-base font-semibold text-primary-foreground shadow-soft"
+        :disabled="busy"
+        class="theme-motion min-h-13 w-full rounded-xl bg-primary px-5 py-4 text-base font-semibold text-primary-foreground shadow-soft disabled:opacity-50"
         @click="submit"
       >
-        {{ alsoBlock && !blocked ? "Report and block" : "Send report" }}
+        {{
+          busy
+            ? "Sending…"
+            : alsoBlock && !blocked
+              ? "Report and block"
+              : "Send report"
+        }}
       </button>
       <p class="text-center text-[11px] text-muted-foreground">
-        Prototype: reports are stored on this device only. Production needs a moderation queue,
-        rate limits and appeals.
+        Reports include recent context safely and are reviewed privately without exposing your identity.
       </p>
     </div>
   </BaseModal>

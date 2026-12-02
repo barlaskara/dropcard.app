@@ -51,9 +51,11 @@ export function getDbPool(): Pool {
     _pool = new Pool({
       connectionString: sanitizeConnectionStringForPg(rawUrl),
       ssl: shouldUseSsl(rawUrl),
-      max: 5,
+      max: 10,
       idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: 5_000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10_000,
     });
   }
   return _pool;

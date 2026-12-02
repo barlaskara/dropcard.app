@@ -1,5 +1,7 @@
 import {
+  LINK_NOT_ALLOWED_CODE,
   normalizeNoteLabel,
+  validateTextNoLinks,
   type NoteClaimInput,
   type NoteClaimOutput,
   type NoteCreateInput,
@@ -23,9 +25,11 @@ import {
   ForbiddenError,
   InternalError,
   NotFoundError,
+  UnauthorizedError,
   ValidationError,
 } from "../../../kernel/errors";
 import type { NotificationService } from "../../notifications";
+import type { SafetyService } from "../../safety";
 import {
   evaluateGeoGate,
   isChatPendingUnjoined,
@@ -43,6 +47,7 @@ import type { NoteRepository } from "../ports/NoteRepository";
 export interface NoteServiceDeps {
   repo: NoteRepository;
   notifications: NotificationService;
+  safety?: SafetyService;
   now?: () => number;
   generateShortId?: () => string;
   onBackgroundCleanup?: () => void;
@@ -51,6 +56,7 @@ export interface NoteServiceDeps {
 export class NoteService {
   private readonly repo: NoteRepository;
   private readonly notifications: NotificationService;
+  private readonly safety?: SafetyService;
   private readonly now: () => number;
   private readonly generateShortId: () => string;
   private readonly onBackgroundCleanup?: () => void;
@@ -58,6 +64,7 @@ export class NoteService {
   constructor(deps: NoteServiceDeps) {
     this.repo = deps.repo;
     this.notifications = deps.notifications;
+    this.safety = deps.safety;
     this.now = deps.now ?? (() => Date.now());
     this.generateShortId = deps.generateShortId ?? make6DigitCode;
     this.onBackgroundCleanup = deps.onBackgroundCleanup;
@@ -68,6 +75,21 @@ export class NoteService {
     actor: ActorIdentity & { anonToken: string },
   ): Promise<NoteCreateOutput> {
     this.onBackgroundCleanup?.();
+
+    if (!actor.userId) {
+      throw new UnauthorizedError(
+        "Create or sign in to a verified account before dropping a note.",
+        { code: "ACCOUNT_REQUIRED" },
+      );
+    }
+
+    for (const field of [input.message, input.label, input.locationLabel]) {
+      if (!field) continue;
+      const check = validateTextNoLinks(field);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
+      }
+    }
 
     const hasPin = input.lat != null && input.lng != null;
     const radiusM = hasPin ? (input.radiusM ?? 300) : null;
@@ -289,6 +311,17 @@ export class NoteService {
 
     const owner = isNoteOwner(qr, actor);
     if (!owner) {
+      if (
+        this.safety &&
+        (await this.safety.isBlockedBetween({
+          actor,
+          peerUserId: qr.owner_id,
+          peerDeviceId: qr.owner_device_id,
+        }))
+      ) {
+        throw new NotFoundError("This note no longer exists or has expired.");
+      }
+
       const gate = evaluateGeoGate(qr, { lat: input.lat, lng: input.lng });
       if (gate.status === "location_required") {
         throw new ValidationError(
@@ -420,6 +453,17 @@ export class NoteService {
     input: NoteUpdateInput,
     actor: ActorIdentity & { anonToken: string },
   ): Promise<NoteUpdateOutput> {
+    if (!actor.userId) {
+      throw new UnauthorizedError("Sign in to edit a dropped note.", {
+        code: "ACCOUNT_REQUIRED",
+      });
+    }
+
+    const linkCheck = validateTextNoLinks(input.message);
+    if (!linkCheck.ok) {
+      throw new ValidationError(linkCheck.message, { code: LINK_NOT_ALLOWED_CODE });
+    }
+
     if (!input.shortId && !input.chatId) {
       throw new ValidationError("Must provide shortId or chatId.");
     }

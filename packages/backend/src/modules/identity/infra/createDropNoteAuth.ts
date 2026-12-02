@@ -65,19 +65,21 @@ async function isEmailHmacBanned(pool: Pool, emailHmac: string): Promise<boolean
 
 async function isUserIdBanned(pool: Pool, userId: string): Promise<boolean> {
   const res = await pool.query(
-    `SELECT banned_at, email_hmac
-     FROM public.users
-     WHERE id = $1
+    `SELECT (
+       u.banned_at IS NOT NULL
+       OR EXISTS (
+         SELECT 1
+         FROM public.banned_email_hashes b
+         WHERE b.email_hmac = u.email_hmac
+           AND (b.expires_at IS NULL OR b.expires_at > now())
+       )
+     ) AS banned
+     FROM public.users u
+     WHERE u.id = $1
      LIMIT 1`,
     [userId],
   );
-  const row = res.rows[0] as { banned_at: string | null; email_hmac: string | null } | undefined;
-  if (!row) return false;
-  if (row.banned_at != null) return true;
-  if (row.email_hmac) {
-    return await isEmailHmacBanned(pool, row.email_hmac);
-  }
-  return false;
+  return Boolean((res.rows[0] as { banned?: boolean } | undefined)?.banned);
 }
 
 function extractAbuseBlockIdentifiers(headers: Headers | undefined, pepper: string): string[] {

@@ -3,7 +3,9 @@ import {
   DEFAULT_MIN_AGE,
   DM_REFUND_MS,
   HI_REFUND_MS,
+  LINK_NOT_ALLOWED_CODE,
   roundCoarseCoord,
+  validateTextNoLinks,
   type GenderOptionDto,
   type PoolOfferDto,
   type RadarPeerDto,
@@ -41,6 +43,7 @@ import {
 } from "../../../kernel/errors";
 import { isChatRecordExpired } from "../../chats";
 import type { NotificationService } from "../../notifications";
+import type { SafetyService } from "../../safety";
 import {
   computeAccountBalancesFromDevices,
   defaultRadiusKm,
@@ -67,6 +70,7 @@ export interface RadarServiceDeps {
   presence: PresenceRepository;
   radar: RadarRepository;
   notifications: NotificationService;
+  safety?: SafetyService;
   now?: () => number;
   generateSlugSuffix?: () => string;
   onBackgroundCleanup?: () => void;
@@ -76,6 +80,7 @@ export class RadarService {
   private readonly presence: PresenceRepository;
   private readonly radar: RadarRepository;
   private readonly notifications: NotificationService;
+  private readonly safety?: SafetyService;
   private readonly now: () => number;
   private readonly generateSlugSuffix: () => string;
   private readonly onBackgroundCleanup?: () => void;
@@ -84,6 +89,7 @@ export class RadarService {
     this.presence = deps.presence;
     this.radar = deps.radar;
     this.notifications = deps.notifications;
+    this.safety = deps.safety;
     this.now = deps.now ?? (() => Date.now());
     this.generateSlugSuffix = deps.generateSlugSuffix ?? (() => makeRandomSpaceSuffix(4));
     this.onBackgroundCleanup = deps.onBackgroundCleanup;
@@ -118,6 +124,13 @@ export class RadarService {
     actor: Pick<ActorIdentity, "deviceId">,
     input: SpaceCheckinInput,
   ): Promise<SpaceCheckinOutput> {
+    for (const field of [input.caption, input.locationLabel, input.displayHint]) {
+      if (!field) continue;
+      const check = validateTextNoLinks(field);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
+      }
+    }
     const nowMs = this.now();
     const nowIso = new Date(nowMs).toISOString();
 
@@ -322,6 +335,20 @@ export class RadarService {
     actor: Pick<ActorIdentity, "deviceId">,
     input: SpaceCreateInput,
   ): Promise<SpaceCreateOutput> {
+    for (const field of [
+      input.name,
+      input.blurb,
+      input.offer?.title,
+      input.offer?.terms,
+      input.offer?.discountLabel,
+    ]) {
+      if (!field) continue;
+      const check = validateTextNoLinks(field);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
+      }
+    }
+
     const chosenSlug = input.shortId?.trim() || spaceSlug(input.name, this.generateSlugSuffix());
     if (chosenSlug.toLowerCase() === "open") {
       throw new ValidationError("That space code is reserved.");
@@ -403,6 +430,18 @@ export class RadarService {
     actor: Pick<ActorIdentity, "deviceId">,
     input: SpaceOfferInput,
   ): Promise<SpaceOfferOutput> {
+    for (const field of [
+      input.offer?.title,
+      input.offer?.terms,
+      input.offer?.discountLabel,
+    ]) {
+      if (!field) continue;
+      const check = validateTextNoLinks(field);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
+      }
+    }
+
     const space = await this.findOwnedSpaceOrNull(
       input.shortId,
       { userId, deviceId: actor.deviceId },
@@ -797,12 +836,24 @@ export class RadarService {
     const deviceIds = Array.from(new Set(others.map((o) => o.device_id)));
     const userIds = Array.from(new Set(others.map((o) => o.user_id)));
 
-    const [devicePresenceMap, profileMap, myChats, sentReqs] = await Promise.all([
+    const [devicePresenceMap, profileMap, myChats, sentReqs, blockedPeers] = await Promise.all([
       this.presence.getPresenceByDeviceIds(deviceIds),
       this.radar.findProfilesByIds(userIds),
       this.radar.findChatsForParticipant(userId, actor.deviceId),
       this.radar.findOutgoingPendingRequestTargets(userId),
+      this.safety
+        ? this.safety.getBlockedPeers({
+            userId,
+            deviceId: actor.deviceId,
+            anonToken: null,
+            requiresRotation: false,
+            deviceMismatch: false,
+          })
+        : Promise.resolve({ userIds: [], deviceIds: [] }),
     ]);
+
+    const blockedUserSet = new Set(blockedPeers.userIds);
+    const blockedDeviceSet = new Set(blockedPeers.deviceIds);
 
     const mutualChatByUser = new Map<string, string>();
     const mutualChatByDevice = new Map<string, string>();
@@ -828,6 +879,9 @@ export class RadarService {
 
     for (const row of others) {
       const targetId = row.device_id;
+      if (blockedUserSet.has(row.user_id) || blockedDeviceSet.has(targetId)) {
+        continue;
+      }
       const meta = devicePresenceMap.get(targetId) ?? { mb_p: 1 as const };
       const prof = profileMap.get(row.user_id);
 
@@ -933,6 +987,23 @@ export class RadarService {
     }
     if (peer.user_id === userId) {
       throw new ValidationError("That's your own account.");
+    }
+
+    if (
+      this.safety &&
+      (await this.safety.isBlockedBetween({
+        actor: {
+          userId,
+          deviceId: actor.deviceId,
+          anonToken: null,
+          requiresRotation: false,
+          deviceMismatch: false,
+        },
+        peerUserId: peer.user_id,
+        peerDeviceId: peer.id,
+      }))
+    ) {
+      throw new ForbiddenError("You cannot interact with this person.", { code: "BLOCKED" });
     }
 
     const nowMs = this.now();
@@ -1049,6 +1120,12 @@ export class RadarService {
     if (actor.deviceId === input.toDeviceId) {
       throw new ValidationError("That's your own device.");
     }
+    if (input.note) {
+      const check = validateTextNoLinks(input.note);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
+      }
+    }
 
     const devs = await this.presence.findDevicesForInteraction([actor.deviceId, input.toDeviceId]);
     const me = devs.find((d) => d.id === actor.deviceId);
@@ -1059,6 +1136,23 @@ export class RadarService {
     }
     if (peer.user_id === userId) {
       throw new ValidationError("That's your own account.");
+    }
+
+    if (
+      this.safety &&
+      (await this.safety.isBlockedBetween({
+        actor: {
+          userId,
+          deviceId: actor.deviceId,
+          anonToken: null,
+          requiresRotation: false,
+          deviceMismatch: false,
+        },
+        peerUserId: peer.user_id,
+        peerDeviceId: peer.id,
+      }))
+    ) {
+      throw new ForbiddenError("You cannot message this person.", { code: "BLOCKED" });
     }
 
     const nowMs = this.now();

@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { Check } from "lucide-vue-next";
+import { toast } from "vue-sonner";
+import type { UserBlockSummaryDto } from "@dropnote/contracts";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import PWAInstallButton from "~/components/matchbox/PWAInstallButton.vue";
 import PushNotificationsCard from "~/components/matchbox/PushNotificationsCard.vue";
-import { useMatchbox } from "~/composables/useMatchbox";
+import { apiClient } from "~/adapters/web/apiClient";
 import { useTheme } from "~/composables/useTheme";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { DEFAULT_THEME } from "~/utils/theme";
 import { timeAgo } from "~~/shared/matchbox/time";
 import { cn } from "~~/shared/utils";
@@ -52,19 +55,48 @@ const NOTES: { title: string; body: string }[] = [
     body: "Chat and contact QR codes are intended strictly for on-screen connections (similar to WhatsApp QR, without sharing your phone number)—not for printing or public handouts, to prevent QR phishing. Scanning in-app verifies the link comes from dropnote.ch. Anonymous never means unaccountable: private email and on-device Passkey verification (kept hidden from peers) protect against spam and abuse.",
   },
   {
-    title: "Local abuse prevention",
-    body: "Reporting and blocking work instantly on this device to protect your safety and immediately mute unwanted contacts.",
+    title: "Abuse reporting & blocking",
+    body: "Blocking immediately closes conversations and hides people across Radar, Spaces, notes, and Chats. Repeat confirmed abuse reports automatically suspend offending accounts.",
   },
 ];
 
-const { state, unblockTarget } = useMatchbox();
 const { theme, themes, selectTheme, initTheme } = useTheme();
 const mounted = ref(false);
 const displayedTheme = computed(() => (mounted.value ? theme.value : DEFAULT_THEME));
+const serverBlocks = ref<UserBlockSummaryDto[]>([]);
+const blocksLoading = ref(true);
+const unblockingId = ref<string | null>(null);
+
+async function loadBlocks() {
+  blocksLoading.value = true;
+  try {
+    const res = await apiClient.safety.listBlocks();
+    serverBlocks.value = res.blocks;
+  } catch {
+    // Non-fatal if device identity isn't ready yet
+  } finally {
+    blocksLoading.value = false;
+  }
+}
+
+async function handleUnblock(blockId: string) {
+  if (unblockingId.value) return;
+  unblockingId.value = blockId;
+  try {
+    await apiClient.safety.unblock({ blockId });
+    serverBlocks.value = serverBlocks.value.filter((b) => b.id !== blockId);
+    toast.success("Unblocked");
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not unblock right now."));
+  } finally {
+    unblockingId.value = null;
+  }
+}
 
 onMounted(() => {
   initTheme();
   mounted.value = true;
+  void loadBlocks();
 });
 </script>
 
@@ -123,33 +155,41 @@ onMounted(() => {
 
       <section class="space-y-3">
         <h2 class="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          Blocked and reported
+          Blocked users &amp; threads
         </h2>
         <div
-          v-if="state.blocked.length === 0 && state.reports.length === 0"
+          v-if="blocksLoading"
           class="surface-card p-5 text-sm text-muted-foreground"
         >
-          Nothing here. You can report or block from any conversation, radar peer, or scanned card.
+          Loading blocked list…
+        </div>
+        <div
+          v-else-if="serverBlocks.length === 0"
+          class="surface-card p-5 text-sm text-muted-foreground"
+        >
+          Nothing here. You can report or block from any conversation, radar peer, or scanned note.
         </div>
         <template v-else>
           <div
-            v-for="id in state.blocked"
-            :key="id"
+            v-for="block in serverBlocks"
+            :key="block.id"
             class="surface-card flex items-center gap-3 p-4"
           >
-            <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ id }}</span>
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-sm font-medium text-foreground">{{ block.target_label }}</p>
+              <p class="text-[11px] text-muted-foreground">
+                Blocked {{ timeAgo(new Date(block.created_at).getTime()) }}
+              </p>
+            </div>
             <button
               type="button"
-              class="theme-motion min-h-9 rounded-full border border-border px-3 text-xs font-medium hover:bg-surface-2 transition-colors"
-              @click="unblockTarget(id)"
+              :disabled="unblockingId === block.id"
+              class="theme-motion min-h-9 rounded-full border border-border px-3 text-xs font-medium hover:bg-surface-2 transition-colors disabled:opacity-50"
+              @click="handleUnblock(block.id)"
             >
-              Unblock
+              {{ unblockingId === block.id ? "Unblocking…" : "Unblock" }}
             </button>
           </div>
-          <p v-if="state.reports.length > 0" class="text-xs text-muted-foreground">
-            {{ state.reports.length }} report{{ state.reports.length === 1 ? "" : "s" }} recorded ·
-            last one {{ timeAgo(state.reports[0]!.at) }}.
-          </p>
         </template>
       </section>
 
