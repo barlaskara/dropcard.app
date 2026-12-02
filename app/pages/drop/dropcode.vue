@@ -114,7 +114,7 @@ const {
   processFrame,
   processBurstSnapshots,
 } = useCameraVisionSession({
-  active: () => stage.value === "capture",
+  active: () => authReady.value && authed.value && stage.value === "capture",
   onDeactivate: () => {
     holdProgress.value = 0;
     steadyFrames = 0;
@@ -341,7 +341,9 @@ async function captureSingleDetection(): Promise<boolean> {
   }
 }
 
-const visionEnabled = computed(() => isActive.value && stage.value === "capture");
+const visionEnabled = computed(
+  () => authReady.value && authed.value && isActive.value && stage.value === "capture",
+);
 
 const { videoDims } = useVisionLoop({
   enabled: visionEnabled,

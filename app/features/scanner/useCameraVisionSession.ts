@@ -18,15 +18,19 @@ export function useCameraVisionSession(options: UseCameraVisionSessionOptions) {
   const worker = useVisionWorker();
   const wakeLock = useWakeLock();
 
+  let isMounted = false;
+
   onMounted(() => {
-    worker.initWorker();
+    isMounted = true;
     if (toValue(options.active)) {
+      worker.initWorker();
       void camera.startCamera();
       void wakeLock.requestLock();
     }
   });
 
   onUnmounted(() => {
+    isMounted = false;
     camera.stopCamera();
     void wakeLock.releaseLock();
   });
@@ -34,8 +38,9 @@ export function useCameraVisionSession(options: UseCameraVisionSessionOptions) {
   watch(
     () => Boolean(toValue(options.active)),
     (isActiveNow, wasActive) => {
-      if (isActiveNow === wasActive) return;
+      if (!isMounted || isActiveNow === wasActive) return;
       if (isActiveNow) {
+        worker.initWorker();
         options.onActivate?.();
         void camera.startCamera();
         void wakeLock.requestLock();
