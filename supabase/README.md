@@ -1,6 +1,6 @@
 # Supabase Database Migrations
 
-Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **7 ordered, idempotent SQL migrations** under `supabase/migrations/`:
+Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **10 ordered, idempotent SQL migrations** under `supabase/migrations/`:
 
 1. **`20261115000001_01_identity_profiles_storage.sql`**
    - Shared helpers (`touch_updated_at()`, `haversine_m()`).
@@ -28,6 +28,14 @@ Schema definitions, security lockdown policies, indexes, and atomic RPCs live ac
    - Removes `public.messages` from `supabase_realtime` and revokes remaining client `SELECT` grants on `chats` and `messages`.
    - Creates `realtime.messages` RLS policy (`"users receive own private inbox"`) restricting `SELECT` to `broadcast` on `inbox:user:<auth.uid()>` with zero client `INSERT` policy (all broadcasts originate from Nitro REST `/realtime/v1/api/broadcast` using `service_role`).
    - **Note:** `realtime.messages` is owned by `supabase_realtime_admin` and already has RLS enabled (`supautils` permits `CREATE POLICY` directly without `ALTER TABLE`). Never add `ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY` to migrations or `supabase db push` will fail with `ERROR: must be owner of table messages`.
+8. **`20261130000008_08_portable_auth_passkeys.sql`**
+   - Portable Better Auth & Passkey schema (`public.users`, `auth_sessions`, `auth_accounts`, `auth_verifications`, `user_passkeys`, `banned_email_hashes`) decoupling auth from Supabase's proprietary `auth.users`.
+   - Re-points 11 application foreign keys across 9 tables onto `public.users(id)`, moves `on_public_user_created` profile auto-provision trigger onto `public.users`, and revokes `PUBLIC`/`anon`/`authenticated` grants.
+9. **`20261202000009_09_safety_blocks_reports_receiver_quota.sql`**
+   - Adds `chats.frozen_at` and `chats.frozen_reason` for silent abuse-report / block freezing.
+   - Adds peer-blind `public.user_blocks` and `public.abuse_reports` (with deduplicated `(reporter_key, reported_user_id)` unique strike index and `message_snapshot` JSONB), enables RLS, and revokes `PUBLIC`/`anon`/`authenticated` grants.
+10. **`20261202000010_10_chat_per_side_leave_and_titles.sql`**
+    - Adds `left_a_at`, `left_b_at`, `title_a`, and `title_b` (with partial leave indexes) to `public.chats` for per-side soft chat deletion (`"Left chat"` read-only retention for the remaining peer) and private server-synced custom titles.
 
 ## Applying Migrations on Your Supabase Project
 

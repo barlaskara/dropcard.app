@@ -19,7 +19,7 @@ NotificationService (packages/backend/src/modules/notifications/)
    │
    ├──► 1. Live In-App Channel: server/utils/realtime.ts
    │       POST /realtime/v1/api/broadcast (4s AbortSignal timeout, stateless)
-   │       • chat:<chatId>       (message, note_claimed, keep_updated, chat_removed)
+   │       • chat:<chatId>       (message, note_claimed, keep_updated, chat_left, chat_removed)
    │       • inbox:device:<did>  (anonymous + bound device events)
    │       • inbox:user:<uid>    (private RLS-gated broadcast channel, no client INSERT)
    │
@@ -65,7 +65,8 @@ DropNote separates **OS permission** (`Notification.permission`), **in-app pause
 | :--- | :--- | :--- | :--- |
 | **Never enabled** (`default`) | `dn_push_user_paused` unset | **Zero** `/api/push/*` calls on mount or reload | Shows `"Enable"` card & `/chats` banner |
 | **Enabled** (`granted` + active sub) | `dn_push_user_paused` removed; `dn_push_sync_fp = endpoint\|deviceId\|userId\|p256dh` | Syncs only once per session unless key/device/user changes; verifies VAPID key match | Emerald checkmark + `"Pause"` + `"Test"` button |
-| **In-app Pause / Sign-out / Switch / Wipe** | `dn_push_user_paused = "1"`; `dn_push_sync_fp` cleared | Unsubscribes locally + `POST /api/push/unsubscribe`; **zero** calls on future reloads | Muted icon + `"Push notifications are paused on this device."` + `"Enable"` |
+| **Explicit In-App Pause** (`Pause` button click) | `dn_push_user_paused = "1"`; `dn_push_sync_fp` cleared | Unsubscribes locally + `POST /api/push/unsubscribe`; **zero** calls on future reloads | Muted icon + `"Push notifications are paused on this device."` + `"Enable"` |
+| **Sign-Out / Session Transition** | `dn_push_user_paused` **not** set (`markUserPaused: false`); `dn_push_sync_fp` cleared | `detachBrowserPushSubscription({ markUserPaused: false })` clears server binding cleanly without locking out future sessions | Ready to auto-sync / opt back in cleanly on next sign-in |
 | **OS Settings OFF** (`denied` while old sub exists) | `dn_push_user_paused` **not** set; `dn_push_sync_fp` cleared | Auto-unsubscribes locally + deletes DB row once; zero retries afterward; SW `pushsubscriptionchange` exits early | Red `BellOff` + `"Blocked in browser settings..."` |
 | **OS Settings Back ON** (or SW update drops sub) | `dn_push_user_paused` unset + `permission === "granted"` | On reload **or** `visibilitychange` foreground return, auto-fetches VAPID key, calls `pushManager.subscribe()`, syncs to server | Immediately returns to active green state |
 | **Explicit Re-enable** (`enablePush()`) | Clears `dn_push_user_paused`; updates `dn_push_sync_fp` | Force-refreshes VAPID key (`getServerVapidPublicKey(true)`), subscribes if needed, force-upserts | Active green state + confirmation toast |
@@ -93,7 +94,7 @@ DropNote separates **OS permission** (`Notification.permission`), **in-app pause
 2. **Vercel Serverless Delivery Stability:** Fixed `host=fcm.googleapis.com status=network` socket hang-ups by using a non-`keepAlive` `https.Agent`, raising timeout to `5_000 ms`, adding a `300 ms` transient network retry, and pruning APNs `400 BadDeviceToken` + `410 Unregistered`.
 3. **Seamless Allow / Pause / OS Toggle / Reload Lifecycle:** Added `dn_push_user_paused` vs. OS permission auto-recovery, `visibilitychange` foreground re-sync in `bootstrap.client.ts`, session fingerprint dedup (`dn_push_sync_fp`), early SW `pushsubscriptionchange` permission guard, removed unnecessary `/api/push/public-key` mount prefetches, and fixed paused state UI in `PushNotificationsCard.vue`.
 4. **Private Realtime & Client Engine:** Stateless batched Supabase REST Broadcast (`server/utils/realtime.ts`), RLS-protected `inbox:user:<uid>` channel (Migration `07`), reconnect backoff, multi-tab sync, `syncPending` coalescing, and App Badge sync (`useNotifications.ts`).
-5. **Automated Coverage:** `server/utils/__tests__/push.test.ts` (8 tests) and `server/utils/__tests__/realtime.test.ts` (3 tests) within the 20-file / 83-test Vitest suite.
+5. **Automated Coverage:** `server/utils/__tests__/push.test.ts` (8 tests) and `server/utils/__tests__/realtime.test.ts` (3 tests) within the 27-file / 110-test Vitest suite. Also includes in-app `chat_left` delivery (`NotificationService.notifyPeerLeft`) intentionally omitting `pushPayload` to avoid noisy OS pushes when a chat party leaves.
 
 ---
 

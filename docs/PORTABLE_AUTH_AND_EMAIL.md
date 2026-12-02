@@ -1,7 +1,7 @@
 # Portable Auth, Passkeys, Email & Realtime Boundary (Milestone 1)
 
 **Last Updated:** 2026-11-30  
-**Scope:** Governance & Architecture Milestone 1 — Passwordless Email OTP + WebAuthn Passkeys, Portable Nodemailer Email, Adaptive Nitro Chat Polling, and Zero Direct Browser-to-Supabase Calls.
+**Scope:** Governance & Architecture Milestone 1 & Auth/Passkey Hardening (2026-12-02) — Passwordless Email OTP + WebAuthn Passkeys, Staged Passkey Login Optimization, Portable Nodemailer Email, Adaptive Nitro Chat Polling, and Zero Browser-to-Supabase Calls.
 
 ---
 
@@ -36,7 +36,7 @@ All 11 application foreign keys across 9 tables (`profiles`, `devices`, `qr_code
 
 Defined in `packages/contracts/src/auth/emailPolicy.ts` (`normalizeAndValidateTrustedEmail`) and enforced on both client (`app/pages/auth.vue`) and server (`createDropNoteAuth.ts`):
 
-- **35 trusted DACH & international consumer domains:** Google (`gmail.com`, `googlemail.com`), Apple (`icloud.com`, `me.com`, `mac.com`), Microsoft (`outlook.*`, `hotmail.*`, `live.*`, `msn.com`), Proton (`proton.me`, `protonmail.com`, `protonmail.ch`, `pm.me`), DACH/CH providers (`bluewin.ch`, `hispeed.ch`, `sunrise.ch`, `gmx.*`, `web.de`, `t-online.de`, `posteo.*`, `mailbox.org`, `freenet.de`), and Yahoo. Disposable inboxes are rejected.
+- **Trusted 35-domain personal allowlist:** Google (`gmail.com`, `googlemail.com`), Apple (`icloud.com`, `me.com`, `mac.com`), Microsoft (`outlook.*`, `hotmail.*`, `live.*`, `msn.com`), Proton (`proton.me`, `protonmail.com`, `protonmail.ch`, `pm.me`), DACH/CH providers (`bluewin.ch`, `hispeed.ch`, `sunrise.ch`, `gmx.*`, `web.de`, `t-online.de`, `posteo.*`, `mailbox.org`, `freenet.de`), and Yahoo. Disposable inboxes are strictly blocked (`hooks.before` + UI) without disclosing supported provider lists, and university/organization-bound custom domains are guided toward private personal emails for user privacy.
 - **Anti-abuse canonicalization:** Maps `googlemail.com -> gmail.com`, strips `+alias` subaddressing across all allowlisted domains, strips dots (`.`) in `gmail.com` local-parts, and blocks non-ASCII / homograph characters.
 - **Zero-cleartext ban checks:** `computeEmailHmac(canonicalEmail, EMAIL_HMAC_PEPPER)` (`packages/backend/src/modules/identity/domain/EmailHmac.ts`) blocks banned emails in `hooks.before` and `databaseHooks.user.create.before`, and records permanent bans into `banned_email_hashes`.
 
@@ -51,7 +51,12 @@ Implemented in `packages/backend/src/modules/identity/infra/createDropNoteAuth.t
 - **WebAuthn Passkeys (`rpID` anchored to `dropnote.ch` / `localhost` in dev):** Configured with `residentKey: "required"`, `userVerification: "preferred"`, and `authenticatorAttachment: "platform"`.
   - **iOS / iPadOS:** Stores discoverable keys in **iCloud Keychain** / Apple Passwords (works across Safari, iOS Chrome, and Home Screen PWAs; `multiDevice`, `backed_up: true`).
   - **Android:** Stores discoverable keys in **Google Password Manager** / Android Credential Manager (`multiDevice`, `backed_up: true`), falling back locally only when sync/manager is disabled.
-- **Mandatory-with-Escape-Hatch UX (`app/pages/auth.vue`):** After 6-digit OTP verification, prompts to create a Passkey and reveals `"Continue with Email OTP instead"` only when platform passkeys are unavailable or after a cancellation/failure once. Returning users get 1-Tap Passkey login, plus **Passkeys & Account Recovery** management in `app/pages/profile/account.vue` (list/add/remove passkeys while Email OTP stays active for lost-device recovery).
+- **Mandatory-with-Escape-Hatch UX & Duplicate Suppression (`app/pages/auth.vue`, `authClient.ts`):** After 6-digit OTP verification, checks whether this device already registered a passkey (`getDevicePasskeyState` + `listPasskeys()`) and suppresses duplicate passkey prompts when already present on the device (avoiding WebAuthn `InvalidStateError` / `"already registered"` errors). Reveals `"Continue with Email OTP instead"` when platform passkeys are unavailable or after a cancellation/failure once.
+- **Fast Passkey Sign-In & Staged Progress UI:**
+  - Single-query `isUserIdBanned(pool, userId)` in `createDropNoteAuth.ts` and `pg.Pool` `keepAlive: true` (`max: 10`) in `server/utils/db.ts`.
+  - `auth.vue` hydrates `setAuthSessionState()` immediately from `signInWithPasskey()` response data (refreshing full session in the background) and awaits only `/api/chats/bind` in `bindCurrentDeviceToAccount({ awaitBackgroundSync: false })` while notification & Radar syncs run asynchronously.
+  - `PasskeyLoginStage` (`"preparing" | "biometric" | "verifying" | "syncing"`) drives a live animated progress bar on `/auth`.
+  - **Passkeys & Account Recovery** management lives in `app/pages/profile/account.vue` (list/add/remove passkeys while Email OTP stays active for lost-device recovery).
 
 ---
 

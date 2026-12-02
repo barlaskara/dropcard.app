@@ -1,6 +1,6 @@
 ---
 name: dropnote-agent
-description: Operational runbook and AI Agent skill for DropNote (dropnote.ch). Covers the Layered Vertical Split monorepo architecture, strict ESLint/Nitro package boundaries, portable Better Auth + Passkeys + Nodemailer SMTP (`docs/PORTABLE_AUTH_AND_EMAIL.md`), CSRF/cookie hardening, PostgreSQL RLS/RPC lockdown, adaptive Nitro chat polling (`RealtimeClientPort`), VAPID Web Push & installed-PWA caching (`sw-push.js` v5), Print Kit Mini Tarot specs, on-screen QR safety rules, anonymous/email multi-device invariants, DropCode vision parameters, and the Governance/Safety roadmap.
+description: Operational runbook and AI Agent skill for DropNote (dropnote.ch). Covers the Layered Vertical Split monorepo architecture (9 slices, 53 OpenAPI endpoints), strict ESLint/Nitro package boundaries, portable Better Auth + Passkeys + Nodemailer SMTP (`docs/PORTABLE_AUTH_AND_EMAIL.md`), Passkey speed/UX optimizations, CSRF/cookie hardening, PostgreSQL RLS/RPC/safety/chat-leave migrations (`01`–`10`), Dropper auth & 4-reply Receiver quota, zero-link enforcement, per-side soft chat deletion & private custom titles, adaptive Nitro polling (`RealtimeClientPort`), VAPID Web Push & installed-PWA caching (`sw-push.js` v5), Print Kit Mini Tarot specs, and the remaining Governance/Legal roadmap.
 ---
 
 # DropNote Agent Skill & Runbook
@@ -17,9 +17,9 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + Supabase PWA structured as an **npm works
 
 | Package | Role | Must NEVER Import (`no-restricted-imports`) |
 | :--- | :--- | :--- |
-| **`@dropnote/contracts`** | Pure Zod schemas, DTOs, `auth/emailPolicy` (35-domain allowlist), OpenAPI 3.1 generator (`buildOpenApiDocument()` → `docs/openapi.json`, 47 routes). | `vue`, `nuxt`, `h3`, `@supabase/*`, `@dropnote/ui`, `@dropnote/backend`, `@dropnote/app-core`, `~/`, `~~/` |
-| **`@dropnote/app-core`** | Platform-agnostic typed `createApiClient`, `StoragePort`, chat cache helpers. | `vue`, `nuxt`, `nuxt/*`, `#imports`, `#app`, `h3`, `@dropnote/ui`, `@dropnote/backend`, `~/`, `~~/` |
-| **`@dropnote/backend`** | 8 vertical slices (`chats`, `contacts`, `identity` w/ Better Auth + Passkeys + `EmailHmac`, `location`, `notes`, `notifications`, `profile`, `radar`), `composition/`, `kernel/` (inc. `PresenceRepository`, `kernel/email/` `EmailSenderPort` + Nodemailer + Console + templates). | `h3`, `nitropack`, `nitropack/*`, `nuxt`, `nuxt/*`, `#imports`, `vue`, `@dropnote/ui`, `~/` |
+| **`@dropnote/contracts`** | Pure Zod schemas, DTOs, `auth/emailPolicy` (35-domain allowlist), `safety/textPolicy` (`validateTextNoLinks`), safety schemas, `chat_left` & rename schemas, OpenAPI 3.1 generator (`buildOpenApiDocument()` → `docs/openapi.json`, 53 routes). | `vue`, `nuxt`, `h3`, `@supabase/*`, `@dropnote/ui`, `@dropnote/backend`, `@dropnote/app-core`, `~/`, `~~/` |
+| **`@dropnote/app-core`** | Platform-agnostic typed `createApiClient` (incl. `safety.*`, `chats.{leave,rename}`), `StoragePort`, chat cache helpers (`frozen`, `peer_left`, `custom_title`). | `vue`, `nuxt`, `nuxt/*`, `#imports`, `#app`, `h3`, `@dropnote/ui`, `@dropnote/backend`, `~/`, `~~/` |
+| **`@dropnote/backend`** | 9 vertical slices (`chats`, `contacts`, `identity` w/ Better Auth + Passkeys + `EmailHmac`, `location`, `notes`, `notifications`, `profile`, `radar`, `safety` w/ `PostgresSafetyRepository`), `composition/`, `kernel/` (inc. `PresenceRepository`, `kernel/email/` `EmailSenderPort` + Nodemailer + Console + templates). | `h3`, `nitropack`, `nitropack/*`, `nuxt`, `nuxt/*`, `#imports`, `vue`, `@dropnote/ui`, `~/` |
 | **`@dropnote/ui`** | Pure Vue 3 primitives (`UiAlert`, `UiBadge`, `UiButton`, `UiCard`, `UiInput`, `UiModal`), widgets (`CartoonAvatar`, `CountdownBadge`, `LocationPickerCard`, `OfflineFallbackCard`, `QrCodeView`, `UiAppShell`, `UiBottomNav`), plus subpaths `@dropnote/ui/tokens` and `@dropnote/ui/avatar`. | `nuxt`, `nuxt/*`, `#imports`, `#app`, `h3`, `@supabase/*`, `vue-sonner`, `@dropnote/backend`, `@dropnote/app-core`, `~/`, `~~/` |
 | **`@dropnote/vision-core`** | Pure OpenCV marker detection, quad validation, `64×64` normalization, similarity matching, geo checks. | `vue`, `nuxt`, `nuxt/*`, `#imports`, `h3`, `@supabase/*`, `@dropnote/vision-web`, `@dropnote/ui`, `@dropnote/backend`, `~/`, `~~/` |
 | **`@dropnote/vision-web`** | Browser `jsqr` decoding, image file normalization, chime feedback. | `nuxt`, `nuxt/*`, `#imports`, `h3`, `@supabase/*`, `@dropnote/backend`, `~/`, `~~/` |
@@ -44,8 +44,9 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + Supabase PWA structured as an **npm works
    - Portable authentication uses **Better Auth (`emailOTP` + `@better-auth/passkey`)** over `pg.Pool` targeting `public.users` (`email_hmac`, `email_domain`, `role`, `strike_count`, `banned_at`), `auth_sessions`, `auth_accounts`, `auth_verifications`, `user_passkeys` (`counter BIGINT`), and `banned_email_hashes` (zero passwords; `rpID` anchored to `dropnote.ch` / `localhost` in dev).
    - Server identity resolution (`server/utils/auth.ts` + `server/utils/identity.ts`) **must deny** access (`deviceMismatch: true`, `requiresRotation: true`, HTTP `409`) whenever `mb_device` (`HttpOnly`, `SameSite=Lax`, `Secure` on `https://`) references an email-owned device (`devices.user_id != null`) that does not match the caller's verified `userId`, or lacks an auth header when signed out.
    - Once a chat slot (`participant_a_id` / `participant_b_id`) or QR (`owner_id`) is bound to an email `userId`, **only** matching `userId` grants access—never fall back to `anonToken` or `deviceId`.
-2. **Email Anti-Abuse, Portable SMTP & Optional CAPTCHA:**
-   - Trusted 35-domain DACH/international allowlist (`packages/contracts/src/auth/emailPolicy.ts`), `googlemail.com -> gmail.com`, `+alias` stripping, Gmail dot stripping, non-ASCII rejection, and `HMAC-SHA256` permanent ban checking (`EmailHmac.ts`).
+2. **Email Anti-Abuse, Disposable Blocking, Portable SMTP & Optional CAPTCHA:**
+   - Trusted 35-domain personal allowlist (`packages/contracts/src/auth/emailPolicy.ts`), `googlemail.com -> gmail.com`, `+alias` stripping, Gmail dot stripping, non-ASCII rejection, and `HMAC-SHA256` permanent ban checking (`EmailHmac.ts`). Disposable email domains are hard-blocked without revealing supported provider lists; university/org-bound addresses receive private-email guidance.
+   - `app/pages/auth.vue` suppresses duplicate Passkey creation prompts when this device already holds one (`getDevicePasskeyState` + `listPasskeys()`), shows a live `PasskeyLoginStage` progress indicator on 1-tap login, hydrates `setAuthSessionState` directly when `res.data` contains `user`, and runs `bindCurrentDeviceToAccount({ awaitBackgroundSync: false })` without awaiting notification/matchbox syncs. Server `isUserIdBanned(pool, userId)` uses 1 SQL `EXISTS` query over `pg.Pool` (`max: 10`, `keepAlive: true`).
    - Transactional emails route through `EmailSenderPort` (`NodemailerEmailAdapter` w/ `pool: false` + `resolveSmtpTlsOptions` STARTTLS/TLS guard, or `ConsoleEmailAdapter` when SMTP is unconfigured). Better Auth & deletion hooks **await** non-fatal `emailSender.send(...)` calls so Vercel serverless functions never freeze mid-handshake.
    - `CAPTCHA_ENABLED=true` toggles optional Turnstile (`action: "email-otp-signin"`, `allowedHostnames`) or zero-dependency lazy hCaptcha via `CaptchaWidget.vue` + Better Auth `captcha()`. Single `.env` supports `DROPNOTE_ENV` and `*_LOCAL` / `*_PROD` overrides via `server/utils/runtime-env.ts`.
 3. **Multi-Device Sync & Consolidation:**
@@ -57,21 +58,36 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + Supabase PWA structured as an **npm works
    - Signed-in `/api/account/delete` broadcasts `"account_deleted"`, deletes `public.users` via `deletePortableUser`, and sends `renderAccountDeletedEmail` (while preserving `banned_email_hashes`); signed-out `/api/device/delete` wipes only strictly unbound rows (`user_id IS NULL`, `owner_id IS NULL`). Always keep **Delete account & all data** visible in `app/pages/profile/account.vue`.
    - Background sync/network timers in `useMatchbox.ts` and `useOnlineStatus.ts` gate on tab visibility and online state; outbound server calls carry explicit `AbortSignal.timeout(...)` / `timeoutMs` limits.
 
-### B. PostgreSQL Security, RLS Lockdown, Indexes & Atomic RPCs (Migrations `05`–`08`)
-1. **PostgREST Grant Revocation:** Public/authenticated PostgREST table grants are revoked across `users`, `auth_sessions`, `auth_accounts`, `auth_verifications`, `user_passkeys`, `banned_email_hashes`, `devices`, `qr_codes`, `contact_requests`, `spaces`, `pool_checkins`, `space_offers`, `offer_redemptions`, `push_subscriptions`, `chats`, and `messages`. All mutations and peer reads execute exclusively via Nitro (`pg.Pool` / `service_role`); `profile-photos` uploads proxy through `POST /api/profile/avatar` (`5 MB`, `image/{jpeg,png,webp}`).
+### B. Server-Backed Safety, Dropper Auth, 4-Reply Quota & Per-Side Chat Lifecycle (Migrations `09`–`10`)
+1. **Safety Service & Auto-Suspension (`modules/safety`, Migration `09`):**
+   - `PostgresSafetyRepository` runs over portable `pg.Pool` (guarded in `container.ts` with `hasConfiguredDatabase()`), returning peer-blind `UserBlockSummaryDto` (`id`, `source_kind`, `target_label`, `reason`, `created_at`) — never raw peer `userId`/`deviceId`/`email`.
+   - Reporting captures up to the last 10 messages into `public.abuse_reports.message_snapshot`, deduplicates reporter strikes via unique `(reporter_key, reported_user_id)`, optionally freezes `chats.frozen_at`, and auto-suspends on **`>= 3` distinct reporters** (`AUTO_SUSPEND_REPORTER_THRESHOLD = 3`), inserting `email_hmac` into `banned_email_hashes`, deleting `auth_sessions`, and sending a non-fatal `renderEnforcementNoticeEmail`.
+2. **Zero-Link Text-Only Policy (`packages/contracts/src/safety/textPolicy.ts`):**
+   - Enforced on client forms and server (`NoteService`, `ChatService`, `RadarService`) via `validateTextNoLinks()` (`ValidationError` with `{ code: "LINK_NOT_ALLOWED" }`), rejecting URLs, shortlinks, domains, IP links, Markdown links, and obfuscated dots (`example[.]com`) while allowing plain `@handles`, decimals (`3.5 km`), and abbreviations (`e.g.`).
+3. **Dropper Auth & 4-Reply Receiver Quota (`NoteService`, `ChatService`, `ContactService`):**
+   - Creating or editing Notes requires authenticated `actor.userId` (`UnauthorizedError` with `{ code: "ACCOUNT_REQUIRED" }`, fronted by `DropAuthGate.vue` on `/drop/dropcode` and `/drop/qr`).
+   - Scanning and replying stay anonymous for up to **`4` replies** (`RECEIVER_ANON_REPLY_LIMIT = 4`); reply `#5` or `setKeep(keep: true)` while unauthenticated throws `ForbiddenError` with `{ code: "STEP_UP_VERIFICATION_REQUIRED" }`. `/chat/[chatId].vue` preserves unsent drafts in `sessionStorage` (`dn_chat_draft:${chatId}`) across `/auth?next=/chat/...`. **Droppers (`role === "a"`) are never restricted** on follow-ups.
+4. **Per-Side Soft Chat Deletion & Private Custom Titles (Migration `10`):**
+   - Leaving/removing an active/kept chat (`ChatService.leave` / `ContactService.removeChat`) calls `markSlotLeft` (`left_a_at` / `left_b_at`), notifies leaver's sibling devices via `notifyChatRemoved`, and sends **in-app only** `notifyPeerLeft` (`type: "chat_left"`, zero `pushPayload`) to the peer, who retains full read-only history (`peer_left: true`, `"Left chat"` badge & banner + 1-tap Delete). `shouldHardDeleteOnLeave` hard-deletes on second leave or unjoined pending notes.
+   - `findContactChat()` (`server/utils/contacts.ts`), `SupabaseRadarRepository.findChatsForParticipant`, and `InMemoryContactRepository` exclude chats with `left_a_at`, `left_b_at`, or `frozen_at` so users can reconnect fresh later.
+   - `POST /api/chats/rename` updates private per-slot `title_a`/`title_b` (`custom_title`, max 60 chars, link-free, cleared on blank) and refreshes via `useChatRealtime` (`onPeerLeft`, `onTitleUpdated`). Keep `shared/supabase/types.ts` `chats` table definitions synced with Migrations `09`–`10`.
+5. **UI Navigation Consistency:** All non-`BottomNav` sub-pages mount `BackButton` cleanly in the top-left header/banner.
+
+### C. PostgreSQL Security, RLS Lockdown, Indexes & Atomic RPCs (Migrations `05`–`10`)
+1. **PostgREST Grant Revocation:** Public/authenticated PostgREST table grants are revoked across `users`, `auth_sessions`, `auth_accounts`, `auth_verifications`, `user_passkeys`, `banned_email_hashes`, `user_blocks`, `abuse_reports`, `devices`, `qr_codes`, `contact_requests`, `spaces`, `pool_checkins`, `space_offers`, `offer_redemptions`, `push_subscriptions`, `chats`, and `messages`. All mutations and peer reads execute exclusively via Nitro (`pg.Pool` / `service_role`); `profile-photos` uploads proxy through `POST /api/profile/avatar` (`5 MB`, `image/{jpeg,png,webp}`).
 2. **Atomic RPCs (`supabase/migrations/*_06_*.sql`):** Concurrency-critical mutations run as Postgres RPCs (`increment_qr_claims_atomic`, `toggle_chat_keep_atomic`, `redeem_space_offer_atomic`, `list_chat_summaries`, `migrate_devices_into_target_atomic`, `cleanup_expired_anonymous_devices`, `purge_expired_data`).
 3. **Supabase CLI Push Pitfall (`realtime.messages`):** Never include `ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;` in migrations. `realtime.messages` is owned by `supabase_realtime_admin` and already has RLS enabled; `supautils` allows `CREATE POLICY` directly, whereas `ALTER TABLE` causes `supabase db push` to fail with `ERROR: must be owner of table messages`.
 
-### C. Portable Client Realtime (`RealtimeClientPort`) + Server Broadcast
+### D. Portable Client Realtime (`RealtimeClientPort`) + Server Broadcast
 1. **Zero Direct Browser Realtime Subscriptions:** Clients never connect directly to Supabase Realtime. `app/adapters/web/realtimeClient.ts` (`useChatRealtime.ts`, `useNotifications.ts`) polls `POST /api/chats/poll` adaptively (`2.5s -> 5s -> 8s`, pausing when hidden/offline) alongside VAPID Web Push, multi-tab `BroadcastChannel` sync, `navigator.setAppBadge` / `clearAppBadge`, and single-flight `syncPending` coalescing.
 2. **Stateless Server Broadcast (`server/utils/realtime.ts`):** Database tables remain excluded from `supabase_realtime`; server helpers stay modular for future drop-in upgrade of `RealtimeClientPort` to Nitro SSE or Centrifugo.
 
-### D. VAPID Web Push, Installed-PWA Caching (`sw-push.js` `v5`), Local Cache & Mobile Chat
+### E. VAPID Web Push, Installed-PWA Caching (`sw-push.js` `v5`), Local Cache & Mobile Chat
 - **Sanitized Errors:** All API/network errors shown to users must pass through `sanitizeErrorMessage()` or `ApiClientError`—never expose stack traces, `FetchError`, or `/api/...` URLs.
 - **VAPID Web Push (`server/utils/push.ts`, `usePushNotifications.ts`):** Keys strictly validated (`65B` pub / `32B` priv strict base64url; `mailto:`/`https://` subject; env-required in production). Payloads clamp cleanly (`<= 3500 B`), `Topic` headers sanitize to `<= 32` chars, stale tokens auto-prune, and iOS 16.4+/iPadOS detection avoids deprecated `navigator.platform` checks. Notification clicks route in-app via `postMessage` (`self.navigator.setAppBadge` for badge updates).
 - **Service Worker (`public/sw-push.js`, `CACHE_VERSION = "v5"`):**
   - Separate caches: `SHELL_CACHE`, `PAGES_CACHE` (`CACHEABLE_PAGE_ROUTES`), `ASSETS_CACHE` (`MAX_ASSET_ENTRIES = 80`), and dedicated **`OPENCV_CACHE`** (`dropnote-opencv-v1`, survives app shell version bumps so `/opencv/opencv.js` & `.wasm` aren't re-downloaded).
-  - **Installed-PWA Optimizations:** `WARM_PWA_HEAVY` warms `/opencv/*` + `PWA_CORE_ROUTES` during idle *only* inside installed standalone PWAs (`display-mode: standalone` / `navigator.standalone`) and skips when `navigator.connection?.saveData` is enabled. Navigation timeout (`NAV_TIMEOUT_MS = 3_000`) triggers only when `pagesCache.match(url.pathname)` exists (so uncached routes won't abort early into `/offline`). Stale `/_nuxt/*` chunk purging is restart-safe via `hasCachedNuxtScripts(assetsCache)`.
+  - **Installed-PWA Optimizations:** `WARM_PWA_HEAVY` warms `/opencv/*` + `PWA_CORE_ROUTES` during idle *only* inside installed standalone PWAs (`display-mode: standalone` / `navigator.standalone`) and skips when `navigator.connection?.saveData` is enabled. Navigation timeout (`NAV_TIMEOUT_MS = 3_000`) triggers only when `pagesCache.match(url.pathname)` exists (so uncached routes won't abort early into `/offline`). Stale `/_nuxt/*` chunk purging is restart-safe via `hasCachedNuxtScripts(assetsCache)`. On sign-out / session transitions, use `detachBrowserPushSubscription({ markUserPaused: false })` so reloads/future sign-ins aren't locked paused; reserve `markUserPaused: true` for explicit clicks on `"Pause"`.
   - Failed `/api/*` GETs return sanitized `503` JSON; `nuxt.config.ts` sets `Cache-Control: no-cache, no-store, must-revalidate` + `Service-Worker-Allowed: /` on `/sw-push.js` and `no-store` on `/api/**`.
 - **Local Chat Cache & Mobile Chat (`app/pages/chat/[chatId].vue`, `@dropnote/app-core`):** Progressive storage quota eviction + `clearAll()` on sign-out/switch/wipe (`clearUserBrowserCaches`, `wipeAllDeviceData`). Mobile chat adds optimistic `outbox` delivery with retry, `onIncomingMessage` same-sender `"sending"` dedup, 48h expiry guard, `interactive-widget=resizes-content`, and `screen.orientation` listeners (`useMobileKeyboard.ts` shrinks only `messagesContainerRef` and hides `BottomNav.vue`).
 - **`short_id` Single Source of Truth:** `qr_codes.short_id` is the only 6-digit code (`make6DigitCode()` in `100000–999999`) for URLs (`/n/:shortId`), QRs, and manual backup claim codes.
@@ -101,32 +117,23 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + Supabase PWA structured as an **npm works
 ## 3. Open Topics & Planned Features (Pickup Blueprint)
 
 ### Milestone Progress
-- **Completed (Milestone 1):** Portable Better Auth (`emailOTP` + `@better-auth/passkey`) on `public.users`, 35-domain allowlist + alias normalization + `EmailHmac`, `EmailSenderPort` (Nodemailer SMTP + Console + 5 templates), optional Turnstile/hCaptcha, `RealtimeClientPort` adaptive polling (`/api/chats/poll`), `/api/profile/avatar` proxy, single-`.env` runtime resolver, and zero `@supabase/*` in `app/`.
-- **Next Up (Milestone 2):** Legal pages (`/privacy`, `/terms`), versioned 18+ Consent Gate, zero-URL / text-only / under-18 disclosure filter, and Report / Block / Leave + `"Do you need help?"` drawer.
+- **Completed (Milestone 1 — Auth & Decoupling):** Portable Better Auth (`emailOTP` + `@better-auth/passkey`) on `public.users`, 35-domain allowlist + alias normalization + `EmailHmac`, `EmailSenderPort` (Nodemailer SMTP + Console + 5 templates), optional Turnstile/hCaptcha, `RealtimeClientPort` adaptive polling (`/api/chats/poll`), `/api/profile/avatar` proxy, single-`.env` runtime resolver, and zero `@supabase/*` in `app/`.
+- **Completed (Milestone 2A — Safety Backend, Quotas, Per-Side Chat Deletion & Passkey UX):** `validateTextNoLinks` (`LINK_NOT_ALLOWED`), `modules/safety` (`PostgresSafetyRepository`, report snapshot, block/unblock, 3-reporter auto-suspension, silent chat freeze), `DropAuthGate`, 4-reply anonymous Receiver quota (`STEP_UP_VERIFICATION_REQUIRED`), per-side soft chat deletion (`left_a_at`/`left_b_at`, `chat_left`), private custom titles (`/api/chats/rename`), and Passkey speed/progress UI.
+- **Next Up (Milestone 2B — Legal Pages, Consent UX & Helplines Drawer):** Legal pages (`/privacy`, `/terms`), versioned 18+ Consent Gate (`403 CONSENT_REQUIRED`), Under-18 immediate exit guard, and persistent `"Do you need help?"` locale helpline drawer (`@dropnote/ui`), followed by Admin Moderation Portal and 180-day KMS Compliance Vault.
 
-Full strategic/legal drafts live in `demo-ideas/dropnote-governance-and-strategy/`. Planned governance & compliance milestones:
+Full strategic/legal drafts live in `demo-ideas/`. Remaining governance & compliance milestones:
 
-### Phase 1 · Core Safety UX, Age/Consent Gate & Zero-URL Pipeline
+### Phase 1 (Next) · Legal Pages, Age/Consent Gate & Helplines Drawer
 1. **Legal Pages & One-Time Versioned Consent Gate (`modules/safety`):**
-   - Add `/privacy` and `/terms` (from `demo-ideas/dropnote-governance-and-strategy/04-privacy-policy-and-terms.md`).
+   - Add `/privacy` and `/terms`.
    - Create `consent_acceptances` (`terms_version`, `privacy_version`, `confirmed_18_plus: true`, `context`: `drop | scan | space_join | host_create`, `space_id?`, `region_code?`) + local storage version flag.
-   - Enforce **`403 CONSENT_REQUIRED`** before Drop, Scan/Reply, Space Check-In (`/spaces`, `/join/:poolId`), and Host Space Creation (also requiring adult-venue 18+ placement confirmation). Prompt once per policy version; Space Join still shows a 1-line live visibility notice.
-2. **Persistent `"Do you need help?"` Drawer (`@dropnote/ui` `SafetyHelpDrawer`):**
-   - **Leave/Drop Chat** (`POST /api/chats/:id/leave`), **DSA Art. 16 Report & Block** (`POST /api/reports` with `legal_hold = true`), **Under-18 Immediate Exit** (wipes local session/consent and locks screen), and locale-aware **`tel:` helplines**.
-3. **Platform-Wide `text/plain` + Zero-URL Blocker (`LINK_NOT_ALLOWED`):**
-   - Synchronously validate all notes, Space names/blurbs/offers/captions, and chat messages (48h + Kept) to reject URLs, TLDs, IP links, obfuscated domains (`example[.]com`), and unverified-window handle luring (`@user`). Keep zero media upload paths.
+   - Enforce **`403 CONSENT_REQUIRED`** before Drop, Scan/Reply, Space Check-In (`/spaces`, `/join/:poolId`), and Host Space Creation.
+2. **Helpline & Under-18 Additions to Safety UI (`@dropnote/ui`):**
+   - Add **Under-18 Immediate Exit** (wipes local session/consent and locks screen) and locale-aware **`tel:` helplines** alongside existing Leave Chat / Report / Block actions.
 
-### Phase 2 · Phone Number Verification, Passkeys & Receiver Sandbox
-1. **Dropper & Host Verification (`modules/identity`):**
-   - **Pre-SMS VoIP & Carrier Lookup + Turnstile:** Reject `voip`, `non_fixed_voip`, `virtual`, `toll_free`, `landline`, and disposable SMS numbers *before* spending OTP quota.
-   - **Cascading Phone OTP + Peer Blindness:** WhatsApp/Telegram → SMS OTP fallback; store `phone_hmac = HMAC_SHA256(pepper, normalized_e164_phone)` in `verified_subjects` (raw phone never exposed to peers or Radar/Chat DTOs).
-   - **Passwordless Multi-Device Auth:** Offer WebAuthn **Passkey** immediately post-OTP + optional post-phone **Recovery Email OTP** (recovery email can never bypass a `phone_hmac` ban; zero traditional passwords).
-2. **Receiver Anonymous Sandbox (`modules/chats`):**
-   - Issue server-signed HTTP-only `receiver_sandbox_token` (`chat_id`, `anon_device_token`, `ip_prefix_hash`, `reply_quota_max = 3`, configurable `2–4`). Sender cannot send a 2nd message until Receiver replies.
-   - At reply `#4`, **Keep Permanently**, or **Drop/Host**, return **`403 STEP_UP_VERIFICATION_REQUIRED`** and open an inline verification drawer preserving the unsent draft.
-
-### Phase 3 · AI Moderation, 180-Day KMS Compliance Vault & Admin Print Kit
-- Multilingual toxicity/CSAM screening + strike/cooldown limits (`3` active unaccepted / `10` daily drops).
+### Phase 2 · AI Moderation, Admin Portal, 180-Day KMS Compliance Vault & Admin Print Kit
+- Self-hosted `admin()` `/admin` portal (DSA report queue, appeals, permanent `banned_email_hashes`, template management).
+- Pre-delivery multilingual toxicity/CSAM/under-18 screening + daily Dropper/Chat strike/cooldown limits.
 - Operational `48h` hard-purge vs. isolated append-only `compliance_vault_events` (`180-day` AES-256-GCM KMS envelope encryption excluding pinpoint GPS; operational roles have zero read access; dual-approver + `(report_id | warrant_ref)` break-glass audit; Day-180 auto-shred cron).
 - Role-gate `/print` for admins/marketing/verified Hosts and wire Space paired-perk decks.
 
@@ -136,9 +143,9 @@ Full strategic/legal drafts live in `demo-ideas/dropnote-governance-and-strategy
 
 ```text
 packages/
-├── contracts/src/          # auth (emailPolicy, schemas), chats (+ poll), common, contacts, identity, location, notes, notifications, openapi, profile (+ avatar), radar
+├── contracts/src/          # auth (emailPolicy, schemas), chats (poll, leave, rename), common, contacts, identity, location, notes, notifications, openapi, profile (+ avatar), radar, safety (schemas, textPolicy)
 ├── app-core/src/           # client/createApiClient.ts, ports/, storage/chatCache.ts
-├── backend/src/            # composition/, kernel/ (+ email/), modules/{chats,contacts,identity,location,notes,notifications,profile,radar}
+├── backend/src/            # composition/, kernel/ (+ email/), modules/{chats,contacts,identity,location,notes,notifications,profile,radar,safety}
 ├── ui/src/                 # primitives/, widgets/, tokens/, utils/{avatar.ts,cn.ts}
 ├── vision-core/src/        # detectMarkers.ts, normalize.ts, similarity.ts, findBestMatch.ts, config.ts, etc.
 └── vision-web/src/         # decodeQr.ts, imageFile.ts, sound.ts
@@ -146,12 +153,12 @@ packages/
 app/
 ├── adapters/web/           # apiClient.ts, authClient.ts, avatarStorage.ts, realtimeClient.ts
 ├── features/               # chats/, contacts/, location/, print-kit/, profile/, radar/, scanner/
-├── components/             # Thin wrappers + auth/CaptchaWidget.vue + drawcode/ & matchbox/ components
+├── components/             # Thin wrappers + auth/CaptchaWidget.vue + drawcode/ (incl. DropAuthGate.vue) & matchbox/ (incl. SafetySheet.vue)
 ├── composables/            # useAnonToken, useAuthed, useCamera, useCopyFeedback, useDeviceIdentity, useGeolocation, useMatchbox, useMobileKeyboard, useNotifications, useOnlineStatus, usePWAInstall, usePendingRequestCount, usePushNotifications, useSignOut, useTheme, useVisionLoop, useVisionWorker, useWakeLock
 └── pages/                  # /, /about, /auth, /chats, /chat/[chatId], /debug (noindex), /drop/{dropcode,qr}, /host, /join/[poolId], /n/[shortId], /offline, /print, /profile/*, /radar, /scan, /settings, /spaces/*
 
 server/
-├── api/                    # 47 Nitro endpoints matching docs/openapi.json
+├── api/                    # 53 Nitro endpoints matching docs/openapi.json (incl. safety/* and chats/{leave,rename})
 ├── middleware/             # csrf.ts (same-origin enforcement on mb_device + Better Auth cookies)
 └── utils/                  # auth, better-auth, cleanup, contacts, container, db, device-consolidation, device-session, email, identity, push (+ __tests__/push.test.ts), realtime (+ __tests__/realtime.test.ts), runtime-env (+ __tests__/runtime-env.test.ts), server-utils, spaces, supabase, validate
 ```
@@ -160,7 +167,7 @@ server/
 ```sh
 npm run openapi:generate   # Regenerate docs/openapi.json from @dropnote/contracts
 npm run verify:packages    # Standalone tsc / vue-tsc across all 6 workspaces
-npm run test               # Vitest suite (25 files, 102 tests)
+npm run test               # Vitest suite (27 files, 110 tests)
 npm run typecheck          # Full Nuxt/App vue-tsc --noEmit
 npm run lint               # ESLint across app, server, shared, packages
 npm run build              # Production Nuxt + Nitro build (requires ~/.nuxtrc read outside sandbox)
