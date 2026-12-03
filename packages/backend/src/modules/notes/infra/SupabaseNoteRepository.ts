@@ -122,7 +122,7 @@ export class SupabaseNoteRepository implements NoteRepository {
     const { data } = await this.deps.supabase
       .from("chats")
       .select(
-        "id, kind, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, bound_at, expires_at, last_activity_at",
+        "id, kind, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, bound_at, expires_at, last_activity_at, left_a_at, left_b_at",
       )
       .eq("qr_code_id", noteId)
       .order("created_at", { ascending: true });

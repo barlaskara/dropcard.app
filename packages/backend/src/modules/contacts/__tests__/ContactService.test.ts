@@ -529,4 +529,105 @@ describe("ContactService", () => {
     expect(finalChat.kind).toBe("contact");
     expect(finalChat.expires_at).toBeNull();
   });
+
+  it("masks note content when claim_limit is reached or note is locked, while keeping existingChatId for active participants", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, service } = setupContacts(nowMs);
+
+    repo.qrCodes.push(
+      {
+        id: "qr-claimed",
+        short_id: "CLAIM01",
+        kind: "note",
+        message: "Hidden secret",
+        label: "Claimed Note",
+        doodle_hex: "deadbeef",
+        owner_device_id: "dev-owner",
+        owner_anon_token: null,
+        owner_id: "user-owner",
+        expires_at: new Date(nowMs + 3_600_000).toISOString(),
+        locked: false,
+        claim_limit: 1,
+        claims_used: 1,
+        lat: null,
+        lng: null,
+        radius_m: null,
+        location_label: null,
+      },
+      {
+        id: "qr-locked",
+        short_id: "LOCK001",
+        kind: "note",
+        message: "Locked secret",
+        label: "Locked Note",
+        doodle_hex: "cafebabe",
+        owner_device_id: "dev-owner",
+        owner_anon_token: null,
+        owner_id: "user-owner",
+        expires_at: new Date(nowMs + 3_600_000).toISOString(),
+        locked: true,
+        claim_limit: 3,
+        claims_used: 0,
+        lat: null,
+        lng: null,
+        radius_m: null,
+        location_label: null,
+      },
+    );
+
+    repo.chats.push({
+      id: "chat-claimed",
+      kind: "note",
+      qr_code_id: "qr-claimed",
+      keep_a: false,
+      keep_b: false,
+      expires_at: new Date(nowMs + 3_600_000).toISOString(),
+      last_activity_at: new Date(nowMs).toISOString(),
+      device_a: "dev-owner",
+      device_b: "dev-claimer",
+      anon_token_a: null,
+      anon_token_b: "anon_claimer_1234",
+      participant_a_id: "user-owner",
+      participant_b_id: null,
+      left_a_at: null,
+      left_b_at: null,
+    });
+
+    const strangerRes = await service.resolve(
+      makeActor({ deviceId: "dev-stranger" }),
+      { shortId: "claim01" },
+    );
+    expect(strangerRes.claimLimitReached).toBe(true);
+    expect(strangerRes.existingChatId).toBeNull();
+    expect(strangerRes.message).toBeNull();
+    expect(strangerRes.doodleHex).toBeNull();
+    expect(strangerRes.claimLimit).toBe(1);
+    expect(strangerRes.claimsUsed).toBe(1);
+
+    const lockedRes = await service.resolve(
+      makeActor({ deviceId: "dev-stranger" }),
+      { shortId: "LOCK001" },
+    );
+    expect(lockedRes.locked).toBe(true);
+    expect(lockedRes.message).toBeNull();
+    expect(lockedRes.doodleHex).toBeNull();
+
+    const claimerRes = await service.resolve(
+      makeActor({ deviceId: "dev-claimer" }),
+      { shortId: "CLAIM01" },
+    );
+    expect(claimerRes.existingChatId).toBe("chat-claimed");
+    expect(claimerRes.claimLimitReached).toBe(true);
+    expect(claimerRes.message).toBe("Hidden secret");
+
+    // Once claimer leaves the chat, resolve no longer returns existingChatId and hides content
+    repo.chats[0]!.left_b_at = new Date(nowMs).toISOString();
+    const leftClaimerRes = await service.resolve(
+      makeActor({ deviceId: "dev-claimer" }),
+      { shortId: "CLAIM01" },
+    );
+    expect(leftClaimerRes.existingChatId).toBeNull();
+    expect(leftClaimerRes.claimLimitReached).toBe(true);
+    expect(leftClaimerRes.message).toBeNull();
+  });
 });

@@ -340,4 +340,83 @@ describe("NoteService", () => {
     const second = await service.claim({ shortId: multi.short_id }, guest2);
     expect(repo.chats.get(second.chatId)?.bound_at).toBeTruthy();
   });
+
+  it("reports already_claimed to strangers without leaking secrets, while returning existingChatId to participants", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, service } = setupNotes(nowMs);
+    const owner = makeActor({
+      deviceId: "dev-owner",
+      userId: "user-owner",
+      anonToken: "anon_owner_1234567890",
+    });
+    const receiver = makeActor({
+      deviceId: "dev-receiver",
+      anonToken: "anon_recv_1234567890",
+    });
+    const stranger = makeActor({
+      deviceId: "dev-stranger",
+      anonToken: "anon_strg_1234567890",
+    });
+
+    const doodleHex = makePatternHex(2);
+    const created = await service.create(
+      {
+        message: "Private cafe opener",
+        label: "Corner Table",
+        claimLimit: 1,
+        doodleHex,
+        lat: 47.372,
+        lng: 8.541,
+        radiusM: 200,
+        locationLabel: "Cafe",
+      },
+      owner,
+    );
+
+    const claimed = await service.claim(
+      { shortId: created.short_id, lat: 47.372, lng: 8.541 },
+      receiver,
+    );
+    expect(claimed.chatId).toBe(created.chatId);
+
+    // Stranger scanning claimed DropCode gets already_claimed with zero secret/shortId/title leak
+    const strangerMatch = await service.match({ queryHex: doodleHex }, stranger);
+    expect(strangerMatch.matched).toBe(true);
+    expect(strangerMatch.status).toBe("already_claimed");
+    if (strangerMatch.matched && strangerMatch.status === "already_claimed") {
+      expect(strangerMatch.claimLimit).toBe(1);
+      expect(strangerMatch.claimsUsed).toBe(1);
+      expect("shortId" in strangerMatch).toBe(false);
+      expect("title" in strangerMatch).toBe(false);
+      expect("message" in strangerMatch).toBe(false);
+    }
+
+    // Existing receiver re-scanning gets unlocked + existingChatId even without re-checking GPS
+    const receiverMatch = await service.match({ queryHex: doodleHex }, receiver);
+    expect(receiverMatch.matched).toBe(true);
+    expect(receiverMatch.status).toBe("unlocked");
+    if (receiverMatch.matched && receiverMatch.status === "unlocked") {
+      expect(receiverMatch.existingChatId).toBe(created.chatId);
+      expect(receiverMatch.claimLimitReached).toBe(true);
+      expect(receiverMatch.mine).toBe(false);
+    }
+
+    // Creator scanning own claimed DropCode gets unlocked + existingChatId + mine=true without GPS
+    const ownerMatch = await service.match({ queryHex: doodleHex }, owner);
+    expect(ownerMatch.matched).toBe(true);
+    expect(ownerMatch.status).toBe("unlocked");
+    if (ownerMatch.matched && ownerMatch.status === "unlocked") {
+      expect(ownerMatch.existingChatId).toBe(created.chatId);
+      expect(ownerMatch.claimLimitReached).toBe(true);
+      expect(ownerMatch.mine).toBe(true);
+    }
+
+    // After receiver leaves the chat, re-scanning treats them as already_claimed & claim throws ConflictError
+    repo.chats.get(created.chatId!)!.left_b_at = new Date(nowMs).toISOString();
+    const afterLeaveMatch = await service.match({ queryHex: doodleHex }, receiver);
+    expect(afterLeaveMatch.status).toBe("already_claimed");
+    await expect(
+      service.claim({ shortId: created.short_id, lat: 47.372, lng: 8.541 }, receiver),
+    ).rejects.toBeInstanceOf(ConflictError);
+  });
 });

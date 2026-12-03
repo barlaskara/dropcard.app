@@ -1,14 +1,26 @@
 <script setup lang="ts">
-defineProps<{
-  title: string;
-  subtitle?: string;
-}>();
+withDefaults(
+  defineProps<{
+    title: string;
+    subtitle?: string;
+    reserveTopRightSpace?: boolean;
+  }>(),
+  {
+    subtitle: undefined,
+    reserveTopRightSpace: false,
+  },
+);
 </script>
 
 <template>
   <div class="min-h-screen min-h-dvh bg-background text-foreground print:min-h-0 print:bg-white">
     <header class="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur-md print:hidden">
-      <div class="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 pt-3.5 pb-3 pr-16">
+      <div
+        :class="[
+          'mx-auto flex w-full max-w-4xl items-center gap-3 px-4 pt-3.5 pb-3',
+          reserveTopRightSpace ? 'pr-16' : '',
+        ]"
+      >
         <slot name="back" />
         <div class="min-w-0 flex-1">
           <h1 class="truncate font-display text-lg font-bold leading-tight text-foreground">

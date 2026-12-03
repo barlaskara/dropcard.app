@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from "vue";
-import { Copy, Share2, MessageCircle, UserPlus, Check, Pencil } from "lucide-vue-next";
+import { Copy, Share2, MessageCircle, UserPlus, Check, Pencil, Lock } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import CountdownBadge from "~/components/CountdownBadge.vue";
@@ -20,18 +20,9 @@ import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { getCurrentCoords } from "~/composables/useGeolocation";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
-import { normalizeNoteLabel } from "@dropnote/contracts";
+import { normalizeNoteLabel, type ContactResolveOutput } from "@dropnote/contracts";
 
-interface Resolved {
-  kind: "note" | "contact";
-  mine: boolean;
-  locationLocked?: boolean;
-  displayName: string | null;
-  message: string | null;
-  label: string | null;
-  doodleHex: string | null;
-  expiresAt: string | null;
-}
+type Resolved = ContactResolveOutput;
 
 const route = useRoute();
 const shortId = computed(() => String(route.params.shortId ?? ""));
@@ -162,6 +153,10 @@ watch(isOnline, (online, prev) => {
 
 async function openChat() {
   if (busy.value) return;
+  if (resolved.value?.kind === "note" && resolved.value.existingChatId) {
+    await navigateTo(`/chat/${resolved.value.existingChatId}`);
+    return;
+  }
   busy.value = true;
   err.value = null;
   try {
@@ -227,6 +222,13 @@ async function share() {
 }
 
 const isMyContactCode = computed(() => resolved.value?.kind === "contact" && resolved.value.mine);
+const isUnavailableToViewer = computed(
+  () =>
+    resolved.value?.kind === "note" &&
+    Boolean(resolved.value.claimLimitReached || resolved.value.locked) &&
+    !resolved.value.existingChatId &&
+    !resolved.value.mine,
+);
 const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
 </script>
 
@@ -328,6 +330,54 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
         <p class="text-xs font-medium text-muted-foreground">Loading Note…</p>
       </div>
 
+      <div
+        v-else-if="isUnavailableToViewer"
+        class="surface-card space-y-4 border-2 border-amber-500/45 p-8 text-center"
+      >
+        <div class="mx-auto grid size-14 place-items-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-500">
+          <Lock class="size-7" aria-hidden="true" />
+        </div>
+        <div class="space-y-1.5">
+          <p class="text-xs font-bold uppercase tracking-widest text-amber-500">
+            {{ resolved?.locked ? "Note Locked" : "Already Claimed" }}
+          </p>
+          <h2 class="font-display text-xl font-bold text-foreground">
+            {{
+              resolved?.locked
+                ? "This Note is locked"
+                : "This card has already reached its claim limit"
+            }}
+          </h2>
+          <p class="mx-auto max-w-sm text-xs leading-relaxed text-muted-foreground">
+            <template v-if="resolved?.locked">
+              The creator locked this Note, so it cannot open any new chats.
+            </template>
+            <template v-else>
+              Someone already scanned and claimed this Note
+              <template v-if="resolved?.claimLimit != null">
+                ({{ resolved.claimsUsed ?? resolved.claimLimit }}/{{ resolved.claimLimit }}
+                {{ resolved.claimLimit === 1 ? "slot" : "slots" }})
+              </template>
+              . If you already opened this chat on this device, check your Chats tab.
+            </template>
+          </p>
+        </div>
+        <div class="flex flex-wrap justify-center gap-2 pt-2">
+          <NuxtLink
+            to="/chats"
+            class="theme-motion inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
+          >
+            Go to Chats
+          </NuxtLink>
+          <NuxtLink
+            to="/scan"
+            class="theme-motion inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+          >
+            Open Scanner
+          </NuxtLink>
+        </div>
+      </div>
+
       <SparkCodeDisplay
         v-else-if="resolved?.kind === 'note' && resolved.doodleHex"
         :short-id="shortId"
@@ -390,7 +440,23 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
         {{ err }}
       </p>
 
-      <template v-if="resolved && !isMyContactCode">
+      <template v-if="resolved && !isMyContactCode && !isUnavailableToViewer">
+        <div
+          v-if="resolved.existingChatId"
+          class="mt-4 rounded-xl border border-primary/25 bg-primary/10 px-3.5 py-2.5 text-center text-xs text-foreground"
+        >
+          <template v-if="resolved.mine && resolved.claimLimitReached">
+            Claim limit reached
+            <template v-if="resolved.claimLimit != null">
+              ({{ resolved.claimsUsed ?? resolved.claimLimit }}/{{ resolved.claimLimit }})
+            </template>
+            — open your chat below.
+          </template>
+          <template v-else>
+            You already have an open chat for this Note.
+          </template>
+        </div>
+
         <button
           type="button"
           :disabled="busy || !isOnline"
@@ -398,7 +464,15 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
           @click="openChat"
         >
           <MessageCircle class="size-4" />
-          {{ busy ? "Opening…" : !isOnline ? "Connect to open chat" : "Open the chat" }}
+          {{
+            busy
+              ? "Opening…"
+              : !isOnline
+                ? "Connect to open chat"
+                : resolved.existingChatId
+                  ? "Open Existing Chat"
+                  : "Open the chat"
+          }}
         </button>
 
         <div class="mt-6 text-center">
@@ -406,7 +480,7 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
         </div>
       </template>
 
-      <div v-if="resolved" class="mt-4 text-center">
+      <div v-if="resolved && !isUnavailableToViewer" class="mt-4 text-center">
         <NuxtLink
           to="/chats"
           class="inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
@@ -415,7 +489,7 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
         </NuxtLink>
       </div>
 
-      <p v-if="resolved" class="text-center text-[11px] text-ink-dim mt-6 leading-relaxed">
+      <p v-if="resolved && !isUnavailableToViewer" class="text-center text-[11px] text-ink-dim mt-6 leading-relaxed">
         {{
           isMyContactCode
             ? "This is your personal code. Anyone who scans it asks to become a contact — no countdown once you accept."

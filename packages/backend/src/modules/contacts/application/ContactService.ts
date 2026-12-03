@@ -120,35 +120,63 @@ export class ContactService {
       }
 
       const mine = isNoteQrOwner(qr, actor);
+      if (
+        !mine &&
+        this.safety &&
+        (await this.safety.isBlockedBetween({
+          actor,
+          peerUserId: qr.owner_id,
+          peerDeviceId: qr.owner_device_id,
+        }))
+      ) {
+        throw new NotFoundError("That code doesn't exist any more.");
+      }
+
       const isLocationPinned = qr.lat != null && qr.lng != null && qr.radius_m != null;
+
+      const chats = await this.repo.findChatsByQrCodeId(qr.id);
+      const activeChats = chats.filter((c) => !isChatRecordExpired(c, nowMs));
 
       let existingChatId: string | null = null;
       if (actor.anonToken || actor.deviceId || actor.userId) {
-        const chats = await this.repo.findChatsByQrCodeId(qr.id);
-        for (const chat of chats) {
-          if (isChatRecordExpired(chat, nowMs)) continue;
-          if (resolveChatSlot(chat, actor) !== null) {
+        for (const chat of activeChats) {
+          const slot = resolveChatSlot(chat, actor);
+          if (slot !== null && !hasSlotLeft(chat, slot)) {
             existingChatId = chat.id;
             break;
           }
         }
       }
 
-      // Privacy invariant: never reveal body or doodle of a location-pinned note to non-owners before GPS unlock
+      const locked = Boolean(qr.locked);
+      const claimLimit = qr.claim_limit ?? 1;
+      const claimsUsed = qr.claims_used ?? 0;
+      const hasPending = activeChats.some((c) => isChatPendingUnjoined(c));
+      const claimLimitReached =
+        claimsUsed >= claimLimit || (!hasPending && activeChats.length >= claimLimit);
+      const unavailableToActor = (locked || claimLimitReached) && !mine && !existingChatId;
+      const canRevealContent =
+        mine || Boolean(existingChatId) || (!unavailableToActor && !isLocationPinned);
+
+      // Privacy invariant: never reveal body or doodle of a location-pinned or unavailable note to non-participants
       return {
         kind,
-        message: mine || !isLocationPinned ? qr.message : null,
+        message: canRevealContent ? qr.message : null,
         label: normalizeNoteLabel(qr.label) ?? null,
-        doodleHex: mine || !isLocationPinned ? (qr.doodle_hex ?? null) : null,
+        doodleHex: canRevealContent ? (qr.doodle_hex ?? null) : null,
         expiresAt: qr.expires_at ?? null,
         mine,
-        locationLocked: !mine && isLocationPinned,
+        locationLocked: !mine && !existingChatId && !unavailableToActor && isLocationPinned,
         radiusM: isLocationPinned ? qr.radius_m : null,
         locationLabel: isLocationPinned ? (qr.location_label ?? null) : null,
         displayName: null,
         shortId: qr.short_id,
         existingChatId,
         requestPending: false,
+        claimLimitReached,
+        locked,
+        claimLimit,
+        claimsUsed: claimLimitReached ? Math.max(claimsUsed, claimLimit) : claimsUsed,
       };
     }
 
@@ -196,6 +224,10 @@ export class ContactService {
       shortId: qr.short_id,
       existingChatId,
       requestPending,
+      claimLimitReached: false,
+      locked: false,
+      claimLimit: null,
+      claimsUsed: null,
     };
   }
 

@@ -14,6 +14,11 @@ export interface MatchedCandidate {
   bitmap?: Uint8Array;
   scanSource?: "paper" | "qr";
   chatId?: string;
+  alreadyInChat?: boolean;
+  mine?: boolean;
+  claimLimitReached?: boolean;
+  claimLimit?: number;
+  claimsUsed?: number;
   location?: {
     lat?: number;
     lng?: number;
@@ -21,6 +26,15 @@ export interface MatchedCandidate {
     distanceM?: number | null;
     locationLabel?: string | null;
   };
+}
+
+export interface ClaimedNoteInfo {
+  source: "dropcode" | "qr" | "code";
+  reason: "claim_limit" | "locked";
+  claimLimit?: number;
+  claimsUsed?: number;
+  bitmap?: Uint8Array;
+  shortId?: string;
 }
 
 export interface ScannedContactInfo {

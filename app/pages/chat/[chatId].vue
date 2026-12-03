@@ -978,7 +978,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
   >
     <!-- 1. Pinned Chat Header -->
     <header class="z-20 shrink-0 border-b border-border bg-background/90 backdrop-blur-md print:hidden">
-      <div class="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 pt-3.5 pb-3 pr-16">
+      <div class="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 pt-3.5 pb-3">
         <BackButton to="/chats" label="Chats" />
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5">

@@ -2,6 +2,7 @@ import { normalizeNoteLabel } from "@dropnote/contracts";
 import { haversineDistanceMeters, hexToBytes, type StoredDrawCode } from "@dropnote/vision-core";
 import type { ActorIdentity } from "../../../kernel/context";
 export {
+  hasSlotLeft,
   isChatPendingUnjoined,
   isChatRecordExpired,
   resolveChatSlot,
@@ -44,6 +45,8 @@ export interface NoteChatRecord {
   bound_at: string | null;
   expires_at: string | null;
   last_activity_at: string | null;
+  left_a_at?: string | null;
+  left_b_at?: string | null;
   created_at?: string;
 }
 

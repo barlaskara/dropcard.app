@@ -32,6 +32,10 @@ export const contactResolveOutputSchema = z.object({
   shortId: z.string(),
   existingChatId: z.string().nullable(),
   requestPending: z.boolean(),
+  claimLimitReached: z.boolean().optional(),
+  locked: z.boolean().optional(),
+  claimLimit: z.number().nullable().optional(),
+  claimsUsed: z.number().nullable().optional(),
 });
 
 export const contactRequestInputSchema = z.object({

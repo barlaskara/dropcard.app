@@ -125,7 +125,7 @@ export class SupabaseContactRepository implements ContactRepository {
     let query = this.deps.supabase
       .from("qr_codes")
       .select(
-        "id, kind, message, label, doodle_hex, owner_device_id, owner_anon_token, owner_id, expires_at, locked, short_id, lat, lng, radius_m, location_label",
+        "id, kind, message, label, doodle_hex, owner_device_id, owner_anon_token, owner_id, expires_at, locked, claim_limit, claims_used, short_id, lat, lng, radius_m, location_label",
       )
       .in("short_id", variants);
 
@@ -145,7 +145,7 @@ export class SupabaseContactRepository implements ContactRepository {
     const { data } = await this.deps.supabase
       .from("chats")
       .select(
-        "id, kind, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, expires_at, last_activity_at",
+        "id, kind, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, left_a_at, left_b_at, expires_at, last_activity_at",
       )
       .eq("qr_code_id", qrCodeId);
     return (data ?? []) as ChatRowRecord[];

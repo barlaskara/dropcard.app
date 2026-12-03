@@ -14,6 +14,8 @@ export interface ContactQrRecord {
   owner_id: string | null;
   expires_at: string | null;
   locked: boolean | null;
+  claim_limit?: number | null;
+  claims_used?: number | null;
   lat: number | null;
   lng: number | null;
   radius_m: number | null;

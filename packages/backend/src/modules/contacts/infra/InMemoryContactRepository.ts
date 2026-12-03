@@ -64,6 +64,8 @@ export class InMemoryContactRepository implements ContactRepository {
       owner_id: input.owner_id,
       expires_at: input.expires_at,
       locked: false,
+      claim_limit: 50,
+      claims_used: 0,
       lat: null,
       lng: null,
       radius_m: null,

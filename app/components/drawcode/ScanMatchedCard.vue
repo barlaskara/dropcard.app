@@ -38,9 +38,15 @@ const emit = defineEmits<{
         <CheckCircle2 class="size-4" aria-hidden="true" />
         <span>
           {{
-            candidate.scanSource === "qr"
-              ? "Note QR Scanned"
-              : `Matched (${Math.round(candidate.score * 100)}%)`
+            candidate.alreadyInChat || candidate.chatId
+              ? candidate.mine
+                ? candidate.claimLimitReached
+                  ? "Your Note · Limit Reached"
+                  : "Your Note"
+                : "Already Scanned · Chat Open"
+              : candidate.scanSource === "qr"
+                ? "Note QR Scanned"
+                : `Matched (${Math.round(candidate.score * 100)}%)`
           }}
         </span>
       </span>
@@ -105,6 +111,26 @@ const emit = defineEmits<{
     </div>
 
     <div
+      v-if="candidate.alreadyInChat || candidate.chatId"
+      class="rounded-2xl border border-primary/25 bg-primary/10 px-3.5 py-2.5 text-xs leading-relaxed text-foreground"
+    >
+      <template v-if="candidate.mine && candidate.claimLimitReached">
+        All claim slots
+        <template v-if="candidate.claimLimit != null">
+          ({{ candidate.claimsUsed ?? candidate.claimLimit }}/{{ candidate.claimLimit }})
+        </template>
+        on your Note have been used. Open your chat below.
+      </template>
+      <template v-else-if="candidate.mine">
+        This is your Note. Open the chat below to check replies.
+      </template>
+      <template v-else>
+        You already scanned this card and have an open chat. Jump back into your conversation
+        below.
+      </template>
+    </div>
+
+    <div
       v-if="claimError"
       class="rounded-2xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
     >
@@ -118,7 +144,7 @@ const emit = defineEmits<{
         class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-bold text-primary-foreground shadow-soft active:scale-[0.98]"
       >
         <MessageCircle class="size-4" aria-hidden="true" />
-        <span>Open Chat</span>
+        <span>Open Existing Chat</span>
         <ArrowRight class="size-4" aria-hidden="true" />
       </NuxtLink>
       <button

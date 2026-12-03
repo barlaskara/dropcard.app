@@ -83,6 +83,14 @@ export const noteMatchOutputSchema = z.discriminatedUnion("status", [
   }),
   z.object({
     matched: z.literal(true),
+    status: z.literal("already_claimed"),
+    score: z.number(),
+    rotation: z.number(),
+    claimLimit: z.number(),
+    claimsUsed: z.number(),
+  }),
+  z.object({
+    matched: z.literal(true),
     status: z.literal("unlocked"),
     shortId: z.string(),
     title: z.string(),
@@ -92,6 +100,11 @@ export const noteMatchOutputSchema = z.discriminatedUnion("status", [
     radiusM: z.number().nullable(),
     distanceM: z.number().nullable(),
     locationLabel: z.string().nullable(),
+    existingChatId: z.string().nullable().optional(),
+    mine: z.boolean().optional(),
+    claimLimitReached: z.boolean().optional(),
+    claimLimit: z.number().optional(),
+    claimsUsed: z.number().optional(),
   }),
 ]);
 

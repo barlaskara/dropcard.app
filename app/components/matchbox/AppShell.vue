@@ -4,8 +4,7 @@ import { UiAppShell } from "@dropnote/ui";
 import BackButton from "~/components/matchbox/BackButton.vue";
 import HiBalanceChip from "~/components/matchbox/HiBalanceChip.vue";
 import PWAInstallButton from "~/components/matchbox/PWAInstallButton.vue";
-
-const BOTTOM_NAV_ROOT_PATHS = new Set(["/", "/radar", "/scan", "/chats", "/profile"]);
+import { isMainNavPath } from "~/utils/navigation";
 
 const props = defineProps<{
   title: string;
@@ -16,16 +15,17 @@ const props = defineProps<{
 }>();
 
 const route = useRoute();
+const isMainNav = computed(() => isMainNavPath(route.path));
 
 const showBack = computed(() => {
   if (props.hideBack) return false;
   if (props.back) return true;
-  return !BOTTOM_NAV_ROOT_PATHS.has(route.path);
+  return !isMainNav.value;
 });
 </script>
 
 <template>
-  <UiAppShell :title="title" :subtitle="subtitle">
+  <UiAppShell :title="title" :subtitle="subtitle" :reserve-top-right-space="isMainNav">
     <template v-if="showBack" #back>
       <BackButton
         v-if="back"

@@ -32,6 +32,7 @@ import type { NotificationService } from "../../notifications";
 import type { SafetyService } from "../../safety";
 import {
   evaluateGeoGate,
+  hasSlotLeft,
   isChatPendingUnjoined,
   isChatRecordExpired,
   isNoteExpired,
@@ -211,18 +212,20 @@ export class NoteService {
     };
   }
 
-  async match(input: NoteMatchInput): Promise<NoteMatchOutput> {
+  async match(
+    input: NoteMatchInput,
+    actor?: ActorIdentity,
+  ): Promise<NoteMatchOutput> {
     this.onBackgroundCleanup?.();
 
-    const rows = await this.repo.findActiveDoodleNotes(new Date(this.now()).toISOString(), 500);
-    const activeRows = rows.filter(
-      (r) => Boolean(r.doodle_hex) && (r.claims_used ?? 0) < (r.claim_limit ?? 1),
-    );
-    if (activeRows.length === 0) {
+    const nowMs = this.now();
+    const rows = await this.repo.findActiveDoodleNotes(new Date(nowMs).toISOString(), 500);
+    const doodleRows = rows.filter((r) => Boolean(r.doodle_hex));
+    if (doodleRows.length === 0) {
       return { matched: false, status: "no_match" };
     }
 
-    const candidates = activeRows.map((r) => noteRowToStoredDrawCode(r, true));
+    const candidates = doodleRows.map((r) => noteRowToStoredDrawCode(r, true));
     const queryBitmap = unpackBitmap(hexToBytes(input.queryHex), 64);
     const result = findBestMatch(queryBitmap, candidates, Boolean(input.orientationUncertain));
     if (!result.matched || !result.bestMatch) {
@@ -232,13 +235,56 @@ export class NoteService {
       };
     }
 
-    const row = activeRows.find((r) => r.short_id === result.bestMatch!.codeId);
+    const row = doodleRows.find((r) => r.short_id === result.bestMatch!.codeId);
     if (!row) {
       return { matched: false, status: "no_match" };
     }
 
+    const owner = actor ? isNoteOwner(row, actor) : false;
+    if (
+      actor &&
+      !owner &&
+      this.safety &&
+      (await this.safety.isBlockedBetween({
+        actor,
+        peerUserId: row.owner_id,
+        peerDeviceId: row.owner_device_id,
+      }))
+    ) {
+      return { matched: false, status: "no_match" };
+    }
+
+    const chats = await this.repo.findChatsForNote(row.id);
+    const activeChats = chats.filter((c) => !isChatRecordExpired(c, nowMs));
+    const mineChat = actor
+      ? activeChats.find((c) => {
+          const slot = resolveChatSlot(c, actor);
+          return slot !== null && !hasSlotLeft(c, slot);
+        })
+      : undefined;
+
+    const claimLimit = row.claim_limit ?? 1;
+    const claimsUsed = row.claims_used ?? 0;
+    const hasPending = activeChats.some((c) => isChatPendingUnjoined(c));
+    const claimLimitReached =
+      claimsUsed >= claimLimit || (!hasPending && activeChats.length >= claimLimit);
+
+    if (claimLimitReached && !mineChat && !owner) {
+      return {
+        matched: true,
+        status: "already_claimed",
+        score: result.bestMatch.score,
+        rotation: result.bestMatch.rotation,
+        claimLimit,
+        claimsUsed: Math.max(claimsUsed, claimLimit),
+      };
+    }
+
     const title = normalizeNoteLabel(row.label) || `Note #${row.short_id.toUpperCase()}`;
-    const gate = evaluateGeoGate(row, { lat: input.lat, lng: input.lng });
+    const gate =
+      mineChat || owner
+        ? ({ status: "ok", distanceM: null } as const)
+        : evaluateGeoGate(row, { lat: input.lat, lng: input.lng });
 
     if (gate.status === "location_required") {
       // Do NOT leak the 6-digit shortId or title before GPS proximity is verified
@@ -278,6 +324,11 @@ export class NoteService {
       radiusM: row.radius_m ?? null,
       distanceM: gate.distanceM,
       locationLabel: row.lat != null && row.lng != null ? (row.location_label ?? null) : null,
+      existingChatId: mineChat?.id ?? null,
+      mine: owner,
+      claimLimitReached,
+      claimLimit,
+      claimsUsed: claimLimitReached ? Math.max(claimsUsed, claimLimit) : claimsUsed,
     };
   }
 
@@ -345,7 +396,10 @@ export class NoteService {
       }
     }
 
-    const mine = activeExisting.find((c) => resolveChatSlot(c, actor) !== null);
+    const mine = activeExisting.find((c) => {
+      const slot = resolveChatSlot(c, actor);
+      return slot !== null && !hasSlotLeft(c, slot);
+    });
     if (mine) {
       return {
         chatId: mine.id,
@@ -356,8 +410,9 @@ export class NoteService {
     const pending = activeExisting.find((c) => isChatPendingUnjoined(c));
 
     if (owner) {
-      if (pending) return { chatId: pending.id, role: "a" };
-      if (activeExisting.length > 0) return { chatId: activeExisting[0]!.id, role: "a" };
+      if (pending && !hasSlotLeft(pending, "a")) return { chatId: pending.id, role: "a" };
+      const activeOwnerChat = activeExisting.find((c) => !hasSlotLeft(c, "a"));
+      if (activeOwnerChat) return { chatId: activeOwnerChat.id, role: "a" };
     }
 
     if (pending && !owner) {
@@ -393,7 +448,10 @@ export class NoteService {
       // Lost race for slot B: re-check current chats & claim_limit before proceeding
       const refreshedChats = await this.repo.findChatsForNote(qr.id);
       const refreshedActive = refreshedChats.filter((c) => !isChatRecordExpired(c, nowMs));
-      const refreshedMine = refreshedActive.find((c) => resolveChatSlot(c, actor) !== null);
+      const refreshedMine = refreshedActive.find((c) => {
+        const slot = resolveChatSlot(c, actor);
+        return slot !== null && !hasSlotLeft(c, slot);
+      });
       if (refreshedMine) {
         return {
           chatId: refreshedMine.id,
@@ -405,7 +463,7 @@ export class NoteService {
       }
     }
 
-    if (activeExisting.length >= qr.claim_limit) {
+    if (activeExisting.length >= qr.claim_limit || (!pending && (qr.claims_used ?? 0) >= qr.claim_limit)) {
       throw new ConflictError("This note has already reached its claim limit.");
     }
 

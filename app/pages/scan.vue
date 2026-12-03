@@ -5,6 +5,7 @@ import {
   HelpCircle,
   KeyRound,
   Loader2,
+  Lock,
   MessagesSquare,
   PenTool,
   QrCode,
@@ -14,6 +15,7 @@ import {
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
 import DrawCodeScannerView from "~/components/drawcode/DrawCodeScannerView.vue";
 import MarkerGuide from "~/components/drawcode/MarkerGuide.vue";
 import ScanContactCard from "~/components/drawcode/ScanContactCard.vue";
@@ -21,6 +23,7 @@ import ScanLocationGateCard from "~/components/drawcode/ScanLocationGateCard.vue
 import ScanMatchedCard from "~/components/drawcode/ScanMatchedCard.vue";
 import ScanNoMatchCard from "~/components/drawcode/ScanNoMatchCard.vue";
 import type {
+  ClaimedNoteInfo,
   LocationGateInfo,
   MatchedCandidate,
   ScannedContactInfo,
@@ -35,6 +38,7 @@ import { useVisionLoop } from "~/composables/useVisionLoop";
 import { getAnonToken } from "~/utils/anon";
 import {
   ApiClientError,
+  getErrorStatusCode,
   isNetworkOfflineError,
   sanitizeErrorMessage,
 } from "~/utils/sanitize-error";
@@ -55,7 +59,7 @@ import {
   playMatchSound,
   triggerHaptic,
 } from "@dropnote/vision-web";
-import { normalizeNoteLabel } from "@dropnote/contracts";
+import { normalizeNoteLabel, type ContactResolveOutput } from "@dropnote/contracts";
 
 useSeoMeta({
   title: "Scan DropCode or QR — DropNote",
@@ -69,25 +73,10 @@ type ScanStatus =
   | "contact_scanned"
   | "location_gate"
   | "matched"
+  | "already_claimed"
   | "no_match"
   | "qr_error";
 type ScanMode = "qr" | "dropcode";
-
-interface ResolveQrResp {
-  kind: "note" | "contact";
-  mine: boolean;
-  locationLocked?: boolean;
-  radiusM?: number | null;
-  locationLabel?: string | null;
-  displayName: string | null;
-  message: string | null;
-  label: string | null;
-  doodleHex: string | null;
-  expiresAt: string | null;
-  shortId?: string;
-  existingChatId?: string | null;
-  requestPending?: boolean;
-}
 
 const route = useRoute();
 const scanMode = ref<ScanMode>(route.query.mode === "qr" ? "qr" : "dropcode");
@@ -140,6 +129,7 @@ const showGuide = ref(false);
 const fileScanError = ref<string | null>(null);
 const isUploadingFile = ref(false);
 const matchedCandidate = ref<MatchedCandidate | null>(null);
+const claimedNoteInfo = ref<ClaimedNoteInfo | null>(null);
 const scannedContact = ref<ScannedContactInfo | null>(null);
 const contactConnecting = ref(false);
 const contactError = ref<string | null>(null);
@@ -208,6 +198,7 @@ async function resolveScannedQrNoteOrContact(rawShortId: string) {
   contactError.value = null;
   scannedContact.value = null;
   matchedCandidate.value = null;
+  claimedNoteInfo.value = null;
   locationGate.value = null;
   scanStatus.value = "resolving_qr";
 
@@ -223,7 +214,7 @@ async function resolveScannedQrNoteOrContact(rawShortId: string) {
       await initDeviceIdentity().catch(() => {});
     }
 
-    const res: ResolveQrResp = await apiClient.contacts.resolve({
+    const res: ContactResolveOutput = await apiClient.contacts.resolve({
       shortId: cleanId,
       anonToken: getAnonToken() || undefined,
     });
@@ -249,6 +240,18 @@ async function resolveScannedQrNoteOrContact(rawShortId: string) {
       return;
     }
 
+    if ((res.claimLimitReached || res.locked) && !res.existingChatId && !res.mine) {
+      claimedNoteInfo.value = {
+        source: "qr",
+        reason: res.locked ? "locked" : "claim_limit",
+        claimLimit: res.claimLimit ?? undefined,
+        claimsUsed: res.claimsUsed ?? undefined,
+        shortId: resolvedShortId,
+      };
+      scanStatus.value = "already_claimed";
+      return;
+    }
+
     let bitmap: Uint8Array | undefined;
     if (res.doodleHex) {
       try {
@@ -269,6 +272,10 @@ async function resolveScannedQrNoteOrContact(rawShortId: string) {
         rotation: 0,
         bitmap,
         scanSource: "qr",
+        mine: res.mine,
+        claimLimitReached: Boolean(res.claimLimitReached),
+        claimLimit: res.claimLimit ?? undefined,
+        claimsUsed: res.claimsUsed ?? undefined,
         location: {
           radiusM: res.radiusM ?? 300,
           distanceM: null,
@@ -296,6 +303,11 @@ async function resolveScannedQrNoteOrContact(rawShortId: string) {
       bitmap,
       scanSource: "qr",
       chatId: res.existingChatId ?? undefined,
+      alreadyInChat: Boolean(res.existingChatId),
+      mine: res.mine,
+      claimLimitReached: Boolean(res.claimLimitReached),
+      claimLimit: res.claimLimit ?? undefined,
+      claimsUsed: res.claimsUsed ?? undefined,
       location: res.radiusM
         ? {
             radiusM: res.radiusM,
@@ -375,6 +387,24 @@ async function tryRemoteMatch(
 
     fileScanError.value = null;
 
+    if (res.status === "already_claimed") {
+      try {
+        triggerHaptic(HAPTIC_PATTERNS.NO_MATCH);
+      } catch {
+        // ignore
+      }
+      stopCamera();
+      claimedNoteInfo.value = {
+        source: "dropcode",
+        reason: "claim_limit",
+        claimLimit: res.claimLimit,
+        claimsUsed: res.claimsUsed,
+        bitmap: queryBitmap,
+      };
+      scanStatus.value = "already_claimed";
+      return "matched";
+    }
+
     try {
       triggerHaptic(HAPTIC_PATTERNS.MATCH_SUCCESS);
       playMatchSound();
@@ -391,6 +421,12 @@ async function tryRemoteMatch(
         score: res.score ?? 1,
         rotation: res.rotation ?? 0,
         bitmap: queryBitmap,
+        chatId: res.existingChatId ?? undefined,
+        alreadyInChat: Boolean(res.existingChatId),
+        mine: Boolean(res.mine),
+        claimLimitReached: Boolean(res.claimLimitReached),
+        claimLimit: res.claimLimit,
+        claimsUsed: res.claimsUsed,
         location: res.radiusM
           ? {
               radiusM: res.radiusM,
@@ -583,6 +619,7 @@ const { videoDims } = useVisionLoop({
 function handleResetScan() {
   handledQr = false;
   matchedCandidate.value = null;
+  claimedNoteInfo.value = null;
   scannedContact.value = null;
   contactConnecting.value = false;
   contactError.value = null;
@@ -698,12 +735,30 @@ async function handleVerifyLocation() {
       scanStatus.value = "no_match";
       return;
     }
+    if (res.status === "already_claimed") {
+      claimedNoteInfo.value = {
+        source: "dropcode",
+        reason: "claim_limit",
+        claimLimit: res.claimLimit,
+        claimsUsed: res.claimsUsed,
+        bitmap: matchedCandidate.value?.bitmap,
+      };
+      locationGate.value = null;
+      scanStatus.value = "already_claimed";
+      return;
+    }
     if (res.status === "unlocked" && res.shortId) {
       matchedCandidate.value = {
         ...matchedCandidate.value,
         codeId: res.shortId,
         title: res.title ?? matchedCandidate.value.title,
         message: res.message ?? undefined,
+        chatId: res.existingChatId ?? matchedCandidate.value.chatId,
+        alreadyInChat: Boolean(res.existingChatId),
+        mine: Boolean(res.mine),
+        claimLimitReached: Boolean(res.claimLimitReached),
+        claimLimit: res.claimLimit,
+        claimsUsed: res.claimsUsed,
         location: res.radiusM
           ? {
               radiusM: res.radiusM,
@@ -723,6 +778,17 @@ async function handleVerifyLocation() {
       locationLabel: res.locationLabel ?? null,
     };
   } catch (err: unknown) {
+    if (getErrorStatusCode(err) === 409) {
+      claimedNoteInfo.value = {
+        source: matchedCandidate.value?.scanSource === "qr" || lastQrShortId ? "qr" : "dropcode",
+        reason: "claim_limit",
+        bitmap: matchedCandidate.value?.bitmap,
+        shortId: matchedCandidate.value?.codeId ?? lastQrShortId ?? undefined,
+      };
+      locationGate.value = null;
+      scanStatus.value = "already_claimed";
+      return;
+    }
     geoError.value = sanitizeErrorMessage(err, "Could not verify GPS location.");
   } finally {
     isVerifyingGeo.value = false;
@@ -807,6 +873,18 @@ async function handleOpenAnonymousThread() {
     }
     void navigateTo("/chats");
   } catch (serverErr: unknown) {
+    if (getErrorStatusCode(serverErr) === 409) {
+      claimedNoteInfo.value = {
+        source: matchedCandidate.value?.scanSource === "qr" ? "qr" : "dropcode",
+        reason: "claim_limit",
+        claimLimit: matchedCandidate.value?.claimLimit,
+        claimsUsed: matchedCandidate.value?.claimsUsed,
+        bitmap: matchedCandidate.value?.bitmap,
+        shortId: matchedCandidate.value?.codeId,
+      };
+      scanStatus.value = "already_claimed";
+      return;
+    }
     claimError.value = sanitizeErrorMessage(serverErr, "Could not claim this Note.");
   } finally {
     claimingThread.value = false;
@@ -850,6 +928,16 @@ async function handleClaimByCode(rawCode: string) {
       return;
     }
   } catch (err: unknown) {
+    if (getErrorStatusCode(err) === 409) {
+      stopCamera();
+      claimedNoteInfo.value = {
+        source: "code",
+        reason: "claim_limit",
+        shortId: code,
+      };
+      scanStatus.value = "already_claimed";
+      return;
+    }
     toast.error(sanitizeErrorMessage(err, "Could not claim this code."));
   } finally {
     claimingThread.value = false;
@@ -1126,6 +1214,89 @@ const scannerStatusLabel = computed(() => {
           @open-thread="handleOpenAnonymousThread"
           @reset="handleResetScan"
         />
+
+        <div
+          v-if="scanStatus === 'already_claimed' && claimedNoteInfo"
+          class="surface-card space-y-4 border-2 border-amber-500/45 p-6 text-center"
+        >
+          <div class="mx-auto grid size-14 place-items-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-500">
+            <Lock class="size-7" aria-hidden="true" />
+          </div>
+
+          <div
+            v-if="claimedNoteInfo.bitmap"
+            class="mx-auto size-16 overflow-hidden rounded-2xl border border-amber-500/35 bg-zinc-900 p-1"
+          >
+            <BitmapCanvas
+              :bitmap="claimedNoteInfo.bitmap"
+              :grid-size="64"
+              pixel-color="#f59e0b"
+              bg-color="#171615"
+              :show-border="false"
+              fluid
+              class="h-full w-full"
+            />
+          </div>
+
+          <div class="space-y-1.5">
+            <p class="text-xs font-bold uppercase tracking-wider text-amber-500">
+              {{ claimedNoteInfo.reason === "locked" ? "Note Locked" : "Already Claimed" }}
+            </p>
+            <h2 class="font-display text-lg font-bold text-foreground">
+              {{
+                claimedNoteInfo.reason === "locked"
+                  ? "This Note is locked"
+                  : "This card has already been claimed"
+              }}
+            </h2>
+            <p class="mx-auto max-w-sm text-xs leading-relaxed text-muted-foreground">
+              <template v-if="claimedNoteInfo.reason === 'locked'">
+                The creator locked this
+                {{ claimedNoteInfo.source === "qr" ? "QR Note" : "DropCode" }}, so it can no longer
+                accept new chats.
+              </template>
+              <template v-else>
+                This
+                {{
+                  claimedNoteInfo.source === "qr"
+                    ? "QR Note"
+                    : claimedNoteInfo.source === "code"
+                      ? "DropCode"
+                      : "hand-drawn DropCode"
+                }}
+                has already reached its claim limit
+                <template v-if="claimedNoteInfo.claimLimit != null">
+                  ({{ claimedNoteInfo.claimsUsed ?? claimedNoteInfo.claimLimit }}/{{
+                    claimedNoteInfo.claimLimit
+                  }}
+                  {{ claimedNoteInfo.claimLimit === 1 ? "slot" : "slots" }})
+                </template>
+                and cannot open a new chat. If you already opened this chat on this device, check
+                your Chats tab.
+              </template>
+            </p>
+          </div>
+
+          <div class="space-y-2">
+            <NuxtLink
+              to="/chats"
+              class="theme-motion flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-xs font-bold text-primary-foreground shadow-soft hover:opacity-95"
+            >
+              <MessagesSquare class="size-3.5" aria-hidden="true" />
+              <span>Go to Chats</span>
+            </NuxtLink>
+            <button
+              type="button"
+              class="theme-motion flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+              @click="handleResetScan"
+            >
+              <RotateCcw class="size-3.5" aria-hidden="true" />
+              <span>{{
+                claimedNoteInfo.source === "qr" ? "Scan Another QR" : "Scan Another DropCode"
+              }}</span>
+            </button>
+          </div>
+        </div>
 
         <ScanNoMatchCard
           v-if="scanStatus === 'no_match'"

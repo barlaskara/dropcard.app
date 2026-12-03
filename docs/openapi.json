@@ -702,6 +702,40 @@
                         },
                         "status": {
                           "type": "string",
+                          "const": "already_claimed"
+                        },
+                        "score": {
+                          "type": "number"
+                        },
+                        "rotation": {
+                          "type": "number"
+                        },
+                        "claimLimit": {
+                          "type": "number"
+                        },
+                        "claimsUsed": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "matched",
+                        "status",
+                        "score",
+                        "rotation",
+                        "claimLimit",
+                        "claimsUsed"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "matched": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "status": {
+                          "type": "string",
                           "const": "unlocked"
                         },
                         "shortId": {
@@ -739,6 +773,24 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "existingChatId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "mine": {
+                          "type": "boolean"
+                        },
+                        "claimLimitReached": {
+                          "type": "boolean"
+                        },
+                        "claimLimit": {
+                          "type": "number"
+                        },
+                        "claimsUsed": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -2893,6 +2945,24 @@
                     },
                     "requestPending": {
                       "type": "boolean"
+                    },
+                    "claimLimitReached": {
+                      "type": "boolean"
+                    },
+                    "locked": {
+                      "type": "boolean"
+                    },
+                    "claimLimit": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "claimsUsed": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
