@@ -14,6 +14,133 @@ export type Database = {
   }
   public: {
     Tables: {
+      air_note_comments: {
+        Row: {
+          air_note_id: string
+          author_device_id: string | null
+          author_user_id: string
+          body: string
+          created_at: string
+          id: string
+          status: string
+        }
+        Insert: {
+          air_note_id: string
+          author_device_id?: string | null
+          author_user_id: string
+          body: string
+          created_at?: string
+          id?: string
+          status?: string
+        }
+        Update: {
+          air_note_id?: string
+          author_device_id?: string | null
+          author_user_id?: string
+          body?: string
+          created_at?: string
+          id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "air_note_comments_air_note_id_fkey"
+            columns: ["air_note_id"]
+            isOneToOne: false
+            referencedRelation: "air_notes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      air_note_votes: {
+        Row: {
+          air_note_id: string
+          created_at: string
+          user_id: string
+          value: number
+        }
+        Insert: {
+          air_note_id: string
+          created_at?: string
+          user_id: string
+          value: number
+        }
+        Update: {
+          air_note_id?: string
+          created_at?: string
+          user_id?: string
+          value?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "air_note_votes_air_note_id_fkey"
+            columns: ["air_note_id"]
+            isOneToOne: false
+            referencedRelation: "air_notes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      air_notes: {
+        Row: {
+          author_device_id: string | null
+          author_user_id: string
+          body: string
+          comments_count: number
+          created_at: string
+          downvotes: number
+          expires_at: string
+          id: string
+          lat: number
+          lng: number
+          place_label: string | null
+          radius_m: number
+          score: number
+          status: string
+          updated_at: string
+          upvotes: number
+          visibility: string
+        }
+        Insert: {
+          author_device_id?: string | null
+          author_user_id: string
+          body: string
+          comments_count?: number
+          created_at?: string
+          downvotes?: number
+          expires_at: string
+          id?: string
+          lat: number
+          lng: number
+          place_label?: string | null
+          radius_m?: number
+          score?: number
+          status?: string
+          updated_at?: string
+          upvotes?: number
+          visibility?: string
+        }
+        Update: {
+          author_device_id?: string | null
+          author_user_id?: string
+          body?: string
+          comments_count?: number
+          created_at?: string
+          downvotes?: number
+          expires_at?: string
+          id?: string
+          lat?: number
+          lng?: number
+          place_label?: string | null
+          radius_m?: number
+          score?: number
+          status?: string
+          updated_at?: string
+          upvotes?: number
+          visibility?: string
+        }
+        Relationships: []
+      }
       chats: {
         Row: {
           anon_token_a: string

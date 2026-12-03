@@ -1,6 +1,6 @@
 # Supabase Database Migrations
 
-Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **12 ordered, idempotent SQL migrations** under `supabase/migrations/`:
+Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **13 ordered, idempotent SQL migrations** under `supabase/migrations/`:
 
 1. **`20261115000001_01_identity_profiles_storage.sql`**
    - Shared helpers (`touch_updated_at()`, `haversine_m()`).
@@ -43,6 +43,9 @@ Schema definitions, security lockdown policies, indexes, and atomic RPCs live ac
 12. **`20261203000012_12_auth_verifications_purge.sql`**
     - Adds expiry indexes on `public.auth_sessions` and `public.banned_email_hashes`.
     - Extends `public.purge_expired_data()` to prune expired `auth_verifications`, `auth_sessions`, and time-bounded `banned_email_hashes` entries alongside all existing cleanup steps.
+13. **`20261203000013_13_airnotes.sql`**
+    - Creates RLS-locked `public.air_notes`, `public.air_note_comments`, and `public.air_note_votes` tables (custom 25m–1000m radius, `public` / `friends` / `private` visibility, up to 90-day expiry).
+    - Extends `public.purge_expired_data()` to remove expired and week-old removed AirNotes alongside all existing cleanup steps.
 
 ## Applying Migrations on Your Supabase Project
 

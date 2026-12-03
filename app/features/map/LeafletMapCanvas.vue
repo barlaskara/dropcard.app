@@ -7,6 +7,8 @@ export interface MapMarkerItem {
   label: string;
   sublabel?: string;
   count?: number;
+  badgeText?: string;
+  tone?: "default" | "unlocked" | "locked" | "mine";
   lat: number;
   lng: number;
   radiusM?: number;
@@ -81,22 +83,49 @@ function renderLayers() {
   }
 
   for (const item of props.markers) {
+    const isSelected = props.selectedId === item.id;
+    const tone = item.tone ?? "default";
+    const circleColor = isSelected
+      ? "#f97316"
+      : tone === "unlocked"
+        ? "#10b981"
+        : tone === "locked"
+          ? "#64748b"
+          : "#fb923c";
+    const circleFill =
+      tone === "unlocked" && !isSelected
+        ? "#10b981"
+        : tone === "locked" && !isSelected
+          ? "#64748b"
+          : "#f97316";
+
     if (item.radiusM && item.radiusM > 0) {
       L.circle([item.lat, item.lng], {
         radius: item.radiusM,
-        color: props.selectedId === item.id ? "#f97316" : "#fb923c",
-        weight: props.selectedId === item.id ? 2 : 1,
-        fillColor: "#f97316",
-        fillOpacity: props.selectedId === item.id ? 0.16 : 0.08,
+        color: circleColor,
+        weight: isSelected ? 2.5 : tone === "locked" ? 1.5 : 1.25,
+        dashArray: tone === "locked" ? "5 5" : undefined,
+        fillColor: circleFill,
+        fillOpacity: isSelected ? 0.18 : tone === "locked" ? 0.06 : 0.12,
       }).addTo(markersLayer);
     }
 
-    const isSelected = props.selectedId === item.id;
-    const badgeCount = item.count !== undefined ? `${item.count} live` : "";
+    const badgeCount =
+      item.badgeText ?? (item.count !== undefined ? `${item.count} live` : "");
+    const pillBg = isSelected
+      ? "#f97316"
+      : tone === "unlocked"
+        ? "#065f46"
+        : tone === "locked"
+          ? "#334155"
+          : "#18181b";
+    const pillBorder = isSelected
+      ? "#f97316"
+      : tone === "unlocked"
+        ? "#34d399"
+        : "rgba(255,255,255,0.85)";
     const html = `
-      <div style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:9999px;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.22);border:1.5px solid ${
-        isSelected ? "#f97316" : "rgba(255,255,255,0.85)"
-      };background:${isSelected ? "#f97316" : "#18181b"};color:#ffffff;">
+      <div style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:9999px;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.22);border:1.5px solid ${pillBorder};background:${pillBg};color:#ffffff;">
         <span>${escapeHtml(item.label.slice(0, 18))}</span>
         ${
           badgeCount

@@ -10,5 +10,6 @@ export * from "./modules/identity";
 export * from "./modules/profile";
 export * from "./modules/radar";
 export * from "./modules/space-feed";
+export * from "./modules/airnotes";
 export * from "./modules/safety";
 export * from "./composition/createBackendServices";

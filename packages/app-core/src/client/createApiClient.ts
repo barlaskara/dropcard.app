@@ -1,6 +1,23 @@
 import type {
   AccountDeleteInput,
   AccountDeleteOutput,
+  AirNoteCommentCreateInput,
+  AirNoteCommentCreateOutput,
+  AirNoteCommentsListInput,
+  AirNoteCommentsListOutput,
+  AirNoteCreateInput,
+  AirNoteCreateOutput,
+  AirNoteDeleteInput,
+  AirNoteDeleteOutput,
+  AirNoteModerateInput,
+  AirNoteModerateOutput,
+  AirNoteRenewInput,
+  AirNoteRenewOutput,
+  AirNoteVoteInput,
+  AirNoteVoteOutput,
+  AirNotesMineOutput,
+  AirNotesNearbyInput,
+  AirNotesNearbyOutput,
   AuthConfigOutput,
   AuthSessionOutput,
   ChatGetInput,
@@ -470,6 +487,59 @@ export function createApiClient(options: ApiClientOptions) {
       moderate(input: SpaceFeedModerateInput): Promise<SpaceFeedModerateOutput> {
         return transport.post<SpaceFeedModerateOutput>(
           joinUrl(baseUrl, "/api/spaces/feed/moderate"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+    },
+    airnotes: {
+      nearby(input: AirNotesNearbyInput): Promise<AirNotesNearbyOutput> {
+        return transport.post<AirNotesNearbyOutput>(
+          joinUrl(baseUrl, "/api/airnotes/nearby"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      mine(): Promise<AirNotesMineOutput> {
+        return transport.post<AirNotesMineOutput>(joinUrl(baseUrl, "/api/airnotes/mine"), {});
+      },
+      create(input: AirNoteCreateInput): Promise<AirNoteCreateOutput> {
+        return transport.post<AirNoteCreateOutput>(
+          joinUrl(baseUrl, "/api/airnotes/create"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      renew(input: AirNoteRenewInput): Promise<AirNoteRenewOutput> {
+        return transport.post<AirNoteRenewOutput>(
+          joinUrl(baseUrl, "/api/airnotes/renew"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      remove(input: AirNoteDeleteInput): Promise<AirNoteDeleteOutput> {
+        return transport.post<AirNoteDeleteOutput>(
+          joinUrl(baseUrl, "/api/airnotes/delete"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      vote(input: AirNoteVoteInput): Promise<AirNoteVoteOutput> {
+        return transport.post<AirNoteVoteOutput>(
+          joinUrl(baseUrl, "/api/airnotes/vote"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      comments(input: AirNoteCommentsListInput): Promise<AirNoteCommentsListOutput> {
+        return transport.post<AirNoteCommentsListOutput>(
+          joinUrl(baseUrl, "/api/airnotes/comments"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      comment(input: AirNoteCommentCreateInput): Promise<AirNoteCommentCreateOutput> {
+        return transport.post<AirNoteCommentCreateOutput>(
+          joinUrl(baseUrl, "/api/airnotes/comment"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      moderate(input: AirNoteModerateInput): Promise<AirNoteModerateOutput> {
+        return transport.post<AirNoteModerateOutput>(
+          joinUrl(baseUrl, "/api/airnotes/moderate"),
           input as unknown as Record<string, unknown>,
         );
       },

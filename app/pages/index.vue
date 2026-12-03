@@ -145,6 +145,14 @@ const HOW_IT_WORKS_STEPS = [
           </NuxtLink>
           <span aria-hidden="true" class="text-border">·</span>
           <NuxtLink
+            to="/airnotes"
+            class="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground hover:underline"
+          >
+            <MapPin class="size-3.5 text-primary" aria-hidden="true" />
+            <span>AirNotes</span>
+          </NuxtLink>
+          <span aria-hidden="true" class="text-border">·</span>
+          <NuxtLink
             to="/host"
             class="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground hover:underline"
           >
@@ -283,6 +291,29 @@ const HOW_IT_WORKS_STEPS = [
             <span class="block text-xs leading-relaxed text-muted-foreground">
               Show an on-screen QR or link to open a live 48h chat (not recommended for printing —
               use DropCode for paper).
+            </span>
+          </span>
+          <ChevronRight
+            class="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+            aria-hidden="true"
+          />
+        </NuxtLink>
+
+        <NuxtLink
+          :to="authed ? '/airnotes?compose=1' : '/airnotes'"
+          class="theme-motion group flex min-h-20 items-center gap-3.5 rounded-2xl border border-border bg-secondary/50 p-4 hover:border-primary/40 hover:bg-secondary"
+          @click="modePickerOpen = false"
+        >
+          <span class="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-primary">
+            <MapPin class="size-5" aria-hidden="true" />
+          </span>
+          <span class="min-w-0 flex-1 space-y-0.5">
+            <span class="flex flex-wrap items-center gap-2 text-sm font-bold text-foreground">
+              <span>AirNote (GPS Drop)</span>
+              <span class="text-[11px] font-medium text-muted-foreground">· Shy-friendly spot note</span>
+            </span>
+            <span class="block text-xs leading-relaxed text-muted-foreground">
+              Leave a text note locked to this GPS spot (25m–1km) that unlocks only when someone walks there.
             </span>
           </span>
           <ChevronRight

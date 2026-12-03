@@ -38,6 +38,11 @@ import {
   type SafetyRepository,
 } from "../modules/safety";
 import {
+  AirNotesService,
+  InMemoryAirNotesRepository,
+  type AirNotesRepository,
+} from "../modules/airnotes";
+import {
   InMemorySpaceFeedRepository,
   SpaceFeedService,
   type SpaceFeedRepository,
@@ -56,6 +61,7 @@ export interface BackendDependencies {
   radarRepo?: RadarRepository;
   safetyRepo?: SafetyRepository;
   spaceFeedRepo?: SpaceFeedRepository;
+  airNotesRepo?: AirNotesRepository;
   deviceCrypto?: DeviceCryptoPort;
   emailSender?: EmailSenderPort;
   appUrl?: string;
@@ -73,6 +79,7 @@ export interface BackendServices {
   profile: ProfileService;
   radar: RadarService;
   spaceFeed: SpaceFeedService;
+  airNotes: AirNotesService;
 }
 
 export function createBackendServices(deps: BackendDependencies = {}): BackendServices {
@@ -91,6 +98,7 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
   const radarRepo = deps.radarRepo ?? new InMemoryRadarRepository();
   const safetyRepo = deps.safetyRepo ?? new InMemorySafetyRepository();
   const spaceFeedRepo = deps.spaceFeedRepo ?? new InMemorySpaceFeedRepository();
+  const airNotesRepo = deps.airNotesRepo ?? new InMemoryAirNotesRepository();
   const deviceCrypto = deps.deviceCrypto ?? new InMemoryDeviceCryptoAdapter();
 
   const safety = new SafetyService({
@@ -101,6 +109,11 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
 
   const spaceFeed = new SpaceFeedService({
     repo: spaceFeedRepo,
+    safety,
+  });
+
+  const airNotes = new AirNotesService({
+    repo: airNotesRepo,
     safety,
   });
 
@@ -144,5 +157,6 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
       clearSpacePosts: (spaceId) => spaceFeed.clearSpacePosts(spaceId),
     }),
     spaceFeed,
+    airNotes,
   };
 }
