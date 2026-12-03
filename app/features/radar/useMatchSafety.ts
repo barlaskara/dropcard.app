@@ -1,7 +1,7 @@
 import type { Ref } from "vue";
 import {
-  HI_ALLOWANCE,
   MAX_ACTIVE_MATCHES,
+  WAVE_ALLOWANCE,
   type AppState,
   type ReportReason,
   type ReportRecord,
@@ -10,26 +10,26 @@ import {
 import { makeRecordUid, reconcileAppState } from "./storage";
 
 export function useMatchSafety(state: Ref<AppState>) {
-  const spendHi = (s: AppState) =>
-    HI_ALLOWANCE - s.his.filter((h) => h.status === "sent" || h.status === "accepted").length;
+  const spendWave = (s: AppState) =>
+    WAVE_ALLOWANCE - (s.waves ?? []).filter((w) => w.status === "sent" || w.status === "accepted").length;
 
-  const sendHi = (peerId: string): { result: "mutual" | "pending" | "sent" | "no-balance" } => {
+  const sendWave = (peerId: string): { result: "mutual" | "pending" | "sent" | "no-balance" } => {
     const s = state.value;
-    if (spendHi(s) <= 0) return { result: "no-balance" };
+    if (spendWave(s) <= 0) return { result: "no-balance" };
     const target = s.peers.find((p) => p.id === peerId);
     const now = Date.now();
-    const mutual = !!target?.sentYouHi;
+    const mutual = !!target?.sentYouWave;
     const activeCount = s.matches.filter((m) => m.status === "active").length;
     const outcome = mutual ? (activeCount >= MAX_ACTIVE_MATCHES ? "pending" : "mutual") : "sent";
 
-    const his = [
-      ...s.his,
+    const waves = [
+      ...(s.waves ?? []),
       {
-        id: makeRecordUid("hi"),
+        id: makeRecordUid("wave"),
         peerId,
         sentAt: now,
         status: mutual ? ("accepted" as const) : ("sent" as const),
-        kind: "hi" as const,
+        kind: "wave" as const,
       },
     ];
     const matches = mutual
@@ -44,17 +44,17 @@ export function useMatchSafety(state: Ref<AppState>) {
         ]
       : s.matches;
 
-    state.value = { ...s, his, matches };
+    state.value = { ...s, waves, matches };
     return { result: outcome };
   };
 
   const sendMessageRequest = (peerId: string, note: string): { result: "sent" | "no-balance" } => {
     const s = state.value;
-    if (spendHi(s) <= 0) return { result: "no-balance" };
+    if (spendWave(s) <= 0) return { result: "no-balance" };
     state.value = {
       ...s,
-      his: [
-        ...s.his,
+      waves: [
+        ...(s.waves ?? []),
         {
           id: makeRecordUid("req"),
           peerId,
@@ -129,7 +129,7 @@ export function useMatchSafety(state: Ref<AppState>) {
   };
 
   return {
-    sendHi,
+    sendWave,
     sendMessageRequest,
     passPeer,
     closeMatch,

@@ -25,7 +25,10 @@ function normalizeGender(val: unknown): GenderOptionDto | null {
 }
 
 const SPACE_SELECT_COLS =
-  "id, short_id, name, category, description, host_id, host_device_id, active, ends_at, created_at";
+  "id, short_id, name, category, description, host_id, host_device_id, lat, lng, radius_m, discoverable_on_map, require_preapproval, feed_paused, checkin_ttl_minutes, last_cleared_at, active, ends_at, created_at";
+
+const OFFER_SELECT_COLS =
+  "id, space_id, title, discount_label, code, terms, active, trigger_type, max_redemptions, expires_at, redemptions_count";
 
 export class SupabaseRadarRepository implements RadarRepository {
   constructor(private readonly deps: SupabaseRadarRepositoryDeps) {}
@@ -117,6 +120,19 @@ export class SupabaseRadarRepository implements RadarRepository {
     return Array.from(byId.values());
   }
 
+  async findDiscoverableActiveSpaces(): Promise<RadarSpaceRecord[]> {
+    const { data } = await this.deps.supabase
+      .from("spaces")
+      .select(SPACE_SELECT_COLS)
+      .eq("active", true)
+      .eq("discoverable_on_map", true)
+      .neq("short_id", "open")
+      .not("lat", "is", null)
+      .not("lng", "is", null)
+      .limit(300);
+    return (data ?? []) as RadarSpaceRecord[];
+  }
+
   async createSpace(input: {
     short_id: string;
     name: string;
@@ -127,6 +143,10 @@ export class SupabaseRadarRepository implements RadarRepository {
     lat: number | null;
     lng: number | null;
     radius_m: number;
+    discoverable_on_map: boolean;
+    require_preapproval: boolean;
+    checkin_ttl_minutes: number;
+    ends_at: string | null;
   }): Promise<RadarSpaceRecord> {
     const { data: row, error } = await this.deps.supabase
       .from("spaces")
@@ -151,6 +171,35 @@ export class SupabaseRadarRepository implements RadarRepository {
     await this.deps.supabase.from("spaces").update({ active }).eq("id", spaceId);
   }
 
+  async updateSpaceSettings(
+    spaceId: string,
+    patch: {
+      discoverable_on_map?: boolean;
+      require_preapproval?: boolean;
+      feed_paused?: boolean;
+      checkin_ttl_minutes?: number;
+      ends_at?: string | null;
+    },
+  ): Promise<RadarSpaceRecord | null> {
+    const { data, error } = await this.deps.supabase
+      .from("spaces")
+      .update(patch)
+      .eq("id", spaceId)
+      .select(SPACE_SELECT_COLS)
+      .maybeSingle();
+    if (error) {
+      throw new InternalError("Could not update space settings.");
+    }
+    return (data ?? null) as RadarSpaceRecord | null;
+  }
+
+  async setSpaceLastCleared(spaceId: string, clearedAtIso: string): Promise<void> {
+    await this.deps.supabase
+      .from("spaces")
+      .update({ last_cleared_at: clearedAtIso })
+      .eq("id", spaceId);
+  }
+
   async deleteSpaceArtifacts(
     spaceId: string,
     shortId: string,
@@ -159,25 +208,60 @@ export class SupabaseRadarRepository implements RadarRepository {
   }
 
   async findOffersBySpaceIds(spaceIds: string[]): Promise<Map<string, RadarSpaceOfferRow>> {
+    const listMap = await this.findOffersListBySpaceIds(spaceIds);
     const map = new Map<string, RadarSpaceOfferRow>();
-    if (spaceIds.length === 0) return map;
-
-    const { data } = await this.deps.supabase
-      .from("space_offers")
-      .select("id, space_id, title, discount_label, code, terms, active, redemptions_count")
-      .in("space_id", spaceIds);
-
-    for (const o of (data ?? []) as RadarSpaceOfferRow[]) {
-      map.set(o.space_id, o);
+    for (const [spaceId, list] of listMap.entries()) {
+      const preferred = list.find((o) => o.active && o.trigger_type === "pair_match") ?? list.find((o) => o.active) ?? list[0];
+      if (preferred) map.set(spaceId, preferred);
     }
     return map;
   }
 
-  async findOfferBySpaceId(spaceId: string): Promise<RadarSpaceOfferRow | null> {
+  async findOffersListBySpaceIds(spaceIds: string[]): Promise<Map<string, RadarSpaceOfferRow[]>> {
+    const map = new Map<string, RadarSpaceOfferRow[]>();
+    if (spaceIds.length === 0) return map;
+
     const { data } = await this.deps.supabase
       .from("space_offers")
-      .select("id, space_id, title, discount_label, code, terms, active, redemptions_count")
+      .select(OFFER_SELECT_COLS)
+      .in("space_id", spaceIds)
+      .order("created_at", { ascending: true });
+
+    for (const o of (data ?? []) as RadarSpaceOfferRow[]) {
+      const existing = map.get(o.space_id);
+      if (existing) {
+        existing.push(o);
+      } else {
+        map.set(o.space_id, [o]);
+      }
+    }
+    return map;
+  }
+
+  async findOffersListBySpaceId(spaceId: string): Promise<RadarSpaceOfferRow[]> {
+    const { data } = await this.deps.supabase
+      .from("space_offers")
+      .select(OFFER_SELECT_COLS)
       .eq("space_id", spaceId)
+      .order("created_at", { ascending: true });
+    return (data ?? []) as RadarSpaceOfferRow[];
+  }
+
+  async findOfferBySpaceId(spaceId: string): Promise<RadarSpaceOfferRow | null> {
+    const offers = await this.findOffersListBySpaceId(spaceId);
+    return (
+      offers.find((o) => o.active && o.trigger_type === "pair_match") ??
+      offers.find((o) => o.active) ??
+      offers[0] ??
+      null
+    );
+  }
+
+  async findOfferById(offerId: string): Promise<RadarSpaceOfferRow | null> {
+    const { data } = await this.deps.supabase
+      .from("space_offers")
+      .select(OFFER_SELECT_COLS)
+      .eq("id", offerId)
       .maybeSingle();
     return (data ?? null) as RadarSpaceOfferRow | null;
   }
@@ -185,35 +269,53 @@ export class SupabaseRadarRepository implements RadarRepository {
   async upsertSpaceOffer(
     spaceId: string,
     offer: PoolOfferInputDto,
+    options?: { replacePrimary?: boolean },
   ): Promise<RadarSpaceOfferRow | null> {
-    const { data: existing } = await this.deps.supabase
-      .from("space_offers")
-      .select("id")
-      .eq("space_id", spaceId)
-      .maybeSingle();
-
     const payload = {
       title: offer.title,
       discount_label: offer.discountLabel,
       code: offer.code.toUpperCase(),
       terms: offer.terms,
       active: offer.active,
+      trigger_type: offer.triggerType ?? "pair_match",
+      max_redemptions: offer.maxRedemptions ?? null,
+      expires_at: offer.expiresAt ?? null,
     };
 
-    if (existing) {
+    if (offer.id) {
       const { data } = await this.deps.supabase
         .from("space_offers")
         .update(payload)
-        .eq("id", existing.id)
-        .select("id, space_id, title, discount_label, code, terms, active, redemptions_count")
-        .single();
-      return (data ?? null) as RadarSpaceOfferRow | null;
+        .eq("id", offer.id)
+        .eq("space_id", spaceId)
+        .select(OFFER_SELECT_COLS)
+        .maybeSingle();
+      if (data) return data as RadarSpaceOfferRow;
+    }
+
+    if (!offer.id && options?.replacePrimary === true) {
+      const { data: existingList } = await this.deps.supabase
+        .from("space_offers")
+        .select("id")
+        .eq("space_id", spaceId)
+        .eq("trigger_type", payload.trigger_type)
+        .limit(1);
+
+      if (Array.isArray(existingList) && existingList[0]?.id) {
+        const { data } = await this.deps.supabase
+          .from("space_offers")
+          .update(payload)
+          .eq("id", existingList[0].id)
+          .select(OFFER_SELECT_COLS)
+          .single();
+        return (data ?? null) as RadarSpaceOfferRow | null;
+      }
     }
 
     const { data, error } = await this.deps.supabase
       .from("space_offers")
       .insert({ space_id: spaceId, ...payload })
-      .select("id, space_id, title, discount_label, code, terms, active, redemptions_count")
+      .select(OFFER_SELECT_COLS)
       .single();
     if (error) return null;
     return (data ?? null) as RadarSpaceOfferRow | null;
@@ -223,11 +325,19 @@ export class SupabaseRadarRepository implements RadarRepository {
     await this.deps.supabase.from("space_offers").delete().eq("space_id", spaceId);
   }
 
-  async findOfferRedemption(spaceId: string, contextKey: string): Promise<boolean> {
+  async deleteSpaceOfferById(spaceId: string, offerId: string): Promise<void> {
+    await this.deps.supabase
+      .from("space_offers")
+      .delete()
+      .eq("space_id", spaceId)
+      .eq("id", offerId);
+  }
+
+  async findOfferRedemption(offerId: string, contextKey: string): Promise<boolean> {
     const { data } = await this.deps.supabase
       .from("offer_redemptions")
       .select("id")
-      .eq("space_id", spaceId)
+      .eq("offer_id", offerId)
       .eq("context_key", contextKey)
       .maybeSingle();
     return Boolean(data);
@@ -284,16 +394,28 @@ export class SupabaseRadarRepository implements RadarRepository {
     const { error: insErr } = await this.deps.supabase.from("offer_redemptions").insert(input);
     if (insErr) {
       if (insErr.code === "23505") {
-        const offer = await this.findOfferBySpaceId(input.space_id);
+        const offer = await this.findOfferById(input.offer_id);
         return { alreadyRedeemed: true, redemptions: offer?.redemptions_count ?? 0 };
       }
       throw new InternalError("Could not redeem offer right now.");
     }
 
-    const offer = await this.findOfferBySpaceId(input.space_id);
+    const offer = await this.findOfferById(input.offer_id);
     const nextCount = (offer?.redemptions_count ?? 0) + 1;
     await this.updateOfferRedemptionsCount(input.offer_id, nextCount);
     return { alreadyRedeemed: false, redemptions: nextCount };
+  }
+
+  async findUserCheckin(spaceId: string, userId: string): Promise<RadarCheckinRow | null> {
+    const { data } = await this.deps.supabase
+      .from("pool_checkins")
+      .select("space_id, visitor_key, device_id, user_id, last_seen_at, paused_at, expires_at, verified_qr_at")
+      .eq("space_id", spaceId)
+      .eq("user_id", userId)
+      .order("last_seen_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return (data ?? null) as RadarCheckinRow | null;
   }
 
   async upsertCheckin(input: {
@@ -302,10 +424,21 @@ export class SupabaseRadarRepository implements RadarRepository {
     device_id: string | null;
     user_id: string;
     last_seen_at: string;
+    paused_at: string | null;
+    expires_at: string | null;
+    verified_qr_at: string | null;
   }): Promise<void> {
     await this.deps.supabase
       .from("pool_checkins")
       .upsert(input, { onConflict: "space_id,visitor_key" });
+  }
+
+  async markCheckinPaused(spaceId: string, userId: string, pausedAtIso: string): Promise<void> {
+    await this.deps.supabase
+      .from("pool_checkins")
+      .update({ paused_at: pausedAtIso })
+      .eq("space_id", spaceId)
+      .eq("user_id", userId);
   }
 
   async deleteUserCheckin(spaceId: string, userId: string): Promise<void> {
@@ -324,8 +457,13 @@ export class SupabaseRadarRepository implements RadarRepository {
       .eq("visitor_key", visitorKey);
   }
 
-  async deleteAllSpaceCheckins(spaceId: string): Promise<void> {
-    await this.deps.supabase.from("pool_checkins").delete().eq("space_id", spaceId);
+  async deleteAllSpaceCheckins(spaceId: string): Promise<number> {
+    const { data } = await this.deps.supabase
+      .from("pool_checkins")
+      .delete()
+      .eq("space_id", spaceId)
+      .select("visitor_key");
+    return Array.isArray(data) ? data.length : 0;
   }
 
   async findUserCheckinSpaceIds(userId: string): Promise<string[]> {
@@ -345,12 +483,18 @@ export class SupabaseRadarRepository implements RadarRepository {
       .in("space_id", spaceIds);
   }
 
-  async countLiveCheckins(spaceId: string, sinceIso: string): Promise<number> {
+  async countLiveCheckins(
+    spaceId: string,
+    sinceIso: string,
+    nowIso = new Date().toISOString(),
+  ): Promise<number> {
     const { count } = await this.deps.supabase
       .from("pool_checkins")
       .select("visitor_key", { count: "exact", head: true })
       .eq("space_id", spaceId)
-      .gte("last_seen_at", sinceIso);
+      .is("paused_at", null)
+      .gte("last_seen_at", sinceIso)
+      .or(`expires_at.is.null,expires_at.gt.${nowIso}`);
     return count ?? 0;
   }
 
@@ -358,13 +502,16 @@ export class SupabaseRadarRepository implements RadarRepository {
     spaceIds: string[],
     sinceIso: string,
     limit: number,
+    nowIso = new Date().toISOString(),
   ): Promise<RadarCheckinRow[]> {
     if (spaceIds.length === 0) return [];
     const { data } = await this.deps.supabase
       .from("pool_checkins")
-      .select("space_id, visitor_key, device_id, user_id, last_seen_at")
+      .select("space_id, visitor_key, device_id, user_id, last_seen_at, paused_at, expires_at, verified_qr_at")
       .in("space_id", spaceIds)
+      .is("paused_at", null)
       .gte("last_seen_at", sinceIso)
+      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
       .order("last_seen_at", { ascending: false })
       .limit(limit);
     return (data ?? []) as RadarCheckinRow[];
@@ -540,7 +687,7 @@ export class SupabaseRadarRepository implements RadarRepository {
       .eq("id", chatId);
   }
 
-  async createMutualHiChat(input: {
+  async createMutualWaveChat(input: {
     device_a: string;
     device_b: string;
     participant_a_id: string;

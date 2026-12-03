@@ -5,16 +5,16 @@ import {
   DEFAULT_RADAR_RADIUS_KM,
   DM_ALLOWANCE,
   DM_REFUND_MS,
-  HI_ALLOWANCE,
-  HI_REFUND_MS,
   MAX_RADAR_RADIUS_KM,
   roundCoarseCoord,
+  WAVE_ALLOWANCE,
+  WAVE_REFUND_MS,
   type AvatarConfigDto,
   type GenderOptionDto,
   type RadarBalanceDto,
 } from "@dropnote/contracts";
 
-export interface HiLogEntry {
+export interface WaveLogEntry {
   toDeviceId: string;
   toUserId?: string;
   at: number;
@@ -49,8 +49,8 @@ export interface DevicePresenceMeta {
   filterMaxAge?: number;
   joinedSpaceIds?: string[];
   activeSpaceIds?: string[];
-  hiTo?: string[];
-  hiLog?: HiLogEntry[];
+  waveTo?: string[];
+  waveLog?: WaveLogEntry[];
   dmLog?: DmLogEntry[];
   dmNotes?: Record<string, DmNoteEntry>;
 }
@@ -84,7 +84,10 @@ function sanitizeAvatarConfig(raw: unknown): AvatarConfigDto | undefined {
 export function parseDevicePresence(raw: string | null | undefined): DevicePresenceMeta {
   if (!raw) return { mb_p: 1 };
   try {
-    const parsed = JSON.parse(raw) as Partial<DevicePresenceMeta>;
+    const parsed = JSON.parse(raw) as Partial<DevicePresenceMeta> & {
+      hiTo?: unknown;
+      hiLog?: unknown;
+    };
     if (parsed && typeof parsed === "object" && parsed.mb_p === 1) {
       const lat = clampNumber(parsed.lat, -90, 90);
       const lng = clampNumber(parsed.lng, -180, 180);
@@ -98,18 +101,30 @@ export function parseDevicePresence(raw: string | null | undefined): DevicePrese
           )
         : undefined;
 
-      const hiLog = Array.isArray(parsed.hiLog)
-        ? parsed.hiLog
-            .filter(
-              (x): x is HiLogEntry =>
-                Boolean(x) &&
-                typeof x === "object" &&
-                typeof x.toDeviceId === "string" &&
-                typeof x.at === "number" &&
-                Number.isFinite(x.at),
-            )
-            .slice(-40)
-        : [];
+      const rawWaveLog = Array.isArray(parsed.waveLog)
+        ? parsed.waveLog
+        : Array.isArray(parsed.hiLog)
+          ? parsed.hiLog
+          : [];
+      const waveLog = rawWaveLog
+        .filter(
+          (x): x is WaveLogEntry =>
+            Boolean(x) &&
+            typeof x === "object" &&
+            typeof (x as WaveLogEntry).toDeviceId === "string" &&
+            typeof (x as WaveLogEntry).at === "number" &&
+            Number.isFinite((x as WaveLogEntry).at),
+        )
+        .slice(-40);
+
+      const rawWaveTo = Array.isArray(parsed.waveTo)
+        ? parsed.waveTo
+        : Array.isArray(parsed.hiTo)
+          ? parsed.hiTo
+          : [];
+      const waveTo = rawWaveTo
+        .filter((x): x is string => typeof x === "string")
+        .slice(-50);
 
       const dmLog = Array.isArray(parsed.dmLog)
         ? parsed.dmLog
@@ -169,10 +184,8 @@ export function parseDevicePresence(raw: string | null | undefined): DevicePrese
         filterMaxAge: filterMaxAge !== undefined ? Math.round(filterMaxAge) : undefined,
         joinedSpaceIds: sanitizeSpaceIdList(parsed.joinedSpaceIds),
         activeSpaceIds: sanitizeSpaceIdList(parsed.activeSpaceIds),
-        hiTo: Array.isArray(parsed.hiTo)
-          ? parsed.hiTo.filter((x): x is string => typeof x === "string").slice(-50)
-          : [],
-        hiLog,
+        waveTo,
+        waveLog,
         dmLog,
         dmNotes,
       };
@@ -184,7 +197,9 @@ export function parseDevicePresence(raw: string | null | undefined): DevicePrese
 }
 
 export function serializeDevicePresence(meta: DevicePresenceMeta, now = Date.now()): string {
-  const recentHiLog = (meta.hiLog ?? []).filter((e) => now - e.at < HI_REFUND_MS * 2).slice(-40);
+  const recentWaveLog = (meta.waveLog ?? [])
+    .filter((e) => now - e.at < WAVE_REFUND_MS * 2)
+    .slice(-40);
   const recentDmLog = (meta.dmLog ?? []).filter((e) => now - e.at < DM_REFUND_MS * 2).slice(-20);
   const prunedDmNotes: Record<string, DmNoteEntry> = {};
   if (meta.dmNotes) {
@@ -228,8 +243,8 @@ export function serializeDevicePresence(meta: DevicePresenceMeta, now = Date.now
     ...(meta.activeSpaceIds !== undefined
       ? { activeSpaceIds: sanitizeSpaceIdList(meta.activeSpaceIds) ?? [] }
       : {}),
-    ...(meta.hiTo && meta.hiTo.length > 0 ? { hiTo: meta.hiTo.slice(-50) } : {}),
-    ...(recentHiLog.length > 0 ? { hiLog: recentHiLog } : {}),
+    ...(meta.waveTo && meta.waveTo.length > 0 ? { waveTo: meta.waveTo.slice(-50) } : {}),
+    ...(recentWaveLog.length > 0 ? { waveLog: recentWaveLog } : {}),
     ...(recentDmLog.length > 0 ? { dmLog: recentDmLog } : {}),
     ...(Object.keys(prunedDmNotes).length > 0 ? { dmNotes: prunedDmNotes } : {}),
   });
@@ -246,6 +261,19 @@ export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: numb
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return Math.round(R * c * 10) / 10;
+}
+
+/** Exact Haversine distance in meters (unrounded, for geofence checks). */
+export function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
 }
 
 export function defaultRadiusKm(meta?: DevicePresenceMeta | null): number {
@@ -268,16 +296,16 @@ export function computeAccountBalancesFromDevices(
   now = Date.now(),
 ): {
   balance: RadarBalanceDto;
-  activeHiTargetDevices: Set<string>;
-  activeHiTargetUsers: Set<string>;
+  activeWaveTargetDevices: Set<string>;
+  activeWaveTargetUsers: Set<string>;
   activeDmTargetDevices: Set<string>;
   activeDmTargetUsers: Set<string>;
   latestMeta: DevicePresenceMeta;
 } {
-  const hiByTarget = new Map<string, number>();
+  const waveByTarget = new Map<string, number>();
   const dmByRequest = new Map<string, number>();
-  const activeHiTargetDevices = new Set<string>();
-  const activeHiTargetUsers = new Set<string>();
+  const activeWaveTargetDevices = new Set<string>();
+  const activeWaveTargetUsers = new Set<string>();
   const activeDmTargetDevices = new Set<string>();
   const activeDmTargetUsers = new Set<string>();
 
@@ -305,15 +333,15 @@ export function computeAccountBalancesFromDevices(
       }
     }
 
-    for (const entry of meta.hiLog ?? []) {
-      if (now - entry.at >= HI_REFUND_MS) continue;
+    for (const entry of meta.waveLog ?? []) {
+      if (now - entry.at >= WAVE_REFUND_MS) continue;
       const key = entry.toUserId || entry.toDeviceId;
-      const prev = hiByTarget.get(key);
+      const prev = waveByTarget.get(key);
       if (prev === undefined || entry.at < prev) {
-        hiByTarget.set(key, entry.at);
+        waveByTarget.set(key, entry.at);
       }
-      activeHiTargetDevices.add(entry.toDeviceId);
-      if (entry.toUserId) activeHiTargetUsers.add(entry.toUserId);
+      activeWaveTargetDevices.add(entry.toDeviceId);
+      if (entry.toUserId) activeWaveTargetUsers.add(entry.toUserId);
     }
 
     for (const entry of meta.dmLog ?? []) {
@@ -327,21 +355,21 @@ export function computeAccountBalancesFromDevices(
     }
   }
 
-  const hiTimes = Array.from(hiByTarget.values());
+  const waveTimes = Array.from(waveByTarget.values());
   const dmTimes = Array.from(dmByRequest.values());
 
   return {
     balance: {
-      hiRemaining: Math.max(0, HI_ALLOWANCE - hiTimes.length),
-      hiTotal: HI_ALLOWANCE,
-      nextHiRefundAt: hiTimes.length > 0 ? Math.min(...hiTimes) + HI_REFUND_MS : null,
+      waveRemaining: Math.max(0, WAVE_ALLOWANCE - waveTimes.length),
+      waveTotal: WAVE_ALLOWANCE,
+      nextWaveRefundAt: waveTimes.length > 0 ? Math.min(...waveTimes) + WAVE_REFUND_MS : null,
       dmRemaining: Math.max(0, DM_ALLOWANCE - dmTimes.length),
       dmTotal: DM_ALLOWANCE,
       nextDmRefundAt: dmTimes.length > 0 ? Math.min(...dmTimes) + DM_REFUND_MS : null,
       activeMatchCount,
     },
-    activeHiTargetDevices,
-    activeHiTargetUsers,
+    activeWaveTargetDevices,
+    activeWaveTargetUsers,
     activeDmTargetDevices,
     activeDmTargetUsers,
     latestMeta,

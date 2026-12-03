@@ -17,9 +17,9 @@ describe("ProfileService", () => {
     });
     repo.contexts.set("user-1", {
       balance: {
-        hiRemaining: 8,
-        hiTotal: 10,
-        nextHiRefundAt: null,
+        waveRemaining: 8,
+        waveTotal: 10,
+        nextWaveRefundAt: null,
         dmRemaining: 2,
         dmTotal: 3,
         nextDmRefundAt: null,

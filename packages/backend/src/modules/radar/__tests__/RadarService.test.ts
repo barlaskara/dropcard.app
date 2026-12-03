@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DM_ALLOWANCE, HI_ALLOWANCE } from "@dropnote/contracts";
+import { DM_ALLOWANCE, WAVE_ALLOWANCE } from "@dropnote/contracts";
 import {
   ForbiddenError,
   RateLimitedError,
@@ -21,7 +21,8 @@ const DEV_ME = "11111111-1111-4111-8111-111111111111";
 const DEV_PEER = "22222222-2222-4222-8222-222222222222";
 const DEV_OTHER = "33333333-3333-4333-8333-333333333333";
 
-function setupRadar(nowMs = 1_700_000_000_000) {
+function setupRadar(initialNowMs = 1_700_000_000_000) {
+  let currentNowMs = initialNowMs;
   const presence = new InMemoryPresenceRepository();
   const radar = new InMemoryRadarRepository();
   const realtime = new InMemoryRealtimeAdapter();
@@ -29,19 +30,34 @@ function setupRadar(nowMs = 1_700_000_000_000) {
   const notifications = new NotificationService({
     realtime,
     pushChannels: [push],
-    now: () => nowMs,
+    now: () => currentNowMs,
   });
 
   let seq = 0;
+  let clearedPostsCalled = 0;
   const service = new RadarService({
     presence,
     radar,
     notifications,
-    now: () => nowMs,
+    now: () => currentNowMs,
     generateSlugSuffix: () => `s${++seq}`,
+    clearSpacePosts: async () => {
+      clearedPostsCalled++;
+      return 3;
+    },
   });
 
-  return { presence, radar, realtime, push, service };
+  return {
+    presence,
+    radar,
+    realtime,
+    push,
+    service,
+    setNow: (ms: number) => {
+      currentNowMs = ms;
+    },
+    getClearedPostsCalled: () => clearedPostsCalled,
+  };
 }
 
 describe("RadarService", () => {
@@ -62,6 +78,7 @@ describe("RadarService", () => {
     );
     expect(noGpsRes.ok).toBe(true);
     expect(noGpsRes.missingShortIds).toContain("deleted-space");
+    expect(noGpsRes.spaceStatuses.open).toBe("outside_radius");
     expect(radar.checkins).toHaveLength(0);
 
     // With coarse GPS, "open" creates checkin & deletes missing space from device metadata
@@ -78,6 +95,7 @@ describe("RadarService", () => {
       },
     );
     expect(withGps.liveVisitors).toBe(1);
+    expect(withGps.spaceStatuses.open).toBe("active");
     expect(radar.checkins).toHaveLength(1);
     const savedPresence = await presence.getOwnedDevicePresence(DEV_ME, "user-me");
     expect(savedPresence?.presence.lat).toBe(47.38);
@@ -94,7 +112,94 @@ describe("RadarService", () => {
     expect(out.joinedSpaceIds).toEqual(["open"]);
   });
 
-  it("manages space lifecycle, host-only authorization, offer redemptions, and lookup", async () => {
+  it("enforces QR+GPS physical check-in, pauses when leaving radius, and auto-resumes on return", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { presence, radar, service, setNow, getClearedPostsCalled } = setupRadar(nowMs);
+    presence.seedDevice({ id: DEV_PEER, user_id: "user-visitor", last_seen_at: new Date(nowMs).toISOString() });
+    presence.seedDevice({ id: DEV_ME, user_id: "user-host", last_seen_at: new Date(nowMs).toISOString() });
+
+    const created = await service.createSpace(
+      "user-host",
+      { deviceId: DEV_ME },
+      {
+        name: "Zurich Cafe",
+        category: "cafe",
+        lat: 47.3769,
+        lng: 8.5417,
+        radiusM: 200,
+        checkinTtlMinutes: 60,
+        discoverableOnMap: true,
+      },
+    );
+    const slug = created.pool.id;
+
+    // Without QR scan -> requires_qr
+    const noQr = await service.checkin(
+      "user-visitor",
+      { deviceId: DEV_PEER },
+      { shortIds: [slug], lat: 47.3769, lng: 8.5417 },
+    );
+    expect(noQr.spaceStatuses[slug]).toBe("requires_qr");
+    expect(radar.checkins).toHaveLength(0);
+
+    // With QR scan but outside radius (~500 km away) -> outside_radius
+    const farJoin = await service.checkin(
+      "user-visitor",
+      { deviceId: DEV_PEER },
+      { shortIds: [slug], qrJoinShortId: slug, lat: 48.85, lng: 2.35 },
+    );
+    expect(farJoin.spaceStatuses[slug]).toBe("outside_radius");
+    expect(radar.checkins).toHaveLength(0);
+
+    // With QR scan AND inside radius -> active!
+    const validJoin = await service.checkin(
+      "user-visitor",
+      { deviceId: DEV_PEER },
+      { shortIds: [slug], qrJoinShortId: slug, lat: 47.377, lng: 8.5418 },
+    );
+    expect(validJoin.spaceStatuses[slug]).toBe("active");
+    expect(validJoin.liveVisitorsBySpace[slug]).toBe(1);
+
+    // Nearby map shows headcount pin with zero PII
+    const nearby = await service.listNearbySpaces({ lat: 47.377, lng: 8.5418, radiusKm: 5 });
+    expect(nearby.spaces).toHaveLength(1);
+    expect(nearby.spaces[0]?.liveVisitors).toBe(1);
+    expect(nearby.spaces[0]?.canJoinRemotely).toBe(false);
+
+    // Move outside radius -> paused_away (excluded from live count & preserved)
+    const walkedAway = await service.checkin(
+      "user-visitor",
+      { deviceId: DEV_PEER },
+      { shortIds: [slug], activeSpaceIds: [slug], lat: 47.45, lng: 8.65 },
+    );
+    expect(walkedAway.spaceStatuses[slug]).toBe("paused_away");
+    expect(walkedAway.liveVisitorsBySpace[slug]).toBe(0);
+    expect(radar.checkins).toHaveLength(1);
+    expect(radar.checkins[0]?.paused_at).toBeTruthy();
+
+    // Move back inside radius within TTL -> auto-resumes!
+    setNow(nowMs + 5 * 60_000);
+    const returned = await service.checkin(
+      "user-visitor",
+      { deviceId: DEV_PEER },
+      { shortIds: [slug], lat: 47.3769, lng: 8.5417 },
+    );
+    expect(returned.spaceStatuses[slug]).toBe("active");
+    expect(returned.liveVisitorsBySpace[slug]).toBe(1);
+    expect(radar.checkins[0]?.paused_at).toBeNull();
+
+    // Host clears Space now (with clearPosts)
+    const cleared = await service.clearSpace(
+      "user-host",
+      { deviceId: DEV_ME },
+      { shortId: slug, clearPosts: true },
+    );
+    expect(cleared).toEqual({ ok: true, clearedCheckins: 1, clearedPosts: 3 });
+    expect(getClearedPostsCalled()).toBe(1);
+    expect(radar.checkins).toHaveLength(0);
+  });
+
+  it("manages space lifecycle, host-only authorization, multi-promo vouchers, and lookup", async () => {
     const nowMs = 1_700_000_000_000;
     const { radar, service } = setupRadar(nowMs);
 
@@ -121,7 +226,27 @@ describe("RadarService", () => {
     expect(slug).toBe("cafe-gold-s1");
     expect(created.pool.offer?.code).toBe("GOLD241");
 
-    // Non-host cannot toggle or delete
+    // Add a second game_winner promo
+    const secondOffer = await service.upsertOfferItem(
+      "user-host",
+      { deviceId: DEV_ME },
+      {
+        shortId: slug,
+        offer: {
+          title: "Trivia Champ Cookie",
+          discountLabel: "Free Cookie",
+          code: "TRIVIA1",
+          terms: "Show winner badge",
+          active: true,
+          triggerType: "game_winner",
+          maxRedemptions: 1,
+        },
+      },
+    );
+    const allOffers = await service.listOffers({ shortId: slug });
+    expect(allOffers.offers).toHaveLength(2);
+
+    // Non-host cannot toggle, update settings, or delete
     await expect(
       service.toggleSpace("user-stranger", { deviceId: DEV_OTHER }, { shortId: slug, active: false }),
     ).rejects.toBeInstanceOf(ForbiddenError);
@@ -139,9 +264,10 @@ describe("RadarService", () => {
     if (looked.found) {
       expect(looked.pool.hostedByMe).toBe(false);
       expect(looked.pool.offer?.code).toBe("GOLD241");
+      expect(looked.pool.offers).toHaveLength(2);
     }
 
-    // Redeem is idempotent per contextKey
+    // Redeem is idempotent per (offerId, contextKey)
     const r1 = await service.redeemOffer(
       "user-visitor",
       { deviceId: DEV_PEER },
@@ -155,8 +281,26 @@ describe("RadarService", () => {
     expect(r1).toEqual({ ok: true, alreadyRedeemed: false, redemptions: 1 });
     expect(r2).toEqual({ ok: true, alreadyRedeemed: true, redemptions: 1 });
 
+    // Second offer can also be redeemed independently, respecting maxRedemptions=1
+    const g1 = await service.redeemOffer(
+      "user-visitor",
+      { deviceId: DEV_PEER },
+      { shortId: slug, offerId: secondOffer.offer.id, contextKey: "ctx-1" },
+    );
+    expect(g1).toEqual({ ok: true, alreadyRedeemed: false, redemptions: 1 });
+    const g2 = await service.redeemOffer(
+      "user-other",
+      { deviceId: DEV_OTHER },
+      { shortId: slug, offerId: secondOffer.offer.id, contextKey: "ctx-2" },
+    );
+    expect(g2.alreadyRedeemed).toBe(true);
+
     // Host pause deletes live checkins
-    await service.checkin("user-visitor", { deviceId: DEV_PEER }, { shortIds: [slug] });
+    await service.checkin(
+      "user-visitor",
+      { deviceId: DEV_PEER },
+      { shortIds: [slug], qrJoinShortId: slug },
+    );
     expect(radar.checkins).toHaveLength(1);
     await service.toggleSpace("user-host", { deviceId: DEV_ME }, { shortId: slug, active: false });
     expect(radar.checkins).toHaveLength(0);
@@ -230,10 +374,10 @@ describe("RadarService", () => {
       { shortId: "bar-1", name: "Linden Bar" },
     );
 
-    await service.checkin("user-me", { deviceId: DEV_ME }, { shortIds: ["open", "bar-1"] });
+    await service.checkin("user-me", { deviceId: DEV_ME }, { shortIds: ["open", "bar-1"], qrJoinShortId: "bar-1" });
     await service.checkin("user-peer", { deviceId: DEV_PEER }, { shortIds: ["open"] });
-    // user-other is far away on GPS, but shares hosted venue bar-1
-    await service.checkin("user-other", { deviceId: DEV_OTHER }, { shortIds: ["open", "bar-1"] });
+    // user-other is far away on GPS, but shares hosted venue bar-1 (no lat/lng fence set on bar-1)
+    await service.checkin("user-other", { deviceId: DEV_OTHER }, { shortIds: ["open", "bar-1"], qrJoinShortId: "bar-1" });
 
     const out = await service.listPeers("user-me", { deviceId: DEV_ME }, {});
     expect(out.peers).toHaveLength(2);
@@ -254,7 +398,7 @@ describe("RadarService", () => {
     expect(filtered.peers.map((p) => p.id)).toEqual([DEV_PEER]);
   });
 
-  it("handles Hi balance limit, mutual Hi chat opening, and DM auto-accept", async () => {
+  it("handles Wave balance limit, mutual Wave chat opening, and DM auto-accept", async () => {
     const nowMs = 1_700_000_000_000;
     const { presence, radar, realtime, push, service } = setupRadar(nowMs);
 
@@ -281,7 +425,7 @@ describe("RadarService", () => {
       const dmRes = await service.sendDm(
         "user-me",
         { deviceId: DEV_ME },
-        { toDeviceId: targetId, note: `Hi #${i}`, spaceName: "Open Nearby" },
+        { toDeviceId: targetId, note: `Hello #${i}`, spaceName: "Open Nearby" },
       );
       expect(dmRes.status).toBe("pending");
     }
@@ -294,29 +438,29 @@ describe("RadarService", () => {
       ),
     ).rejects.toBeInstanceOf(RateLimitedError);
 
-    // Exhaust Hi balance up to limit, test 429, then mutual Hi
-    for (let i = 0; i < HI_ALLOWANCE - 1; i++) {
+    // Exhaust Wave balance up to limit, test 429, then mutual Wave
+    for (let i = 0; i < WAVE_ALLOWANCE - 1; i++) {
       const targetId = `55555555-5555-4555-8555-55555555555${i}`;
       presence.seedDevice({
         id: targetId,
-        user_id: `user-hi-${i}`,
+        user_id: `user-wave-${i}`,
         last_seen_at: new Date(nowMs).toISOString(),
       });
-      const res = await service.sendHi("user-me", { deviceId: DEV_ME }, { toDeviceId: targetId });
+      const res = await service.sendWave("user-me", { deviceId: DEV_ME }, { toDeviceId: targetId });
       expect(res.status).toBe("sent");
     }
 
-    // DEV_PEER says Hi first, then DEV_ME responds -> mutual!
-    await service.sendHi("user-peer", { deviceId: DEV_PEER }, { toDeviceId: DEV_ME });
-    const mutual = await service.sendHi("user-me", { deviceId: DEV_ME }, { toDeviceId: DEV_PEER });
+    // DEV_PEER Waves first, then DEV_ME responds -> mutual!
+    await service.sendWave("user-peer", { deviceId: DEV_PEER }, { toDeviceId: DEV_ME });
+    const mutual = await service.sendWave("user-me", { deviceId: DEV_ME }, { toDeviceId: DEV_PEER });
     expect(mutual.status).toBe("mutual");
     expect(mutual.chatId).toBeTruthy();
-    expect(realtime.inboxEvents.some((e) => e.event.type === "mutual_hi")).toBe(true);
+    expect(realtime.inboxEvents.some((e) => e.event.type === "mutual_wave")).toBe(true);
     expect(push.deliveries.length).toBeGreaterThan(0);
 
-    // Reverse Hi on another target when balance hits 0 triggers 429
+    // Reverse Wave on another target when balance hits 0 triggers 429
     await expect(
-      service.sendHi("user-me", { deviceId: DEV_ME }, { toDeviceId: DEV_OTHER }),
+      service.sendWave("user-me", { deviceId: DEV_ME }, { toDeviceId: DEV_OTHER }),
     ).rejects.toBeInstanceOf(RateLimitedError);
 
     // Reverse pending DM auto-accept test: user-t-0 replies with sendDm to DEV_ME
@@ -338,12 +482,12 @@ describe("RadarService", () => {
     expect(Date.parse(replyMsg!.created_at)).toBeGreaterThan(nowMs);
   });
 
-  it("never passes null or predictable device: anon tokens in createMutualHiChat", async () => {
+  it("never passes null or predictable device: anon tokens in createMutualWaveChat", async () => {
     const nowMs = 1_700_000_000_000;
     const { presence, radar, service } = setupRadar(nowMs);
     let capturedInput: { anon_token_a: string | null; anon_token_b: string } | null = null;
-    const origCreate = radar.createMutualHiChat.bind(radar);
-    radar.createMutualHiChat = async (input) => {
+    const origCreate = radar.createMutualWaveChat.bind(radar);
+    radar.createMutualWaveChat = async (input) => {
       capturedInput = { anon_token_a: input.anon_token_a, anon_token_b: input.anon_token_b };
       return origCreate(input);
     };
@@ -351,8 +495,8 @@ describe("RadarService", () => {
     presence.seedDevice({ id: DEV_ME, user_id: "user-me", last_seen_at: new Date(nowMs).toISOString() });
     presence.seedDevice({ id: DEV_PEER, user_id: "user-peer", last_seen_at: new Date(nowMs).toISOString() });
 
-    await service.sendHi("user-peer", { deviceId: DEV_PEER }, { toDeviceId: DEV_ME });
-    await service.sendHi("user-me", { deviceId: DEV_ME }, { toDeviceId: DEV_PEER });
+    await service.sendWave("user-peer", { deviceId: DEV_PEER }, { toDeviceId: DEV_ME });
+    await service.sendWave("user-me", { deviceId: DEV_ME }, { toDeviceId: DEV_PEER });
 
     expect(capturedInput).not.toBeNull();
     expect(capturedInput!.anon_token_a).toBeTruthy();

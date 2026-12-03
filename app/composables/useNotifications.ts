@@ -607,7 +607,7 @@ export function useNotifications() {
 
     if (isFromSelfDevice) return;
 
-    // Actionable event notifications: note_claimed, contact_accepted, mutual_hi, chat_keep, space_removed
+    // Actionable event notifications: note_claimed, contact_accepted, mutual_wave, chat_keep, space_removed
     if (evt.type === "space_removed" && evt.spaceId) {
       try {
         runInNuxtContext(() => useMatchbox(), nuxtApp).markSpacesRemoved([evt.spaceId], false);
@@ -622,7 +622,7 @@ export function useNotifications() {
     if (
       evt.type === "note_claimed" ||
       evt.type === "contact_accepted" ||
-      evt.type === "mutual_hi" ||
+      evt.type === "mutual_wave" ||
       evt.type === "chat_keep"
     ) {
       void syncAll();

@@ -11,7 +11,7 @@ import type {
 export class InMemoryRadarRepository implements RadarRepository {
   spaces: RadarSpaceRecord[] = [];
   offers: RadarSpaceOfferRow[] = [];
-  redemptions: Array<{ space_id: string; context_key: string }> = [];
+  redemptions: Array<{ offer_id: string; space_id: string; context_key: string }> = [];
   checkins: RadarCheckinRow[] = [];
   profiles = new Map<string, RadarProfileSummary>();
   chats: RadarChatSummary[] = [];
@@ -37,6 +37,14 @@ export class InMemoryRadarRepository implements RadarRepository {
       description: "Everyone nearby with presence switched on.",
       host_id: null,
       host_device_id: null,
+      lat: null,
+      lng: null,
+      radius_m: null,
+      discoverable_on_map: false,
+      require_preapproval: false,
+      feed_paused: false,
+      checkin_ttl_minutes: 180,
+      last_cleared_at: null,
       active: true,
       ends_at: null,
       created_at: new Date().toISOString(),
@@ -65,6 +73,17 @@ export class InMemoryRadarRepository implements RadarRepository {
     );
   }
 
+  async findDiscoverableActiveSpaces(): Promise<RadarSpaceRecord[]> {
+    return this.spaces.filter(
+      (s) =>
+        s.short_id !== "open" &&
+        Boolean(s.active) &&
+        s.discoverable_on_map !== false &&
+        typeof s.lat === "number" &&
+        typeof s.lng === "number",
+    );
+  }
+
   async createSpace(input: {
     short_id: string;
     name: string;
@@ -75,6 +94,10 @@ export class InMemoryRadarRepository implements RadarRepository {
     lat: number | null;
     lng: number | null;
     radius_m: number;
+    discoverable_on_map: boolean;
+    require_preapproval: boolean;
+    checkin_ttl_minutes: number;
+    ends_at: string | null;
   }): Promise<RadarSpaceRecord> {
     const row: RadarSpaceRecord = {
       id: `space-${crypto.randomUUID()}`,
@@ -84,8 +107,16 @@ export class InMemoryRadarRepository implements RadarRepository {
       description: input.description,
       host_id: input.host_id,
       host_device_id: input.host_device_id,
+      lat: input.lat,
+      lng: input.lng,
+      radius_m: input.radius_m,
+      discoverable_on_map: input.discoverable_on_map,
+      require_preapproval: input.require_preapproval,
+      feed_paused: false,
+      checkin_ttl_minutes: input.checkin_ttl_minutes,
+      last_cleared_at: null,
       active: true,
-      ends_at: null,
+      ends_at: input.ends_at,
       created_at: new Date().toISOString(),
     };
     this.spaces.push(row);
@@ -95,6 +126,31 @@ export class InMemoryRadarRepository implements RadarRepository {
   async setSpaceActive(spaceId: string, active: boolean): Promise<void> {
     const sp = this.spaces.find((s) => s.id === spaceId);
     if (sp) sp.active = active;
+  }
+
+  async updateSpaceSettings(
+    spaceId: string,
+    patch: {
+      discoverable_on_map?: boolean;
+      require_preapproval?: boolean;
+      feed_paused?: boolean;
+      checkin_ttl_minutes?: number;
+      ends_at?: string | null;
+    },
+  ): Promise<RadarSpaceRecord | null> {
+    const sp = this.spaces.find((s) => s.id === spaceId);
+    if (!sp) return null;
+    if (patch.discoverable_on_map !== undefined) sp.discoverable_on_map = patch.discoverable_on_map;
+    if (patch.require_preapproval !== undefined) sp.require_preapproval = patch.require_preapproval;
+    if (patch.feed_paused !== undefined) sp.feed_paused = patch.feed_paused;
+    if (patch.checkin_ttl_minutes !== undefined) sp.checkin_ttl_minutes = patch.checkin_ttl_minutes;
+    if (patch.ends_at !== undefined) sp.ends_at = patch.ends_at;
+    return sp;
+  }
+
+  async setSpaceLastCleared(spaceId: string, clearedAtIso: string): Promise<void> {
+    const sp = this.spaces.find((s) => s.id === spaceId);
+    if (sp) sp.last_cleared_at = clearedAtIso;
   }
 
   async deleteSpaceArtifacts(spaceId: string): Promise<{ checkedOutCount: number }> {
@@ -111,39 +167,82 @@ export class InMemoryRadarRepository implements RadarRepository {
   }
 
   async findOffersBySpaceIds(spaceIds: string[]): Promise<Map<string, RadarSpaceOfferRow>> {
+    const listMap = await this.findOffersListBySpaceIds(spaceIds);
     const map = new Map<string, RadarSpaceOfferRow>();
-    const set = new Set(spaceIds);
-    for (const o of this.offers) {
-      if (set.has(o.space_id)) map.set(o.space_id, o);
+    for (const [spaceId, list] of listMap.entries()) {
+      const preferred =
+        list.find((o) => o.active && o.trigger_type === "pair_match") ??
+        list.find((o) => o.active) ??
+        list[0];
+      if (preferred) map.set(spaceId, preferred);
     }
     return map;
   }
 
+  async findOffersListBySpaceIds(spaceIds: string[]): Promise<Map<string, RadarSpaceOfferRow[]>> {
+    const map = new Map<string, RadarSpaceOfferRow[]>();
+    const set = new Set(spaceIds);
+    for (const o of this.offers) {
+      if (!set.has(o.space_id)) continue;
+      const list = map.get(o.space_id);
+      if (list) list.push(o);
+      else map.set(o.space_id, [o]);
+    }
+    return map;
+  }
+
+  async findOffersListBySpaceId(spaceId: string): Promise<RadarSpaceOfferRow[]> {
+    return this.offers.filter((o) => o.space_id === spaceId);
+  }
+
   async findOfferBySpaceId(spaceId: string): Promise<RadarSpaceOfferRow | null> {
-    return this.offers.find((o) => o.space_id === spaceId) ?? null;
+    const list = await this.findOffersListBySpaceId(spaceId);
+    return (
+      list.find((o) => o.active && o.trigger_type === "pair_match") ??
+      list.find((o) => o.active) ??
+      list[0] ??
+      null
+    );
+  }
+
+  async findOfferById(offerId: string): Promise<RadarSpaceOfferRow | null> {
+    return this.offers.find((o) => o.id === offerId) ?? null;
   }
 
   async upsertSpaceOffer(
     spaceId: string,
     offer: PoolOfferInputDto,
+    options?: { replacePrimary?: boolean },
   ): Promise<RadarSpaceOfferRow | null> {
-    const existing = this.offers.find((o) => o.space_id === spaceId);
+    const triggerType = offer.triggerType ?? "pair_match";
+    const existing = offer.id
+      ? this.offers.find((o) => o.id === offer.id && o.space_id === spaceId)
+      : options?.replacePrimary === true
+        ? this.offers.find((o) => o.space_id === spaceId && (o.trigger_type ?? "pair_match") === triggerType)
+        : undefined;
+
     if (existing) {
       existing.title = offer.title;
       existing.discount_label = offer.discountLabel;
       existing.code = offer.code.toUpperCase();
       existing.terms = offer.terms;
       existing.active = offer.active;
+      existing.trigger_type = triggerType;
+      existing.max_redemptions = offer.maxRedemptions ?? null;
+      existing.expires_at = offer.expiresAt ?? null;
       return existing;
     }
     const created: RadarSpaceOfferRow = {
-      id: `offer-${crypto.randomUUID()}`,
+      id: offer.id ?? `offer-${crypto.randomUUID()}`,
       space_id: spaceId,
       title: offer.title,
       discount_label: offer.discountLabel,
       code: offer.code.toUpperCase(),
       terms: offer.terms,
       active: offer.active,
+      trigger_type: triggerType,
+      max_redemptions: offer.maxRedemptions ?? null,
+      expires_at: offer.expiresAt ?? null,
       redemptions_count: 0,
     };
     this.offers.push(created);
@@ -154,9 +253,13 @@ export class InMemoryRadarRepository implements RadarRepository {
     this.offers = this.offers.filter((o) => o.space_id !== spaceId);
   }
 
-  async findOfferRedemption(spaceId: string, contextKey: string): Promise<boolean> {
+  async deleteSpaceOfferById(spaceId: string, offerId: string): Promise<void> {
+    this.offers = this.offers.filter((o) => !(o.space_id === spaceId && o.id === offerId));
+  }
+
+  async findOfferRedemption(offerId: string, contextKey: string): Promise<boolean> {
     return this.redemptions.some(
-      (r) => r.space_id === spaceId && r.context_key === contextKey,
+      (r) => r.offer_id === offerId && r.context_key === contextKey,
     );
   }
 
@@ -167,8 +270,12 @@ export class InMemoryRadarRepository implements RadarRepository {
     redeemed_by_device: string | null;
     redeemed_by_user: string;
   }): Promise<boolean> {
-    if (await this.findOfferRedemption(input.space_id, input.context_key)) return false;
-    this.redemptions.push({ space_id: input.space_id, context_key: input.context_key });
+    if (await this.findOfferRedemption(input.offer_id, input.context_key)) return false;
+    this.redemptions.push({
+      offer_id: input.offer_id,
+      space_id: input.space_id,
+      context_key: input.context_key,
+    });
     return true;
   }
 
@@ -185,13 +292,35 @@ export class InMemoryRadarRepository implements RadarRepository {
     redeemed_by_user: string;
   }): Promise<{ alreadyRedeemed: boolean; redemptions: number }> {
     const offer = this.offers.find((o) => o.id === input.offer_id);
-    if (await this.findOfferRedemption(input.space_id, input.context_key)) {
+    if (!offer || !offer.active) {
       return { alreadyRedeemed: true, redemptions: offer?.redemptions_count ?? 0 };
     }
-    this.redemptions.push({ space_id: input.space_id, context_key: input.context_key });
-    const nextCount = (offer?.redemptions_count ?? 0) + 1;
-    if (offer) offer.redemptions_count = nextCount;
+    if (offer.expires_at && Date.parse(offer.expires_at) <= Date.now()) {
+      return { alreadyRedeemed: true, redemptions: offer.redemptions_count ?? 0 };
+    }
+    if (
+      offer.max_redemptions != null &&
+      (offer.redemptions_count ?? 0) >= offer.max_redemptions
+    ) {
+      return { alreadyRedeemed: true, redemptions: offer.redemptions_count ?? 0 };
+    }
+    if (await this.findOfferRedemption(input.offer_id, input.context_key)) {
+      return { alreadyRedeemed: true, redemptions: offer.redemptions_count ?? 0 };
+    }
+    this.redemptions.push({
+      offer_id: input.offer_id,
+      space_id: input.space_id,
+      context_key: input.context_key,
+    });
+    const nextCount = (offer.redemptions_count ?? 0) + 1;
+    offer.redemptions_count = nextCount;
     return { alreadyRedeemed: false, redemptions: nextCount };
+  }
+
+  async findUserCheckin(spaceId: string, userId: string): Promise<RadarCheckinRow | null> {
+    return (
+      this.checkins.find((c) => c.space_id === spaceId && c.user_id === userId) ?? null
+    );
   }
 
   async upsertCheckin(input: {
@@ -200,6 +329,9 @@ export class InMemoryRadarRepository implements RadarRepository {
     device_id: string | null;
     user_id: string;
     last_seen_at: string;
+    paused_at: string | null;
+    expires_at: string | null;
+    verified_qr_at: string | null;
   }): Promise<void> {
     const existing = this.checkins.find(
       (c) => c.space_id === input.space_id && c.visitor_key === input.visitor_key,
@@ -208,8 +340,19 @@ export class InMemoryRadarRepository implements RadarRepository {
       existing.device_id = input.device_id;
       existing.user_id = input.user_id;
       existing.last_seen_at = input.last_seen_at;
+      existing.paused_at = input.paused_at;
+      existing.expires_at = input.expires_at;
+      existing.verified_qr_at = input.verified_qr_at;
     } else {
       this.checkins.push({ ...input });
+    }
+  }
+
+  async markCheckinPaused(spaceId: string, userId: string, pausedAtIso: string): Promise<void> {
+    for (const c of this.checkins) {
+      if (c.space_id === spaceId && c.user_id === userId) {
+        c.paused_at = pausedAtIso;
+      }
     }
   }
 
@@ -225,8 +368,10 @@ export class InMemoryRadarRepository implements RadarRepository {
     );
   }
 
-  async deleteAllSpaceCheckins(spaceId: string): Promise<void> {
+  async deleteAllSpaceCheckins(spaceId: string): Promise<number> {
+    const before = this.checkins.length;
     this.checkins = this.checkins.filter((c) => c.space_id !== spaceId);
+    return before - this.checkins.length;
   }
 
   async findUserCheckinSpaceIds(userId: string): Promise<string[]> {
@@ -238,10 +383,19 @@ export class InMemoryRadarRepository implements RadarRepository {
     this.checkins = this.checkins.filter((c) => !(c.user_id === userId && set.has(c.space_id)));
   }
 
-  async countLiveCheckins(spaceId: string, sinceIso: string): Promise<number> {
+  async countLiveCheckins(
+    spaceId: string,
+    sinceIso: string,
+    nowIso = new Date().toISOString(),
+  ): Promise<number> {
     const sinceMs = Date.parse(sinceIso);
+    const nowMs = Date.parse(nowIso);
     return this.checkins.filter(
-      (c) => c.space_id === spaceId && Date.parse(c.last_seen_at) >= sinceMs,
+      (c) =>
+        c.space_id === spaceId &&
+        c.paused_at == null &&
+        Date.parse(c.last_seen_at) >= sinceMs &&
+        (c.expires_at == null || Date.parse(c.expires_at) > nowMs),
     ).length;
   }
 
@@ -249,11 +403,19 @@ export class InMemoryRadarRepository implements RadarRepository {
     spaceIds: string[],
     sinceIso: string,
     limit: number,
+    nowIso = new Date().toISOString(),
   ): Promise<RadarCheckinRow[]> {
     const set = new Set(spaceIds);
     const sinceMs = Date.parse(sinceIso);
+    const nowMs = Date.parse(nowIso);
     return this.checkins
-      .filter((c) => set.has(c.space_id) && Date.parse(c.last_seen_at) >= sinceMs)
+      .filter(
+        (c) =>
+          set.has(c.space_id) &&
+          c.paused_at == null &&
+          Date.parse(c.last_seen_at) >= sinceMs &&
+          (c.expires_at == null || Date.parse(c.expires_at) > nowMs),
+      )
       .sort((a, b) => Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at))
       .slice(0, limit);
   }
@@ -374,7 +536,7 @@ export class InMemoryRadarRepository implements RadarRepository {
     if (chat) chat.last_activity_at = lastActivityIso;
   }
 
-  async createMutualHiChat(input: {
+  async createMutualWaveChat(input: {
     device_a: string;
     device_b: string;
     participant_a_id: string;
@@ -383,7 +545,7 @@ export class InMemoryRadarRepository implements RadarRepository {
     anon_token_b: string;
     bound_at: string;
   }): Promise<{ id: string }> {
-    const id = `hi-chat-${crypto.randomUUID()}`;
+    const id = `wave-chat-${crypto.randomUUID()}`;
     this.chats.push({
       id,
       kind: "note",

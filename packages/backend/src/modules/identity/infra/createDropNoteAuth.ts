@@ -23,6 +23,7 @@ export interface DropNoteAuthConfig {
   webauthnOrigins: string[];
   emailHmacPepper: string;
   isProduction?: boolean;
+  adminEmails?: string[];
   captcha?: {
     enabled: boolean;
     provider: "turnstile" | "hcaptcha";
@@ -153,8 +154,19 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
     rpName = "DropNote",
     webauthnOrigins,
     emailHmacPepper,
+    adminEmails = [],
     captcha: captchaConfig,
   } = config;
+
+  const normalizedAdminEmails = new Set<string>();
+  for (const rawAdmin of adminEmails) {
+    const check = normalizeAndValidateTrustedEmail(rawAdmin);
+    if (check.ok) {
+      normalizedAdminEmails.add(check.canonicalEmail);
+    } else if (rawAdmin.trim()) {
+      normalizedAdminEmails.add(rawAdmin.trim().toLowerCase());
+    }
+  }
 
   const plugins = [
     emailOTP({
@@ -432,13 +444,14 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
               });
             }
 
+            const isAdminEmail = normalizedAdminEmails.has(validation.canonicalEmail);
             return {
               data: {
                 ...user,
                 email: validation.canonicalEmail,
                 emailHmac,
                 emailDomain: validation.domain,
-                role: "user",
+                role: isAdminEmail ? "admin" : "user",
                 strikeCount: 0,
               },
             };
@@ -466,6 +479,20 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
               throw new APIError("FORBIDDEN", {
                 message: "This account has been suspended.",
               });
+            }
+            if (normalizedAdminEmails.size > 0) {
+              const userRow = await pool.query(
+                `SELECT email, role FROM public.users WHERE id = $1 LIMIT 1`,
+                [session.userId],
+              );
+              const row = userRow.rows[0] as { email?: string | null; role?: string | null } | undefined;
+              if (row?.email && row.role !== "admin") {
+                const normalized = normalizeAndValidateTrustedEmail(row.email);
+                const canonical = normalized.ok ? normalized.canonicalEmail : row.email.trim().toLowerCase();
+                if (normalizedAdminEmails.has(canonical)) {
+                  await pool.query(`UPDATE public.users SET role = 'admin' WHERE id = $1`, [session.userId]);
+                }
+              }
             }
           },
         },

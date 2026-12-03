@@ -2,6 +2,7 @@ import { createError, type H3Event } from "h3";
 import {
   DomainError,
   PostgresSafetyRepository,
+  PostgresSpaceFeedRepository,
   SupabaseChatRepository,
   SupabaseContactRepository,
   SupabaseIdentityRepository,
@@ -166,6 +167,10 @@ export function getBackendServices(): BackendServices {
       ? new PostgresSafetyRepository(() => getDbPool())
       : undefined;
 
+    const spaceFeedRepo = hasConfiguredDatabase()
+      ? new PostgresSpaceFeedRepository(() => getDbPool())
+      : undefined;
+
     const deviceCrypto: DeviceCryptoPort = {
       verifySessionToken: (token) => verifyDeviceSession(token ?? undefined),
       mintSessionToken: mintDeviceSession,
@@ -193,6 +198,7 @@ export function getBackendServices(): BackendServices {
       presenceRepo,
       radarRepo,
       safetyRepo,
+      spaceFeedRepo,
       deviceCrypto,
       emailSender: getEmailSender(),
       appUrl: process.env.BETTER_AUTH_URL || process.env.NUXT_PUBLIC_APP_URL || "https://dropnote.ch",

@@ -1,5 +1,10 @@
-import type { GenderOptionDto, PoolOfferDto, PoolOfferInputDto } from "@dropnote/contracts";
-import type { ChatRealtimeMessage } from "@dropnote/contracts";
+import type {
+  ChatRealtimeMessage,
+  GenderOptionDto,
+  OfferTriggerTypeDto,
+  PoolOfferDto,
+  PoolOfferInputDto,
+} from "@dropnote/contracts";
 
 export interface RadarSpaceRecord {
   id: string;
@@ -9,6 +14,14 @@ export interface RadarSpaceRecord {
   description: string | null;
   host_id: string | null;
   host_device_id: string | null;
+  lat: number | null;
+  lng: number | null;
+  radius_m: number | null;
+  discoverable_on_map: boolean | null;
+  require_preapproval: boolean | null;
+  feed_paused: boolean | null;
+  checkin_ttl_minutes: number | null;
+  last_cleared_at: string | null;
   active: boolean | null;
   ends_at: string | null;
   created_at: string;
@@ -22,6 +35,9 @@ export interface RadarSpaceOfferRow {
   code: string;
   terms: string;
   active: boolean | null;
+  trigger_type: string | null;
+  max_redemptions: number | null;
+  expires_at: string | null;
   redemptions_count: number | null;
 }
 
@@ -31,6 +47,9 @@ export interface RadarCheckinRow {
   device_id: string | null;
   user_id: string | null;
   last_seen_at: string;
+  paused_at: string | null;
+  expires_at: string | null;
+  verified_qr_at: string | null;
 }
 
 export interface RadarProfileSummary {
@@ -54,13 +73,24 @@ export interface RadarChatSummary {
   last_activity_at: string;
 }
 
+function normalizeTriggerType(raw: string | null | undefined): OfferTriggerTypeDto {
+  if (raw === "game_winner" || raw === "puzzle_match" || raw === "general") {
+    return raw;
+  }
+  return "pair_match";
+}
+
 export function mapOfferRowToDto(row: RadarSpaceOfferRow): PoolOfferDto {
   return {
+    id: row.id,
     title: row.title,
     discountLabel: row.discount_label,
     code: row.code,
     terms: row.terms,
     active: Boolean(row.active),
+    triggerType: normalizeTriggerType(row.trigger_type),
+    maxRedemptions: row.max_redemptions ?? null,
+    expiresAt: row.expires_at ?? null,
     redemptions: row.redemptions_count ?? 0,
   };
 }
@@ -71,6 +101,7 @@ export interface RadarRepository {
   findSpaceByShortId(shortId: string): Promise<RadarSpaceRecord | null>;
   findSpaceByShortIdIlike(shortId: string): Promise<RadarSpaceRecord | null>;
   findHostedSpaces(userId: string, deviceId: string | null): Promise<RadarSpaceRecord[]>;
+  findDiscoverableActiveSpaces(): Promise<RadarSpaceRecord[]>;
   createSpace(input: {
     short_id: string;
     name: string;
@@ -81,15 +112,38 @@ export interface RadarRepository {
     lat: number | null;
     lng: number | null;
     radius_m: number;
+    discoverable_on_map: boolean;
+    require_preapproval: boolean;
+    checkin_ttl_minutes: number;
+    ends_at: string | null;
   }): Promise<RadarSpaceRecord>;
   setSpaceActive(spaceId: string, active: boolean): Promise<void>;
+  updateSpaceSettings(
+    spaceId: string,
+    patch: {
+      discoverable_on_map?: boolean;
+      require_preapproval?: boolean;
+      feed_paused?: boolean;
+      checkin_ttl_minutes?: number;
+      ends_at?: string | null;
+    },
+  ): Promise<RadarSpaceRecord | null>;
+  setSpaceLastCleared(spaceId: string, clearedAtIso: string): Promise<void>;
   deleteSpaceArtifacts(spaceId: string, shortId: string): Promise<{ checkedOutCount: number }>;
 
   findOffersBySpaceIds(spaceIds: string[]): Promise<Map<string, RadarSpaceOfferRow>>;
+  findOffersListBySpaceIds(spaceIds: string[]): Promise<Map<string, RadarSpaceOfferRow[]>>;
+  findOffersListBySpaceId(spaceId: string): Promise<RadarSpaceOfferRow[]>;
   findOfferBySpaceId(spaceId: string): Promise<RadarSpaceOfferRow | null>;
-  upsertSpaceOffer(spaceId: string, offer: PoolOfferInputDto): Promise<RadarSpaceOfferRow | null>;
+  findOfferById(offerId: string): Promise<RadarSpaceOfferRow | null>;
+  upsertSpaceOffer(
+    spaceId: string,
+    offer: PoolOfferInputDto,
+    options?: { replacePrimary?: boolean },
+  ): Promise<RadarSpaceOfferRow | null>;
   deleteSpaceOffer(spaceId: string): Promise<void>;
-  findOfferRedemption(spaceId: string, contextKey: string): Promise<boolean>;
+  deleteSpaceOfferById(spaceId: string, offerId: string): Promise<void>;
+  findOfferRedemption(offerId: string, contextKey: string): Promise<boolean>;
   insertOfferRedemption(input: {
     offer_id: string;
     space_id: string;
@@ -106,23 +160,29 @@ export interface RadarRepository {
     redeemed_by_user: string;
   }): Promise<{ alreadyRedeemed: boolean; redemptions: number }>;
 
+  findUserCheckin(spaceId: string, userId: string): Promise<RadarCheckinRow | null>;
   upsertCheckin(input: {
     space_id: string;
     visitor_key: string;
     device_id: string | null;
     user_id: string;
     last_seen_at: string;
+    paused_at: string | null;
+    expires_at: string | null;
+    verified_qr_at: string | null;
   }): Promise<void>;
+  markCheckinPaused(spaceId: string, userId: string, pausedAtIso: string): Promise<void>;
   deleteUserCheckin(spaceId: string, userId: string): Promise<void>;
   deleteDeviceCheckin(spaceId: string, visitorKey: string): Promise<void>;
-  deleteAllSpaceCheckins(spaceId: string): Promise<void>;
+  deleteAllSpaceCheckins(spaceId: string): Promise<number>;
   findUserCheckinSpaceIds(userId: string): Promise<string[]>;
   deleteUserCheckinsInSpaces(userId: string, spaceIds: string[]): Promise<void>;
-  countLiveCheckins(spaceId: string, sinceIso: string): Promise<number>;
+  countLiveCheckins(spaceId: string, sinceIso: string, nowIso?: string): Promise<number>;
   findLiveCheckinsBySpaceIds(
     spaceIds: string[],
     sinceIso: string,
     limit: number,
+    nowIso?: string,
   ): Promise<RadarCheckinRow[]>;
 
   findProfilesByIds(userIds: string[]): Promise<Map<string, RadarProfileSummary>>;
@@ -152,7 +212,7 @@ export interface RadarRepository {
     createdAtIso: string,
   ): Promise<ChatRealtimeMessage | null>;
   touchChatActivity(chatId: string, lastActivityIso: string): Promise<void>;
-  createMutualHiChat(input: {
+  createMutualWaveChat(input: {
     device_a: string;
     device_b: string;
     participant_a_id: string;

@@ -1,15 +1,29 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import { Plus, TicketPercent } from "lucide-vue-next";
+import { MapPin, Plus, Settings2, TicketPercent } from "lucide-vue-next";
 import { toast } from "vue-sonner";
+import LocationLockCard from "~/components/matchbox/LocationLockCard.vue";
+import { useLocationLock } from "~/features/location/useLocationLock";
 import { POOL_CATEGORY_OPTIONS, makeCouponCode } from "~~/shared/matchbox/pools";
-import type { PoolCategory, PoolOffer } from "~~/shared/matchbox/types";
+import {
+  DEFAULT_CHECKIN_TTL_MINUTES,
+  type OfferTriggerType,
+  type PoolCategory,
+  type PoolOffer,
+} from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
 
 export interface CreatePoolInput {
   name: string;
   category: PoolCategory;
   blurb: string;
+  lat: number;
+  lng: number;
+  radiusM: number;
+  discoverableOnMap: boolean;
+  requirePreapproval: boolean;
+  checkinTtlMinutes: number;
+  endsAt: string | null;
   offer?: Omit<PoolOffer, "redemptions">;
 }
 
@@ -21,7 +35,27 @@ const hostName = ref("");
 const hostCategory = ref<PoolCategory>("cafe");
 const hostBlurb = ref("");
 
+const {
+  pinLocation,
+  radiusM,
+  locationLabel,
+  geoStatus,
+  geoCoords,
+  geoSource,
+  geoError,
+  requestGps,
+  selectOsmLocation,
+  resetLocationLock,
+} = useLocationLock({ defaultRadiusM: 200 });
+pinLocation.value = true;
+
+const discoverableOnMap = ref(true);
+const requirePreapproval = ref(false);
+const checkinTtlMinutes = ref(DEFAULT_CHECKIN_TTL_MINUTES);
+const endsAtLocal = ref("");
+
 const includeOffer = ref(false);
+const offerTriggerType = ref<OfferTriggerType>("pair_match");
 const discountLabel = ref("");
 const offerTitle = ref("");
 const offerCode = ref("");
@@ -39,6 +73,21 @@ function handleSubmit() {
     toast.error("Enter a café, festival, party, or event name");
     return;
   }
+  if (!geoCoords.value) {
+    toast.error("Pin your venue's physical GPS location (Detect GPS or search OSM) so visitors can check in on-site.");
+    return;
+  }
+
+  let parsedEndsAt: string | null = null;
+  if (endsAtLocal.value.trim()) {
+    const ts = Date.parse(endsAtLocal.value);
+    if (Number.isFinite(ts) && ts > Date.now()) {
+      parsedEndsAt = new Date(ts).toISOString();
+    } else {
+      toast.error("Closing time must be in the future.");
+      return;
+    }
+  }
 
   const offerPayload: Omit<PoolOffer, "redemptions"> | undefined = includeOffer.value
     ? {
@@ -49,6 +98,7 @@ function handleSubmit() {
           offerTerms.value.trim() ||
           "Order together at the counter or stand & show your mutual match thread.",
         active: true,
+        triggerType: offerTriggerType.value,
       }
     : undefined;
 
@@ -56,11 +106,21 @@ function handleSubmit() {
     name: hostName.value,
     category: hostCategory.value,
     blurb: hostBlurb.value,
+    lat: geoCoords.value.lat,
+    lng: geoCoords.value.lng,
+    radiusM: radiusM.value,
+    discoverableOnMap: discoverableOnMap.value,
+    requirePreapproval: requirePreapproval.value,
+    checkinTtlMinutes: checkinTtlMinutes.value,
+    endsAt: parsedEndsAt,
     offer: offerPayload,
   });
 
   hostName.value = "";
   hostBlurb.value = "";
+  endsAtLocal.value = "";
+  resetLocationLock();
+  pinLocation.value = true;
 }
 </script>
 
@@ -69,8 +129,8 @@ function handleSubmit() {
     <div class="space-y-1">
       <h2 class="font-display text-lg font-bold">Create a Space &amp; Pair Perk</h2>
       <p class="text-xs text-muted-foreground">
-        Built for local cafés, folk festivals, organized parties, and campus venues. Print the
-        unique QR so guests check into your Space and unlock paired order perks.
+        Built for local cafés, folk festivals, organized parties, and campus venues. Visitors check
+        in by scanning your venue QR while physically inside your venue radius.
       </p>
     </div>
 
@@ -123,21 +183,116 @@ function handleSubmit() {
       />
     </div>
 
+    <!-- Required Venue GPS Geofence -->
+    <div class="space-y-2 rounded-xl border border-border bg-secondary/30 p-3.5">
+      <p class="flex items-center gap-1.5 text-xs font-bold text-foreground">
+        <MapPin class="size-4 text-primary" aria-hidden="true" />
+        <span>Physical Venue Location &amp; Check-In Radius (Required)</span>
+      </p>
+      <LocationLockCard
+        v-model:radius-m="radiusM"
+        v-model:location-label="locationLabel"
+        :pin-location="pinLocation"
+        :geo-status="geoStatus"
+        :geo-coords="geoCoords"
+        :geo-source="geoSource"
+        :geo-error="geoError"
+        description="Visitors must be physically inside this radius when scanning your QR to join, and pause automatically if they leave."
+        @toggle-pin-location="() => {}"
+        @request-gps="requestGps"
+        @select-osm-location="selectOsmLocation"
+      />
+    </div>
+
+    <!-- Map Discovery, Feed Moderation & Check-In TTL -->
+    <div class="space-y-3 rounded-xl border border-border bg-secondary/30 p-3.5 text-xs">
+      <p class="flex items-center gap-1.5 font-bold text-foreground">
+        <Settings2 class="size-4 text-primary" aria-hidden="true" />
+        <span>Space Visibility, Feed &amp; Session Rules</span>
+      </p>
+
+      <label class="flex cursor-pointer items-start justify-between gap-3">
+        <div>
+          <span class="font-semibold text-foreground">Show live headcount on Nearby Map</span>
+          <span class="block text-[11px] text-muted-foreground">
+            Shows venue pin &amp; attendee count only (no profiles, no remote joining).
+          </span>
+        </div>
+        <input v-model="discoverableOnMap" type="checkbox" class="mt-0.5 size-4 accent-primary" />
+      </label>
+
+      <label class="flex cursor-pointer items-start justify-between gap-3">
+        <div>
+          <span class="font-semibold text-foreground">Require host approval before feed posts go live</span>
+          <span class="block text-[11px] text-muted-foreground">
+            Hold visitor Space Feed posts in a pending queue until you approve them.
+          </span>
+        </div>
+        <input v-model="requirePreapproval" type="checkbox" class="mt-0.5 size-4 accent-primary" />
+      </label>
+
+      <div class="grid gap-2.5 sm:grid-cols-2">
+        <div class="space-y-1">
+          <label for="checkin-ttl" class="block text-[11px] font-semibold">
+            Auto check-out timeout
+          </label>
+          <select
+            id="checkin-ttl"
+            v-model.number="checkinTtlMinutes"
+            class="min-h-10 w-full rounded-xl border border-border bg-background px-3 text-xs outline-none focus-visible:border-ring"
+          >
+            <option :value="60">1 hour</option>
+            <option :value="120">2 hours</option>
+            <option :value="180">3 hours (default)</option>
+            <option :value="360">6 hours</option>
+            <option :value="720">12 hours</option>
+            <option :value="1440">24 hours</option>
+          </select>
+        </div>
+
+        <div class="space-y-1">
+          <label for="space-ends-at" class="block text-[11px] font-semibold">
+            Closing / expiry time <span class="font-normal text-muted-foreground">(optional)</span>
+          </label>
+          <input
+            id="space-ends-at"
+            v-model="endsAtLocal"
+            type="datetime-local"
+            class="min-h-10 w-full rounded-xl border border-border bg-background px-3 text-xs outline-none focus-visible:border-ring"
+          />
+        </div>
+      </div>
+    </div>
+
     <div class="space-y-3 rounded-xl border border-border bg-secondary/40 p-3.5">
       <label class="flex cursor-pointer items-start justify-between gap-3">
         <div>
           <span class="flex items-center gap-1.5 text-xs font-bold text-foreground">
             <TicketPercent class="size-4 text-primary" aria-hidden="true" />
-            <span>Include Matched-Pair Discount / Coupon</span>
+            <span>Include Venue Promo / Discount Voucher</span>
           </span>
           <span class="mt-0.5 block text-[11px] text-muted-foreground">
-            Visitors who match in this Space unlock this coupon when ordering together.
+            Add more vouchers anytime after creation (pair matches, trivia winners, or general).
           </span>
         </div>
         <input v-model="includeOffer" type="checkbox" class="mt-0.5 size-4 accent-primary" />
       </label>
 
       <div v-if="includeOffer" class="grid gap-3 pt-1 sm:grid-cols-2">
+        <div class="space-y-1 sm:col-span-2">
+          <label for="offer-trigger" class="block text-[11px] font-semibold">Unlock rule</label>
+          <select
+            id="offer-trigger"
+            v-model="offerTriggerType"
+            class="min-h-10 w-full rounded-xl border border-border bg-background px-3 text-xs outline-none focus-visible:border-ring"
+          >
+            <option value="pair_match">Matched Pair (Mutual Wave / Chat)</option>
+            <option value="game_winner">Icebreaker Game Winner</option>
+            <option value="puzzle_match">Puzzle Card Pair</option>
+            <option value="general">Checked-In Guest Perk</option>
+          </select>
+        </div>
+
         <div class="space-y-1">
           <label for="offer-discount" class="block text-[11px] font-semibold">
             Discount badge

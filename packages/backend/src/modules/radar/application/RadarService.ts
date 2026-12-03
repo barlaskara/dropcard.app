@@ -1,38 +1,53 @@
 import {
+  DEFAULT_CHECKIN_TTL_MINUTES,
   DEFAULT_MAX_AGE,
   DEFAULT_MIN_AGE,
   DM_REFUND_MS,
-  HI_REFUND_MS,
   LINK_NOT_ALLOWED_CODE,
   roundCoarseCoord,
   validateTextNoLinks,
+  WAVE_REFUND_MS,
   type GenderOptionDto,
-  type PoolOfferDto,
+  type NearbySpacePinDto,
+  type NearbySpacesInput,
+  type NearbySpacesOutput,
   type RadarPeerDto,
+  type RadarPoolSummaryDto,
   type SpaceCheckinInput,
   type SpaceCheckinOutput,
+  type SpaceCheckinStatusDto,
   type SpaceCheckoutInput,
   type SpaceCheckoutOutput,
+  type SpaceClearInput,
+  type SpaceClearOutput,
   type SpaceCreateInput,
   type SpaceCreateOutput,
   type SpaceDeleteInput,
   type SpaceDeleteOutput,
   type SpaceDmInput,
   type SpaceDmOutput,
-  type SpaceHiInput,
-  type SpaceHiOutput,
   type SpaceLookupInput,
   type SpaceLookupOutput,
+  type SpaceOfferDeleteInput,
+  type SpaceOfferDeleteOutput,
   type SpaceOfferInput,
   type SpaceOfferOutput,
+  type SpaceOffersListInput,
+  type SpaceOffersListOutput,
+  type SpaceOfferUpsertInput,
+  type SpaceOfferUpsertOutput,
   type SpacePeersInput,
   type SpacePeersOutput,
   type SpaceRedeemInput,
   type SpaceRedeemOutput,
+  type SpaceSettingsUpdateInput,
+  type SpaceSettingsUpdateOutput,
   type SpaceSnapshotInput,
   type SpaceSnapshotOutput,
   type SpaceToggleInput,
   type SpaceToggleOutput,
+  type SpaceWaveInput,
+  type SpaceWaveOutput,
 } from "@dropnote/contracts";
 import type { ActorIdentity } from "../../../kernel/context";
 import {
@@ -48,6 +63,7 @@ import {
   computeAccountBalancesFromDevices,
   defaultRadiusKm,
   haversineKm,
+  haversineMeters,
   spaceSlug,
   type DevicePresenceMeta,
 } from "../domain/PresenceCodec";
@@ -63,6 +79,7 @@ import type { PresenceRepository } from "../ports/PresenceRepository";
 import {
   mapOfferRowToDto,
   type RadarRepository,
+  type RadarSpaceOfferRow,
   type RadarSpaceRecord,
 } from "../ports/RadarRepository";
 
@@ -74,6 +91,65 @@ export interface RadarServiceDeps {
   now?: () => number;
   generateSlugSuffix?: () => string;
   onBackgroundCleanup?: () => void;
+  clearSpacePosts?: (spaceId: string) => Promise<number>;
+}
+
+const MAX_GPS_ACCURACY_GRACE_M = 75;
+
+function computeCheckinExpiryIso(
+  nowMs: number,
+  ttlMinutes: number | null | undefined,
+  endsAt: string | null | undefined,
+): string {
+  const ttlMs = Math.min(Math.max(ttlMinutes ?? DEFAULT_CHECKIN_TTL_MINUTES, 15), 1440) * 60_000;
+  let expiresAtMs = nowMs + ttlMs;
+  if (endsAt) {
+    const endsMs = Date.parse(endsAt);
+    if (Number.isFinite(endsMs) && endsMs < expiresAtMs) {
+      expiresAtMs = endsMs;
+    }
+  }
+  return new Date(expiresAtMs).toISOString();
+}
+
+function mapSpaceRecordToSummary(
+  space: RadarSpaceRecord,
+  options: {
+    hostedByMe: boolean;
+    liveVisitors?: number;
+    offerRows?: RadarSpaceOfferRow[];
+  },
+): RadarPoolSummaryDto {
+  const { hostedByMe, liveVisitors, offerRows = [] } = options;
+  const visibleOffers = offerRows
+    .filter((o) => Boolean(o.active) || hostedByMe)
+    .map(mapOfferRowToDto);
+  const primaryOffer =
+    visibleOffers.find((o) => o.active && o.triggerType === "pair_match") ??
+    visibleOffers.find((o) => o.active) ??
+    visibleOffers[0];
+
+  return {
+    id: space.short_id,
+    dbId: space.id,
+    name: space.name,
+    category: space.category || "other",
+    blurb: space.description || "Hosted space · checked in via QR or invite code.",
+    hostedByMe,
+    active: Boolean(space.active),
+    createdAt: new Date(space.created_at).getTime(),
+    ...(liveVisitors !== undefined ? { liveVisitors } : {}),
+    lat: space.lat ?? null,
+    lng: space.lng ?? null,
+    radiusM: space.radius_m ?? 300,
+    discoverableOnMap: space.discoverable_on_map !== false,
+    requirePreapproval: Boolean(space.require_preapproval),
+    feedPaused: Boolean(space.feed_paused),
+    checkinTtlMinutes: space.checkin_ttl_minutes ?? DEFAULT_CHECKIN_TTL_MINUTES,
+    endsAt: space.ends_at ?? null,
+    ...(primaryOffer ? { offer: primaryOffer } : {}),
+    ...(visibleOffers.length > 0 ? { offers: visibleOffers } : {}),
+  };
 }
 
 export class RadarService {
@@ -84,6 +160,7 @@ export class RadarService {
   private readonly now: () => number;
   private readonly generateSlugSuffix: () => string;
   private readonly onBackgroundCleanup?: () => void;
+  private readonly clearSpacePosts?: (spaceId: string) => Promise<number>;
 
   constructor(deps: RadarServiceDeps) {
     this.presence = deps.presence;
@@ -93,6 +170,7 @@ export class RadarService {
     this.now = deps.now ?? (() => Date.now());
     this.generateSlugSuffix = deps.generateSlugSuffix ?? (() => makeRandomSpaceSuffix(4));
     this.onBackgroundCleanup = deps.onBackgroundCleanup;
+    this.clearSpacePosts = deps.clearSpacePosts;
   }
 
   private async computeBalance(userId: string, nowMs = this.now()) {
@@ -105,15 +183,20 @@ export class RadarService {
 
   private async findOwnedSpaceOrNull(
     shortId: string,
-    actor: Pick<ActorIdentity, "userId" | "deviceId">,
+    actor: Pick<ActorIdentity, "userId" | "deviceId"> & { role?: "user" | "admin" },
     forbiddenMessage: string,
+    allowAdminOnOpen = false,
   ): Promise<RadarSpaceRecord | null> {
     if (shortId === "open") {
+      if (allowAdminOnOpen && actor.role === "admin") {
+        await this.radar.ensureOpenSpace();
+        return this.radar.findSpaceByShortId("open");
+      }
       throw new ForbiddenError(forbiddenMessage);
     }
     const space = await this.radar.findSpaceByShortId(shortId);
     if (!space) return null;
-    if (!isSpaceHost(space, actor)) {
+    if (!isSpaceHost(space, actor) && actor.role !== "admin") {
       throw new ForbiddenError(forbiddenMessage);
     }
     return space;
@@ -121,7 +204,7 @@ export class RadarService {
 
   async checkin(
     userId: string,
-    actor: Pick<ActorIdentity, "deviceId">,
+    actor: Pick<ActorIdentity, "deviceId"> & { role?: "user" | "admin" },
     input: SpaceCheckinInput,
   ): Promise<SpaceCheckinOutput> {
     for (const field of [input.caption, input.locationLabel, input.displayHint]) {
@@ -140,6 +223,7 @@ export class RadarService {
 
     let effectiveLat: number | undefined;
     let effectiveLng: number | undefined;
+    const hasRawGps = typeof input.lat === "number" && typeof input.lng === "number";
 
     if (actor.deviceId) {
       const owned = await this.presence.getOwnedDevicePresence(actor.deviceId, userId);
@@ -151,8 +235,8 @@ export class RadarService {
           ...(input.avatarSeed !== undefined ? { avatarSeed: input.avatarSeed } : {}),
           ...(input.avatarConfig !== undefined ? { avatarConfig: input.avatarConfig } : {}),
           ...(input.displayHint !== undefined ? { displayHint: input.displayHint } : {}),
-          ...(input.lat !== undefined && input.lng !== undefined
-            ? { lat: roundCoarseCoord(input.lat), lng: roundCoarseCoord(input.lng) }
+          ...(hasRawGps
+            ? { lat: roundCoarseCoord(input.lat!), lng: roundCoarseCoord(input.lng!) }
             : {}),
           ...(input.locationLabel !== undefined ? { locationLabel: input.locationLabel } : {}),
           ...(input.radiusKm !== undefined ? { radiusKm: input.radiusKm } : {}),
@@ -175,18 +259,23 @@ export class RadarService {
           nowMs,
         });
       }
-    } else if (input.lat !== undefined && input.lng !== undefined) {
-      effectiveLat = roundCoarseCoord(input.lat);
-      effectiveLng = roundCoarseCoord(input.lng);
+    } else if (hasRawGps) {
+      effectiveLat = roundCoarseCoord(input.lat!);
+      effectiveLng = roundCoarseCoord(input.lng!);
     }
 
-    const hasLocation = typeof effectiveLat === "number" && typeof effectiveLng === "number";
+    const hasCoarseLocation = typeof effectiveLat === "number" && typeof effectiveLng === "number";
     const visitorKey = actor.deviceId ? `device:${actor.deviceId}` : `user:${userId}`;
 
-    const spaceByShortId = new Map<string, { id: string; active: boolean; expired: boolean }>();
+    const spaceByShortId = new Map<string, RadarSpaceRecord & { expired: boolean }>();
     if (requestedShortIds.includes("open")) {
       const openRow = await this.radar.ensureOpenSpace();
-      if (openRow) spaceByShortId.set("open", { ...openRow, expired: false });
+      if (openRow) {
+        const openFull = await this.radar.findSpaceByShortId("open");
+        if (openFull) {
+          spaceByShortId.set("open", { ...openFull, expired: false });
+        }
+      }
     }
 
     const allNonOpenShortIds = Array.from(
@@ -200,8 +289,7 @@ export class RadarService {
       const foundSpaces = await this.radar.findSpacesByShortIds(allNonOpenShortIds);
       for (const sp of foundSpaces) {
         spaceByShortId.set(sp.short_id, {
-          id: sp.id,
-          active: Boolean(sp.active),
+          ...sp,
           expired: isSpaceExpired(sp.ends_at, nowMs),
         });
       }
@@ -236,18 +324,110 @@ export class RadarService {
       }
     }
 
-    const checkedInSpaceDbIds = new Set<string>();
+    const preservedSpaceDbIds = new Set<string>();
     const liveVisitorsBySpace: Record<string, number> = {};
+    const spaceStatuses: Record<string, SpaceCheckinStatusDto> = {};
     const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
 
     for (const shortId of requestedShortIds) {
       const sp = spaceByShortId.get(shortId);
-      if (!sp || !sp.active || sp.expired) continue;
-
-      if (shortId === "open" && !hasLocation) {
-        await this.radar.deleteUserCheckin(sp.id, userId);
+      if (!sp || !sp.active || sp.expired) {
+        spaceStatuses[shortId] = "expired";
         continue;
       }
+
+      if (shortId === "open") {
+        if (!hasCoarseLocation) {
+          await this.radar.deleteUserCheckin(sp.id, userId);
+          spaceStatuses[shortId] = "outside_radius";
+          continue;
+        }
+        await this.radar.upsertCheckin({
+          space_id: sp.id,
+          visitor_key: visitorKey,
+          device_id: actor.deviceId ?? null,
+          user_id: userId,
+          last_seen_at: nowIso,
+          paused_at: null,
+          expires_at: null,
+          verified_qr_at: null,
+        });
+        preservedSpaceDbIds.add(sp.id);
+        liveVisitorsBySpace[shortId] = await this.radar.countLiveCheckins(sp.id, sinceIso, nowIso);
+        spaceStatuses[shortId] = "active";
+        continue;
+      }
+
+      const hostedByCaller = isSpaceHost(sp, { userId, deviceId: actor.deviceId });
+      const existingCheckin = await this.radar.findUserCheckin(sp.id, userId);
+      const isExistingExpired = Boolean(
+        existingCheckin?.expires_at && Date.parse(existingCheckin.expires_at) <= nowMs,
+      );
+      const qrScanProvided =
+        input.qrJoinShortId?.trim().toLowerCase() === sp.short_id.toLowerCase();
+
+      if (isExistingExpired && !qrScanProvided && !hostedByCaller) {
+        await this.radar.deleteUserCheckin(sp.id, userId);
+        spaceStatuses[shortId] = "expired";
+        continue;
+      }
+
+      const hasVerifiedQr =
+        hostedByCaller ||
+        qrScanProvided ||
+        Boolean(existingCheckin?.verified_qr_at && !isExistingExpired);
+
+      if (!hasVerifiedQr) {
+        spaceStatuses[shortId] = "requires_qr";
+        continue;
+      }
+
+      const hasVenueFence = typeof sp.lat === "number" && typeof sp.lng === "number";
+      if (hasVenueFence && !hostedByCaller) {
+        const gpsLat = hasRawGps ? input.lat! : undefined;
+        const gpsLng = hasRawGps ? input.lng! : undefined;
+
+        if (gpsLat === undefined || gpsLng === undefined) {
+          if (qrScanProvided && !existingCheckin) {
+            spaceStatuses[shortId] = "outside_radius";
+            continue;
+          }
+          // Non-GPS heartbeat (e.g. toggling caption) keeps existing verified state intact
+          if (existingCheckin?.paused_at) {
+            preservedSpaceDbIds.add(sp.id);
+            spaceStatuses[shortId] = "paused_away";
+            liveVisitorsBySpace[shortId] = await this.radar.countLiveCheckins(
+              sp.id,
+              sinceIso,
+              nowIso,
+            );
+            continue;
+          }
+        } else {
+          const distanceM = haversineMeters(gpsLat, gpsLng, sp.lat!, sp.lng!);
+          const accuracyGrace = Math.min(Math.max(input.accuracyM ?? 0, 0), MAX_GPS_ACCURACY_GRACE_M);
+          const allowedM = (sp.radius_m ?? 300) + accuracyGrace;
+
+          if (distanceM > allowedM) {
+            if (existingCheckin && !isExistingExpired) {
+              await this.radar.markCheckinPaused(sp.id, userId, nowIso);
+              preservedSpaceDbIds.add(sp.id);
+              spaceStatuses[shortId] = "paused_away";
+              liveVisitorsBySpace[shortId] = await this.radar.countLiveCheckins(
+                sp.id,
+                sinceIso,
+                nowIso,
+              );
+            } else {
+              spaceStatuses[shortId] = "outside_radius";
+            }
+            continue;
+          }
+        }
+      }
+
+      const verifiedQrAt = existingCheckin?.verified_qr_at ?? (qrScanProvided || hostedByCaller ? nowIso : nowIso);
+      const expiresAt = computeCheckinExpiryIso(nowMs, sp.checkin_ttl_minutes, sp.ends_at);
 
       await this.radar.upsertCheckin({
         space_id: sp.id,
@@ -255,14 +435,18 @@ export class RadarService {
         device_id: actor.deviceId ?? null,
         user_id: userId,
         last_seen_at: nowIso,
+        paused_at: null,
+        expires_at: expiresAt,
+        verified_qr_at: verifiedQrAt,
       });
-      checkedInSpaceDbIds.add(sp.id);
-      liveVisitorsBySpace[shortId] = await this.radar.countLiveCheckins(sp.id, sinceIso);
+      preservedSpaceDbIds.add(sp.id);
+      liveVisitorsBySpace[shortId] = await this.radar.countLiveCheckins(sp.id, sinceIso, nowIso);
+      spaceStatuses[shortId] = "active";
     }
 
     if (input.activeSpaceIds !== undefined) {
       const mySpaceIds = await this.radar.findUserCheckinSpaceIds(userId);
-      const staleSpaceIds = mySpaceIds.filter((id) => !checkedInSpaceDbIds.has(id));
+      const staleSpaceIds = mySpaceIds.filter((id) => !preservedSpaceDbIds.has(id));
       if (staleSpaceIds.length > 0) {
         await this.radar.deleteUserCheckinsInSpaces(userId, staleSpaceIds);
       }
@@ -277,6 +461,7 @@ export class RadarService {
       liveVisitors: primaryVisitors,
       liveVisitorsBySpace,
       missingShortIds,
+      spaceStatuses,
       balance,
     };
   }
@@ -294,8 +479,13 @@ export class RadarService {
       if (actor.deviceId) {
         await this.radar.deleteDeviceCheckin(space.id, `device:${actor.deviceId}`);
       }
-      const sinceIso = new Date(this.now() - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
-      liveVisitors = await this.radar.countLiveCheckins(space.id, sinceIso);
+      const nowMs = this.now();
+      const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
+      liveVisitors = await this.radar.countLiveCheckins(
+        space.id,
+        sinceIso,
+        new Date(nowMs).toISOString(),
+      );
     }
 
     let nextActiveSpaceIds: string[] | undefined;
@@ -360,45 +550,42 @@ export class RadarService {
       category: input.category ?? "other",
       description:
         input.blurb?.trim() ||
-        "Hosted space · scan the printed table QR or enter the space code to check in.",
+        "Hosted space · scan the printed table QR on-site to check in.",
       host_id: userId,
       host_device_id: actor.deviceId ?? null,
       lat: input.lat ?? null,
       lng: input.lng ?? null,
       radius_m: input.radiusM ?? 300,
+      discoverable_on_map: input.discoverableOnMap ?? true,
+      require_preapproval: input.requirePreapproval ?? false,
+      checkin_ttl_minutes: input.checkinTtlMinutes ?? DEFAULT_CHECKIN_TTL_MINUTES,
+      ends_at: input.endsAt ?? null,
     });
 
-    let createdOffer: PoolOfferDto | undefined;
+    const offerRows: RadarSpaceOfferRow[] = [];
     if (input.offer) {
       const offerRow = await this.radar.upsertSpaceOffer(spaceRow.id, input.offer);
       if (offerRow) {
-        createdOffer = mapOfferRowToDto(offerRow);
+        offerRows.push(offerRow);
       }
     }
 
     return {
-      pool: {
-        id: spaceRow.short_id,
-        dbId: spaceRow.id,
-        name: spaceRow.name,
-        category: spaceRow.category ?? "other",
-        blurb: spaceRow.description ?? "",
+      pool: mapSpaceRecordToSummary(spaceRow, {
         hostedByMe: true,
-        active: Boolean(spaceRow.active),
-        createdAt: new Date(spaceRow.created_at).getTime(),
-        ...(createdOffer ? { offer: createdOffer } : {}),
-      },
+        offerRows,
+      }),
     };
   }
 
   async deleteSpace(
     userId: string,
-    actor: Pick<ActorIdentity, "deviceId">,
+    actor: Pick<ActorIdentity, "deviceId"> & { role?: "user" | "admin" },
     input: SpaceDeleteInput,
   ): Promise<SpaceDeleteOutput> {
     const space = await this.findOwnedSpaceOrNull(
       input.shortId,
-      { userId, deviceId: actor.deviceId },
+      { userId, deviceId: actor.deviceId, role: actor.role },
       "Only the host of this Space can delete it.",
     );
     if (!space) return { ok: true, checkedOutCount: 0 };
@@ -408,12 +595,12 @@ export class RadarService {
 
   async toggleSpace(
     userId: string,
-    actor: Pick<ActorIdentity, "deviceId">,
+    actor: Pick<ActorIdentity, "deviceId"> & { role?: "user" | "admin" },
     input: SpaceToggleInput,
   ): Promise<SpaceToggleOutput> {
     const space = await this.findOwnedSpaceOrNull(
       input.shortId,
-      { userId, deviceId: actor.deviceId },
+      { userId, deviceId: actor.deviceId, role: actor.role },
       "Only the host of this Space can toggle its status.",
     );
     if (!space) return { ok: true };
@@ -423,6 +610,137 @@ export class RadarService {
       await this.radar.deleteAllSpaceCheckins(space.id);
     }
     return { ok: true };
+  }
+
+  async clearSpace(
+    userId: string,
+    actor: Pick<ActorIdentity, "deviceId"> & { role?: "user" | "admin" },
+    input: SpaceClearInput,
+  ): Promise<SpaceClearOutput> {
+    const space = await this.findOwnedSpaceOrNull(
+      input.shortId,
+      { userId, deviceId: actor.deviceId, role: actor.role },
+      "Only the host or an admin can empty this Space.",
+      true,
+    );
+    if (!space) {
+      throw new NotFoundError("Space not found.");
+    }
+
+    const nowIso = new Date(this.now()).toISOString();
+    const clearedCheckins = await this.radar.deleteAllSpaceCheckins(space.id);
+    await this.radar.setSpaceLastCleared(space.id, nowIso);
+    const clearedPosts =
+      input.clearPosts && this.clearSpacePosts ? await this.clearSpacePosts(space.id) : 0;
+
+    return {
+      ok: true,
+      clearedCheckins,
+      clearedPosts,
+    };
+  }
+
+  async updateSpaceSettings(
+    userId: string,
+    actor: Pick<ActorIdentity, "deviceId"> & { role?: "user" | "admin" },
+    input: SpaceSettingsUpdateInput,
+  ): Promise<SpaceSettingsUpdateOutput> {
+    const space = await this.findOwnedSpaceOrNull(
+      input.shortId,
+      { userId, deviceId: actor.deviceId, role: actor.role },
+      "Only the host of this Space can update settings.",
+      true,
+    );
+    if (!space) {
+      throw new NotFoundError("Space not found.");
+    }
+
+    const updated = await this.radar.updateSpaceSettings(space.id, {
+      ...(input.discoverableOnMap !== undefined
+        ? { discoverable_on_map: input.discoverableOnMap }
+        : {}),
+      ...(input.requirePreapproval !== undefined
+        ? { require_preapproval: input.requirePreapproval }
+        : {}),
+      ...(input.feedPaused !== undefined ? { feed_paused: input.feedPaused } : {}),
+      ...(input.checkinTtlMinutes !== undefined
+        ? { checkin_ttl_minutes: input.checkinTtlMinutes }
+        : {}),
+      ...(input.endsAt !== undefined ? { ends_at: input.endsAt } : {}),
+    });
+
+    const target = updated ?? space;
+    const nowMs = this.now();
+    const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
+    const [offerRows, liveVisitors] = await Promise.all([
+      this.radar.findOffersListBySpaceId(target.id),
+      this.radar.countLiveCheckins(target.id, sinceIso, new Date(nowMs).toISOString()),
+    ]);
+
+    return {
+      ok: true,
+      pool: mapSpaceRecordToSummary(target, {
+        hostedByMe: isSpaceHost(target, { userId, deviceId: actor.deviceId }),
+        liveVisitors,
+        offerRows,
+      }),
+    };
+  }
+
+  async listNearbySpaces(input: NearbySpacesInput): Promise<NearbySpacesOutput> {
+    const nowMs = this.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const maxDistanceM = (input.radiusKm ?? 10) * 1000;
+    const candidates = await this.radar.findDiscoverableActiveSpaces();
+
+    const withinRange: Array<{ space: RadarSpaceRecord; distanceM: number }> = [];
+    for (const s of candidates) {
+      if (isSpaceExpired(s.ends_at, nowMs)) continue;
+      if (typeof s.lat !== "number" || typeof s.lng !== "number") continue;
+      const distanceM = haversineMeters(input.lat, input.lng, s.lat, s.lng);
+      if (distanceM <= maxDistanceM) {
+        withinRange.push({ space: s, distanceM });
+      }
+    }
+
+    if (withinRange.length === 0) {
+      return { spaces: [] };
+    }
+
+    withinRange.sort((a, b) => a.distanceM - b.distanceM);
+    const topSpaces = withinRange.slice(0, 60);
+    const spaceIds = topSpaces.map((item) => item.space.id);
+    const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
+
+    const [offersMap, checkins] = await Promise.all([
+      this.radar.findOffersListBySpaceIds(spaceIds),
+      this.radar.findLiveCheckinsBySpaceIds(spaceIds, sinceIso, 1500, nowIso),
+    ]);
+
+    const headcounts = new Map<string, number>();
+    for (const c of checkins) {
+      headcounts.set(c.space_id, (headcounts.get(c.space_id) ?? 0) + 1);
+    }
+
+    const pins: NearbySpacePinDto[] = topSpaces.map(({ space, distanceM }) => {
+      const offers = offersMap.get(space.id) ?? [];
+      const hasOffers = offers.some((o) => Boolean(o.active));
+      return {
+        id: space.short_id,
+        name: space.name,
+        category: space.category || "other",
+        blurb: space.description || "Hosted space · scan the venue QR on-site to check in.",
+        lat: space.lat!,
+        lng: space.lng!,
+        radiusM: space.radius_m ?? 300,
+        liveVisitors: headcounts.get(space.id) ?? 0,
+        hasOffers,
+        distanceM,
+        canJoinRemotely: false,
+      };
+    });
+
+    return { spaces: pins };
   }
 
   async upsertOffer(
@@ -454,8 +772,70 @@ export class RadarService {
       return { ok: true, persisted: true };
     }
 
-    await this.radar.upsertSpaceOffer(space.id, input.offer);
+    await this.radar.upsertSpaceOffer(space.id, input.offer, { replacePrimary: true });
     return { ok: true, persisted: true };
+  }
+
+  async listOffers(input: SpaceOffersListInput): Promise<SpaceOffersListOutput> {
+    const space = await this.radar.findSpaceByShortId(input.shortId);
+    if (!space) return { offers: [] };
+    const rows = await this.radar.findOffersListBySpaceId(space.id);
+    return {
+      offers: rows.map(mapOfferRowToDto),
+    };
+  }
+
+  async upsertOfferItem(
+    userId: string,
+    actor: Pick<ActorIdentity, "deviceId"> & { role?: "user" | "admin" },
+    input: SpaceOfferUpsertInput,
+  ): Promise<SpaceOfferUpsertOutput> {
+    for (const field of [
+      input.offer.title,
+      input.offer.terms,
+      input.offer.discountLabel,
+    ]) {
+      if (!field) continue;
+      const check = validateTextNoLinks(field);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
+      }
+    }
+
+    const space = await this.findOwnedSpaceOrNull(
+      input.shortId,
+      { userId, deviceId: actor.deviceId, role: actor.role },
+      "Only the host of this Space can manage promo vouchers.",
+    );
+    if (!space) {
+      throw new NotFoundError("Space not found.");
+    }
+
+    const saved = await this.radar.upsertSpaceOffer(space.id, input.offer);
+    if (!saved) {
+      throw new ValidationError("Could not save promo voucher.");
+    }
+    return {
+      ok: true,
+      offer: mapOfferRowToDto(saved),
+    };
+  }
+
+  async deleteOfferItem(
+    userId: string,
+    actor: Pick<ActorIdentity, "deviceId"> & { role?: "user" | "admin" },
+    input: SpaceOfferDeleteInput,
+  ): Promise<SpaceOfferDeleteOutput> {
+    const space = await this.findOwnedSpaceOrNull(
+      input.shortId,
+      { userId, deviceId: actor.deviceId, role: actor.role },
+      "Only the host of this Space can delete promo vouchers.",
+    );
+    if (!space) {
+      throw new NotFoundError("Space not found.");
+    }
+    await this.radar.deleteSpaceOfferById(space.id, input.offerId);
+    return { ok: true };
   }
 
   async redeemOffer(
@@ -466,9 +846,15 @@ export class RadarService {
     const space = await this.radar.findSpaceByShortId(input.shortId);
     if (!space) return { ok: false, redemptions: 0 };
 
-    const offer = await this.radar.findOfferBySpaceId(space.id);
-    if (!offer || !offer.active) {
+    const offer = input.offerId
+      ? await this.radar.findOfferById(input.offerId)
+      : await this.radar.findOfferBySpaceId(space.id);
+
+    if (!offer || offer.space_id !== space.id || !offer.active) {
       return { ok: false, redemptions: offer?.redemptions_count ?? 0 };
+    }
+    if (offer.expires_at && Date.parse(offer.expires_at) <= this.now()) {
+      return { ok: false, redemptions: offer.redemptions_count ?? 0 };
     }
 
     const result = await this.radar.redeemOfferAtomic({
@@ -506,30 +892,22 @@ export class RadarService {
       return { found: false, reason: "expired" };
     }
 
+    const nowIso = new Date(nowMs).toISOString();
     const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
-    const [offer, liveVisitors] = await Promise.all([
-      this.radar.findOfferBySpaceId(space.id),
-      this.radar.countLiveCheckins(space.id, sinceIso),
+    const [offerRows, liveVisitors] = await Promise.all([
+      this.radar.findOffersListBySpaceId(space.id),
+      this.radar.countLiveCheckins(space.id, sinceIso, nowIso),
     ]);
 
     const hostedByMe = isSpaceHost(space, { userId, deviceId: actor.deviceId });
 
     return {
       found: true,
-      pool: {
-        id: space.short_id,
-        dbId: space.id,
-        name: space.name,
-        category: space.category || "other",
-        blurb: space.description || "Hosted space · checked in via QR or invite code.",
+      pool: mapSpaceRecordToSummary(space, {
         hostedByMe,
-        active: Boolean(space.active),
-        createdAt: new Date(space.created_at).getTime(),
         liveVisitors,
-        ...(offer && (offer.active || hostedByMe)
-          ? { offer: mapOfferRowToDto(offer) }
-          : {}),
-      },
+        offerRows,
+      }),
     };
   }
 
@@ -605,10 +983,11 @@ export class RadarService {
     }
 
     const spaceIds = validSpaces.map((s) => s.id);
+    const nowIso = new Date(nowMs).toISOString();
     const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
-    const [offersBySpace, checkinRows] = await Promise.all([
-      this.radar.findOffersBySpaceIds(spaceIds),
-      this.radar.findLiveCheckinsBySpaceIds(spaceIds, sinceIso, 1000),
+    const [offersMap, checkinRows] = await Promise.all([
+      this.radar.findOffersListBySpaceIds(spaceIds),
+      this.radar.findLiveCheckinsBySpaceIds(spaceIds, sinceIso, 1000, nowIso),
     ]);
 
     const liveCounts = new Map<string, number>();
@@ -621,22 +1000,12 @@ export class RadarService {
     );
 
     const pools = validSpaces.map((s) => {
-      const offer = offersBySpace.get(s.id);
       const hostedByMe = isSpaceHost(s, { userId, deviceId: actor.deviceId });
-      return {
-        id: s.short_id,
-        dbId: s.id,
-        name: s.name,
-        category: s.category || "other",
-        blurb: s.description || "Hosted space · checked in via QR or invite code.",
+      return mapSpaceRecordToSummary(s, {
         hostedByMe,
-        active: Boolean(s.active),
-        createdAt: new Date(s.created_at).getTime(),
         liveVisitors: liveCounts.get(s.id) ?? 0,
-        ...(offer && (offer.active || hostedByMe)
-          ? { offer: mapOfferRowToDto(offer) }
-          : {}),
-      };
+        offerRows: offersMap.get(s.id) ?? [],
+      });
     });
 
     return { pools, missingShortIds };
@@ -650,6 +1019,7 @@ export class RadarService {
     this.onBackgroundCleanup?.();
 
     const nowMs = this.now();
+    const nowIso = new Date(nowMs).toISOString();
     const account = await this.computeBalance(userId, nowMs);
     const myStoredMeta = account.latestMeta;
 
@@ -699,6 +1069,7 @@ export class RadarService {
         allPaused: true,
         missingShortIds: [],
         pausedByHostShortIds: [],
+        pausedAwayShortIds: [],
       };
     }
 
@@ -723,6 +1094,7 @@ export class RadarService {
         allPaused: false,
         missingShortIds: [],
         pausedByHostShortIds: [],
+        pausedAwayShortIds: [],
       };
     }
 
@@ -730,6 +1102,7 @@ export class RadarService {
     const foundByShortId = new Map(spaceRows.map((s) => [s.short_id, s]));
     const missingShortIds: string[] = [];
     const pausedByHostShortIds: string[] = [];
+    const pausedAwayShortIds: string[] = [];
 
     for (const sid of nonOpenShortIds) {
       const row = foundByShortId.get(sid);
@@ -741,9 +1114,28 @@ export class RadarService {
       }
     }
 
-    const activeSpaceRows = spaceRows.filter(
+    const candidateActiveRows = spaceRows.filter(
       (s) => Boolean(s.active) && !isSpaceExpired(s.ends_at, nowMs),
     );
+
+    const activeSpaceRows: RadarSpaceRecord[] = [];
+    for (const s of candidateActiveRows) {
+      if (s.short_id === "open" || isSpaceHost(s, { userId, deviceId: actor.deviceId })) {
+        activeSpaceRows.push(s);
+        continue;
+      }
+      const myCheckin = await this.radar.findUserCheckin(s.id, userId);
+      if (myCheckin?.paused_at) {
+        pausedAwayShortIds.push(s.short_id);
+        continue;
+      }
+      if (myCheckin?.expires_at && Date.parse(myCheckin.expires_at) <= nowMs) {
+        missingShortIds.push(s.short_id);
+        continue;
+      }
+      activeSpaceRows.push(s);
+    }
+
     const liveNonOpenCount = activeSpaceRows.filter((s) => s.short_id !== "open").length;
 
     if (activeSpaceRows.length === 0) {
@@ -758,6 +1150,7 @@ export class RadarService {
         allPaused: false,
         missingShortIds,
         pausedByHostShortIds,
+        pausedAwayShortIds,
       };
     }
 
@@ -777,6 +1170,7 @@ export class RadarService {
       activeSpaceRows.map((s) => s.id),
       sinceIso,
       250,
+      nowIso,
     );
 
     const peerAgg = new Map<
@@ -830,6 +1224,7 @@ export class RadarService {
         allPaused: false,
         missingShortIds,
         pausedByHostShortIds,
+        pausedAwayShortIds,
       };
     }
 
@@ -920,7 +1315,7 @@ export class RadarService {
       const idleMs = nowMs - seenMs;
 
       const alreadySentByMe =
-        account.activeHiTargetDevices.has(targetId) || account.activeHiTargetUsers.has(row.user_id);
+        account.activeWaveTargetDevices.has(targetId) || account.activeWaveTargetUsers.has(row.user_id);
       const dmSentByMe = pendingDmDevices.has(targetId) || pendingDmUsers.has(row.user_id);
       const primarySpace = keptSpaces.find((s) => s.id !== "open") ?? keptSpaces[0]!;
 
@@ -963,14 +1358,15 @@ export class RadarService {
       allPaused: false,
       missingShortIds,
       pausedByHostShortIds,
+      pausedAwayShortIds,
     };
   }
 
-  async sendHi(
+  async sendWave(
     userId: string,
     actor: Pick<ActorIdentity, "deviceId"> & { anonToken?: string | null },
-    input: SpaceHiInput,
-  ): Promise<SpaceHiOutput> {
+    input: SpaceWaveInput,
+  ): Promise<SpaceWaveOutput> {
     if (!actor.deviceId) {
       throw new ValidationError("Setting up your device identity — try again in a second.");
     }
@@ -1009,19 +1405,19 @@ export class RadarService {
     const nowMs = this.now();
     const account = await this.computeBalance(userId, nowMs);
     const alreadySent =
-      account.activeHiTargetDevices.has(peer.id) || account.activeHiTargetUsers.has(peer.user_id);
+      account.activeWaveTargetDevices.has(peer.id) || account.activeWaveTargetUsers.has(peer.user_id);
 
-    if (!alreadySent && account.balance.hiRemaining <= 0) {
+    if (!alreadySent && account.balance.waveRemaining <= 0) {
       throw new RateLimitedError(
-        "No Hi balance left — unanswered His refund automatically after 24 hours.",
+        "No Waves left — unanswered Waves refund automatically after 24 hours.",
       );
     }
 
-    const nextHiTo = Array.from(new Set([...(me.presence.hiTo ?? []), peer.id]));
-    const nextHiLog = alreadySent
-      ? (me.presence.hiLog ?? [])
+    const nextWaveTo = Array.from(new Set([...(me.presence.waveTo ?? []), peer.id]));
+    const nextWaveLog = alreadySent
+      ? (me.presence.waveLog ?? [])
       : [
-          ...(me.presence.hiLog ?? []).filter((e) => nowMs - e.at < HI_REFUND_MS * 2),
+          ...(me.presence.waveLog ?? []).filter((e) => nowMs - e.at < WAVE_REFUND_MS * 2),
           { toDeviceId: peer.id, toUserId: peer.user_id, at: nowMs },
         ];
 
@@ -1030,8 +1426,8 @@ export class RadarService {
       userId,
       {
         ...me.presence,
-        hiTo: nextHiTo,
-        hiLog: nextHiLog,
+        waveTo: nextWaveTo,
+        waveLog: nextWaveLog,
       },
       { nowMs },
     );
@@ -1039,14 +1435,14 @@ export class RadarService {
     const peerDevices = await this.presence.listUserDevicesPresence(peer.user_id);
     let isMutual = false;
     for (const pd of peerDevices) {
-      if ((pd.presence.hiTo ?? []).includes(me.id)) {
+      if ((pd.presence.waveTo ?? []).includes(me.id)) {
         isMutual = true;
         break;
       }
       if (
-        (pd.presence.hiLog ?? []).some(
+        (pd.presence.waveLog ?? []).some(
           (e) =>
-            nowMs - e.at < HI_REFUND_MS &&
+            nowMs - e.at < WAVE_REFUND_MS &&
             (e.toDeviceId === me.id || e.toUserId === userId),
         )
       ) {
@@ -1082,7 +1478,7 @@ export class RadarService {
       };
     }
 
-    const createdChat = await this.radar.createMutualHiChat({
+    const createdChat = await this.radar.createMutualWaveChat({
       device_a: me.id,
       device_b: peer.id,
       participant_a_id: userId,
@@ -1093,7 +1489,7 @@ export class RadarService {
     });
 
     await this.notifications
-      .notifyMutualHi({
+      .notifyMutualWave({
         chatId: createdChat.id,
         targetDeviceId: peer.id,
         targetUserId: peer.user_id,

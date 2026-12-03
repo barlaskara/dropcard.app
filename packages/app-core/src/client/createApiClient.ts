@@ -45,6 +45,8 @@ import type {
   LocationReverseOutput,
   LocationSearchInput,
   LocationSearchOutput,
+  NearbySpacesInput,
+  NearbySpacesOutput,
   NoteClaimInput,
   NoteClaimOutput,
   NoteCreateInput,
@@ -74,26 +76,48 @@ import type {
   SpaceCheckinOutput,
   SpaceCheckoutInput,
   SpaceCheckoutOutput,
+  SpaceClearInput,
+  SpaceClearOutput,
+  SpaceCommentCreateInput,
+  SpaceCommentCreateOutput,
+  SpaceCommentsListInput,
+  SpaceCommentsListOutput,
   SpaceCreateInput,
   SpaceCreateOutput,
   SpaceDeleteInput,
   SpaceDeleteOutput,
   SpaceDmInput,
   SpaceDmOutput,
-  SpaceHiInput,
-  SpaceHiOutput,
+  SpaceFeedListInput,
+  SpaceFeedListOutput,
+  SpaceFeedModerateInput,
+  SpaceFeedModerateOutput,
   SpaceLookupInput,
   SpaceLookupOutput,
+  SpaceOfferDeleteInput,
+  SpaceOfferDeleteOutput,
   SpaceOfferInput,
   SpaceOfferOutput,
+  SpaceOffersListInput,
+  SpaceOffersListOutput,
+  SpaceOfferUpsertInput,
+  SpaceOfferUpsertOutput,
   SpacePeersInput,
   SpacePeersOutput,
+  SpacePostCreateInput,
+  SpacePostCreateOutput,
+  SpacePostVoteInput,
+  SpacePostVoteOutput,
   SpaceRedeemInput,
   SpaceRedeemOutput,
+  SpaceSettingsUpdateInput,
+  SpaceSettingsUpdateOutput,
   SpaceSnapshotInput,
   SpaceSnapshotOutput,
   SpaceToggleInput,
   SpaceToggleOutput,
+  SpaceWaveInput,
+  SpaceWaveOutput,
 } from "@dropnote/contracts";
 import type { HttpTransport } from "../ports/platform";
 
@@ -333,9 +357,45 @@ export function createApiClient(options: ApiClientOptions) {
           input as unknown as Record<string, unknown>,
         );
       },
-      hi(input: SpaceHiInput): Promise<SpaceHiOutput> {
-        return transport.post<SpaceHiOutput>(
-          joinUrl(baseUrl, "/api/spaces/hi"),
+      wave(input: SpaceWaveInput): Promise<SpaceWaveOutput> {
+        return transport.post<SpaceWaveOutput>(
+          joinUrl(baseUrl, "/api/spaces/wave"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      nearby(input: NearbySpacesInput): Promise<NearbySpacesOutput> {
+        return transport.post<NearbySpacesOutput>(
+          joinUrl(baseUrl, "/api/spaces/nearby"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      clear(input: SpaceClearInput): Promise<SpaceClearOutput> {
+        return transport.post<SpaceClearOutput>(
+          joinUrl(baseUrl, "/api/spaces/clear"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      updateSettings(input: SpaceSettingsUpdateInput): Promise<SpaceSettingsUpdateOutput> {
+        return transport.post<SpaceSettingsUpdateOutput>(
+          joinUrl(baseUrl, "/api/spaces/settings"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listOffers(input: SpaceOffersListInput): Promise<SpaceOffersListOutput> {
+        return transport.post<SpaceOffersListOutput>(
+          joinUrl(baseUrl, "/api/spaces/offers/list"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      upsertOffer(input: SpaceOfferUpsertInput): Promise<SpaceOfferUpsertOutput> {
+        return transport.post<SpaceOfferUpsertOutput>(
+          joinUrl(baseUrl, "/api/spaces/offers/upsert"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      deleteOffer(input: SpaceOfferDeleteInput): Promise<SpaceOfferDeleteOutput> {
+        return transport.post<SpaceOfferDeleteOutput>(
+          joinUrl(baseUrl, "/api/spaces/offers/delete"),
           input as unknown as Record<string, unknown>,
         );
       },
@@ -372,6 +432,44 @@ export function createApiClient(options: ApiClientOptions) {
       toggle(input: SpaceToggleInput): Promise<SpaceToggleOutput> {
         return transport.post<SpaceToggleOutput>(
           joinUrl(baseUrl, "/api/spaces/toggle"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+    },
+    spaceFeed: {
+      list(input: SpaceFeedListInput): Promise<SpaceFeedListOutput> {
+        return transport.post<SpaceFeedListOutput>(
+          joinUrl(baseUrl, "/api/spaces/feed/list"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      createPost(input: SpacePostCreateInput): Promise<SpacePostCreateOutput> {
+        return transport.post<SpacePostCreateOutput>(
+          joinUrl(baseUrl, "/api/spaces/feed/post"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listComments(input: SpaceCommentsListInput): Promise<SpaceCommentsListOutput> {
+        return transport.post<SpaceCommentsListOutput>(
+          joinUrl(baseUrl, "/api/spaces/feed/comments"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      createComment(input: SpaceCommentCreateInput): Promise<SpaceCommentCreateOutput> {
+        return transport.post<SpaceCommentCreateOutput>(
+          joinUrl(baseUrl, "/api/spaces/feed/comment"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      vote(input: SpacePostVoteInput): Promise<SpacePostVoteOutput> {
+        return transport.post<SpacePostVoteOutput>(
+          joinUrl(baseUrl, "/api/spaces/feed/vote"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      moderate(input: SpaceFeedModerateInput): Promise<SpaceFeedModerateOutput> {
+        return transport.post<SpaceFeedModerateOutput>(
+          joinUrl(baseUrl, "/api/spaces/feed/moderate"),
           input as unknown as Record<string, unknown>,
         );
       },

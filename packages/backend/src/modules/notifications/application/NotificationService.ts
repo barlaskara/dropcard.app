@@ -386,7 +386,7 @@ export class NotificationService {
     await Promise.allSettled(tasks);
   }
 
-  async notifyMutualHi(input: {
+  async notifyMutualWave(input: {
     chatId: string;
     targetDeviceId: string | null;
     targetUserId: string | null;
@@ -399,10 +399,10 @@ export class NotificationService {
       deviceIds: [input.targetDeviceId],
       userIds: [input.targetUserId],
       event: {
-        id: `mutual-hi-${input.chatId}`,
-        type: "mutual_hi",
-        title: "It's a mutual Hi!",
-        body: "Someone nearby said Hi back — tap to open your 48h chat.",
+        id: `mutual-wave-${input.chatId}`,
+        type: "mutual_wave",
+        title: "It's a mutual Wave!",
+        body: "Someone nearby waved back — tap to open your 48h chat.",
         url: `/chat/${input.chatId}`,
         createdAt: new Date(nowMs).toISOString(),
         chatId: input.chatId,
@@ -410,8 +410,8 @@ export class NotificationService {
         senderUserId: input.actorUserId,
       },
       pushPayload: {
-        title: "It's a mutual Hi!",
-        body: "Someone nearby said Hi back — tap to open your 48h chat.",
+        title: "It's a mutual Wave!",
+        body: "Someone nearby waved back — tap to open your 48h chat.",
         url: `/chat/${input.chatId}`,
         tag: `chat-${input.chatId}`,
       },

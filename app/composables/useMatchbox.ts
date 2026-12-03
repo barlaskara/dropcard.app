@@ -13,11 +13,11 @@ import { createInitialState } from "~~/shared/matchbox/seed";
 import {
   DM_ALLOWANCE,
   DM_REFUND_MS,
-  HI_ALLOWANCE,
-  HI_REFUND_MS,
   MATCH_EXPIRY_MS,
   MAX_ACTIVE_MATCHES,
   roundCoarseCoord,
+  WAVE_ALLOWANCE,
+  WAVE_REFUND_MS,
   type AppState,
   type Identity,
   type PresenceSetup,
@@ -34,6 +34,7 @@ export function useMatchbox() {
   const remoteBalance = useState<RadarBalance | null>("matchbox-remote-balance", () => null);
   const remotePhotoUrl = useState<string | null>("matchbox-remote-photo-url", () => null);
   const remoteAvatarMode = useState<"photo" | "cartoon">("matchbox-remote-avatar-mode", () => "cartoon");
+  const pausedAwaySpaceIds = useState<string[]>("matchbox-paused-away-spaces", () => []);
   const { authed } = useAuthed();
 
   const joinedSpaceIds = computed(() => normalizeSpaceLists(state.value.presence).joinedSpaceIds);
@@ -42,6 +43,7 @@ export function useMatchbox() {
 
   const isSpaceJoined = (poolId: string) => joinedSpaceIds.value.includes(poolId);
   const isSpaceActive = (poolId: string) => activeSpaceIds.value.includes(poolId);
+  const isSpacePausedAway = (poolId: string) => pausedAwaySpaceIds.value.includes(poolId);
 
   const dismissRemovedSpace = (poolId: string) => {
     state.value = {
@@ -126,6 +128,7 @@ export function useMatchbox() {
     state,
     authed,
     remoteBalance,
+    pausedAwaySpaceIds,
     joinedSpaceIds,
     activeSpaceIds,
     isSpaceActive,
@@ -182,12 +185,14 @@ export function useMatchbox() {
     }, 15_000);
   };
 
-  const hiBalance = computed(() => {
+  const waveBalance = computed(() => {
     if (authed.value && remoteBalance.value) {
-      return remoteBalance.value.hiRemaining;
+      return remoteBalance.value.waveRemaining;
     }
-    const spent = state.value.his.filter((h) => h.status === "sent" || h.status === "accepted").length;
-    return Math.max(0, HI_ALLOWANCE - spent);
+    const spent = (state.value.waves ?? []).filter(
+      (w) => w.status === "sent" || w.status === "accepted",
+    ).length;
+    return Math.max(0, WAVE_ALLOWANCE - spent);
   });
 
   const dmBalance = computed(() => {
@@ -225,12 +230,14 @@ export function useMatchbox() {
     hydrateAndStartSync,
     joinedSpaceIds,
     activeSpaceIds,
+    pausedAwaySpaceIds,
     removedSpaces,
     dismissRemovedSpace,
     markSpacesRemoved: spaceActions.markSpacesRemoved,
     markSpacesHostPaused: spaceActions.markSpacesHostPaused,
     isSpaceJoined,
     isSpaceActive,
+    isSpacePausedAway,
     setSpaceActive: spaceActions.setSpaceActive,
     leaveSpace: spaceActions.leaveSpace,
     remoteBalance,
@@ -240,7 +247,7 @@ export function useMatchbox() {
     setRemoteAvatar,
     syncAccountBalance,
     syncPools: spaceActions.syncPools,
-    hiBalance,
+    waveBalance,
     dmBalance,
     activeMatches,
     activeMatchCount,
@@ -250,7 +257,7 @@ export function useMatchbox() {
     completeOnboarding,
     setIdentity,
     setPresence: spaceActions.setPresence,
-    sendHi: safety.sendHi,
+    sendWave: safety.sendWave,
     sendMessageRequest: safety.sendMessageRequest,
     passPeer: safety.passPeer,
     closeMatch: safety.closeMatch,
@@ -260,14 +267,19 @@ export function useMatchbox() {
     reportTarget: safety.reportTarget,
     poolLiveCount: spaceActions.poolLiveCount,
     createPool: spaceActions.createPool,
+    clearSpace: spaceActions.clearSpace,
+    updateSpaceSettings: spaceActions.updateSpaceSettings,
+    upsertPoolOfferItem: spaceActions.upsertPoolOfferItem,
+    deletePoolOfferItem: spaceActions.deletePoolOfferItem,
     updatePoolOffer: spaceActions.updatePoolOffer,
     redeemMatchOffer: spaceActions.redeemMatchOffer,
     togglePoolActive: spaceActions.togglePoolActive,
     deletePool: spaceActions.deletePool,
     joinSpacePool: spaceActions.joinSpacePool,
+    joinAndVerifySpace: spaceActions.joinAndVerifySpace,
     lookupSpace: spaceActions.lookupSpace,
     lookupAndJoinSpace: spaceActions.lookupAndJoinSpace,
   };
 }
 
-export { HI_ALLOWANCE, DM_ALLOWANCE, MAX_ACTIVE_MATCHES, HI_REFUND_MS, DM_REFUND_MS, MATCH_EXPIRY_MS };
+export { WAVE_ALLOWANCE, DM_ALLOWANCE, MAX_ACTIVE_MATCHES, WAVE_REFUND_MS, DM_REFUND_MS, MATCH_EXPIRY_MS };

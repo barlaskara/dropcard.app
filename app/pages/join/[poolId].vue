@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Check,
   Loader2,
+  LocateFixed,
   PauseCircle,
   ShieldCheck,
   TicketPercent,
@@ -16,6 +17,7 @@ import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import PoolCategoryIcon from "~/components/matchbox/PoolCategoryIcon.vue";
 import { formatPoolFallbackName, isValidPoolCategory } from "~~/shared/matchbox/pools";
 import { useAuthed } from "~/composables/useAuthed";
+import { useGeolocation } from "~/composables/useGeolocation";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
@@ -30,7 +32,10 @@ useSeoMeta({
 const route = useRoute();
 const { authed, ready: authReady } = useAuthed();
 const isOnline = useOnlineStatus();
-const { state, poolLiveCount, joinSpacePool, lookupSpace, isSpaceActive } = useMatchbox();
+const { state, poolLiveCount, joinAndVerifySpace, lookupSpace, isSpaceActive } = useMatchbox();
+const { requestLocation, status: geoStatus, error: geoError } = useGeolocation();
+const joining = ref(false);
+const locationRejectionMsg = ref<string | null>(null);
 
 const poolId = computed(() => String(route.params.poolId ?? ""));
 const qName = computed(() => (typeof route.query.name === "string" ? route.query.name : undefined));
@@ -141,7 +146,7 @@ const presentCount = computed(() =>
 );
 const alreadyJoined = computed(() => isSpaceActive(poolId.value));
 
-function handleJoin() {
+async function handleJoin() {
   if (poolId.value === "open") {
     void navigateTo("/radar");
     return;
@@ -154,21 +159,56 @@ function handleJoin() {
     toast.error(`${displayName.value} is currently paused by its host.`);
     return;
   }
-  const pool = joinSpacePool(remotePool.value?.id ?? poolId.value, {
-    name: displayName.value,
-    category: displayCategory.value,
-    blurb: remotePool.value?.blurb,
-    hostedByMe: remotePool.value?.hostedByMe,
-    active: true,
-    liveVisitors: remotePool.value?.liveVisitors,
-    offer: remotePool.value?.offer ?? previewOffer.value,
-  });
-  toast.success(`Checked into ${pool.name}`, {
-    description: previewOffer.value
-      ? `Match here to unlock ${previewOffer.value.discountLabel}: ${previewOffer.value.title}.`
-      : "Your presence is now live here. Pause or check out any time under Spaces.",
-  });
-  void navigateTo({ path: "/radar", query: { space: pool.id } });
+  if (joining.value) return;
+  joining.value = true;
+  locationRejectionMsg.value = null;
+
+  try {
+    const coords = await requestLocation();
+    if (!coords) {
+      locationRejectionMsg.value =
+        geoError.value || "Enable GPS location access to verify you are physically at this venue.";
+      toast.error(locationRejectionMsg.value);
+      return;
+    }
+
+    const res = await joinAndVerifySpace(
+      remotePool.value?.id ?? poolId.value,
+      { lat: coords.lat, lng: coords.lng, accuracyM: coords.accuracyM ?? undefined },
+      {
+        name: displayName.value,
+        category: displayCategory.value,
+        blurb: remotePool.value?.blurb,
+        hostedByMe: remotePool.value?.hostedByMe,
+        active: true,
+        liveVisitors: remotePool.value?.liveVisitors,
+        offer: remotePool.value?.offer ?? previewOffer.value,
+      },
+    );
+
+    if (!res.ok) {
+      if (res.reason === "outside_radius") {
+        locationRejectionMsg.value = `You appear to be outside ${displayName.value}'s check-in zone. Move inside the venue and try again.`;
+      } else if (res.reason === "expired") {
+        locationRejectionMsg.value = "This Space has ended.";
+      } else {
+        locationRejectionMsg.value = "Could not verify on-site QR check-in.";
+      }
+      toast.error(locationRejectionMsg.value);
+      return;
+    }
+
+    toast.success(`Checked into ${res.pool.name}`, {
+      description: previewOffer.value
+        ? `Match here to unlock ${previewOffer.value.discountLabel}: ${previewOffer.value.title}.`
+        : "Your presence is now live here. Pause or check out any time under Spaces.",
+    });
+    void navigateTo({ path: "/radar", query: { space: res.pool.id } });
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not verify venue check-in right now."));
+  } finally {
+    joining.value = false;
+  }
 }
 </script>
 
@@ -296,29 +336,45 @@ function handleJoin() {
         <div class="space-y-1 rounded-xl bg-secondary/70 p-3.5 text-left text-xs text-muted-foreground">
           <p class="flex items-center gap-1.5 font-semibold text-foreground">
             <ShieldCheck class="size-4 text-emerald-400" aria-hidden="true" />
-            Verified QR check-in · No GPS required
+            Verified QR + Physical Location Check-In
           </p>
           <p>
-            Scanning a venue QR proves you are here — no location sharing needed. You can be active
-            in multiple Spaces at once and pause or check out any time under Spaces.
+            Checking into a venue Space verifies both this on-site QR and your physical presence
+            inside the venue radius. If you step away, your presence pauses automatically and
+            resumes when you return.
           </p>
+        </div>
+
+        <div
+          v-if="locationRejectionMsg"
+          class="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-left text-xs text-destructive"
+        >
+          {{ locationRejectionMsg }}
         </div>
 
         <div class="space-y-2 pt-1">
           <button
             type="button"
-            :disabled="isHostPaused"
+            :disabled="isHostPaused || joining || geoStatus === 'locating'"
             class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-soft disabled:opacity-50"
-            @click="handleJoin"
+            @click="void handleJoin()"
           >
-            <Check class="size-4" aria-hidden="true" />
+            <Loader2
+              v-if="joining || geoStatus === 'locating'"
+              class="size-4 animate-spin"
+              aria-hidden="true"
+            />
+            <LocateFixed v-else-if="!alreadyJoined" class="size-4" aria-hidden="true" />
+            <Check v-else class="size-4" aria-hidden="true" />
             <span>
               {{
                 isHostPaused
                   ? "Check-ins paused by host"
-                  : alreadyJoined
-                    ? "Already live · Open Radar"
-                    : `Check into ${displayName}`
+                  : joining || geoStatus === "locating"
+                    ? "Verifying venue GPS…"
+                    : alreadyJoined
+                      ? "Verify GPS & Open Radar"
+                      : `Verify Location & Check into ${displayName}`
               }}
             </span>
           </button>

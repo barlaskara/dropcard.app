@@ -11,13 +11,14 @@ export {
   computeAccountBalancesFromDevices,
   defaultRadiusKm,
   haversineKm,
+  haversineMeters,
   parseDevicePresence,
   serializeDevicePresence,
   spaceSlug,
   type DevicePresenceMeta,
   type DmLogEntry,
   type DmNoteEntry,
-  type HiLogEntry,
+  type WaveLogEntry,
 } from "@dropnote/backend";
 
 export const PoolOfferInputSchema = poolOfferInputSchema;
@@ -25,8 +26,8 @@ export const AvatarConfigSchema = avatarConfigSchema;
 export const GenderSchema = genderOptionSchema;
 
 /**
- * Computes account-wide rolling 24h Hi (10) & Direct Message (3) balances
- * across all devices linked to a signed-in Supabase user.
+ * Computes account-wide rolling 24h Wave (10) & Direct Message (3) balances
+ * across all devices linked to a signed-in user.
  */
 export async function computeAccountBalances(userId: string) {
   const presenceRepo = new SupabasePresenceRepository({ supabase: supabaseAdmin });

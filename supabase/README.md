@@ -1,6 +1,6 @@
 # Supabase Database Migrations
 
-Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **10 ordered, idempotent SQL migrations** under `supabase/migrations/`:
+Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **11 ordered, idempotent SQL migrations** under `supabase/migrations/`:
 
 1. **`20261115000001_01_identity_profiles_storage.sql`**
    - Shared helpers (`touch_updated_at()`, `haversine_m()`).
@@ -36,6 +36,10 @@ Schema definitions, security lockdown policies, indexes, and atomic RPCs live ac
    - Adds peer-blind `public.user_blocks` and `public.abuse_reports` (with deduplicated `(reporter_key, reported_user_id)` unique strike index and `message_snapshot` JSONB), enables RLS, and revokes `PUBLIC`/`anon`/`authenticated` grants.
 10. **`20261202000010_10_chat_per_side_leave_and_titles.sql`**
     - Adds `left_a_at`, `left_b_at`, `title_a`, and `title_b` (with partial leave indexes) to `public.chats` for per-side soft chat deletion (`"Left chat"` read-only retention for the remaining peer) and private server-synced custom titles.
+11. **`20261203000011_11_spaces_feed_geofence_promos.sql`**
+    - Extends `public.spaces` (`discoverable_on_map`, `require_preapproval`, `feed_paused`, `checkin_ttl_minutes`, `last_cleared_at`) and `public.pool_checkins` (`paused_at`, `expires_at`, `verified_qr_at`) for physical QR+GPS check-in & pause-on-exit.
+    - Evolves `public.space_offers` (lifts `UNIQUE(space_id)`, adds `trigger_type`, `max_redemptions`, `expires_at`) and `offer_redemptions` (`(offer_id, context_key)`) + updates `redeem_space_offer_atomic`.
+    - Creates RLS-locked `public.space_posts`, `public.space_post_comments`, `public.space_post_votes`, and `public.space_member_mutes`, and expands `purge_expired_data()`.
 
 ## Applying Migrations on Your Supabase Project
 

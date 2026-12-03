@@ -246,10 +246,10 @@ const pendingNotes = computed(() =>
 );
 
 const requests = computed(() =>
-  state.value.his.filter((h) => h.kind === "request" && h.status === "sent"),
+  (state.value.waves ?? []).filter((w) => w.kind === "request" && w.status === "sent"),
 );
-const waitingHis = computed(() =>
-  state.value.his.filter((h) => h.kind === "hi" && h.status === "sent"),
+const waitingWaves = computed(() =>
+  (state.value.waves ?? []).filter((w) => w.kind === "wave" && w.status === "sent"),
 );
 
 const hasUnreadSummary = computed(
@@ -263,7 +263,7 @@ const hasAnyContent = computed(
     activeMatches.value.length > 0 ||
     pendingMatches.value.length > 0 ||
     requests.value.length > 0 ||
-    waitingHis.value.length > 0,
+    waitingWaves.value.length > 0,
 );
 
 const chatSections = computed(() => [
@@ -644,27 +644,27 @@ const chatSections = computed(() => [
           </div>
         </section>
 
-        <section v-if="waitingHis.length > 0" class="space-y-3">
+        <section v-if="waitingWaves.length > 0" class="space-y-3">
           <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Hi's waiting
+            Waves waiting
           </h2>
           <div
-            v-for="h in waitingHis"
-            :key="h.id"
+            v-for="w in waitingWaves"
+            :key="w.id"
             class="surface-card flex items-center gap-3 p-4"
           >
             <CartoonAvatar
-              :seed="peer(h.peerId)?.avatarSeed ?? h.peerId"
+              :seed="peer(w.peerId)?.avatarSeed ?? w.peerId"
               :size="40"
-              :fuzz="peer(h.peerId)?.anonymity ?? 0"
+              :fuzz="peer(w.peerId)?.anonymity ?? 0"
             />
             <div class="min-w-0 flex-1">
               <p class="truncate text-sm font-medium">
-                {{ peer(h.peerId)?.displayHint ?? h.peerId }}
+                {{ peer(w.peerId)?.displayHint ?? w.peerId }}
               </p>
               <p class="text-xs text-muted-foreground">
-                Hi sent {{ timeAgo(h.sentAt) }} · refunds in
-                {{ countdown(h.sentAt + 24 * 3600 * 1000) }}
+                Wave sent {{ timeAgo(w.sentAt) }} · refunds in
+                {{ countdown(w.sentAt + 24 * 3600 * 1000) }}
               </p>
             </div>
           </div>

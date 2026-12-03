@@ -11,6 +11,7 @@ export interface DropNoteRuntimeEnv {
   turnstileAllowedHostnames: string[];
   emailProvider: string;
   useSecureCookies: boolean;
+  adminEmails: string[];
 }
 
 interface PickEnvOptions {
@@ -183,6 +184,11 @@ export function resolveDropNoteRuntimeEnv(
     prodDefault: "",
   });
 
+  const adminEmails = (env.DROPNOTE_ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+
   return {
     mode,
     isProduction,
@@ -192,5 +198,6 @@ export function resolveDropNoteRuntimeEnv(
     turnstileAllowedHostnames,
     emailProvider,
     useSecureCookies: betterAuthUrl.startsWith("https://"),
+    adminEmails,
   };
 }

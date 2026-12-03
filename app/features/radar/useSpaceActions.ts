@@ -4,6 +4,7 @@ import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
 import { OPEN_POOL } from "~~/shared/matchbox/seed";
 import {
+  DEFAULT_CHECKIN_TTL_MINUTES,
   DEFAULT_MAX_AGE,
   DEFAULT_MIN_AGE,
   DEFAULT_RADAR_RADIUS_KM,
@@ -23,13 +24,14 @@ export interface SpaceActionsDeps {
   state: Ref<AppState>;
   authed: Ref<boolean>;
   remoteBalance: Ref<RadarBalance | null>;
+  pausedAwaySpaceIds: Ref<string[]>;
   joinedSpaceIds: ComputedRef<string[]>;
   activeSpaceIds: ComputedRef<string[]>;
   isSpaceActive: (poolId: string) => boolean;
 }
 
 export function useSpaceActions(deps: SpaceActionsDeps) {
-  const { state, authed, remoteBalance, joinedSpaceIds, isSpaceActive } = deps;
+  const { state, authed, remoteBalance, pausedAwaySpaceIds, joinedSpaceIds, isSpaceActive } = deps;
 
   const markSpacesRemoved = (missingIds: string[], notifyToast = true): RemovedSpaceNotice[] => {
     const cleanIds = Array.from(
@@ -144,6 +146,16 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
           active: remote.active,
           createdAt: existing?.createdAt ?? remote.createdAt,
           remoteVisitors: remote.liveVisitors,
+          lat: remote.lat ?? existing?.lat ?? null,
+          lng: remote.lng ?? existing?.lng ?? null,
+          radiusM: remote.radiusM ?? existing?.radiusM ?? 300,
+          discoverableOnMap: remote.discoverableOnMap ?? existing?.discoverableOnMap ?? true,
+          requirePreapproval: remote.requirePreapproval ?? existing?.requirePreapproval ?? false,
+          feedPaused: remote.feedPaused ?? existing?.feedPaused ?? false,
+          checkinTtlMinutes:
+            remote.checkinTtlMinutes ?? existing?.checkinTtlMinutes ?? DEFAULT_CHECKIN_TTL_MINUTES,
+          endsAt: remote.endsAt ?? existing?.endsAt ?? null,
+          offers: remote.offers ?? existing?.offers,
           offer: remote.offer
             ? {
                 ...remote.offer,
@@ -212,6 +224,13 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
               map[p.id] !== undefined ? { ...p, remoteVisitors: map[p.id] } : p,
             ),
           };
+        }
+        if (res?.spaceStatuses) {
+          const paused: string[] = [];
+          for (const [sid, status] of Object.entries(res.spaceStatuses)) {
+            if (status === "paused_away") paused.push(sid);
+          }
+          pausedAwaySpaceIds.value = paused;
         }
         if (res?.missingShortIds && res.missingShortIds.length > 0) {
           markSpacesRemoved(res.missingShortIds, true);
@@ -358,6 +377,13 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
     name: string;
     category: PoolCategory;
     blurb?: string;
+    lat?: number | null;
+    lng?: number | null;
+    radiusM?: number;
+    discoverableOnMap?: boolean;
+    requirePreapproval?: boolean;
+    checkinTtlMinutes?: number;
+    endsAt?: string | null;
     offer?: Omit<PoolOffer, "redemptions">;
   }): MatchPool => {
     const cleanName = input.name.trim() || "Untitled Space";
@@ -374,10 +400,18 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
       category: input.category,
       blurb:
         input.blurb?.trim() ||
-        "Hosted space · scan the printed table QR or enter the space code to check in.",
+        "Hosted space · scan the printed table QR on-site to check in.",
       hostedByMe: true,
       active: true,
       createdAt: Date.now(),
+      lat: input.lat ?? null,
+      lng: input.lng ?? null,
+      radiusM: input.radiusM ?? 300,
+      discoverableOnMap: input.discoverableOnMap ?? true,
+      requirePreapproval: input.requirePreapproval ?? false,
+      feedPaused: false,
+      checkinTtlMinutes: input.checkinTtlMinutes ?? DEFAULT_CHECKIN_TTL_MINUTES,
+      endsAt: input.endsAt ?? null,
       ...(input.offer ? { offer: { ...input.offer, redemptions: 0 } } : {}),
     };
     const norm = normalizeSpaceLists(state.value.presence);
@@ -402,15 +436,134 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
           name: cleanName,
           category: input.category,
           blurb: pool.blurb,
+          lat: input.lat ?? null,
+          lng: input.lng ?? null,
+          radiusM: input.radiusM ?? 300,
+          discoverableOnMap: input.discoverableOnMap ?? true,
+          requirePreapproval: input.requirePreapproval ?? false,
+          checkinTtlMinutes: input.checkinTtlMinutes ?? DEFAULT_CHECKIN_TTL_MINUTES,
+          endsAt: input.endsAt ?? null,
           anonToken: getAnonToken() || undefined,
           offer: input.offer ?? null,
         })
-        .then(() => {
+        .then((res) => {
+          if (res?.pool) {
+            state.value = {
+              ...state.value,
+              pools: state.value.pools.map((p) =>
+                p.id === id
+                  ? {
+                      ...p,
+                      offers: res.pool.offers,
+                      offer: res.pool.offer ?? p.offer,
+                    }
+                  : p,
+              ),
+            };
+          }
           pushCheckinHeartbeat(nextPresence, false);
         })
         .catch(() => {});
     }
     return pool;
+  };
+
+  const clearSpace = async (
+    poolId: string,
+    clearPosts = false,
+  ): Promise<{ clearedCheckins: number; clearedPosts: number }> => {
+    const res = await apiClient.radar.clear({ shortId: poolId, clearPosts });
+    state.value = {
+      ...state.value,
+      pools: state.value.pools.map((p) => (p.id === poolId ? { ...p, remoteVisitors: 0 } : p)),
+    };
+    return { clearedCheckins: res.clearedCheckins, clearedPosts: res.clearedPosts };
+  };
+
+  const updateSpaceSettings = async (
+    poolId: string,
+    patch: {
+      discoverableOnMap?: boolean;
+      requirePreapproval?: boolean;
+      feedPaused?: boolean;
+      checkinTtlMinutes?: number;
+      endsAt?: string | null;
+    },
+  ) => {
+    const res = await apiClient.radar.updateSettings({ shortId: poolId, ...patch });
+    if (res?.pool) {
+      state.value = {
+        ...state.value,
+        pools: state.value.pools.map((p) =>
+          p.id === poolId
+            ? {
+                ...p,
+                discoverableOnMap: res.pool.discoverableOnMap,
+                requirePreapproval: res.pool.requirePreapproval,
+                feedPaused: res.pool.feedPaused,
+                checkinTtlMinutes: res.pool.checkinTtlMinutes,
+                endsAt: res.pool.endsAt,
+              }
+            : p,
+        ),
+      };
+    }
+    return res.pool;
+  };
+
+  const upsertPoolOfferItem = async (
+    poolId: string,
+    offer: Omit<PoolOffer, "redemptions">,
+  ): Promise<PoolOffer | null> => {
+    const res = await apiClient.radar.upsertOffer({
+      shortId: poolId,
+      offer: {
+        ...(offer.id ? { id: offer.id } : {}),
+        title: offer.title,
+        discountLabel: offer.discountLabel,
+        code: offer.code,
+        terms: offer.terms,
+        active: offer.active,
+        triggerType: offer.triggerType ?? "pair_match",
+        maxRedemptions: offer.maxRedemptions ?? null,
+        expiresAt: offer.expiresAt ?? null,
+      },
+    });
+    if (res?.offer) {
+      state.value = {
+        ...state.value,
+        pools: state.value.pools.map((p) => {
+          if (p.id !== poolId) return p;
+          const prev = p.offers ?? (p.offer ? [p.offer] : []);
+          const nextOffers = prev.some((o) => o.id && o.id === res.offer.id)
+            ? prev.map((o) => (o.id === res.offer.id ? res.offer : o))
+            : [...prev, res.offer];
+          return {
+            ...p,
+            offers: nextOffers,
+            offer: nextOffers.find((o) => o.active) ?? nextOffers[0],
+          };
+        }),
+      };
+      return res.offer;
+    }
+    return null;
+  };
+
+  const deletePoolOfferItem = async (poolId: string, offerId: string): Promise<void> => {
+    await apiClient.radar.deleteOffer({ shortId: poolId, offerId });
+    state.value = {
+      ...state.value,
+      pools: state.value.pools.map((p) => {
+        if (p.id !== poolId) return p;
+        const nextOffers = (p.offers ?? []).filter((o) => o.id !== offerId);
+        return {
+          ...p,
+          offers: nextOffers,
+          offer: nextOffers.find((o) => o.active) ?? nextOffers[0],
+        };
+      }),
+    };
   };
 
   const updatePoolOffer = (poolId: string, offer: PoolOffer | undefined) => {
@@ -662,6 +815,47 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
     }
   };
 
+  const joinAndVerifySpace = async (
+    poolId: string,
+    coords: { lat: number; lng: number; accuracyM?: number },
+    meta?: {
+      name?: string;
+      category?: PoolCategory;
+      blurb?: string;
+      hostedByMe?: boolean;
+      active?: boolean;
+      liveVisitors?: number;
+      offer?: Omit<PoolOffer, "redemptions"> | PoolOffer;
+      offers?: PoolOffer[];
+    },
+  ): Promise<
+    | { ok: true; pool: MatchPool }
+    | { ok: false; reason: "outside_radius" | "requires_qr" | "expired" | "error" }
+  > => {
+    const cleanId = poolId.trim();
+    if (authed.value) {
+      const res = await apiClient.radar.checkin({
+        shortId: cleanId,
+        shortIds: Array.from(new Set([...normalizeSpaceLists(state.value.presence).activeSpaceIds, cleanId])),
+        joinedSpaceIds: Array.from(new Set([...normalizeSpaceLists(state.value.presence).joinedSpaceIds, cleanId])),
+        activeSpaceIds: Array.from(new Set([...normalizeSpaceLists(state.value.presence).activeSpaceIds, cleanId])),
+        qrJoinShortId: cleanId,
+        lat: coords.lat,
+        lng: coords.lng,
+        ...(coords.accuracyM !== undefined ? { accuracyM: coords.accuracyM } : {}),
+        anonToken: getAnonToken() || undefined,
+      });
+      if (res?.balance) remoteBalance.value = res.balance;
+      const status = res?.spaceStatuses?.[cleanId];
+      if (status === "outside_radius") return { ok: false, reason: "outside_radius" };
+      if (status === "requires_qr") return { ok: false, reason: "requires_qr" };
+      if (status === "expired") return { ok: false, reason: "expired" };
+      pausedAwaySpaceIds.value = pausedAwaySpaceIds.value.filter((id) => id !== cleanId);
+    }
+    const pool = joinSpacePool(cleanId, meta);
+    return { ok: true, pool };
+  };
+
   return {
     markSpacesRemoved,
     markSpacesHostPaused,
@@ -672,11 +866,16 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
     leaveSpace,
     poolLiveCount,
     createPool,
+    clearSpace,
+    updateSpaceSettings,
+    upsertPoolOfferItem,
+    deletePoolOfferItem,
     updatePoolOffer,
     redeemMatchOffer,
     togglePoolActive,
     deletePool,
     joinSpacePool,
+    joinAndVerifySpace,
     lookupSpace,
     lookupAndJoinSpace,
   };

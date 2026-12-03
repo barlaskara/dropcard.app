@@ -7,6 +7,8 @@ import {
   Loader2,
   LogOut,
   MapPin,
+  MapPinOff,
+  MessageSquare,
   PauseCircle,
   Radio,
   TicketPercent,
@@ -26,6 +28,7 @@ const isOnline = useOnlineStatus();
 
 const emit = defineEmits<{
   openRadar: [pool?: MatchPool];
+  openFeed: [pool: MatchPool];
   presenceChanged: [];
 }>();
 
@@ -35,10 +38,11 @@ const {
   removedSpaces,
   dismissRemovedSpace,
   isSpaceActive,
+  isSpacePausedAway,
   setSpaceActive,
   leaveSpace,
   poolLiveCount,
-  lookupAndJoinSpace,
+  lookupSpace,
 } = useMatchbox();
 
 const joinInput = ref("");
@@ -129,29 +133,26 @@ async function handleJoinByCode() {
 
   joiningByCode.value = true;
   try {
-    const res = await lookupAndJoinSpace(parsed.poolId);
-    if (!res.ok) {
-      if (res.reason === "paused") {
-        toast.error(`${res.poolName ?? "This Space"} is currently paused by its host.`);
-      } else if (res.reason === "expired") {
+    const res = await lookupSpace(parsed.poolId);
+    if (!res.found) {
+      if (res.reason === "expired") {
         toast.error("This Space has already ended.");
       } else if (res.reason === "reserved") {
         toast.error("Open Nearby is already in your Spaces.");
-      } else if (res.reason === "not_found") {
-        toast.error("Space not found or has been removed by its host.");
       } else {
-        toast.error("Could not verify Space code. Please try again.");
+        toast.error("Space not found or has been removed by its host.");
       }
+      return;
+    }
+    if (!res.pool.active) {
+      toast.error(`${res.pool.name} is currently paused by its host.`);
       return;
     }
 
     joinInput.value = "";
-    emit("presenceChanged");
-    toast.success(`Checked into ${res.pool.name}`, {
-      description: "Your presence is now live here — open Radar to browse.",
-    });
+    await navigateTo(`/join/${encodeURIComponent(res.pool.id)}`);
   } catch (e) {
-    toast.error(sanitizeErrorMessage(e, "Could not check into Space right now."));
+    toast.error(sanitizeErrorMessage(e, "Could not verify Space code right now."));
   } finally {
     joiningByCode.value = false;
   }
@@ -278,6 +279,13 @@ async function handleJoinByCode() {
                 Paused by host
               </span>
               <span
+                v-else-if="isSpacePausedAway(pool.id)"
+                class="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-amber-500"
+              >
+                <MapPinOff class="size-3" aria-hidden="true" />
+                Paused (away)
+              </span>
+              <span
                 v-else
                 :class="
                   cn(
@@ -361,6 +369,16 @@ async function handleJoinByCode() {
           >
             <Radio class="size-3.5" aria-hidden="true" />
             <span>Radar</span>
+          </button>
+
+          <button
+            v-if="(pool.active || pool.id === 'open') && (isSpaceActive(pool.id) || pool.id === 'open')"
+            type="button"
+            class="theme-motion inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+            @click="emit('openFeed', pool)"
+          >
+            <MessageSquare class="size-3.5 text-primary" aria-hidden="true" />
+            <span>Feed</span>
           </button>
 
           <button

@@ -24,6 +24,10 @@ const emit = defineEmits<{
 const {
   state,
   poolLiveCount,
+  clearSpace,
+  updateSpaceSettings,
+  upsertPoolOfferItem,
+  deletePoolOfferItem,
   updatePoolOffer,
   togglePoolActive,
   deletePool,
@@ -45,11 +49,15 @@ const hostedPools = computed(() => state.value.pools.filter((p) => p.hostedByMe)
 const metrics = computed(() => {
   const livePools = hostedPools.value.filter((p) => p.active);
   const liveVisitors = livePools.reduce((sum, p) => sum + poolLiveCount(p.id), 0);
-  const activeOffers = hostedPools.value.filter((p) => p.active && p.offer?.active).length;
-  const totalRedemptions = hostedPools.value.reduce(
-    (sum, p) => sum + (p.offer?.redemptions ?? 0),
-    0,
-  );
+  let activeOffers = 0;
+  let totalRedemptions = 0;
+  for (const p of hostedPools.value) {
+    const list = p.offers && p.offers.length > 0 ? p.offers : p.offer ? [p.offer] : [];
+    for (const o of list) {
+      if (p.active && o.active) activeOffers += 1;
+      totalRedemptions += o.redemptions ?? 0;
+    }
+  }
   return {
     totalPools: hostedPools.value.length,
     livePools: livePools.length,
@@ -84,6 +92,32 @@ async function handleDelete(poolId: string) {
         ? `All ${checkedOutCount} checked-in ${checkedOutCount === 1 ? "member was" : "members were"} automatically checked out.`
         : "Space and QR check-ins have been cleaned up.",
   });
+}
+async function handleClearSpace(poolId: string, clearPosts: boolean) {
+  try {
+    const res = await clearSpace(poolId, clearPosts);
+    toast.success(`Space emptied (${res.clearedCheckins} visitors checked out${res.clearedPosts ? `, ${res.clearedPosts} posts cleared` : ""})`);
+  } catch {
+    toast.error("Could not empty Space right now.");
+  }
+}
+
+async function handleUpdateSettings(
+  poolId: string,
+  patch: {
+    discoverableOnMap?: boolean;
+    requirePreapproval?: boolean;
+    feedPaused?: boolean;
+    checkinTtlMinutes?: number;
+    endsAt?: string | null;
+  },
+) {
+  try {
+    await updateSpaceSettings(poolId, patch);
+    toast.success("Space controls updated");
+  } catch {
+    toast.error("Could not update Space settings.");
+  }
 }
 </script>
 
@@ -178,6 +212,10 @@ async function handleDelete(poolId: string) {
         @toggle-qr="expandedQrPoolId = expandedQrPoolId === pool.id ? null : pool.id"
         @open-radar="emit('openRadar', pool)"
         @toggle-active="togglePoolActive(pool.id)"
+        @clear-space="handleClearSpace(pool.id, $event)"
+        @update-settings="handleUpdateSettings(pool.id, $event)"
+        @upsert-offer-item="void upsertPoolOfferItem(pool.id, $event)"
+        @delete-offer-item="void deletePoolOfferItem(pool.id, $event)"
         @update-offer="updatePoolOffer(pool.id, $event)"
         @delete="handleDelete(pool.id)"
       />

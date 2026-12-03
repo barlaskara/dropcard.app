@@ -1,12 +1,13 @@
 import { readSavedTheme } from "~/utils/theme";
 import { LEGACY_SAMPLE_POOL_IDS, OPEN_POOL, createInitialState } from "~~/shared/matchbox/seed";
 import {
-  HI_REFUND_MS,
   MATCH_EXPIRY_MS,
   MAX_ACTIVE_MATCHES,
   roundCoarseCoord,
+  WAVE_REFUND_MS,
   type AppState,
   type PresenceSetup,
+  type WaveRecord,
 } from "~~/shared/matchbox/types";
 
 export const MATCHBOX_STORAGE_KEY = "matchbox.state.v2";
@@ -47,12 +48,12 @@ export function normalizeSpaceLists(presence: PresenceSetup): {
 
 export function reconcileAppState(state: AppState, now = Date.now()): AppState {
   let changed = false;
-  const his = state.his.map((hi) => {
-    if (hi.status === "sent" && now - hi.sentAt > HI_REFUND_MS) {
+  const waves = (state.waves ?? []).map((w) => {
+    if (w.status === "sent" && now - w.sentAt > WAVE_REFUND_MS) {
       changed = true;
-      return { ...hi, status: "refunded" as const };
+      return { ...w, status: "refunded" as const };
     }
-    return hi;
+    return w;
   });
 
   const matches = state.matches.map((m) => {
@@ -76,15 +77,25 @@ export function reconcileAppState(state: AppState, now = Date.now()): AppState {
   });
 
   if (!changed) return state;
-  return { ...state, his, matches: promotedMatches };
+  return { ...state, waves, matches: promotedMatches };
 }
 
 export function hydrateMatchboxState(): AppState | null {
   try {
     const raw = localStorage.getItem(MATCHBOX_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as AppState;
+      const parsed = JSON.parse(raw) as AppState & {
+        his?: Array<Omit<WaveRecord, "kind"> & { kind?: string }>;
+      };
       if (parsed?.version === 1) {
+        const migratedWaves: WaveRecord[] = Array.isArray(parsed.waves)
+          ? parsed.waves
+          : Array.isArray(parsed.his)
+            ? parsed.his.map((h) => ({
+                ...h,
+                kind: h.kind === "request" ? "request" : "wave",
+              }))
+            : [];
         const pools =
           parsed.pools && parsed.pools.length > 0
             ? parsed.pools.filter((p) => !LEGACY_SAMPLE_POOL_IDS.has(p.id))
@@ -107,6 +118,7 @@ export function hydrateMatchboxState(): AppState | null {
         return reconcileAppState({
           ...parsed,
           theme: preferredTheme,
+          waves: migratedWaves,
           blocked: parsed.blocked ?? [],
           reports: parsed.reports ?? [],
           redeemedOfferKeys: parsed.redeemedOfferKeys ?? [],

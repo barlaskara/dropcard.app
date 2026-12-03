@@ -15,9 +15,9 @@ import type {
 function defaultAccountContext(): ProfileAccountContext {
   return {
     balance: {
-      hiRemaining: 10,
-      hiTotal: 10,
-      nextHiRefundAt: null,
+      waveRemaining: 10,
+      waveTotal: 10,
+      nextWaveRefundAt: null,
       dmRemaining: 3,
       dmTotal: 3,
       nextDmRefundAt: null,

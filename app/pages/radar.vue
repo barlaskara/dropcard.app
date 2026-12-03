@@ -7,6 +7,8 @@ import {
   Loader2,
   LocateFixed,
   MapPin,
+  MapPinOff,
+  MessageSquare,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
@@ -24,16 +26,20 @@ import RadarPresenceCard from "~/components/matchbox/RadarPresenceCard.vue";
 import DirectMessageSheet from "~/components/matchbox/DirectMessageSheet.vue";
 import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
 import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
+import SpaceFeedPanel from "~/components/matchbox/SpaceFeedPanel.vue";
 import { useRadarFeed } from "~/features/radar/useRadarFeed";
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
   title: "Radar — DropNote",
   description:
-    "Discover live visitors across all your active Spaces with Swiss-grade privacy, coarse ~1.1 km GPS grid, gender & age filters, and blind mutual His on dropnote.ch.",
+    "Discover live visitors and Space feeds across all your active Spaces with Swiss-grade privacy and blind mutual Waves on dropnote.ch.",
   ogTitle: "Radar — DropNote",
-  ogDescription: "Multi-Space live Radar with symmetric visibility and Swiss-grade privacy.",
+  ogDescription: "Multi-Space live Radar, Space feeds, and mutual Waves.",
 });
+
+const route = useRoute();
+const radarSubMode = ref<"people" | "feed">(route.query.tab === "feed" ? "feed" : "people");
 
 const {
   state,
@@ -57,7 +63,8 @@ const {
   needsLocation,
   openNeedsLocation,
   allPaused,
-  sendingHiId,
+  pausedAwayShortIds,
+  sendingWaveId,
   filterSheetOpen,
   dmTargetPeer,
   editingPresence,
@@ -76,10 +83,20 @@ const {
   handleDetectGps,
   handleApplyFilters,
   handleSavePresence,
-  handleSayHi,
+  handleWave,
   handleDmSent,
   handlePassCurrent,
 } = useRadarFeed();
+
+const activeFeedSpaceId = computed(() => {
+  if (selectedSpaceScope.value !== "all") return selectedSpaceScope.value;
+  return activeSpacePools.value[0]?.id ?? "open";
+});
+
+const activeFeedSpaceName = computed(() => {
+  const found = activeSpacePools.value.find((p) => p.id === activeFeedSpaceId.value);
+  return found?.name ?? (activeFeedSpaceId.value === "open" ? "Open · nearby" : "Space");
+});
 </script>
 
 <template>
@@ -124,7 +141,7 @@ const {
         class="surface-card flex items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs"
       >
         <p class="text-foreground">
-          You are offline — showing previously loaded visitors. Reconnect to send Hi or refresh.
+          You are offline — showing previously loaded visitors. Reconnect to send Waves or refresh.
         </p>
         <button
           type="button"
@@ -160,6 +177,56 @@ const {
           </button>
         </div>
 
+        <div
+          v-if="pausedAwayShortIds.length > 0"
+          class="surface-card flex items-start gap-2.5 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-foreground"
+        >
+          <MapPinOff class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+          <p>
+            Presence paused in {{ pausedAwayShortIds.join(", ") }} because you stepped outside the venue&apos;s radius. Move back inside to resume automatically.
+          </p>
+        </div>
+
+        <div class="inline-flex w-full rounded-xl border border-border bg-secondary p-1 text-xs">
+          <button
+            type="button"
+            :class="
+              cn(
+                'theme-motion inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg font-semibold',
+                radarSubMode === 'people'
+                  ? 'bg-background text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground',
+              )
+            "
+            @click="radarSubMode = 'people'"
+          >
+            <Users class="size-3.5 text-primary" aria-hidden="true" />
+            <span>People ({{ peers.length }})</span>
+          </button>
+          <button
+            type="button"
+            :class="
+              cn(
+                'theme-motion inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg font-semibold',
+                radarSubMode === 'feed'
+                  ? 'bg-background text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground',
+              )
+            "
+            @click="radarSubMode = 'feed'"
+          >
+            <MessageSquare class="size-3.5 text-primary" aria-hidden="true" />
+            <span>Space Feed</span>
+          </button>
+        </div>
+
+        <SpaceFeedPanel
+          v-if="radarSubMode === 'feed'"
+          :short-id="activeFeedSpaceId"
+          :space-name="activeFeedSpaceName"
+        />
+
+        <template v-else>
         <div class="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -443,9 +510,9 @@ const {
           <RadarCard
             :key="current.id"
             :peer="current"
-            :hi-sent="Boolean(current.alreadySentByMe)"
-            :hi-busy="sendingHiId === current.id"
-            @say-hi="handleSayHi"
+            :wave-sent="Boolean(current.alreadySentByMe)"
+            :wave-busy="sendingWaveId === current.id"
+            @wave="handleWave"
             @open-dm="dmTargetPeer = $event"
             @pass="handlePassCurrent"
           />
@@ -480,12 +547,13 @@ const {
             v-for="p in peers"
             :key="p.id"
             :peer="p"
-            :hi-sent="Boolean(p.alreadySentByMe)"
-            :hi-busy="sendingHiId === p.id"
-            @say-hi="handleSayHi"
+            :wave-sent="Boolean(p.alreadySentByMe)"
+            :wave-busy="sendingWaveId === p.id"
+            @wave="handleWave"
             @open-dm="dmTargetPeer = $event"
           />
         </div>
+        </template>
       </div>
     </div>
 

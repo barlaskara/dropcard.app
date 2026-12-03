@@ -513,31 +513,78 @@ export type Database = {
       pool_checkins: {
         Row: {
           device_id: string | null
+          expires_at: string | null
           joined_at: string
           last_seen_at: string
+          paused_at: string | null
           space_id: string
           user_id: string | null
+          verified_qr_at: string | null
           visitor_key: string
         }
         Insert: {
           device_id?: string | null
+          expires_at?: string | null
           joined_at?: string
           last_seen_at?: string
+          paused_at?: string | null
           space_id: string
           user_id?: string | null
+          verified_qr_at?: string | null
           visitor_key: string
         }
         Update: {
           device_id?: string | null
+          expires_at?: string | null
           joined_at?: string
           last_seen_at?: string
+          paused_at?: string | null
           space_id?: string
           user_id?: string | null
+          verified_qr_at?: string | null
           visitor_key?: string
         }
         Relationships: [
           {
             foreignKeyName: "pool_checkins_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      space_member_mutes: {
+        Row: {
+          created_at: string
+          expires_at: string | null
+          moderator_id: string | null
+          moderator_type: string
+          reason: string | null
+          space_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          expires_at?: string | null
+          moderator_id?: string | null
+          moderator_type?: string
+          reason?: string | null
+          space_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string | null
+          moderator_id?: string | null
+          moderator_type?: string
+          reason?: string | null
+          space_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "space_member_mutes_space_id_fkey"
             columns: ["space_id"]
             isOneToOne: false
             referencedRelation: "spaces"
@@ -551,11 +598,14 @@ export type Database = {
           code: string
           created_at: string
           discount_label: string
+          expires_at: string | null
           id: string
+          max_redemptions: number | null
           redemptions_count: number
           space_id: string
           terms: string
           title: string
+          trigger_type: string
           updated_at: string
         }
         Insert: {
@@ -563,11 +613,14 @@ export type Database = {
           code: string
           created_at?: string
           discount_label: string
+          expires_at?: string | null
           id?: string
+          max_redemptions?: number | null
           redemptions_count?: number
           space_id: string
           terms?: string
           title: string
+          trigger_type?: string
           updated_at?: string
         }
         Update: {
@@ -575,18 +628,157 @@ export type Database = {
           code?: string
           created_at?: string
           discount_label?: string
+          expires_at?: string | null
           id?: string
+          max_redemptions?: number | null
           redemptions_count?: number
           space_id?: string
           terms?: string
           title?: string
+          trigger_type?: string
           updated_at?: string
         }
         Relationships: [
           {
             foreignKeyName: "space_offers_space_id_fkey"
             columns: ["space_id"]
-            isOneToOne: true
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      space_post_comments: {
+        Row: {
+          author_device_id: string | null
+          author_user_id: string
+          body: string
+          created_at: string
+          id: string
+          post_id: string
+          space_id: string
+          status: string
+        }
+        Insert: {
+          author_device_id?: string | null
+          author_user_id: string
+          body: string
+          created_at?: string
+          id?: string
+          post_id: string
+          space_id: string
+          status?: string
+        }
+        Update: {
+          author_device_id?: string | null
+          author_user_id?: string
+          body?: string
+          created_at?: string
+          id?: string
+          post_id?: string
+          space_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "space_post_comments_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "space_posts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "space_post_comments_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      space_post_votes: {
+        Row: {
+          created_at: string
+          post_id: string
+          user_id: string
+          value: number
+        }
+        Insert: {
+          created_at?: string
+          post_id: string
+          user_id: string
+          value: number
+        }
+        Update: {
+          created_at?: string
+          post_id?: string
+          user_id?: string
+          value?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "space_post_votes_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "space_posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      space_posts: {
+        Row: {
+          author_device_id: string | null
+          author_user_id: string
+          body: string
+          comments_count: number
+          created_at: string
+          downvotes: number
+          expires_at: string
+          id: string
+          pinned: boolean
+          score: number
+          space_id: string
+          status: string
+          updated_at: string
+          upvotes: number
+        }
+        Insert: {
+          author_device_id?: string | null
+          author_user_id: string
+          body: string
+          comments_count?: number
+          created_at?: string
+          downvotes?: number
+          expires_at?: string
+          id?: string
+          pinned?: boolean
+          score?: number
+          space_id: string
+          status?: string
+          updated_at?: string
+          upvotes?: number
+        }
+        Update: {
+          author_device_id?: string | null
+          author_user_id?: string
+          body?: string
+          comments_count?: number
+          created_at?: string
+          downvotes?: number
+          expires_at?: string
+          id?: string
+          pinned?: boolean
+          score?: number
+          space_id?: string
+          status?: string
+          updated_at?: string
+          upvotes?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "space_posts_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
             referencedRelation: "spaces"
             referencedColumns: ["id"]
           },
@@ -596,48 +788,63 @@ export type Database = {
         Row: {
           active: boolean
           category: string
+          checkin_ttl_minutes: number
           created_at: string
           description: string | null
+          discoverable_on_map: boolean
           ends_at: string | null
+          feed_paused: boolean
           host_device_id: string | null
           host_id: string | null
           id: string
+          last_cleared_at: string | null
           lat: number | null
           lng: number | null
           name: string
           radius_m: number
+          require_preapproval: boolean
           short_id: string
           updated_at: string
         }
         Insert: {
           active?: boolean
           category?: string
+          checkin_ttl_minutes?: number
           created_at?: string
           description?: string | null
+          discoverable_on_map?: boolean
           ends_at?: string | null
+          feed_paused?: boolean
           host_device_id?: string | null
           host_id?: string | null
           id?: string
+          last_cleared_at?: string | null
           lat?: number | null
           lng?: number | null
           name: string
           radius_m?: number
+          require_preapproval?: boolean
           short_id: string
           updated_at?: string
         }
         Update: {
           active?: boolean
           category?: string
+          checkin_ttl_minutes?: number
           created_at?: string
           description?: string | null
+          discoverable_on_map?: boolean
           ends_at?: string | null
+          feed_paused?: boolean
           host_device_id?: string | null
           host_id?: string | null
           id?: string
+          last_cleared_at?: string | null
           lat?: number | null
           lng?: number | null
           name?: string
           radius_m?: number
+          require_preapproval?: boolean
           short_id?: string
           updated_at?: string
         }

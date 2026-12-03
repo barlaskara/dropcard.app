@@ -22,29 +22,29 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  sayHi: [peerId: string];
+  wave: [peerId: string];
 }>();
 
 const attrs = useAttrs();
 const instance = getCurrentInstance();
-const { sendHi, peer } = useMatchbox();
+const { sendWave, peer } = useMatchbox();
 const celebrate = ref<"mutual" | "pending" | null>(null);
 const target = computed(() => peer(props.peerId));
 
 function handle() {
-  if (instance?.vnode.props?.onSayHi) {
-    emit("sayHi", props.peerId);
+  if (instance?.vnode.props?.onWave) {
+    emit("wave", props.peerId);
     return;
   }
-  const { result } = sendHi(props.peerId);
+  const { result } = sendWave(props.peerId);
   if (result === "no-balance") {
-    toast.error("No Hi left", {
-      description: "Unanswered Hi refunds 24 hours after you send it.",
+    toast.error("No Waves left", {
+      description: "Unanswered Waves refund 24 hours after you send them.",
     });
     return;
   }
   if (result === "sent") {
-    toast.success("Hi sent!", { description: "Refunds in 24h if they don't answer." });
+    toast.success("Wave sent!", { description: "Refunds in 24h if they don't answer." });
     return;
   }
   celebrate.value = result;
@@ -66,7 +66,7 @@ function handle() {
   >
     <Loader2 v-if="busy" class="size-4 animate-spin" aria-hidden="true" />
     <Hand v-else class="size-4" aria-hidden="true" />
-    <span>{{ sent ? "Hi sent" : busy ? "Sending…" : "Say Hi" }}</span>
+    <span>{{ sent ? "Wave sent" : busy ? "Sending…" : "Wave" }}</span>
   </button>
 
   <MatchCelebration

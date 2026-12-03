@@ -3,7 +3,7 @@ export type NotificationEventType =
   | "note_claimed"
   | "contact_request"
   | "contact_accepted"
-  | "mutual_hi"
+  | "mutual_wave"
   | "chat_keep"
   | "chat_left"
   | "chat_removed"

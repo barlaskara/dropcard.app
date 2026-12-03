@@ -3,18 +3,18 @@ import { computed } from "vue";
 import { Mail, MapPin, MessageCircle, QrCode } from "lucide-vue-next";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import PresenceDot from "~/components/matchbox/PresenceDot.vue";
-import HiButton from "~/components/matchbox/HiButton.vue";
+import WaveButton from "~/components/matchbox/WaveButton.vue";
 import type { RadarPeerView } from "~/components/matchbox/RadarCard.vue";
 import { GENDER_LABELS } from "~~/shared/matchbox/types";
 
 const props = defineProps<{
   peer: RadarPeerView;
-  hiSent: boolean;
-  hiBusy?: boolean;
+  waveSent: boolean;
+  waveBusy?: boolean;
 }>();
 
 const emit = defineEmits<{
-  sayHi: [peerId: string];
+  wave: [peerId: string];
   openDm: [peer: RadarPeerView];
 }>();
 
@@ -100,13 +100,13 @@ const visibleInterests = computed(() => (props.peer.interests ?? []).slice(0, 3)
         <span>{{ peer.dmSentByMe ? "DM sent" : "DM" }}</span>
       </button>
 
-      <HiButton
+      <WaveButton
         :peer-id="peer.id"
-        :sent="hiSent"
-        :busy="hiBusy"
+        :sent="waveSent"
+        :busy="waveBusy"
         size="sm"
         class="min-h-11"
-        @say-hi="emit('sayHi', $event)"
+        @wave="emit('wave', $event)"
       />
     </div>
   </article>

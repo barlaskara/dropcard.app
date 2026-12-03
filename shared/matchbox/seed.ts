@@ -32,7 +32,7 @@ export function createInitialState(theme: AppState["theme"] = "playful"): AppSta
     },
     pools: [{ ...OPEN_POOL }],
     peers: [],
-    his: [],
+    waves: [],
     matches: [],
     redeemedOfferKeys: [],
   };

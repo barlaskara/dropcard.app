@@ -85,9 +85,9 @@ export const genderOptionSchema = z.enum(["woman", "man", "nonbinary", "other"])
 export const avatarModeSchema = z.enum(["photo", "cartoon"]);
 
 export const radarBalanceSchema = z.object({
-  hiRemaining: z.number(),
-  hiTotal: z.number(),
-  nextHiRefundAt: z.number().nullable(),
+  waveRemaining: z.number(),
+  waveTotal: z.number(),
+  nextWaveRefundAt: z.number().nullable(),
   dmRemaining: z.number(),
   dmTotal: z.number(),
   nextDmRefundAt: z.number().nullable(),

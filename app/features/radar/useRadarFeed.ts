@@ -82,8 +82,9 @@ export function useRadarFeed() {
   const needsLocation = ref(false);
   const openNeedsLocation = ref(false);
   const allPaused = ref(false);
+  const pausedAwayShortIds = ref<string[]>([]);
   const passedIds = ref<Set<string>>(new Set());
-  const sendingHiId = ref<string | null>(null);
+  const sendingWaveId = ref<string | null>(null);
 
   const filterSheetOpen = ref(false);
   const dmTargetPeer = ref<RadarPeerView | null>(null);
@@ -226,6 +227,7 @@ export function useRadarFeed() {
       if (res?.pausedByHostShortIds?.length) {
         markSpacesHostPaused(res.pausedByHostShortIds);
       }
+      pausedAwayShortIds.value = res?.pausedAwayShortIds ?? [];
       if (res?.myLocation && !state.value.presence.location) {
         setPresence({
           location: {
@@ -377,11 +379,11 @@ export function useRadarFeed() {
     setTimeout(() => void refreshRadar(), 200);
   }
 
-  async function handleSayHi(targetDeviceId: string) {
-    if (sendingHiId.value) return;
-    sendingHiId.value = targetDeviceId;
+  async function handleWave(targetDeviceId: string) {
+    if (sendingWaveId.value) return;
+    sendingWaveId.value = targetDeviceId;
     try {
-      const res = await apiClient.radar.hi({
+      const res = await apiClient.radar.wave({
         toDeviceId: targetDeviceId,
         anonToken: getAnonToken() || undefined,
       });
@@ -399,7 +401,7 @@ export function useRadarFeed() {
         );
         const chatId = res.chatId;
         toast.success("It's mutual!", {
-          description: "You both said Hi — opening your private chat.",
+          description: "You both Waved — opening your private chat.",
           action: {
             label: "Open Chat",
             onClick: () => void navigateTo(`/chat/${chatId}`),
@@ -409,14 +411,14 @@ export function useRadarFeed() {
         livePeers.value = livePeers.value.map((p) =>
           p.id === targetDeviceId ? { ...p, alreadySentByMe: true } : p,
         );
-        toast.success("Hi sent silently", {
-          description: "Costs 1 Hi · refunds automatically in 24h if unanswered.",
+        toast.success("Wave sent silently", {
+          description: "Costs 1 Wave · refunds automatically in 24h if unanswered.",
         });
       }
     } catch (e) {
-      toast.error(sanitizeErrorMessage(e, "Could not send Hi right now."));
+      toast.error(sanitizeErrorMessage(e, "Could not send Wave right now."));
     } finally {
-      sendingHiId.value = null;
+      sendingWaveId.value = null;
     }
   }
 
@@ -468,7 +470,8 @@ export function useRadarFeed() {
     needsLocation,
     openNeedsLocation,
     allPaused,
-    sendingHiId,
+    pausedAwayShortIds,
+    sendingWaveId,
     filterSheetOpen,
     dmTargetPeer,
     editingPresence,
@@ -487,7 +490,7 @@ export function useRadarFeed() {
     handleDetectGps,
     handleApplyFilters,
     handleSavePresence,
-    handleSayHi,
+    handleWave,
     handleDmSent,
     handlePassCurrent,
   };

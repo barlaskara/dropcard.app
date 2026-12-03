@@ -35,7 +35,7 @@ import type { AvatarCustomConfig } from "~~/shared/identity/types";
 import {
   DM_ALLOWANCE,
   GENDER_LABELS,
-  HI_ALLOWANCE,
+  WAVE_ALLOWANCE,
   type GenderOption,
   type RadarBalance,
 } from "~~/shared/matchbox/types";
@@ -44,14 +44,14 @@ import { useMatchbox } from "~/composables/useMatchbox";
 useSeoMeta({
   title: "Profile & Identity — DropNote",
   description:
-    "Your anonymous on-device identity, unified Avatar Studio, personal add-me QR, Hi & Direct Message balances, and profile hubs on dropnote.ch.",
+    "Your anonymous on-device identity, unified Avatar Studio, personal add-me QR, Wave & Direct Message balances, and profile hubs on dropnote.ch.",
   ogTitle: "Profile & Identity — DropNote",
   ogDescription: "Anonymous on-device identity, unified Avatar Studio, and profile settings.",
 });
 
 const {
   state,
-  hiBalance,
+  waveBalance,
   dmBalance,
   activeMatchCount,
   remotePhotoUrl,
@@ -377,10 +377,10 @@ async function handleAvatarSave(patch: {
       <section class="grid grid-cols-2 gap-3">
         <NuxtLink to="/radar" class="surface-card block p-4 transition-colors hover:border-primary/40">
           <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Hi balance
+            Wave balance
           </p>
           <p class="mt-1 font-display text-2xl font-bold tabular-nums">
-            {{ hiBalance }}<span class="text-sm font-normal text-muted-foreground">/{{ HI_ALLOWANCE }}</span>
+            {{ waveBalance }}<span class="text-sm font-normal text-muted-foreground">/{{ WAVE_ALLOWANCE }}</span>
           </p>
           <p class="mt-0.5 text-[11px] text-muted-foreground">24h rolling refund</p>
         </NuxtLink>

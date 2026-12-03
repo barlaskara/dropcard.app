@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DM_REFUND_MS, HI_REFUND_MS } from "@dropnote/contracts";
+import { DM_REFUND_MS, WAVE_REFUND_MS } from "@dropnote/contracts";
 import {
   computeAccountBalancesFromDevices,
   haversineKm,
+  haversineMeters,
   parseDevicePresence,
   serializeDevicePresence,
   spaceSlug,
@@ -38,12 +39,32 @@ describe("PresenceCodec", () => {
     expect(parseDevicePresence(null)).toEqual({ mb_p: 1 });
   });
 
-  it("computes rolling 24h Hi and DM balances across multiple devices with secondary fallback fields", () => {
+  it("reads legacy hiTo/hiLog keys as waveTo/waveLog fallback and serializes cleanly as waveTo/waveLog", () => {
+    const nowMs = Date.now();
+    const legacyJson = JSON.stringify({
+      mb_p: 1,
+      hiTo: ["dev-legacy"],
+      hiLog: [{ toDeviceId: "dev-legacy", toUserId: "user-legacy", at: nowMs - 1000 }],
+    });
+    const parsed = parseDevicePresence(legacyJson);
+    expect(parsed.waveTo).toEqual(["dev-legacy"]);
+    expect(parsed.waveLog).toHaveLength(1);
+
+    const reserialized = JSON.parse(serializeDevicePresence(parsed, nowMs)) as Record<
+      string,
+      unknown
+    >;
+    expect(reserialized.waveTo).toEqual(["dev-legacy"]);
+    expect(reserialized.hiTo).toBeUndefined();
+    expect(reserialized.hiLog).toBeUndefined();
+  });
+
+  it("computes rolling 24h Wave and DM balances across multiple devices with secondary fallback fields", () => {
     const nowMs = 1_700_000_000_000;
     const {
       balance,
-      activeHiTargetDevices,
-      activeHiTargetUsers,
+      activeWaveTargetDevices,
+      activeWaveTargetUsers,
       activeDmTargetUsers,
       latestMeta,
     } = computeAccountBalancesFromDevices(
@@ -52,12 +73,12 @@ describe("PresenceCodec", () => {
           presence: {
             mb_p: 1,
             caption: "Primary",
-            hiLog: [
+            waveLog: [
               { toDeviceId: "dev-p1", toUserId: "user-p1", at: nowMs - 1000 },
-              // Same target user counted once for Hi balance
+              // Same target user counted once for Wave balance
               { toDeviceId: "dev-p1-alt", toUserId: "user-p1", at: nowMs - 500 },
               // Expired (> 24h) should be refunded
-              { toDeviceId: "dev-expired", toUserId: "user-expired", at: nowMs - HI_REFUND_MS - 10 },
+              { toDeviceId: "dev-expired", toUserId: "user-expired", at: nowMs - WAVE_REFUND_MS - 10 },
             ],
             dmLog: [
               { toDeviceId: "dev-dm", toUserId: "user-dm", requestId: "req-1", at: nowMs - 2000 },
@@ -86,17 +107,17 @@ describe("PresenceCodec", () => {
       nowMs,
     );
 
-    expect(balance.hiRemaining).toBe(9);
-    expect(balance.hiTotal).toBe(10);
-    expect(balance.nextHiRefundAt).toBe(nowMs - 1000 + HI_REFUND_MS);
+    expect(balance.waveRemaining).toBe(9);
+    expect(balance.waveTotal).toBe(10);
+    expect(balance.nextWaveRefundAt).toBe(nowMs - 1000 + WAVE_REFUND_MS);
     expect(balance.dmRemaining).toBe(2);
     expect(balance.dmTotal).toBe(3);
     expect(balance.nextDmRefundAt).toBe(nowMs - 2000 + DM_REFUND_MS);
     expect(balance.activeMatchCount).toBe(2);
 
-    expect(activeHiTargetDevices.has("dev-p1")).toBe(true);
-    expect(activeHiTargetUsers.has("user-p1")).toBe(true);
-    expect(activeHiTargetUsers.has("user-expired")).toBe(false);
+    expect(activeWaveTargetDevices.has("dev-p1")).toBe(true);
+    expect(activeWaveTargetUsers.has("user-p1")).toBe(true);
+    expect(activeWaveTargetUsers.has("user-expired")).toBe(false);
     expect(activeDmTargetUsers.has("user-dm")).toBe(true);
 
     // Secondary device fallback populated missing primary fields
@@ -109,6 +130,7 @@ describe("PresenceCodec", () => {
   it("calculates distance and slugs cleanly", () => {
     expect(haversineKm(47.37, 8.54, 47.37, 8.54)).toBe(0);
     expect(haversineKm(47.37, 8.54, 47.4, 8.55)).toBeCloseTo(3.4, 0);
+    expect(haversineMeters(47.37, 8.54, 47.37, 8.54)).toBe(0);
     expect(spaceSlug("Café Lindenhof!", "ab12")).toBe("caf-lindenhof-ab12");
   });
 });

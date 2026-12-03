@@ -10,6 +10,7 @@ export * from "./chats/schemas";
 export * from "./contacts/schemas";
 export * from "./profile/schemas";
 export * from "./radar/schemas";
+export * from "./spaces-feed/schemas";
 export * from "./safety/schemas";
 export * from "./safety/textPolicy";
 export * from "./openapi/buildOpenApiDocument";

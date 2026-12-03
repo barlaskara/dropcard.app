@@ -1,0 +1,299 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import type { NearbySpacePinDto } from "@dropnote/contracts";
+import {
+  Compass,
+  List,
+  Loader2,
+  LocateFixed,
+  Map as MapIcon,
+  MapPin,
+  QrCode,
+  RefreshCw,
+  TicketPercent,
+  Users,
+} from "lucide-vue-next";
+import { toast } from "vue-sonner";
+import { apiClient } from "~/adapters/web/apiClient";
+import PoolCategoryIcon from "~/components/matchbox/PoolCategoryIcon.vue";
+import { useGeolocation } from "~/composables/useGeolocation";
+import LeafletMapCanvas, { type MapMarkerItem } from "~/features/map/LeafletMapCanvas.vue";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { POOL_CATEGORY_LABELS, type PoolCategory } from "~~/shared/matchbox/types";
+import { cn } from "~~/shared/utils";
+
+const { requestLocation, status: geoStatus, error: geoError } = useGeolocation();
+
+const userCoords = ref<{ lat: number; lng: number } | null>(null);
+const radiusKm = ref<number>(10);
+const viewMode = ref<"map" | "list">("map");
+const loading = ref(false);
+const loadError = ref<string | null>(null);
+const spaces = ref<NearbySpacePinDto[]>([]);
+const selectedSpaceId = ref<string | null>(null);
+
+const selectedSpace = computed(
+  () => spaces.value.find((s) => s.id === selectedSpaceId.value) ?? spaces.value[0] ?? null,
+);
+
+const mapMarkers = computed<MapMarkerItem[]>(() =>
+  spaces.value.map((s) => ({
+    id: s.id,
+    label: s.name,
+    count: s.liveVisitors,
+    lat: s.lat,
+    lng: s.lng,
+    radiusM: s.radiusM,
+  })),
+);
+
+function formatDistance(distanceM: number): string {
+  if (distanceM < 1000) return `${Math.round(distanceM)} m`;
+  return `${(distanceM / 1000).toFixed(1)} km`;
+}
+
+async function fetchNearby(coords: { lat: number; lng: number }) {
+  loading.value = true;
+  loadError.value = null;
+  try {
+    const res = await apiClient.radar.nearby({
+      lat: coords.lat,
+      lng: coords.lng,
+      radiusKm: radiusKm.value,
+    });
+    spaces.value = res.spaces;
+    if (res.spaces.length > 0 && !res.spaces.some((s) => s.id === selectedSpaceId.value)) {
+      selectedSpaceId.value = res.spaces[0]!.id;
+    }
+  } catch (e) {
+    loadError.value = sanitizeErrorMessage(e, "Could not load nearby Spaces right now.");
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function detectAndLoad() {
+  const coords = await requestLocation();
+  if (!coords) {
+    if (geoError.value) toast.error(geoError.value);
+    return;
+  }
+  userCoords.value = { lat: coords.lat, lng: coords.lng };
+  await fetchNearby(userCoords.value);
+}
+
+function handleRadiusChange(nextKm: number) {
+  radiusKm.value = nextKm;
+  if (userCoords.value) {
+    void fetchNearby(userCoords.value);
+  }
+}
+
+onMounted(() => {
+  void detectAndLoad();
+});
+</script>
+
+<template>
+  <div class="space-y-3.5">
+    <div class="surface-card space-y-3 p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="space-y-0.5">
+          <h2 class="flex items-center gap-1.5 font-display text-sm font-bold text-foreground">
+            <Compass class="size-4 text-primary" aria-hidden="true" />
+            <span>Nearby Venue Spaces</span>
+          </h2>
+          <p class="text-[11px] text-muted-foreground">
+            Shows live headcounts only — scan the venue&apos;s QR on-site to join &amp; see people.
+          </p>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <div class="inline-flex rounded-xl border border-border bg-secondary p-0.5 text-[11px]">
+            <button
+              type="button"
+              :class="
+                cn(
+                  'inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 font-semibold',
+                  viewMode === 'map'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                )
+              "
+              @click="viewMode = 'map'"
+            >
+              <MapIcon class="size-3.5" aria-hidden="true" />
+              <span>Map</span>
+            </button>
+            <button
+              type="button"
+              :class="
+                cn(
+                  'inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 font-semibold',
+                  viewMode === 'list'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                )
+              "
+              @click="viewMode = 'list'"
+            >
+              <List class="size-3.5" aria-hidden="true" />
+              <span>List</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            :disabled="loading || geoStatus === 'locating'"
+            aria-label="Refresh nearby map"
+            class="theme-motion inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-60"
+            @click="userCoords ? void fetchNearby(userCoords) : void detectAndLoad()"
+          >
+            <RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-[11px] font-medium text-muted-foreground">Radius:</span>
+        <button
+          v-for="r in [2, 5, 10, 25]"
+          :key="r"
+          type="button"
+          :class="
+            cn(
+              'min-h-7 rounded-lg border px-2.5 text-[11px] font-semibold tabular-nums',
+              radiusKm === r
+                ? 'border-primary bg-primary/15 text-primary'
+                : 'border-border bg-background text-muted-foreground hover:text-foreground',
+            )
+          "
+          @click="handleRadiusChange(r)"
+        >
+          {{ r }} km
+        </button>
+      </div>
+    </div>
+
+    <div
+      v-if="!userCoords"
+      class="surface-card space-y-3 p-6 text-center"
+    >
+      <div class="mx-auto grid size-11 place-items-center rounded-2xl bg-primary/15 text-primary">
+        <MapPin class="size-5" aria-hidden="true" />
+      </div>
+      <div class="space-y-1">
+        <p class="font-display text-base font-bold">Locate nearby venues</p>
+        <p class="mx-auto max-w-xs text-xs text-muted-foreground">
+          Share your GPS once to see nearby DropNote venues and live attendee counts on the map.
+        </p>
+      </div>
+      <button
+        type="button"
+        :disabled="geoStatus === 'locating'"
+        class="theme-motion inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
+        @click="detectAndLoad"
+      >
+        <Loader2 v-if="geoStatus === 'locating'" class="size-4 animate-spin" aria-hidden="true" />
+        <LocateFixed v-else class="size-4" aria-hidden="true" />
+        <span>{{ geoStatus === "locating" ? "Detecting GPS…" : "Detect My Location" }}</span>
+      </button>
+    </div>
+
+    <template v-else>
+      <div v-if="loadError" class="surface-card p-4 text-xs text-destructive">
+        {{ loadError }}
+      </div>
+
+      <template v-if="viewMode === 'map'">
+        <LeafletMapCanvas
+          :center="userCoords"
+          :zoom="radiusKm <= 2 ? 15 : radiusKm <= 5 ? 14 : 12"
+          :markers="mapMarkers"
+          :user-location="userCoords"
+          :selected-id="selectedSpace?.id ?? null"
+          @select-marker="selectedSpaceId = $event"
+        />
+
+        <div
+          v-if="selectedSpace"
+          class="surface-card space-y-2.5 p-4"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex min-w-0 items-start gap-2.5">
+              <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
+                <PoolCategoryIcon kind="space" :category="(selectedSpace.category as PoolCategory)" />
+              </span>
+              <div class="min-w-0">
+                <h3 class="truncate font-display text-sm font-bold text-foreground">
+                  {{ selectedSpace.name }}
+                </h3>
+                <p class="text-[11px] text-muted-foreground">
+                  {{ POOL_CATEGORY_LABELS[selectedSpace.category as PoolCategory] ?? "Venue Space" }} ·
+                  {{ formatDistance(selectedSpace.distanceM) }} away
+                </p>
+              </div>
+            </div>
+
+            <span class="inline-flex shrink-0 items-center gap-1 rounded-xl bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+              <Users class="size-3.5" aria-hidden="true" />
+              {{ selectedSpace.liveVisitors }} live
+            </span>
+          </div>
+
+          <p class="text-xs text-muted-foreground">{{ selectedSpace.blurb }}</p>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-[11px]">
+            <span class="inline-flex items-center gap-1.5 font-medium text-foreground">
+              <QrCode class="size-3.5 text-primary" aria-hidden="true" />
+              Scan this venue&apos;s QR poster on-site to check in
+            </span>
+            <span
+              v-if="selectedSpace.hasOffers"
+              class="inline-flex items-center gap-1 font-semibold text-primary"
+            >
+              <TicketPercent class="size-3.5" aria-hidden="true" />
+              Venue perks active
+            </span>
+          </div>
+        </div>
+      </template>
+
+      <div v-else class="space-y-2.5">
+        <div
+          v-if="!loading && spaces.length === 0"
+          class="surface-card p-6 text-center text-xs text-muted-foreground"
+        >
+          No discoverable DropNote venue Spaces found within {{ radiusKm }} km right now.
+        </div>
+        <article
+          v-for="sp in spaces"
+          :key="sp.id"
+          class="surface-card flex items-start justify-between gap-3 p-4"
+        >
+          <div class="flex min-w-0 items-start gap-3">
+            <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
+              <PoolCategoryIcon kind="space" :category="(sp.category as PoolCategory)" />
+            </span>
+            <div class="min-w-0 space-y-1">
+              <h3 class="truncate font-display text-sm font-bold text-foreground">{{ sp.name }}</h3>
+              <p class="text-xs text-muted-foreground">
+                {{ formatDistance(sp.distanceM) }} away · {{ sp.radiusM }}m check-in zone
+              </p>
+              <p class="text-[11px] text-muted-foreground">{{ sp.blurb }}</p>
+            </div>
+          </div>
+          <div class="shrink-0 text-right">
+            <span class="inline-flex items-center gap-1 rounded-xl bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+              <Users class="size-3.5" aria-hidden="true" />
+              {{ sp.liveVisitors }}
+            </span>
+            <p v-if="sp.hasOffers" class="mt-1 text-[10px] font-semibold text-primary">
+              Perks active
+            </p>
+          </div>
+        </article>
+      </div>
+    </template>
+  </div>
+</template>

@@ -67,16 +67,19 @@ export interface RadarFilters {
 }
 
 export interface RadarBalance {
-  hiRemaining: number;
-  hiTotal: number;
-  nextHiRefundAt: number | null;
+  waveRemaining: number;
+  waveTotal: number;
+  nextWaveRefundAt: number | null;
   dmRemaining: number;
   dmTotal: number;
   nextDmRefundAt: number | null;
   activeMatchCount?: number;
 }
 
+export type OfferTriggerType = "pair_match" | "game_winner" | "puzzle_match" | "general";
+
 export interface PoolOffer {
+  id?: string;
   /** Short headline e.g. "2-for-1 Drinks Together" */
   title: string;
   /** Compact badge e.g. "20% OFF" or "2-for-1" */
@@ -86,6 +89,9 @@ export interface PoolOffer {
   /** Order-together verification note for guests & staff */
   terms: string;
   active: boolean;
+  triggerType?: OfferTriggerType;
+  maxRedemptions?: number | null;
+  expiresAt?: string | null;
   /** Counter tracking how many matched pairs redeemed this offer */
   redemptions: number;
 }
@@ -99,7 +105,16 @@ export interface MatchPool {
   hostedByMe?: boolean | undefined;
   active: boolean;
   createdAt: number;
+  lat?: number | null | undefined;
+  lng?: number | null | undefined;
+  radiusM?: number | undefined;
+  discoverableOnMap?: boolean | undefined;
+  requirePreapproval?: boolean | undefined;
+  feedPaused?: boolean | undefined;
+  checkinTtlMinutes?: number | undefined;
+  endsAt?: string | null | undefined;
   offer?: PoolOffer | undefined;
+  offers?: PoolOffer[] | undefined;
   /** Server-reported live visitor count (combined cleanly in poolLiveCount) */
   remoteVisitors?: number | undefined;
 }
@@ -145,22 +160,22 @@ export interface Peer {
   /** Active spaces shared between the viewer and this peer */
   sharedSpaces?: SharedSpaceRef[] | undefined;
   /** Legacy local-only field; never populated from server before mutual match. */
-  sentYouHi?: boolean | undefined;
+  sentYouWave?: boolean | undefined;
   alreadySentByMe?: boolean | undefined;
   dmSentByMe?: boolean | undefined;
   mutualChatId?: string | null | undefined;
   lastSeenAt: number;
 }
 
-export type HiStatus = "sent" | "accepted" | "refunded" | "declined";
+export type WaveStatus = "sent" | "accepted" | "refunded" | "declined";
 
-export interface HiRecord {
+export interface WaveRecord {
   id: string;
   peerId: string;
   sentAt: number;
-  status: HiStatus;
+  status: WaveStatus;
   note?: string | undefined;
-  kind: "hi" | "request";
+  kind: "wave" | "request";
 }
 
 export type MatchStatus = "active" | "pending" | "expired" | "closed";
@@ -238,19 +253,20 @@ export interface AppState {
   /** Spaces closed/removed by their host that checked out this member, awaiting UI dismissal */
   removedSpaces?: RemovedSpaceNotice[] | undefined;
   peers: Peer[];
-  his: HiRecord[];
+  waves: WaveRecord[];
   matches: MatchRecord[];
   /** Keys formatted as `${poolId}:${contextId}` redeemed by this device */
   redeemedOfferKeys?: string[] | undefined;
 }
 
-export const HI_ALLOWANCE = 10;
+export const WAVE_ALLOWANCE = 10;
 export const DM_ALLOWANCE = 3;
 export const MAX_ACTIVE_MATCHES = 5;
-export const HI_REFUND_MS = 24 * 60 * 60 * 1000;
+export const WAVE_REFUND_MS = 24 * 60 * 60 * 1000;
 export const DM_REFUND_MS = 24 * 60 * 60 * 1000;
 export const MATCH_EXPIRY_MS = 48 * 60 * 60 * 1000;
 export const MAX_RADAR_RADIUS_KM = 50;
 export const DEFAULT_RADAR_RADIUS_KM = 15;
 export const DEFAULT_MIN_AGE = 18;
 export const DEFAULT_MAX_AGE = 99;
+export const DEFAULT_CHECKIN_TTL_MINUTES = 180;

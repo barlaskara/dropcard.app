@@ -1,4 +1,4 @@
-import { DM_REFUND_MS, HI_REFUND_MS } from "../../shared/matchbox/types";
+import { DM_REFUND_MS, WAVE_REFUND_MS } from "../../shared/matchbox/types";
 import { parseDevicePresence, serializeDevicePresence, type DevicePresenceMeta } from "./spaces";
 import { supabaseAdmin } from "./supabase";
 
@@ -13,11 +13,11 @@ export function mergePresenceMeta(
   const now = Date.now();
   const base = parseDevicePresence(targetRaw);
 
-  const hiToSet = new Set<string>(base.hiTo ?? []);
-  const hiLogMap = new Map<string, NonNullable<DevicePresenceMeta["hiLog"]>[number]>();
-  for (const e of base.hiLog ?? []) {
-    if (now - e.at < HI_REFUND_MS * 2) {
-      hiLogMap.set(`${e.toUserId ?? e.toDeviceId}:${e.at}`, e);
+  const waveToSet = new Set<string>(base.waveTo ?? []);
+  const waveLogMap = new Map<string, NonNullable<DevicePresenceMeta["waveLog"]>[number]>();
+  for (const e of base.waveLog ?? []) {
+    if (now - e.at < WAVE_REFUND_MS * 2) {
+      waveLogMap.set(`${e.toUserId ?? e.toDeviceId}:${e.at}`, e);
     }
   }
 
@@ -35,10 +35,10 @@ export function mergePresenceMeta(
     if (!raw) continue;
     const src = parseDevicePresence(raw);
 
-    for (const id of src.hiTo ?? []) hiToSet.add(id);
-    for (const e of src.hiLog ?? []) {
-      if (now - e.at < HI_REFUND_MS * 2) {
-        hiLogMap.set(`${e.toUserId ?? e.toDeviceId}:${e.at}`, e);
+    for (const id of src.waveTo ?? []) waveToSet.add(id);
+    for (const e of src.waveLog ?? []) {
+      if (now - e.at < WAVE_REFUND_MS * 2) {
+        waveLogMap.set(`${e.toUserId ?? e.toDeviceId}:${e.at}`, e);
       }
     }
     for (const e of src.dmLog ?? []) {
@@ -80,8 +80,8 @@ export function mergePresenceMeta(
 
   return serializeDevicePresence({
     ...merged,
-    hiTo: Array.from(hiToSet).slice(-50),
-    hiLog: Array.from(hiLogMap.values())
+    waveTo: Array.from(waveToSet).slice(-50),
+    waveLog: Array.from(waveLogMap.values())
       .sort((a, b) => a.at - b.at)
       .slice(-40),
     dmLog: Array.from(dmLogMap.values())

@@ -37,6 +37,11 @@ import {
   SafetyService,
   type SafetyRepository,
 } from "../modules/safety";
+import {
+  InMemorySpaceFeedRepository,
+  SpaceFeedService,
+  type SpaceFeedRepository,
+} from "../modules/space-feed";
 
 export interface BackendDependencies {
   geocoder?: GeocoderPort;
@@ -50,6 +55,7 @@ export interface BackendDependencies {
   presenceRepo?: PresenceRepository;
   radarRepo?: RadarRepository;
   safetyRepo?: SafetyRepository;
+  spaceFeedRepo?: SpaceFeedRepository;
   deviceCrypto?: DeviceCryptoPort;
   emailSender?: EmailSenderPort;
   appUrl?: string;
@@ -66,6 +72,7 @@ export interface BackendServices {
   contacts: ContactService;
   profile: ProfileService;
   radar: RadarService;
+  spaceFeed: SpaceFeedService;
 }
 
 export function createBackendServices(deps: BackendDependencies = {}): BackendServices {
@@ -83,12 +90,18 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
   const presenceRepo = deps.presenceRepo ?? new InMemoryPresenceRepository();
   const radarRepo = deps.radarRepo ?? new InMemoryRadarRepository();
   const safetyRepo = deps.safetyRepo ?? new InMemorySafetyRepository();
+  const spaceFeedRepo = deps.spaceFeedRepo ?? new InMemorySpaceFeedRepository();
   const deviceCrypto = deps.deviceCrypto ?? new InMemoryDeviceCryptoAdapter();
 
   const safety = new SafetyService({
     repo: safetyRepo,
     emailSender: deps.emailSender,
     appUrl: deps.appUrl,
+  });
+
+  const spaceFeed = new SpaceFeedService({
+    repo: spaceFeedRepo,
+    safety,
   });
 
   return {
@@ -128,6 +141,8 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
       notifications,
       safety,
       onBackgroundCleanup: deps.onBackgroundCleanup,
+      clearSpacePosts: (spaceId) => spaceFeed.clearSpacePosts(spaceId),
     }),
+    spaceFeed,
   };
 }

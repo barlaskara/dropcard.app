@@ -6,7 +6,11 @@ export default defineEventHandler(async (event) => {
   const data = await readValidatedBodySafe(event, spaceCheckinInputSchema);
   const identity = await resolveIdentity(event, data.anonToken);
   try {
-    return await getBackendServices().radar.checkin(auth.userId, identity, data);
+    return await getBackendServices().radar.checkin(
+      auth.userId,
+      { deviceId: identity.deviceId, role: auth.role },
+      data,
+    );
   } catch (err) {
     handleDomainError(err, event);
   }

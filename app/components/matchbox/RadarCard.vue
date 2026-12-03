@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { Mail, MapPin, MessageCircle, QrCode, X } from "lucide-vue-next";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import PresenceDot from "~/components/matchbox/PresenceDot.vue";
-import HiButton from "~/components/matchbox/HiButton.vue";
+import WaveButton from "~/components/matchbox/WaveButton.vue";
 import { GENDER_LABELS, type Peer } from "~~/shared/matchbox/types";
 import { timeAgo } from "~~/shared/matchbox/time";
 
@@ -11,13 +11,13 @@ export type RadarPeerView = Peer;
 
 const props = defineProps<{
   peer: RadarPeerView;
-  hiSent: boolean;
-  hiBusy?: boolean;
+  waveSent: boolean;
+  waveBusy?: boolean;
 }>();
 
 const emit = defineEmits<{
   pass: [];
-  sayHi: [peerId: string];
+  wave: [peerId: string];
   openDm: [peer: RadarPeerView];
 }>();
 
@@ -140,12 +140,12 @@ const visibleInterests = computed(() => (props.peer.interests ?? []).slice(0, 4)
             <span>{{ peer.dmSentByMe ? "DM sent" : "Direct Msg" }}</span>
           </button>
 
-          <HiButton
+          <WaveButton
             :peer-id="peer.id"
-            :sent="hiSent"
-            :busy="hiBusy"
+            :sent="waveSent"
+            :busy="waveBusy"
             class="flex-1"
-            @say-hi="emit('sayHi', $event)"
+            @wave="emit('wave', $event)"
           />
         </template>
       </div>

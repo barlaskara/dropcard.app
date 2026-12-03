@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { UiAppShell } from "@dropnote/ui";
 import BackButton from "~/components/matchbox/BackButton.vue";
-import HiBalanceChip from "~/components/matchbox/HiBalanceChip.vue";
+import WaveBalanceChip from "~/components/matchbox/WaveBalanceChip.vue";
 import PWAInstallButton from "~/components/matchbox/PWAInstallButton.vue";
 import { isMainNavPath } from "~/utils/navigation";
 
@@ -38,7 +38,7 @@ const showBack = computed(() => {
     <template #right>
       <PWAInstallButton variant="compact" />
       <slot name="right">
-        <HiBalanceChip v-if="!hideDefaultRight" class="hidden xs:inline-flex" />
+        <WaveBalanceChip v-if="!hideDefaultRight" class="hidden xs:inline-flex" />
       </slot>
     </template>
 
