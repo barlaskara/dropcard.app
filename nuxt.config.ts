@@ -57,6 +57,7 @@ export default defineNuxtConfig({
     plugins: [tailwindcss()],
     server: {
       hmr: false,
+      allowedHosts: [".localhost", ".dropnote.test"],
     },
     build: {
       target: ["es2020", "safari15", "chrome100", "firefox100", "edge100"],

@@ -11,6 +11,7 @@ export interface DropNoteRuntimeEnv {
   turnstileAllowedHostnames: string[];
   emailProvider: string;
   useSecureCookies: boolean;
+  trustProxy: boolean;
   adminEmails: string[];
 }
 
@@ -184,6 +185,14 @@ export function resolveDropNoteRuntimeEnv(
     prodDefault: "",
   });
 
+  const rawTrustProxy = env.TRUST_PROXY?.trim().toLowerCase();
+  const trustProxy =
+    rawTrustProxy === "true" || rawTrustProxy === "1"
+      ? true
+      : rawTrustProxy === "false" || rawTrustProxy === "0"
+        ? false
+        : isProduction || Boolean(env.VERCEL || env.CF_PAGES);
+
   const adminEmails = (env.DROPNOTE_ADMIN_EMAILS ?? "")
     .split(",")
     .map((entry) => entry.trim().toLowerCase())
@@ -198,6 +207,7 @@ export function resolveDropNoteRuntimeEnv(
     turnstileAllowedHostnames,
     emailProvider,
     useSecureCookies: betterAuthUrl.startsWith("https://"),
+    trustProxy,
     adminEmails,
   };
 }

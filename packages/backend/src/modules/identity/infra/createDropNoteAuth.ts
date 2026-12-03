@@ -3,13 +3,19 @@ import { createAuthMiddleware } from "better-auth/api";
 import { bearer, captcha, emailOTP } from "better-auth/plugins";
 import { passkey } from "@better-auth/passkey";
 import type { Pool } from "pg";
-import { normalizeAndValidateTrustedEmail } from "@dropnote/contracts";
 import {
   renderOtpLoginEmail,
   renderPasskeyChangedEmail,
   renderWelcomeEmail,
   type EmailSenderPort,
 } from "../../../kernel/email";
+import {
+  buildAbuseIdentifiers,
+  buildNormalizedAdminEmailSet,
+  checkCallerAbuseStatus,
+  evaluateAuthEmail,
+  recordDisposableEmailAttempt,
+} from "../domain/AuthAbusePolicy";
 import { computeEmailHmac } from "../domain/EmailHmac";
 
 export interface DropNoteAuthConfig {
@@ -23,6 +29,7 @@ export interface DropNoteAuthConfig {
   webauthnOrigins: string[];
   emailHmacPepper: string;
   isProduction?: boolean;
+  trustProxy?: boolean;
   adminEmails?: string[];
   captcha?: {
     enabled: boolean;
@@ -83,66 +90,6 @@ async function isUserIdBanned(pool: Pool, userId: string): Promise<boolean> {
   return Boolean((res.rows[0] as { banned?: boolean } | undefined)?.banned);
 }
 
-function extractAbuseBlockIdentifiers(headers: Headers | undefined, pepper: string): string[] {
-  if (!headers) return [];
-  const identifiers: string[] = [];
-
-  const cfIp = headers.get("cf-connecting-ip")?.trim();
-  const forwardedFirst = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const realIp = headers.get("x-real-ip")?.trim();
-  const clientIp = cfIp || forwardedFirst || realIp;
-  if (clientIp) {
-    identifiers.push(`abuse_block:ip:${computeEmailHmac(clientIp, pepper)}`);
-  }
-
-  const cookieHeader = headers.get("cookie") ?? "";
-  const deviceMatch = cookieHeader.match(/(?:^|;\s*)mb_device=([^;]+)/);
-  const deviceCookie = deviceMatch?.[1]?.trim();
-  if (deviceCookie) {
-    identifiers.push(`abuse_block:dev:${computeEmailHmac(deviceCookie, pepper)}`);
-  }
-
-  return identifiers;
-}
-
-async function isCallerAbuseBlocked(pool: Pool, identifiers: string[]): Promise<boolean> {
-  if (identifiers.length === 0) return false;
-  const res = await pool.query(
-    `SELECT 1
-     FROM public.auth_verifications
-     WHERE identifier = ANY($1::text[])
-       AND expires_at > now()
-     LIMIT 1`,
-    [identifiers],
-  );
-  return (res.rowCount ?? 0) > 0;
-}
-
-async function recordCallerAbuseBlock(
-  pool: Pool,
-  identifiers: string[],
-  reason: string,
-  ttlHours = 24,
-): Promise<void> {
-  if (identifiers.length === 0) return;
-  const expiresAt = new Date(Date.now() + ttlHours * 60 * 60 * 1000).toISOString();
-  try {
-    await pool.query(
-      `DELETE FROM public.auth_verifications WHERE identifier = ANY($1::text[])`,
-      [identifiers],
-    );
-    for (const identifier of identifiers) {
-      await pool.query(
-        `INSERT INTO public.auth_verifications (identifier, value, expires_at)
-         VALUES ($1, $2, $3)`,
-        [identifier, reason, expiresAt],
-      );
-    }
-  } catch {
-    /* non-fatal: keep rejection clean even if storage fails */
-  }
-}
-
 export function createDropNoteAuth(config: DropNoteAuthConfig) {
   const {
     pool,
@@ -154,19 +101,13 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
     rpName = "DropNote",
     webauthnOrigins,
     emailHmacPepper,
+    isProduction = false,
+    trustProxy = isProduction,
     adminEmails = [],
     captcha: captchaConfig,
   } = config;
 
-  const normalizedAdminEmails = new Set<string>();
-  for (const rawAdmin of adminEmails) {
-    const check = normalizeAndValidateTrustedEmail(rawAdmin);
-    if (check.ok) {
-      normalizedAdminEmails.add(check.canonicalEmail);
-    } else if (rawAdmin.trim()) {
-      normalizedAdminEmails.add(rawAdmin.trim().toLowerCase());
-    }
-  }
+  const normalizedAdminEmails = buildNormalizedAdminEmailSet(adminEmails);
 
   const plugins = [
     emailOTP({
@@ -348,27 +289,38 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
         if (!ctx.path || !OTP_EMAIL_PATHS.has(ctx.path)) {
           return;
         }
-        const blockIds = extractAbuseBlockIdentifiers(
+        const abuseIds = buildAbuseIdentifiers(
           ctx.headers ?? ctx.request?.headers,
           emailHmacPepper,
+          trustProxy,
         );
-        if (await isCallerAbuseBlocked(pool, blockIds)) {
+        const abuseStatus = await checkCallerAbuseStatus(pool, abuseIds);
+        if (abuseStatus === "device_blocked") {
           throw new APIError("FORBIDDEN", {
-            message: "Access blocked. Further authentication requests are not permitted.",
+            code: "AUTH_ACCESS_BLOCKED",
+            message: "Access blocked. Further authentication requests from this device are not permitted.",
+          });
+        }
+        if (abuseStatus === "ip_cooldown") {
+          throw new APIError("TOO_MANY_REQUESTS", {
+            code: "AUTH_RATE_LIMITED",
+            message: "Too many invalid sign-in attempts from this network. Please try again in 15 minutes.",
           });
         }
 
         const body = ctx.body as Record<string, unknown> | undefined;
         const rawEmail = typeof body?.email === "string" ? body.email : "";
-        const validation = normalizeAndValidateTrustedEmail(rawEmail);
+        const validation = evaluateAuthEmail(rawEmail, normalizedAdminEmails);
         if (!validation.ok) {
           if (validation.code === "DISPOSABLE_DOMAIN") {
-            await recordCallerAbuseBlock(pool, blockIds, "disposable_email", 24);
+            await recordDisposableEmailAttempt(pool, abuseIds);
             throw new APIError("FORBIDDEN", {
+              code: "DISPOSABLE_EMAIL_BLOCKED",
               message: validation.message,
             });
           }
           throw new APIError("BAD_REQUEST", {
+            code: validation.code,
             message: validation.message,
           });
         }
@@ -376,6 +328,7 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
         const emailHmac = computeEmailHmac(validation.canonicalEmail, emailHmacPepper);
         if (await isEmailHmacBanned(pool, emailHmac)) {
           throw new APIError("FORBIDDEN", {
+            code: "ACCOUNT_SUSPENDED",
             message: "This email address is not eligible to access DropNote.",
           });
         }
@@ -427,31 +380,35 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
       user: {
         create: {
           before: async (user) => {
-            const validation = normalizeAndValidateTrustedEmail(user.email);
+            const validation = evaluateAuthEmail(user.email, normalizedAdminEmails);
             if (!validation.ok) {
-              throw new APIError(
-                validation.code === "DISPOSABLE_DOMAIN" ? "FORBIDDEN" : "BAD_REQUEST",
-                {
+              if (validation.code === "DISPOSABLE_DOMAIN") {
+                throw new APIError("FORBIDDEN", {
+                  code: "DISPOSABLE_EMAIL_BLOCKED",
                   message: validation.message,
-                },
-              );
+                });
+              }
+              throw new APIError("BAD_REQUEST", {
+                code: validation.code,
+                message: validation.message,
+              });
             }
 
             const emailHmac = computeEmailHmac(validation.canonicalEmail, emailHmacPepper);
             if (await isEmailHmacBanned(pool, emailHmac)) {
               throw new APIError("FORBIDDEN", {
+                code: "ACCOUNT_SUSPENDED",
                 message: "This email address is not eligible to access DropNote.",
               });
             }
 
-            const isAdminEmail = normalizedAdminEmails.has(validation.canonicalEmail);
             return {
               data: {
                 ...user,
                 email: validation.canonicalEmail,
                 emailHmac,
                 emailDomain: validation.domain,
-                role: isAdminEmail ? "admin" : "user",
+                role: validation.isAdmin ? "admin" : "user",
                 strikeCount: 0,
               },
             };
@@ -477,6 +434,7 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
           before: async (session) => {
             if (await isUserIdBanned(pool, session.userId)) {
               throw new APIError("FORBIDDEN", {
+                code: "ACCOUNT_SUSPENDED",
                 message: "This account has been suspended.",
               });
             }
@@ -487,9 +445,8 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
               );
               const row = userRow.rows[0] as { email?: string | null; role?: string | null } | undefined;
               if (row?.email && row.role !== "admin") {
-                const normalized = normalizeAndValidateTrustedEmail(row.email);
-                const canonical = normalized.ok ? normalized.canonicalEmail : row.email.trim().toLowerCase();
-                if (normalizedAdminEmails.has(canonical)) {
+                const evaluation = evaluateAuthEmail(row.email, normalizedAdminEmails);
+                if (evaluation.ok && evaluation.isAdmin) {
                   await pool.query(`UPDATE public.users SET role = 'admin' WHERE id = $1`, [session.userId]);
                 }
               }

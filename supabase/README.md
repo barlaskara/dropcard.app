@@ -1,6 +1,6 @@
 # Supabase Database Migrations
 
-Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **11 ordered, idempotent SQL migrations** under `supabase/migrations/`:
+Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **12 ordered, idempotent SQL migrations** under `supabase/migrations/`:
 
 1. **`20261115000001_01_identity_profiles_storage.sql`**
    - Shared helpers (`touch_updated_at()`, `haversine_m()`).
@@ -40,6 +40,9 @@ Schema definitions, security lockdown policies, indexes, and atomic RPCs live ac
     - Extends `public.spaces` (`discoverable_on_map`, `require_preapproval`, `feed_paused`, `checkin_ttl_minutes`, `last_cleared_at`) and `public.pool_checkins` (`paused_at`, `expires_at`, `verified_qr_at`) for physical QR+GPS check-in & pause-on-exit.
     - Evolves `public.space_offers` (lifts `UNIQUE(space_id)`, adds `trigger_type`, `max_redemptions`, `expires_at`) and `offer_redemptions` (`(offer_id, context_key)`) + updates `redeem_space_offer_atomic`.
     - Creates RLS-locked `public.space_posts`, `public.space_post_comments`, `public.space_post_votes`, and `public.space_member_mutes`, and expands `purge_expired_data()`.
+12. **`20261203000012_12_auth_verifications_purge.sql`**
+    - Adds expiry indexes on `public.auth_sessions` and `public.banned_email_hashes`.
+    - Extends `public.purge_expired_data()` to prune expired `auth_verifications`, `auth_sessions`, and time-bounded `banned_email_hashes` entries alongside all existing cleanup steps.
 
 ## Applying Migrations on Your Supabase Project
 

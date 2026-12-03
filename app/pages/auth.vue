@@ -12,6 +12,7 @@ import {
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import {
+  normalizeAndValidateBusinessEmail,
   normalizeAndValidateTrustedEmail,
   type AuthConfigOutput,
 } from "@dropnote/contracts";
@@ -98,6 +99,12 @@ function readAuthBlocked(): boolean {
     // ignore storage errors
   }
   return false;
+}
+
+function isDeviceAccessBlockedError(
+  error: { code?: string; status?: number } | null | undefined,
+): boolean {
+  return error?.code === "AUTH_ACCESS_BLOCKED" || error?.code === "DISPOSABLE_EMAIL_BLOCKED";
 }
 
 function lockAuthAccess(): void {
@@ -393,6 +400,9 @@ async function sendEmailCode() {
     return;
   }
 
+  let targetEmail: string;
+  let hadAliasStripped = false;
+
   const validation = normalizeAndValidateTrustedEmail(email.value);
   if (!validation.ok) {
     if (validation.code === "DISPOSABLE_DOMAIN") {
@@ -409,8 +419,27 @@ async function sendEmailCode() {
       }
       return;
     }
-    err.value = validation.message;
-    return;
+
+    const lowered = email.value.trim().toLowerCase();
+    const allowServerAdminCheck =
+      validation.code === "UNTRUSTED_DOMAIN" &&
+      (lowered.endsWith("@dropnote.ch") || route.query.admin === "1");
+
+    if (!allowServerAdminCheck) {
+      err.value = validation.message;
+      return;
+    }
+
+    const adminCheck = normalizeAndValidateBusinessEmail(email.value);
+    if (!adminCheck.ok) {
+      err.value = adminCheck.message;
+      return;
+    }
+    targetEmail = adminCheck.canonicalEmail;
+    hadAliasStripped = adminCheck.hadAliasStripped;
+  } else {
+    targetEmail = validation.canonicalEmail;
+    hadAliasStripped = validation.hadAliasStripped;
   }
 
   if (captchaConfig.value.captchaEnabled && !captchaToken.value) {
@@ -421,23 +450,23 @@ async function sendEmailCode() {
   busy.value = true;
   try {
     const res = await authClient.sendEmailOtp({
-      email: validation.canonicalEmail,
+      email: targetEmail,
       captchaToken: captchaToken.value,
     });
     if (res.error) {
-      if (res.error.status === 403) {
+      if (isDeviceAccessBlockedError(res.error)) {
         lockAuthAccess();
         return;
       }
       throw new Error(res.error.message);
     }
 
-    canonicalEmail.value = validation.canonicalEmail;
+    canonicalEmail.value = targetEmail;
     resetOtpDigits();
     otpStep.value = true;
     startCooldown(45);
-    info.value = validation.hadAliasStripped
-      ? `6-digit code sent to your normalized inbox (${validation.canonicalEmail}).`
+    info.value = hadAliasStripped
+      ? `6-digit code sent to your normalized inbox (${targetEmail}).`
       : "6-digit confirmation code sent. Check your inbox.";
     captchaRef.value?.reset();
     await nextTick();
@@ -576,7 +605,7 @@ async function resendCode() {
       captchaToken: captchaToken.value,
     });
     if (res.error) {
-      if (res.error.status === 403) {
+      if (isDeviceAccessBlockedError(res.error)) {
         lockAuthAccess();
         return;
       }

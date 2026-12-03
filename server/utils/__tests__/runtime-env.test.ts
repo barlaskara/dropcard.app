@@ -145,5 +145,17 @@ describe("resolveDropNoteRuntimeEnv", () => {
     expect(resolved.turnstileAllowedHostnames).toEqual(["localhost", "127.0.0.1"]);
     expect(resolved.emailProvider).toBe("smtp");
     expect(resolved.useSecureCookies).toBe(false);
+    expect(resolved.trustProxy).toBe(false);
+  });
+
+  it("resolves trustProxy defaults by environment and honors explicit TRUST_PROXY overrides", () => {
+    expect(resolveDropNoteRuntimeEnv({ NODE_ENV: "development" }).trustProxy).toBe(false);
+    expect(resolveDropNoteRuntimeEnv({ NODE_ENV: "production" }).trustProxy).toBe(true);
+    expect(
+      resolveDropNoteRuntimeEnv({ NODE_ENV: "development", TRUST_PROXY: "true" }).trustProxy,
+    ).toBe(true);
+    expect(
+      resolveDropNoteRuntimeEnv({ NODE_ENV: "production", TRUST_PROXY: "false" }).trustProxy,
+    ).toBe(false);
   });
 });

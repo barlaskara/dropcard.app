@@ -1,3 +1,20 @@
+export {
+  DEVICE_ABUSE_BLOCK_HOURS,
+  IP_STRIKE_WINDOW_MINUTES,
+  IP_COOLDOWN_THRESHOLD,
+  IP_COOLDOWN_MINUTES,
+  extractDeviceCookie,
+  extractClientIp,
+  buildAbuseIdentifiers,
+  checkCallerAbuseStatus,
+  recordDisposableEmailAttempt,
+  buildNormalizedAdminEmailSet,
+  evaluateAuthEmail,
+  type AbuseQueryExecutor,
+  type AbuseIdentifiers,
+  type CallerAbuseStatus,
+  type AuthEmailEvaluationResult,
+} from "./domain/AuthAbusePolicy";
 export { computeEmailHmac } from "./domain/EmailHmac";
 export {
   createDropNoteAuth,

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { normalizeAndValidateTrustedEmail, TRUSTED_EMAIL_DOMAINS } from "../auth/emailPolicy";
+import {
+  isDisposableEmailDomain,
+  normalizeAndValidateBusinessEmail,
+  normalizeAndValidateTrustedEmail,
+  TRUSTED_EMAIL_DOMAINS,
+} from "../auth/emailPolicy";
 
 describe("emailPolicy: normalizeAndValidateTrustedEmail", () => {
   it("normalizes Gmail dots, +aliases, and googlemail.com into one canonical inbox", () => {
@@ -113,5 +118,85 @@ describe("emailPolicy: normalizeAndValidateTrustedEmail", () => {
     expect(TRUSTED_EMAIL_DOMAINS).toContain("sunrise.ch");
     expect(TRUSTED_EMAIL_DOMAINS).toContain("outlook.ch");
     expect(TRUSTED_EMAIL_DOMAINS).toContain("pm.me");
+  });
+
+  it("rejects trailing, leading, or consecutive dots revealed after +tag stripping", () => {
+    for (const malformed of [
+      "user.+tag@outlook.com",
+      "user.+tag@gmail.com",
+      "user..+tag@gmail.com",
+      "user..name+tag@proton.me",
+      ".user+tag@bluewin.ch",
+    ]) {
+      const res = normalizeAndValidateTrustedEmail(malformed);
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.code).toBe("INVALID_EMAIL");
+      }
+    }
+  });
+});
+
+describe("emailPolicy: isDisposableEmailDomain & normalizeAndValidateBusinessEmail", () => {
+  it("blocks disposable domains without substring false positives on legitimate business domains", () => {
+    for (const bad of [
+      "mailinator.com",
+      "sub.mailinator.net",
+      "tempmail.org",
+      "yopmail.fr",
+      "10minutemail.com",
+      "throwawaymail.io",
+    ]) {
+      expect(isDisposableEmailDomain(bad)).toBe(true);
+    }
+
+    for (const legit of [
+      "templebar.ch",
+      "dropcoffee.ch",
+      "airmailcafe.ch",
+      "tempest-studio.ch",
+      "dropnote.ch",
+    ]) {
+      expect(isDisposableEmailDomain(legit)).toBe(false);
+    }
+  });
+
+  it("validates custom business and operator domains while rejecting disposables", () => {
+    expect(normalizeAndValidateBusinessEmail("owner@templebar.ch")).toEqual({
+      ok: true,
+      canonicalEmail: "owner@templebar.ch",
+      domain: "templebar.ch",
+      hadAliasStripped: false,
+    });
+    expect(normalizeAndValidateBusinessEmail("admin@dropnote.ch")).toEqual({
+      ok: true,
+      canonicalEmail: "admin@dropnote.ch",
+      domain: "dropnote.ch",
+      hadAliasStripped: false,
+    });
+    expect(normalizeAndValidateBusinessEmail("Founder+test@dropcoffee.ch")).toEqual({
+      ok: true,
+      canonicalEmail: "founder@dropcoffee.ch",
+      domain: "dropcoffee.ch",
+      hadAliasStripped: true,
+    });
+    expect(normalizeAndValidateBusinessEmail("John.Doe+ops@googlemail.com")).toEqual({
+      ok: true,
+      canonicalEmail: "johndoe@gmail.com",
+      domain: "gmail.com",
+      hadAliasStripped: true,
+    });
+
+    const bad = normalizeAndValidateBusinessEmail("bot@mailinator.com");
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      expect(bad.code).toBe("DISPOSABLE_DOMAIN");
+    }
+
+    const badDot = normalizeAndValidateBusinessEmail("owner.+tag@templebar.ch");
+    expect(badDot.ok).toBe(false);
+    if (!badDot.ok) {
+      expect(badDot.code).toBe("INVALID_EMAIL");
+    }
   });
 });

@@ -89,6 +89,7 @@ export function getDropNoteAuth(): DropNoteAuth {
       webauthnOrigins,
       emailHmacPepper,
       isProduction,
+      trustProxy: runtimeEnv.trustProxy,
       adminEmails: runtimeEnv.adminEmails,
       captcha: captchaCfg.enabled
         ? {
