@@ -49,6 +49,7 @@ export function useAirNotes() {
 
   const liveWatchActive = ref(false);
   let mounted = true;
+  let nearbyRequestSeq = 0;
   let lastNotifiedIds = new Set<string>();
 
   function patchNoteInLists(noteId: string, updater: (n: AirNoteDto) => AirNoteDto) {
@@ -72,6 +73,7 @@ export function useAirNotes() {
       notes.value.filter((n) => !n.unlocked).map((n) => n.id),
     );
 
+    const seq = ++nearbyRequestSeq;
     loading.value = true;
     loadError.value = null;
     try {
@@ -83,7 +85,7 @@ export function useAirNotes() {
         visibilityFilter: visibilityFilter.value,
         sort: sortMode.value,
       });
-      if (!mounted) return;
+      if (!mounted || seq !== nearbyRequestSeq) return;
       notes.value = res.notes;
       canCreate.value = res.canCreate;
       canModerate.value = res.canModerate;
@@ -104,9 +106,12 @@ export function useAirNotes() {
         }
       }
     } catch (e) {
+      if (!mounted || seq !== nearbyRequestSeq) return;
       loadError.value = sanitizeErrorMessage(e, "Could not load nearby AirNotes.");
     } finally {
-      loading.value = false;
+      if (seq === nearbyRequestSeq) {
+        loading.value = false;
+      }
     }
   }
 

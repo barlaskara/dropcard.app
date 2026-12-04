@@ -116,6 +116,8 @@ function handleSortChange(sort: "nearest" | "recent" | "top") {
 }
 
 function handlePickMapSpot(picked: { lat: number; lng: number }) {
+  const sameCoords =
+    userCoords.value?.lat === picked.lat && userCoords.value?.lng === picked.lng;
   setManualLocation({
     lat: picked.lat,
     lng: picked.lng,
@@ -123,7 +125,9 @@ function handlePickMapSpot(picked: { lat: number; lng: number }) {
   });
   pinMode.value = false;
   toast.success("Pinned search area on map.");
-  void refreshNearby({ lat: picked.lat, lng: picked.lng, accuracyM: null });
+  if (sameCoords) {
+    void refreshNearby({ lat: picked.lat, lng: picked.lng, accuracyM: null });
+  }
 }
 
 watch(
@@ -403,6 +407,25 @@ onMounted(async () => {
         <div v-if="loading && notes.length === 0" class="surface-card flex items-center justify-center gap-2 p-8 text-xs text-muted-foreground">
           <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
           <span>Scanning nearby AirNotes…</span>
+        </div>
+
+        <div
+          v-else-if="loadError"
+          role="alert"
+          class="surface-card space-y-2 border-destructive/35 bg-destructive/5 p-6 text-center"
+        >
+          <p class="text-sm font-bold text-destructive">Could not load AirNotes</p>
+          <p class="text-xs text-muted-foreground">{{ loadError }}</p>
+          <div class="pt-1">
+            <button
+              type="button"
+              class="theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-secondary px-3.5 text-xs font-semibold text-foreground hover:bg-secondary/80"
+              @click="void refreshNearby()"
+            >
+              <RefreshCw class="size-3.5" aria-hidden="true" />
+              <span>Retry</span>
+            </button>
+          </div>
         </div>
 
         <div

@@ -176,12 +176,12 @@ export class PostgresAirNotesRepository implements AirNotesRepository {
            AND (c.participant_a_id = $1::uuid OR c.participant_b_id = $1::uuid)
          UNION
          SELECT CASE
-           WHEN cr.from_user_id = $1::uuid THEN cr.to_user_id
-           ELSE cr.from_user_id
+           WHEN cr.from_user = $1::uuid THEN cr.to_user
+           ELSE cr.from_user
          END AS friend_id
          FROM public.contact_requests cr
          WHERE cr.status = 'accepted'
-           AND (cr.from_user_id = $1::uuid OR cr.to_user_id = $1::uuid)
+           AND (cr.from_user = $1::uuid OR cr.to_user = $1::uuid)
        ) peers
        WHERE friend_id IS NOT NULL AND friend_id <> $1::uuid`,
       [userId],
@@ -231,6 +231,7 @@ export class PostgresAirNotesRepository implements AirNotesRepository {
          )
          AND an.lat BETWEEN $1 AND $2
          AND an.lng BETWEEN $3 AND $4
+       ORDER BY an.created_at DESC
        LIMIT 250`,
       [
         input.minLat,

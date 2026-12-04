@@ -49,6 +49,7 @@ let map: import("leaflet").Map | null = null;
 let tileLayer: import("leaflet").TileLayer | null = null;
 let markersLayer: import("leaflet").LayerGroup | null = null;
 let userLayer: import("leaflet").LayerGroup | null = null;
+let resizeObserver: ResizeObserver | null = null;
 let loadedAnyTile = false;
 let tileErrorCount = 0;
 
@@ -111,6 +112,7 @@ function renderLayers() {
         dashArray: tone === "locked" ? "5 5" : undefined,
         fillColor: circleFill,
         fillOpacity: isSelected ? 0.18 : tone === "locked" ? 0.06 : 0.12,
+        interactive: false,
       }).addTo(markersLayer);
     }
 
@@ -151,7 +153,11 @@ function renderLayers() {
     const marker = L.marker([item.lat, item.lng], { icon }).addTo(markersLayer);
     marker.on("click", (e) => {
       if (L) L.DomEvent.stopPropagation(e);
-      emit("selectMarker", item.id);
+      if (props.interactivePin) {
+        emit("pickLocation", { lat: e.latlng.lat, lng: e.latlng.lng });
+      } else {
+        emit("selectMarker", item.id);
+      }
     });
   }
 }
@@ -200,6 +206,12 @@ onMounted(async () => {
       emit("pickLocation", { lat: e.latlng.lat, lng: e.latlng.lng });
     }
   });
+  if (typeof ResizeObserver !== "undefined" && mapContainerRef.value) {
+    resizeObserver = new ResizeObserver(() => {
+      map?.invalidateSize({ animate: false });
+    });
+    resizeObserver.observe(mapContainerRef.value);
+  }
   renderLayers();
 });
 
@@ -219,6 +231,10 @@ watch(
 );
 
 onUnmounted(() => {
+  if (resizeObserver) {
+    resizeObserver.disconnect();
+    resizeObserver = null;
+  }
   if (map) {
     map.remove();
     map = null;
@@ -234,11 +250,12 @@ onUnmounted(() => {
     :class="[
       'relative isolate z-0 w-full overflow-hidden rounded-2xl border border-border bg-secondary/40',
       heightClass,
+      interactivePin && 'dn-map-interactive-pin',
     ]"
   >
     <div
       ref="mapContainerRef"
-      :class="['h-full w-full bg-[#f4f1ea]', interactivePin && 'dn-map-interactive-pin']"
+      class="h-full w-full bg-[#f4f1ea]"
     />
     <div
       v-if="tileLoadError"
@@ -256,7 +273,7 @@ onUnmounted(() => {
   border: 0;
 }
 
-:deep(.dn-map-interactive-pin.leaflet-container) {
+.dn-map-interactive-pin :deep(.leaflet-container) {
   cursor: crosshair;
 }
 </style>
