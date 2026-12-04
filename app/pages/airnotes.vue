@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import {
   Compass,
   Loader2,
@@ -10,11 +10,14 @@ import {
   Plus,
   RefreshCw,
 } from "lucide-vue-next";
+import { toast } from "vue-sonner";
 import AirNoteCard from "~/components/airnotes/AirNoteCard.vue";
+import LocationContextBar from "~/components/location/LocationContextBar.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
 import { useAirNotes } from "~/features/airnotes/useAirNotes";
+import { useUserLocation } from "~/features/location/useUserLocation";
 import LeafletMapCanvas, { type MapMarkerItem } from "~/features/map/LeafletMapCanvas.vue";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { cn } from "~~/shared/utils";
@@ -29,6 +32,7 @@ useSeoMeta({
 
 const route = useRoute();
 const isOnline = useOnlineStatus();
+const { setManualLocation } = useUserLocation();
 
 const {
   authed,
@@ -51,17 +55,20 @@ const {
   detectLocationAndLoad,
   refreshNearby,
   refreshMyNotes,
+  editNote,
   renewNote,
   deleteNote,
   voteNote,
   loadComments,
   addComment,
+  editComment,
   moderateTarget,
   toggleLiveWatch,
 } = useAirNotes();
 
 const activeTab = ref<"nearby" | "mine">(route.query.tab === "mine" ? "mine" : "nearby");
 const selectedNoteId = ref<string | null>(null);
+const pinMode = ref(false);
 
 const mapCenter = computed(() => {
   const selected = notes.value.find((n) => n.id === selectedNoteId.value);
@@ -107,6 +114,26 @@ function handleSortChange(sort: "nearest" | "recent" | "top") {
   sortMode.value = sort;
   void refreshNearby();
 }
+
+function handlePickMapSpot(picked: { lat: number; lng: number }) {
+  setManualLocation({
+    lat: picked.lat,
+    lng: picked.lng,
+    source: "map_pin",
+  });
+  pinMode.value = false;
+  toast.success("Pinned search area on map.");
+  void refreshNearby({ lat: picked.lat, lng: picked.lng, accuracyM: null });
+}
+
+watch(
+  () => [userCoords.value?.lat, userCoords.value?.lng] as const,
+  ([lat, lng], [prevLat, prevLng]) => {
+    if (typeof lat === "number" && typeof lng === "number" && (lat !== prevLat || lng !== prevLng)) {
+      void refreshNearby({ lat, lng, accuracyM: userCoords.value?.accuracyM ?? null });
+    }
+  },
+);
 
 onMounted(async () => {
   if (route.query.compose === "1") {
@@ -206,15 +233,32 @@ onMounted(async () => {
                 {{
                   userCoords
                     ? `${unlockedCount} unlocked · ${lockedCount} locked nearby`
-                    : "Allow GPS to reveal AirNotes around you"
+                    : "Set your area via GPS, address search, or map pin"
                 }}
               </p>
               <p class="text-[11px] text-muted-foreground">
-                Locked notes stay hidden until you physically step inside their drop radius.
+                Locked notes stay hidden until your location enters their drop radius.
               </p>
             </div>
 
             <div class="flex items-center gap-1.5">
+              <button
+                v-if="userCoords"
+                type="button"
+                :class="
+                  cn(
+                    'theme-motion inline-flex min-h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold',
+                    pinMode
+                      ? 'border-primary bg-primary/15 text-primary'
+                      : 'border-border bg-secondary text-secondary-foreground',
+                  )
+                "
+                @click="pinMode = !pinMode"
+              >
+                <MapPin class="size-3" aria-hidden="true" />
+                <span>{{ pinMode ? "Tap map…" : "Pin spot" }}</span>
+              </button>
+
               <button
                 type="button"
                 :class="
@@ -236,23 +280,31 @@ onMounted(async () => {
                 :disabled="loading || geoStatus === 'locating'"
                 aria-label="Refresh GPS & AirNotes"
                 class="theme-motion inline-flex min-h-8 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-[11px] font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50"
-                @click="void detectLocationAndLoad()"
+                @click="void detectLocationAndLoad(true)"
               >
                 <RefreshCw :class="cn('size-3', loading && 'animate-spin')" aria-hidden="true" />
               </button>
             </div>
           </div>
 
+          <LocationContextBar
+            allow-map-pin-hint
+            compact
+            empty-prompt="Detect GPS or search an address to explore AirNotes nearby."
+          />
+
           <ClientOnly>
             <LeafletMapCanvas
               v-if="userCoords"
               :center="mapCenter"
-              :zoom="14"
+              :zoom="discoveryRadiusKm >= 25 ? 11 : discoveryRadiusKm >= 10 ? 12 : 14"
               :markers="mapMarkers"
               :user-location="userCoords"
+              :interactive-pin="pinMode"
               :selected-id="selectedNoteId"
               height-class="h-64 sm:h-72"
               @select-marker="(id) => (selectedNoteId = id)"
+              @pick-location="handlePickMapSpot"
             />
           </ClientOnly>
 
@@ -262,14 +314,14 @@ onMounted(async () => {
           >
             <LocateFixed class="size-6 text-primary" aria-hidden="true" />
             <p class="text-xs font-semibold text-foreground">
-              Location permission is needed to browse &amp; unlock AirNotes
+              Detect GPS or search an address above to browse &amp; unlock AirNotes
             </p>
             <p v-if="loadError" class="text-[11px] text-destructive">{{ loadError }}</p>
             <button
               type="button"
               :disabled="geoStatus === 'locating'"
               class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground shadow-soft disabled:opacity-50"
-              @click="void detectLocationAndLoad()"
+              @click="void detectLocationAndLoad(true)"
             >
               <Loader2 v-if="geoStatus === 'locating'" class="size-3.5 animate-spin" aria-hidden="true" />
               <LocateFixed v-else class="size-3.5" aria-hidden="true" />
@@ -282,7 +334,7 @@ onMounted(async () => {
             <div class="flex flex-wrap items-center gap-1">
               <span class="mr-1 font-medium text-muted-foreground">Area:</span>
               <button
-                v-for="km in [1, 3, 5, 10]"
+                v-for="km in [1, 5, 10, 25, 50]"
                 :key="km"
                 type="button"
                 :class="
@@ -392,10 +444,20 @@ onMounted(async () => {
             :loading-comments="Boolean(loadingCommentsByNote[note.id])"
             @select="(id) => (selectedNoteId = id)"
             @vote="(id, val) => void voteNote(id, val)"
+            @edit-note="
+              (payload, done) => {
+                void editNote(payload).then(done);
+              }
+            "
             @load-comments="(id) => void loadComments(id)"
             @add-comment="
               (id, body, done) => {
                 void addComment(id, body).then(done);
+              }
+            "
+            @edit-comment="
+              (id, commentId, body, done) => {
+                void editComment(id, commentId, body).then(done);
               }
             "
             @renew="(id, days) => void renewNote(id, days)"
@@ -435,6 +497,11 @@ onMounted(async () => {
             :can-moderate="canModerate"
             :is-my-manage-view="true"
             :comments="[]"
+            @edit-note="
+              (payload, done) => {
+                void editNote(payload).then(done);
+              }
+            "
             @renew="(id, days) => void renewNote(id, days)"
             @delete-note="(id) => void deleteNote(id)"
           />

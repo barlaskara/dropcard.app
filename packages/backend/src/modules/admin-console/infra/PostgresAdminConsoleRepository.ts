@@ -185,8 +185,9 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
     const pool = this.getPool();
     const res = await pool.query(
       `SELECT sp.id, sp.space_id, s.short_id, sp.author_user_id, sp.author_device_id,
-              p.first_name, d.label AS device_label, sp.body, sp.status, sp.pinned,
-              sp.upvotes, sp.downvotes, sp.score, sp.comments_count, sp.expires_at, sp.created_at
+              p.first_name, d.label AS device_label, sp.body, sp.lat, sp.lng, sp.location_label,
+              sp.status, sp.pinned, sp.upvotes, sp.downvotes, sp.score, sp.comments_count,
+              sp.expires_at, sp.edited_at, sp.created_at
        FROM public.space_posts sp
        JOIN public.spaces s ON s.id = sp.space_id
        LEFT JOIN public.profiles p ON p.id = sp.author_user_id
@@ -218,6 +219,9 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
         author_avatar_config: meta.avatarConfig ?? null,
         is_host: false,
         body: String(r.body),
+        lat: r.lat !== null && r.lat !== undefined ? Number(r.lat) : null,
+        lng: r.lng !== null && r.lng !== undefined ? Number(r.lng) : null,
+        location_label: (r.location_label as string | null) ?? null,
         status: r.status as SpacePostStatusDto,
         pinned: Boolean(r.pinned),
         upvotes: Number(r.upvotes ?? 0),
@@ -226,6 +230,7 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
         my_vote: 0,
         comments_count: Number(r.comments_count ?? 0),
         expires_at: toIso(r.expires_at as string | Date),
+        edited_at: r.edited_at ? toIso(r.edited_at as string | Date) : null,
         created_at: toIso(r.created_at as string | Date),
       };
     });
@@ -236,7 +241,7 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
     const res = await pool.query(
       `SELECT an.id, an.author_user_id, an.author_device_id, p.first_name, d.label AS device_label,
               an.visibility, an.body, an.place_label, an.lat, an.lng, an.radius_m, an.status,
-              an.upvotes, an.downvotes, an.score, an.comments_count, an.expires_at, an.created_at
+              an.upvotes, an.downvotes, an.score, an.comments_count, an.expires_at, an.edited_at, an.created_at
        FROM public.air_notes an
        LEFT JOIN public.profiles p ON p.id = an.author_user_id
        LEFT JOIN public.devices d ON d.id = an.author_device_id
@@ -276,6 +281,7 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
         my_vote: 0,
         comments_count: Number(r.comments_count ?? 0),
         expires_at: toIso(r.expires_at as string | Date),
+        edited_at: r.edited_at ? toIso(r.edited_at as string | Date) : null,
         created_at: toIso(r.created_at as string | Date),
       };
     });

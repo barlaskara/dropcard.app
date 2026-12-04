@@ -1,8 +1,11 @@
 import {
   LINK_NOT_ALLOWED_CODE,
+  roundCoarseCoord,
   validateTextNoLinks,
   type SpaceCommentCreateInput,
   type SpaceCommentCreateOutput,
+  type SpaceCommentEditInput,
+  type SpaceCommentEditOutput,
   type SpaceCommentsListInput,
   type SpaceCommentsListOutput,
   type SpaceFeedCommentDto,
@@ -13,12 +16,14 @@ import {
   type SpaceFeedPostDto,
   type SpacePostCreateInput,
   type SpacePostCreateOutput,
+  type SpacePostEditInput,
+  type SpacePostEditOutput,
   type SpacePostVoteInput,
   type SpacePostVoteOutput,
 } from "@dropnote/contracts";
 import type { ActorIdentity } from "../../../kernel/context";
 import { ForbiddenError, NotFoundError, ValidationError } from "../../../kernel/errors";
-import { CHECKIN_ACTIVE_WINDOW_MS, isSpaceExpired, isSpaceHost } from "../../radar";
+import { CHECKIN_ACTIVE_WINDOW_MS, haversineKm, isSpaceExpired, isSpaceHost } from "../../radar";
 import type { SafetyService } from "../../safety";
 import type {
   ModeratorContext,
@@ -40,8 +45,13 @@ export interface SpaceFeedServiceDeps {
 }
 
 const FORTY_EIGHT_HOURS_MS = 48 * 60 * 60 * 1000;
+const DEFAULT_OPEN_FEED_RADIUS_KM = 15;
 
-function mapPostRowToDto(row: SpaceFeedPostRow, viewerUserId: string): SpaceFeedPostDto {
+function mapPostRowToDto(
+  row: SpaceFeedPostRow,
+  viewerUserId: string,
+  distanceKm: number | null = null,
+): SpaceFeedPostDto {
   return {
     id: row.id,
     spaceId: row.space_id,
@@ -52,6 +62,8 @@ function mapPostRowToDto(row: SpaceFeedPostRow, viewerUserId: string): SpaceFeed
     isMine: row.author_user_id === viewerUserId,
     isHost: row.is_host,
     body: row.body,
+    locationLabel: row.location_label ?? null,
+    distanceKm,
     status: row.status,
     pinned: row.pinned,
     upvotes: row.upvotes,
@@ -60,6 +72,7 @@ function mapPostRowToDto(row: SpaceFeedPostRow, viewerUserId: string): SpaceFeed
     myVote: row.my_vote,
     commentsCount: row.comments_count,
     expiresAt: Date.parse(row.expires_at),
+    editedAt: row.edited_at ? Date.parse(row.edited_at) : null,
     createdAt: Date.parse(row.created_at),
   };
 }
@@ -75,6 +88,7 @@ function mapCommentRowToDto(row: SpaceFeedCommentRow, viewerUserId: string): Spa
     isHost: row.is_host,
     body: row.body,
     status: row.status,
+    editedAt: row.edited_at ? Date.parse(row.edited_at) : null,
     createdAt: Date.parse(row.created_at),
   };
 }
@@ -164,9 +178,26 @@ export class SpaceFeedService {
       this.getBlockedUsers(actor),
     ]);
 
-    const visiblePosts = rows
-      .filter((r) => !blockedUsers.has(r.author_user_id))
-      .map((r) => mapPostRowToDto(r, actor.userId));
+    const viewerHasCoords =
+      space.short_id === "open" &&
+      typeof input.lat === "number" &&
+      typeof input.lng === "number";
+    const radiusKm = input.radiusKm ?? DEFAULT_OPEN_FEED_RADIUS_KM;
+
+    const visiblePosts: SpaceFeedPostDto[] = [];
+    for (const r of rows) {
+      if (blockedUsers.has(r.author_user_id)) continue;
+
+      let distanceKm: number | null = null;
+      if (viewerHasCoords && r.lat !== null && r.lng !== null) {
+        const rawKm = haversineKm(input.lat!, input.lng!, r.lat, r.lng);
+        distanceKm = Math.round(rawKm * 10) / 10;
+        if (r.author_user_id !== actor.userId && !r.pinned && rawKm > radiusKm) {
+          continue;
+        }
+      }
+      visiblePosts.push(mapPostRowToDto(r, actor.userId, distanceKm));
+    }
 
     return {
       posts: visiblePosts,
@@ -226,6 +257,14 @@ export class SpaceFeedService {
       throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
     }
 
+    const cleanLabel = input.locationLabel?.trim() || null;
+    if (cleanLabel) {
+      const labelCheck = validateTextNoLinks(cleanLabel);
+      if (!labelCheck.ok) {
+        throw new ValidationError(labelCheck.message, { code: LINK_NOT_ALLOWED_CODE });
+      }
+    }
+
     const space = await this.repo.findSpaceByShortId(input.shortId);
     if (!space) {
       throw new NotFoundError("Space not found.");
@@ -241,18 +280,70 @@ export class SpaceFeedService {
       }
     }
 
+    const isOpen = space.short_id === "open";
+    const coarseLat = isOpen && typeof input.lat === "number" ? roundCoarseCoord(input.lat) : null;
+    const coarseLng = isOpen && typeof input.lng === "number" ? roundCoarseCoord(input.lng) : null;
+
     const status = space.require_preapproval && !isModerator ? "pending" : "approved";
     const row = await this.repo.createPost({
       spaceId: space.id,
       authorUserId: actor.userId,
       authorDeviceId: actor.deviceId ?? null,
       body: input.body.trim(),
+      lat: coarseLat,
+      lng: coarseLng,
+      locationLabel: isOpen ? cleanLabel : null,
       status,
       expiresAtIso: new Date(expiresAtMs).toISOString(),
     });
 
     return {
-      post: mapPostRowToDto(row, actor.userId),
+      post: mapPostRowToDto(row, actor.userId, coarseLat !== null ? 0 : null),
+    };
+  }
+
+  async editPost(
+    actor: SpaceFeedActor,
+    input: SpacePostEditInput,
+  ): Promise<SpacePostEditOutput> {
+    const check = validateTextNoLinks(input.body);
+    if (!check.ok) {
+      throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
+    }
+
+    const space = await this.repo.findSpaceByPostId(input.postId);
+    if (!space) {
+      throw new NotFoundError("Post not found.");
+    }
+
+    const post = await this.repo.findPostById(input.postId, actor.userId);
+    if (
+      !post ||
+      post.status === "removed" ||
+      post.status === "hidden" ||
+      Date.parse(post.expires_at) <= this.now()
+    ) {
+      throw new NotFoundError("Post not found or expired.");
+    }
+
+    if (post.author_user_id !== actor.userId) {
+      throw new ForbiddenError("You can only edit your own posts.");
+    }
+
+    await this.assertCanWriteToSpace(space, actor);
+
+    const updated = await this.repo.updatePostBody(
+      input.postId,
+      input.body.trim(),
+      new Date(this.now()).toISOString(),
+      actor.userId,
+    );
+    if (!updated) {
+      throw new NotFoundError("Post not found.");
+    }
+
+    return {
+      post: mapPostRowToDto(updated, actor.userId),
     };
   }
 
@@ -358,6 +449,45 @@ export class SpaceFeedService {
     return {
       comment: mapCommentRowToDto(comment, actor.userId),
       commentsCount,
+    };
+  }
+
+  async editComment(
+    actor: SpaceFeedActor,
+    input: SpaceCommentEditInput,
+  ): Promise<SpaceCommentEditOutput> {
+    const check = validateTextNoLinks(input.body);
+    if (!check.ok) {
+      throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
+    }
+
+    const comment = await this.repo.findCommentById(input.commentId);
+    if (!comment || comment.status !== "approved") {
+      throw new NotFoundError("Comment not found.");
+    }
+
+    if (comment.author_user_id !== actor.userId) {
+      throw new ForbiddenError("You can only edit your own comments.");
+    }
+
+    const space = await this.repo.findSpaceByCommentId(input.commentId);
+    if (!space) {
+      throw new NotFoundError("Space not found.");
+    }
+
+    await this.assertCanWriteToSpace(space, actor);
+
+    const updated = await this.repo.updateCommentBody(
+      input.commentId,
+      input.body.trim(),
+      new Date(this.now()).toISOString(),
+    );
+    if (!updated) {
+      throw new NotFoundError("Comment not found.");
+    }
+
+    return {
+      comment: mapCommentRowToDto(updated, actor.userId),
     };
   }
 

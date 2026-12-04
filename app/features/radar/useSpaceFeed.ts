@@ -11,6 +11,13 @@ import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 
+export interface SpaceFeedGeoContext {
+  lat?: number | null;
+  lng?: number | null;
+  radiusKm?: number | null;
+  locationLabel?: string | null;
+}
+
 export function useSpaceFeed() {
   const posts = ref<SpaceFeedPostDto[]>([]);
   const loading = ref(false);
@@ -24,7 +31,11 @@ export function useSpaceFeed() {
   const commentsByPost = ref<Record<string, SpaceFeedCommentDto[]>>({});
   const loadingCommentsByPost = ref<Record<string, boolean>>({});
 
-  async function loadFeed(shortId: string, includePending = false) {
+  async function loadFeed(
+    shortId: string,
+    includePending = false,
+    geo: SpaceFeedGeoContext = {},
+  ) {
     loading.value = true;
     error.value = null;
     try {
@@ -33,6 +44,9 @@ export function useSpaceFeed() {
         sort: sort.value,
         includePending,
         limit: 50,
+        ...(typeof geo.lat === "number" && typeof geo.lng === "number"
+          ? { lat: geo.lat, lng: geo.lng, radiusKm: geo.radiusKm ?? undefined }
+          : {}),
       });
       posts.value = res.posts;
       canPost.value = res.canPost;
@@ -48,7 +62,11 @@ export function useSpaceFeed() {
     }
   }
 
-  async function createPost(shortId: string, body: string): Promise<boolean> {
+  async function createPost(
+    shortId: string,
+    body: string,
+    geo: SpaceFeedGeoContext = {},
+  ): Promise<boolean> {
     const trimmed = body.trim();
     if (!trimmed) return false;
     const check = validateTextNoLinks(trimmed);
@@ -57,7 +75,17 @@ export function useSpaceFeed() {
       return false;
     }
     try {
-      const res = await apiClient.spaceFeed.createPost({ shortId, body: trimmed });
+      const res = await apiClient.spaceFeed.createPost({
+        shortId,
+        body: trimmed,
+        ...(typeof geo.lat === "number" && typeof geo.lng === "number"
+          ? {
+              lat: geo.lat,
+              lng: geo.lng,
+              locationLabel: geo.locationLabel?.trim() || null,
+            }
+          : {}),
+      });
       posts.value = [res.post, ...posts.value];
       toast.success(
         res.post.status === "pending"
@@ -67,6 +95,29 @@ export function useSpaceFeed() {
       return true;
     } catch (e) {
       toast.error(sanitizeErrorMessage(e, "Could not publish post."));
+      return false;
+    }
+  }
+
+  async function editPost(postId: string, body: string): Promise<boolean> {
+    const trimmed = body.trim();
+    if (!trimmed) return false;
+    const check = validateTextNoLinks(trimmed);
+    if (!check.ok) {
+      toast.error(check.message);
+      return false;
+    }
+    try {
+      const res = await apiClient.spaceFeed.editPost({ postId, body: trimmed });
+      posts.value = posts.value.map((p) =>
+        p.id === postId
+          ? { ...res.post, distanceKm: p.distanceKm ?? res.post.distanceKm }
+          : p,
+      );
+      toast.success("Post updated.");
+      return true;
+    } catch (e) {
+      toast.error(sanitizeErrorMessage(e, "Could not update post."));
       return false;
     }
   }
@@ -128,16 +179,40 @@ export function useSpaceFeed() {
     }
   }
 
+  async function editComment(postId: string, commentId: string, body: string): Promise<boolean> {
+    const trimmed = body.trim();
+    if (!trimmed) return false;
+    const check = validateTextNoLinks(trimmed);
+    if (!check.ok) {
+      toast.error(check.message);
+      return false;
+    }
+    try {
+      const res = await apiClient.spaceFeed.editComment({ commentId, body: trimmed });
+      const prev = commentsByPost.value[postId] ?? [];
+      commentsByPost.value = {
+        ...commentsByPost.value,
+        [postId]: prev.map((c) => (c.id === commentId ? res.comment : c)),
+      };
+      toast.success("Comment updated.");
+      return true;
+    } catch (e) {
+      toast.error(sanitizeErrorMessage(e, "Could not update comment."));
+      return false;
+    }
+  }
+
   async function moderate(
     shortId: string,
     action: SpaceFeedModerationActionDto,
     targetId: string,
     includePending = false,
+    geo: SpaceFeedGeoContext = {},
   ) {
     try {
       await apiClient.spaceFeed.moderate({ shortId, action, targetId });
       toast.success("Moderation updated");
-      await loadFeed(shortId, includePending);
+      await loadFeed(shortId, includePending, geo);
     } catch (e) {
       toast.error(sanitizeErrorMessage(e, "Moderation action failed."));
     }
@@ -157,9 +232,11 @@ export function useSpaceFeed() {
     loadingCommentsByPost,
     loadFeed,
     createPost,
+    editPost,
     votePost,
     loadComments,
     addComment,
+    editComment,
     moderate,
   };
 }

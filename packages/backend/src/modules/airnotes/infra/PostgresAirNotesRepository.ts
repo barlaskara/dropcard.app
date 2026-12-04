@@ -57,6 +57,7 @@ interface RawAirNoteQueryRow {
   my_vote: number | null;
   comments_count: number;
   expires_at: string | Date;
+  edited_at: string | Date | null;
   created_at: string | Date;
 }
 
@@ -69,6 +70,7 @@ interface RawCommentQueryRow {
   device_label: string | null;
   body: string;
   status: AirNoteStatusDto;
+  edited_at: string | Date | null;
   created_at: string | Date;
 }
 
@@ -91,6 +93,7 @@ const NOTE_SELECT_FIELDS = `
   COALESCE(v.value, 0) AS my_vote,
   an.comments_count,
   an.expires_at,
+  an.edited_at,
   an.created_at
 `;
 
@@ -120,6 +123,7 @@ export class PostgresAirNotesRepository implements AirNotesRepository {
       my_vote: voteVal,
       comments_count: Number(r.comments_count ?? 0),
       expires_at: toIso(r.expires_at),
+      edited_at: r.edited_at ? toIso(r.edited_at) : null,
       created_at: toIso(r.created_at),
     };
   }
@@ -136,6 +140,7 @@ export class PostgresAirNotesRepository implements AirNotesRepository {
       author_avatar_config: pres.avatarConfig,
       body: r.body,
       status: r.status,
+      edited_at: r.edited_at ? toIso(r.edited_at) : null,
       created_at: toIso(r.created_at),
     };
   }
@@ -310,6 +315,34 @@ export class PostgresAirNotesRepository implements AirNotesRepository {
     return full;
   }
 
+  async updateNote(input: {
+    airNoteId: string;
+    body: string;
+    placeLabel: string | null;
+    visibility: AirNoteVisibilityDto;
+    radiusM: number;
+    editedAtIso: string;
+    viewerUserId: string;
+  }): Promise<AirNoteRow | null> {
+    const pool = this.getPool();
+    const res = await pool.query(
+      `UPDATE public.air_notes
+       SET body = $2, place_label = $3, visibility = $4, radius_m = $5, edited_at = $6::timestamptz
+       WHERE id = $1::uuid
+       RETURNING id`,
+      [
+        input.airNoteId,
+        input.body,
+        input.placeLabel,
+        input.visibility,
+        input.radiusM,
+        input.editedAtIso,
+      ],
+    );
+    if ((res.rowCount ?? 0) === 0) return null;
+    return this.findNoteById(input.airNoteId, input.viewerUserId);
+  }
+
   async renewNote(
     airNoteId: string,
     expiresAtIso: string,
@@ -416,6 +449,7 @@ export class PostgresAirNotesRepository implements AirNotesRepository {
          d.label AS device_label,
          c.body,
          c.status,
+         c.edited_at,
          c.created_at
        FROM public.air_note_comments c
        LEFT JOIN public.profiles p ON p.id = c.author_user_id
@@ -441,6 +475,7 @@ export class PostgresAirNotesRepository implements AirNotesRepository {
          d.label AS device_label,
          c.body,
          c.status,
+         c.edited_at,
          c.created_at
        FROM public.air_note_comments c
        LEFT JOIN public.profiles p ON p.id = c.author_user_id
@@ -484,6 +519,23 @@ export class PostgresAirNotesRepository implements AirNotesRepository {
     } finally {
       client.release();
     }
+  }
+
+  async updateCommentBody(
+    commentId: string,
+    body: string,
+    editedAtIso: string,
+  ): Promise<AirNoteCommentRow | null> {
+    const pool = this.getPool();
+    const res = await pool.query(
+      `UPDATE public.air_note_comments
+       SET body = $2, edited_at = $3::timestamptz
+       WHERE id = $1::uuid
+       RETURNING id`,
+      [commentId, body, editedAtIso],
+    );
+    if ((res.rowCount ?? 0) === 0) return null;
+    return this.findCommentById(commentId);
   }
 
   async setCommentStatus(commentId: string, status: AirNoteStatusDto): Promise<void> {

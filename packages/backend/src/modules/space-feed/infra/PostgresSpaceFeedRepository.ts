@@ -114,6 +114,37 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
     };
   }
 
+  async findSpaceByCommentId(commentId: string): Promise<SpaceFeedSpaceInfo | null> {
+    const pool = this.getPool();
+    const res = await pool.query(
+      `SELECT s.id, s.short_id, s.host_id, s.host_device_id, s.active, s.ends_at,
+              COALESCE(s.require_preapproval, false) AS require_preapproval,
+              COALESCE(s.feed_paused, false) AS feed_paused
+       FROM public.space_post_comments c
+       JOIN public.spaces s ON s.id = c.space_id
+       WHERE c.id = $1
+       LIMIT 1`,
+      [commentId],
+    );
+    const row = res.rows[0] as
+      | {
+          id: string;
+          short_id: string;
+          host_id: string | null;
+          host_device_id: string | null;
+          active: boolean;
+          ends_at: string | Date | null;
+          require_preapproval: boolean;
+          feed_paused: boolean;
+        }
+      | undefined;
+    if (!row) return null;
+    return {
+      ...row,
+      ends_at: row.ends_at ? toIso(row.ends_at) : null,
+    };
+  }
+
   async findUserCheckinState(
     spaceId: string,
     userId: string,
@@ -177,6 +208,9 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
     first_name: string | null;
     device_label: string | null;
     body: string;
+    lat: number | null;
+    lng: number | null;
+    location_label: string | null;
     status: SpacePostStatusDto;
     pinned: boolean;
     upvotes: number;
@@ -185,6 +219,7 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
     my_vote: number | null;
     comments_count: number;
     expires_at: string | Date;
+    edited_at: string | Date | null;
     created_at: string | Date;
   }): SpaceFeedPostRow {
     const pres = resolveAuthorPresentation(r);
@@ -201,6 +236,9 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
       author_avatar_config: pres.avatarConfig,
       is_host: r.host_id != null && r.host_id === r.author_user_id,
       body: r.body,
+      lat: r.lat !== null && r.lat !== undefined ? Number(r.lat) : null,
+      lng: r.lng !== null && r.lng !== undefined ? Number(r.lng) : null,
+      location_label: r.location_label ?? null,
       status: r.status,
       pinned: Boolean(r.pinned),
       upvotes: Number(r.upvotes ?? 0),
@@ -209,6 +247,7 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
       my_vote: myVote,
       comments_count: Number(r.comments_count ?? 0),
       expires_at: toIso(r.expires_at),
+      edited_at: r.edited_at ? toIso(r.edited_at) : null,
       created_at: toIso(r.created_at),
     };
   }
@@ -238,6 +277,9 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
          p.first_name,
          d.label AS device_label,
          sp.body,
+         sp.lat,
+         sp.lng,
+         sp.location_label,
          sp.status,
          sp.pinned,
          sp.upvotes,
@@ -246,6 +288,7 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
          COALESCE(v.value, 0) AS my_vote,
          sp.comments_count,
          sp.expires_at,
+         sp.edited_at,
          sp.created_at
        FROM public.space_posts sp
        JOIN public.spaces s ON s.id = sp.space_id
@@ -279,6 +322,9 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
          p.first_name,
          d.label AS device_label,
          sp.body,
+         sp.lat,
+         sp.lng,
+         sp.location_label,
          sp.status,
          sp.pinned,
          sp.upvotes,
@@ -287,6 +333,7 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
          COALESCE(v.value, 0) AS my_vote,
          sp.comments_count,
          sp.expires_at,
+         sp.edited_at,
          sp.created_at
        FROM public.space_posts sp
        JOIN public.spaces s ON s.id = sp.space_id
@@ -305,19 +352,25 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
     authorUserId: string;
     authorDeviceId: string | null;
     body: string;
+    lat?: number | null;
+    lng?: number | null;
+    locationLabel?: string | null;
     status: SpacePostStatusDto;
     expiresAtIso: string;
   }): Promise<SpaceFeedPostRow> {
     const pool = this.getPool();
     const res = await pool.query(
-      `INSERT INTO public.space_posts (space_id, author_user_id, author_device_id, body, status, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6::timestamptz)
+      `INSERT INTO public.space_posts (space_id, author_user_id, author_device_id, body, lat, lng, location_label, status, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz)
        RETURNING id`,
       [
         input.spaceId,
         input.authorUserId,
         input.authorDeviceId,
         input.body,
+        input.lat ?? null,
+        input.lng ?? null,
+        input.locationLabel ?? null,
         input.status,
         input.expiresAtIso,
       ],
@@ -327,6 +380,24 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
     const full = await this.findPostById(id, input.authorUserId);
     if (!full) throw new InternalError("Could not publish post.");
     return full;
+  }
+
+  async updatePostBody(
+    postId: string,
+    body: string,
+    editedAtIso: string,
+    viewerUserId: string,
+  ): Promise<SpaceFeedPostRow | null> {
+    const pool = this.getPool();
+    const res = await pool.query(
+      `UPDATE public.space_posts
+       SET body = $2, edited_at = $3::timestamptz
+       WHERE id = $1
+       RETURNING id`,
+      [postId, body, editedAtIso],
+    );
+    if ((res.rowCount ?? 0) === 0) return null;
+    return this.findPostById(postId, viewerUserId);
   }
 
   async setVote(input: {
@@ -403,6 +474,7 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
     device_label: string | null;
     body: string;
     status: SpaceCommentStatusDto;
+    edited_at: string | Date | null;
     created_at: string | Date;
   }): SpaceFeedCommentRow {
     const pres = resolveAuthorPresentation(r);
@@ -418,6 +490,7 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
       is_host: r.host_id != null && r.host_id === r.author_user_id,
       body: r.body,
       status: r.status,
+      edited_at: r.edited_at ? toIso(r.edited_at) : null,
       created_at: toIso(r.created_at),
     };
   }
@@ -439,6 +512,7 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
          d.label AS device_label,
          c.body,
          c.status,
+         c.edited_at,
          c.created_at
        FROM public.space_post_comments c
        JOIN public.spaces s ON s.id = c.space_id
@@ -467,6 +541,7 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
          d.label AS device_label,
          c.body,
          c.status,
+         c.edited_at,
          c.created_at
        FROM public.space_post_comments c
        JOIN public.spaces s ON s.id = c.space_id
@@ -523,6 +598,23 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
     } finally {
       client.release();
     }
+  }
+
+  async updateCommentBody(
+    commentId: string,
+    body: string,
+    editedAtIso: string,
+  ): Promise<SpaceFeedCommentRow | null> {
+    const pool = this.getPool();
+    const res = await pool.query(
+      `UPDATE public.space_post_comments
+       SET body = $2, edited_at = $3::timestamptz
+       WHERE id = $1
+       RETURNING id`,
+      [commentId, body, editedAtIso],
+    );
+    if ((res.rowCount ?? 0) === 0) return null;
+    return this.findCommentById(commentId);
   }
 
   async updatePostStatus(postId: string, status: SpacePostStatusDto): Promise<void> {

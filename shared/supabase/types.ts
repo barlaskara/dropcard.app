@@ -21,6 +21,7 @@ export type Database = {
           author_user_id: string
           body: string
           created_at: string
+          edited_at: string | null
           id: string
           status: string
         }
@@ -30,6 +31,7 @@ export type Database = {
           author_user_id: string
           body: string
           created_at?: string
+          edited_at?: string | null
           id?: string
           status?: string
         }
@@ -39,6 +41,7 @@ export type Database = {
           author_user_id?: string
           body?: string
           created_at?: string
+          edited_at?: string | null
           id?: string
           status?: string
         }
@@ -89,6 +92,7 @@ export type Database = {
           comments_count: number
           created_at: string
           downvotes: number
+          edited_at: string | null
           expires_at: string
           id: string
           lat: number
@@ -108,6 +112,7 @@ export type Database = {
           comments_count?: number
           created_at?: string
           downvotes?: number
+          edited_at?: string | null
           expires_at: string
           id?: string
           lat: number
@@ -127,6 +132,7 @@ export type Database = {
           comments_count?: number
           created_at?: string
           downvotes?: number
+          edited_at?: string | null
           expires_at?: string
           id?: string
           lat?: number
@@ -781,6 +787,7 @@ export type Database = {
           author_user_id: string
           body: string
           created_at: string
+          edited_at: string | null
           id: string
           post_id: string
           space_id: string
@@ -791,6 +798,7 @@ export type Database = {
           author_user_id: string
           body: string
           created_at?: string
+          edited_at?: string | null
           id?: string
           post_id: string
           space_id: string
@@ -801,6 +809,7 @@ export type Database = {
           author_user_id?: string
           body?: string
           created_at?: string
+          edited_at?: string | null
           id?: string
           post_id?: string
           space_id?: string
@@ -860,8 +869,12 @@ export type Database = {
           comments_count: number
           created_at: string
           downvotes: number
+          edited_at: string | null
           expires_at: string
           id: string
+          lat: number | null
+          lng: number | null
+          location_label: string | null
           pinned: boolean
           score: number
           space_id: string
@@ -876,8 +889,12 @@ export type Database = {
           comments_count?: number
           created_at?: string
           downvotes?: number
+          edited_at?: string | null
           expires_at?: string
           id?: string
+          lat?: number | null
+          lng?: number | null
+          location_label?: string | null
           pinned?: boolean
           score?: number
           space_id: string
@@ -892,8 +909,12 @@ export type Database = {
           comments_count?: number
           created_at?: string
           downvotes?: number
+          edited_at?: string | null
           expires_at?: string
           id?: string
+          lat?: number | null
+          lng?: number | null
+          location_label?: string | null
           pinned?: boolean
           score?: number
           space_id?: string

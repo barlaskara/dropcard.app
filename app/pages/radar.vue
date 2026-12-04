@@ -224,6 +224,10 @@ const activeFeedSpaceName = computed(() => {
           v-if="radarSubMode === 'feed'"
           :short-id="activeFeedSpaceId"
           :space-name="activeFeedSpaceName"
+          :lat="activeFeedSpaceId === 'open' ? currentLocation?.lat ?? null : null"
+          :lng="activeFeedSpaceId === 'open' ? currentLocation?.lng ?? null : null"
+          :radius-km="activeFeedSpaceId === 'open' ? currentRadiusKm : null"
+          :location-label="activeFeedSpaceId === 'open' ? currentLocation?.label ?? null : null"
         />
 
         <template v-else>

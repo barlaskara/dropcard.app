@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { validateTextNoLinks } from "@dropnote/contracts";
-import { AlertTriangle, Flame, Loader2, MapPinOff, PauseCircle, RefreshCw, Send } from "lucide-vue-next";
+import { AlertTriangle, Flame, Loader2, MapPin, MapPinOff, PauseCircle, RefreshCw, Send } from "lucide-vue-next";
 import FeedPostCard from "~/components/matchbox/FeedPostCard.vue";
-import { useSpaceFeed } from "~/features/radar/useSpaceFeed";
+import { useSpaceFeed, type SpaceFeedGeoContext } from "~/features/radar/useSpaceFeed";
 import { cn } from "~~/shared/utils";
 
 const props = withDefaults(
@@ -11,10 +11,18 @@ const props = withDefaults(
     shortId: string;
     spaceName?: string;
     includePending?: boolean;
+    lat?: number | null;
+    lng?: number | null;
+    radiusKm?: number | null;
+    locationLabel?: string | null;
   }>(),
   {
     spaceName: "Space",
     includePending: false,
+    lat: null,
+    lng: null,
+    radiusKm: null,
+    locationLabel: null,
   },
 );
 
@@ -32,14 +40,23 @@ const {
   loadingCommentsByPost,
   loadFeed,
   createPost,
+  editPost,
   votePost,
   loadComments,
   addComment,
+  editComment,
   moderate,
 } = useSpaceFeed();
 
 const postDraft = ref("");
 const publishing = ref(false);
+
+const geoContext = computed<SpaceFeedGeoContext>(() => ({
+  lat: props.lat,
+  lng: props.lng,
+  radiusKm: props.radiusKm,
+  locationLabel: props.locationLabel,
+}));
 
 const linkWarning = computed(() => {
   if (!postDraft.value.trim()) return null;
@@ -48,10 +65,10 @@ const linkWarning = computed(() => {
 });
 
 watch(
-  () => [props.shortId, sort.value, props.includePending] as const,
+  () => [props.shortId, sort.value, props.includePending, props.lat, props.lng, props.radiusKm] as const,
   () => {
     if (props.shortId) {
-      void loadFeed(props.shortId, props.includePending);
+      void loadFeed(props.shortId, props.includePending, geoContext.value);
     }
   },
   { immediate: true },
@@ -61,7 +78,7 @@ async function handlePublish() {
   if (publishing.value || !postDraft.value.trim() || linkWarning.value) return;
   publishing.value = true;
   try {
-    const ok = await createPost(props.shortId, postDraft.value);
+    const ok = await createPost(props.shortId, postDraft.value, geoContext.value);
     if (ok) postDraft.value = "";
   } finally {
     publishing.value = false;
@@ -76,8 +93,15 @@ async function handlePublish() {
         <h3 class="font-display text-sm font-bold text-foreground">
           {{ spaceName }} · Public Feed
         </h3>
-        <p class="text-[11px] text-muted-foreground">
-          Strictly text-only (no links) · expires automatically
+        <p class="flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
+          <span>Strictly text-only (no links) · expires automatically</span>
+          <span
+            v-if="shortId === 'open' && locationLabel"
+            class="inline-flex items-center gap-0.5 font-semibold text-foreground"
+          >
+            · <MapPin class="size-3 text-primary" aria-hidden="true" />
+            {{ locationLabel }} ({{ radiusKm ?? 15 }} km)
+          </span>
         </p>
       </div>
 
@@ -114,7 +138,7 @@ async function handlePublish() {
           type="button"
           aria-label="Refresh feed"
           class="inline-flex min-h-8 items-center rounded-xl border border-border bg-secondary px-2 text-xs text-secondary-foreground hover:bg-secondary/80"
-          @click="void loadFeed(shortId, includePending)"
+          @click="void loadFeed(shortId, includePending, geoContext)"
         >
           <RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" aria-hidden="true" />
         </button>
@@ -194,13 +218,23 @@ async function handlePublish() {
         :comments="commentsByPost[post.id] ?? []"
         :loading-comments="Boolean(loadingCommentsByPost[post.id])"
         @vote="votePost"
+        @edit-post="
+          (postId, body, done) => {
+            void editPost(postId, body).then(done);
+          }
+        "
         @load-comments="loadComments"
         @add-comment="
           (postId, body, done) => {
             void addComment(postId, body).then(done);
           }
         "
-        @moderate="(action, targetId) => void moderate(shortId, action, targetId, includePending)"
+        @edit-comment="
+          (postId, commentId, body, done) => {
+            void editComment(postId, commentId, body).then(done);
+          }
+        "
+        @moderate="(action, targetId) => void moderate(shortId, action, targetId, includePending, geoContext)"
       />
     </div>
   </div>

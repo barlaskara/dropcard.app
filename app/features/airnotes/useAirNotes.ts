@@ -1,34 +1,33 @@
-import { onUnmounted, ref } from "vue";
-import type {
-  AirNoteCommentDto,
-  AirNoteCreateInput,
-  AirNoteDto,
-  AirNoteModerationActionDto,
-  AirNoteVisibilityDto,
-  FeedVoteValueDto,
+import { onUnmounted, ref, watch } from "vue";
+import {
+  validateTextNoLinks,
+  type AirNoteCommentDto,
+  type AirNoteCreateInput,
+  type AirNoteDto,
+  type AirNoteEditInput,
+  type AirNoteModerationActionDto,
+  type AirNoteVisibilityDto,
+  type FeedVoteValueDto,
 } from "@dropnote/contracts";
 import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
 import { useAuthed } from "~/composables/useAuthed";
-import { useGeolocation } from "~/composables/useGeolocation";
+import { useUserLocation } from "~/features/location/useUserLocation";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 
-function approxDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const rad = Math.PI / 180;
-  const dLat = (lat2 - lat1) * rad;
-  const dLng = (lng2 - lng1) * rad;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) ** 2;
-  return 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 export function useAirNotes() {
-  const { authed } = useAuthed();
-  const { requestLocation, status: geoStatus, error: geoError } = useGeolocation();
+  const { authed, ready: authReady } = useAuthed();
+  const {
+    coords: userCoords,
+    status: geoStatus,
+    error: geoError,
+    ensureLocation,
+    detectGps,
+    startWatch,
+    stopWatch,
+  } = useUserLocation();
 
-  const userCoords = ref<{ lat: number; lng: number } | null>(null);
-  const discoveryRadiusKm = ref<number>(3);
+  const discoveryRadiusKm = ref<number>(5);
   const visibilityFilter = ref<"all" | "public" | "friends" | "mine">("all");
   const sortMode = ref<"nearest" | "recent" | "top">("nearest");
 
@@ -49,9 +48,8 @@ export function useAirNotes() {
   const canCommentByNote = ref<Record<string, boolean>>({});
 
   const liveWatchActive = ref(false);
-  let watchId: number | null = null;
-  let lastWatchRefreshCoords: { lat: number; lng: number } | null = null;
   let mounted = true;
+  let lastNotifiedIds = new Set<string>();
 
   function patchNoteInLists(noteId: string, updater: (n: AirNoteDto) => AirNoteDto) {
     notes.value = notes.value.map((n) => (n.id === noteId ? updater(n) : n));
@@ -64,7 +62,7 @@ export function useAirNotes() {
   }
 
   async function refreshNearby(
-    coordsOverride?: { lat: number; lng: number },
+    coordsOverride?: { lat: number; lng: number; accuracyM?: number | null },
     options: { notifyUnlocks?: boolean } = {},
   ) {
     const coords = coordsOverride ?? userCoords.value;
@@ -80,6 +78,7 @@ export function useAirNotes() {
       const res = await apiClient.airnotes.nearby({
         lat: coords.lat,
         lng: coords.lng,
+        accuracyM: coords.accuracyM ?? undefined,
         discoveryRadiusKm: discoveryRadiusKm.value,
         visibilityFilter: visibilityFilter.value,
         sort: sortMode.value,
@@ -92,8 +91,11 @@ export function useAirNotes() {
       lockedCount.value = res.lockedCount;
 
       if (options.notifyUnlocks && previouslyLocked.size > 0) {
-        const newlyUnlocked = res.notes.filter((n) => n.unlocked && previouslyLocked.has(n.id));
+        const newlyUnlocked = res.notes.filter(
+          (n) => n.unlocked && previouslyLocked.has(n.id) && !lastNotifiedIds.has(n.id),
+        );
         if (newlyUnlocked.length > 0) {
+          for (const n of newlyUnlocked) lastNotifiedIds.add(n.id);
           toast.success(
             newlyUnlocked.length === 1
               ? `AirNote unlocked${newlyUnlocked[0]!.placeLabel ? ` at ${newlyUnlocked[0]!.placeLabel}` : ""}!`
@@ -108,17 +110,17 @@ export function useAirNotes() {
     }
   }
 
-  async function detectLocationAndLoad(): Promise<{ lat: number; lng: number } | null> {
-    const coords = await requestLocation();
-    if (!coords) {
+  async function detectLocationAndLoad(
+    forceFresh = false,
+  ): Promise<{ lat: number; lng: number; accuracyM: number | null } | null> {
+    const resolved = forceFresh ? await detectGps({ forceFresh: true }) : await ensureLocation();
+    if (!resolved) {
       if (geoError.value) {
         loadError.value = geoError.value;
       }
       return null;
     }
-    const next = { lat: coords.lat, lng: coords.lng };
-    userCoords.value = next;
-    lastWatchRefreshCoords = next;
+    const next = { lat: resolved.lat, lng: resolved.lng, accuracyM: resolved.accuracyM };
     await refreshNearby(next);
     return next;
   }
@@ -173,6 +175,33 @@ export function useAirNotes() {
     }
   }
 
+  async function editNote(input: AirNoteEditInput): Promise<boolean> {
+    const bodyCheck = validateTextNoLinks(input.body);
+    if (!bodyCheck.ok) {
+      toast.error(bodyCheck.message);
+      return false;
+    }
+    try {
+      const res = await apiClient.airnotes.edit({
+        airNoteId: input.airNoteId,
+        body: input.body.trim(),
+        placeLabel:
+          input.placeLabel === undefined ? undefined : input.placeLabel?.trim() || null,
+        visibility: input.visibility,
+        radiusM: input.radiusM,
+      });
+      patchNoteInLists(input.airNoteId, (prev) => ({
+        ...res.note,
+        distanceM: prev.distanceM,
+      }));
+      toast.success("AirNote updated.");
+      return true;
+    } catch (e) {
+      toast.error(sanitizeErrorMessage(e, "Could not update AirNote."));
+      return false;
+    }
+  }
+
   async function renewNote(airNoteId: string, expiresInDays = 30): Promise<boolean> {
     try {
       const res = await apiClient.airnotes.renew({ airNoteId, expiresInDays });
@@ -213,6 +242,7 @@ export function useAirNotes() {
         value: nextValue,
         lat: userCoords.value.lat,
         lng: userCoords.value.lng,
+        accuracyM: userCoords.value.accuracyM ?? undefined,
       });
       patchNoteInLists(airNoteId, (n) => ({
         ...n,
@@ -234,6 +264,7 @@ export function useAirNotes() {
         airNoteId,
         lat: userCoords.value.lat,
         lng: userCoords.value.lng,
+        accuracyM: userCoords.value.accuracyM ?? undefined,
       });
       commentsByNote.value = { ...commentsByNote.value, [airNoteId]: res.comments };
       canCommentByNote.value = { ...canCommentByNote.value, [airNoteId]: res.canComment };
@@ -249,12 +280,18 @@ export function useAirNotes() {
       toast.error("Enable location first so proximity can be verified.");
       return false;
     }
+    const textCheck = validateTextNoLinks(body);
+    if (!textCheck.ok) {
+      toast.error(textCheck.message);
+      return false;
+    }
     try {
       const res = await apiClient.airnotes.comment({
         airNoteId,
         body: body.trim(),
         lat: userCoords.value.lat,
         lng: userCoords.value.lng,
+        accuracyM: userCoords.value.accuracyM ?? undefined,
       });
       const existing = commentsByNote.value[airNoteId] ?? [];
       commentsByNote.value = {
@@ -268,6 +305,29 @@ export function useAirNotes() {
       return true;
     } catch (e) {
       toast.error(sanitizeErrorMessage(e, "Move inside the AirNote radius to comment."));
+      return false;
+    }
+  }
+
+  async function editComment(airNoteId: string, commentId: string, body: string): Promise<boolean> {
+    const trimmed = body.trim();
+    if (!trimmed) return false;
+    const textCheck = validateTextNoLinks(trimmed);
+    if (!textCheck.ok) {
+      toast.error(textCheck.message);
+      return false;
+    }
+    try {
+      const res = await apiClient.airnotes.editComment({ commentId, body: trimmed });
+      const existing = commentsByNote.value[airNoteId] ?? [];
+      commentsByNote.value = {
+        ...commentsByNote.value,
+        [airNoteId]: existing.map((c) => (c.id === commentId ? res.comment : c)),
+      };
+      toast.success("Comment updated.");
+      return true;
+    } catch (e) {
+      toast.error(sanitizeErrorMessage(e, "Could not update comment."));
       return false;
     }
   }
@@ -301,10 +361,7 @@ export function useAirNotes() {
   }
 
   function stopLiveWatch() {
-    if (watchId !== null && typeof navigator !== "undefined" && "geolocation" in navigator) {
-      navigator.geolocation.clearWatch(watchId);
-    }
-    watchId = null;
+    stopWatch();
     liveWatchActive.value = false;
   }
 
@@ -313,35 +370,38 @@ export function useAirNotes() {
       stopLiveWatch();
       return;
     }
-    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+    lastNotifiedIds = new Set(notes.value.filter((n) => n.unlocked).map((n) => n.id));
+    const started = startWatch(
+      (next) => {
+        if (!mounted) return;
+        void refreshNearby(next, { notifyUnlocks: true });
+      },
+      {
+        minMoveMeters: 15,
+        onError: () => {
+          liveWatchActive.value = false;
+        },
+      },
+    );
+    if (!started) {
       toast.error("Live GPS watch is not supported by this browser.");
       return;
     }
     liveWatchActive.value = true;
-    watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        if (!mounted) return;
-        const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        userCoords.value = next;
-        const moved = lastWatchRefreshCoords
-          ? approxDistanceMeters(
-              lastWatchRefreshCoords.lat,
-              lastWatchRefreshCoords.lng,
-              next.lat,
-              next.lng,
-            )
-          : Infinity;
-        if (moved >= 15) {
-          lastWatchRefreshCoords = next;
-          void refreshNearby(next, { notifyUnlocks: true });
-        }
-      },
-      () => {
-        stopLiveWatch();
-      },
-      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 10_000 },
-    );
   }
+
+  watch(
+    [authReady, authed],
+    ([ready, isAuthed], [prevReady, prevAuthed]) => {
+      if (!ready) return;
+      if (userCoords.value && (isAuthed !== prevAuthed || !prevReady)) {
+        void refreshNearby(userCoords.value);
+      }
+      if (isAuthed && (isAuthed !== prevAuthed || !prevReady)) {
+        void refreshMyNotes();
+      }
+    },
+  );
 
   onUnmounted(() => {
     mounted = false;
@@ -373,11 +433,13 @@ export function useAirNotes() {
     refreshNearby,
     refreshMyNotes,
     createNote,
+    editNote,
     renewNote,
     deleteNote,
     voteNote,
     loadComments,
     addComment,
+    editComment,
     moderateTarget,
     toggleLiveWatch,
   };

@@ -3,12 +3,16 @@ import type {
   AccountDeleteOutput,
   AirNoteCommentCreateInput,
   AirNoteCommentCreateOutput,
+  AirNoteCommentEditInput,
+  AirNoteCommentEditOutput,
   AirNoteCommentsListInput,
   AirNoteCommentsListOutput,
   AirNoteCreateInput,
   AirNoteCreateOutput,
   AirNoteDeleteInput,
   AirNoteDeleteOutput,
+  AirNoteEditInput,
+  AirNoteEditOutput,
   AirNoteModerateInput,
   AirNoteModerateOutput,
   AirNoteRenewInput,
@@ -110,6 +114,8 @@ import type {
   SpaceClearOutput,
   SpaceCommentCreateInput,
   SpaceCommentCreateOutput,
+  SpaceCommentEditInput,
+  SpaceCommentEditOutput,
   SpaceCommentsListInput,
   SpaceCommentsListOutput,
   SpaceCreateInput,
@@ -136,6 +142,8 @@ import type {
   SpacePeersOutput,
   SpacePostCreateInput,
   SpacePostCreateOutput,
+  SpacePostEditInput,
+  SpacePostEditOutput,
   SpacePostVoteInput,
   SpacePostVoteOutput,
   SpaceRedeemInput,
@@ -497,6 +505,12 @@ export function createApiClient(options: ApiClientOptions) {
           input as unknown as Record<string, unknown>,
         );
       },
+      editPost(input: SpacePostEditInput): Promise<SpacePostEditOutput> {
+        return transport.post<SpacePostEditOutput>(
+          joinUrl(baseUrl, "/api/spaces/feed/post-edit"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
       listComments(input: SpaceCommentsListInput): Promise<SpaceCommentsListOutput> {
         return transport.post<SpaceCommentsListOutput>(
           joinUrl(baseUrl, "/api/spaces/feed/comments"),
@@ -506,6 +520,12 @@ export function createApiClient(options: ApiClientOptions) {
       createComment(input: SpaceCommentCreateInput): Promise<SpaceCommentCreateOutput> {
         return transport.post<SpaceCommentCreateOutput>(
           joinUrl(baseUrl, "/api/spaces/feed/comment"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      editComment(input: SpaceCommentEditInput): Promise<SpaceCommentEditOutput> {
+        return transport.post<SpaceCommentEditOutput>(
+          joinUrl(baseUrl, "/api/spaces/feed/comment-edit"),
           input as unknown as Record<string, unknown>,
         );
       },
@@ -538,6 +558,12 @@ export function createApiClient(options: ApiClientOptions) {
           input as unknown as Record<string, unknown>,
         );
       },
+      edit(input: AirNoteEditInput): Promise<AirNoteEditOutput> {
+        return transport.post<AirNoteEditOutput>(
+          joinUrl(baseUrl, "/api/airnotes/edit"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
       renew(input: AirNoteRenewInput): Promise<AirNoteRenewOutput> {
         return transport.post<AirNoteRenewOutput>(
           joinUrl(baseUrl, "/api/airnotes/renew"),
@@ -565,6 +591,12 @@ export function createApiClient(options: ApiClientOptions) {
       comment(input: AirNoteCommentCreateInput): Promise<AirNoteCommentCreateOutput> {
         return transport.post<AirNoteCommentCreateOutput>(
           joinUrl(baseUrl, "/api/airnotes/comment"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      editComment(input: AirNoteCommentEditInput): Promise<AirNoteCommentEditOutput> {
+        return transport.post<AirNoteCommentEditOutput>(
+          joinUrl(baseUrl, "/api/airnotes/comment-edit"),
           input as unknown as Record<string, unknown>,
         );
       },

@@ -6150,6 +6150,18 @@
                           "body": {
                             "type": "string"
                           },
+                          "locationLabel": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "distanceKm": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -6200,6 +6212,12 @@
                           },
                           "expiresAt": {
                             "type": "number"
+                          },
+                          "editedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           },
                           "createdAt": {
                             "type": "number"
@@ -6291,6 +6309,21 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 100
+                  },
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "lng": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "radiusKm": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 50
                   }
                 },
                 "required": [
@@ -6401,6 +6434,18 @@
                         "body": {
                           "type": "string"
                         },
+                        "locationLabel": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "distanceKm": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
                         "status": {
                           "type": "string",
                           "enum": [
@@ -6451,6 +6496,12 @@
                         },
                         "expiresAt": {
                           "type": "number"
+                        },
+                        "editedAt": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
                         },
                         "createdAt": {
                           "type": "number"
@@ -6505,10 +6556,263 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500
+                  },
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "lng": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "locationLabel": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "shortId",
+                  "body"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/spaces/feed/post-edit": {
+      "post": {
+        "tags": [
+          "SpaceFeed"
+        ],
+        "summary": "Edit an author's own Space Public Feed post (link-free)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "post": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "spaceId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "shortId": {
+                          "type": "string"
+                        },
+                        "authorDisplayHint": {
+                          "type": "string"
+                        },
+                        "authorAvatarSeed": {
+                          "type": "string"
+                        },
+                        "authorAvatarConfig": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "backIndex": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "skinIndex": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "hairIndex": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "hairStyle": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "mouth": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isMine": {
+                          "type": "boolean"
+                        },
+                        "isHost": {
+                          "type": "boolean"
+                        },
+                        "body": {
+                          "type": "string"
+                        },
+                        "locationLabel": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "distanceKm": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "approved",
+                            "pending",
+                            "hidden",
+                            "removed"
+                          ]
+                        },
+                        "pinned": {
+                          "type": "boolean"
+                        },
+                        "upvotes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "downvotes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "score": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "myVote": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "const": -1
+                            },
+                            {
+                              "type": "number",
+                              "const": 0
+                            },
+                            {
+                              "type": "number",
+                              "const": 1
+                            }
+                          ]
+                        },
+                        "commentsCount": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "expiresAt": {
+                          "type": "number"
+                        },
+                        "editedAt": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "spaceId",
+                        "shortId",
+                        "authorDisplayHint",
+                        "authorAvatarSeed",
+                        "authorAvatarConfig",
+                        "isMine",
+                        "isHost",
+                        "body",
+                        "status",
+                        "pinned",
+                        "upvotes",
+                        "downvotes",
+                        "score",
+                        "myVote",
+                        "commentsCount",
+                        "expiresAt",
+                        "createdAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "post"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "postId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "postId",
                   "body"
                 ],
                 "additionalProperties": false
@@ -6621,6 +6925,12 @@
                               "approved",
                               "hidden",
                               "removed"
+                            ]
+                          },
+                          "editedAt": {
+                            "type": [
+                              "number",
+                              "null"
                             ]
                           },
                           "createdAt": {
@@ -6778,6 +7088,12 @@
                             "removed"
                           ]
                         },
+                        "editedAt": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
                         "createdAt": {
                           "type": "number"
                         }
@@ -6832,6 +7148,172 @@
                 },
                 "required": [
                   "postId",
+                  "body"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/spaces/feed/comment-edit": {
+      "post": {
+        "tags": [
+          "SpaceFeed"
+        ],
+        "summary": "Edit an author's own Space Public Feed comment (link-free)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "comment": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "postId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "authorDisplayHint": {
+                          "type": "string"
+                        },
+                        "authorAvatarSeed": {
+                          "type": "string"
+                        },
+                        "authorAvatarConfig": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "backIndex": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "skinIndex": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "hairIndex": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "hairStyle": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "mouth": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isMine": {
+                          "type": "boolean"
+                        },
+                        "isHost": {
+                          "type": "boolean"
+                        },
+                        "body": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "approved",
+                            "hidden",
+                            "removed"
+                          ]
+                        },
+                        "editedAt": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "postId",
+                        "authorDisplayHint",
+                        "authorAvatarSeed",
+                        "authorAvatarConfig",
+                        "isMine",
+                        "isHost",
+                        "body",
+                        "status",
+                        "createdAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "comment"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "commentId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "commentId",
                   "body"
                 ],
                 "additionalProperties": false
@@ -8854,6 +9336,12 @@
                           "expiresAt": {
                             "type": "number"
                           },
+                          "editedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "createdAt": {
                             "type": "number"
                           }
@@ -8931,10 +9419,15 @@
                     "minimum": -180,
                     "maximum": 180
                   },
+                  "accuracyM": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 5000
+                  },
                   "discoveryRadiusKm": {
                     "type": "number",
                     "minimum": 0.2,
-                    "maximum": 10
+                    "maximum": 50
                   },
                   "visibilityFilter": {
                     "type": "string",
@@ -9154,6 +9647,12 @@
                           },
                           "expiresAt": {
                             "type": "number"
+                          },
+                          "editedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           },
                           "createdAt": {
                             "type": "number"
@@ -9392,6 +9891,12 @@
                         "expiresAt": {
                           "type": "number"
                         },
+                        "editedAt": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
                         "createdAt": {
                           "type": "number"
                         }
@@ -9488,6 +9993,287 @@
                   "body",
                   "lat",
                   "lng"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/airnotes/edit": {
+      "post": {
+        "tags": [
+          "AirNotes"
+        ],
+        "summary": "Edit an AirNote owned by the authenticated author",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "note": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "visibility": {
+                          "type": "string",
+                          "enum": [
+                            "public",
+                            "friends",
+                            "private"
+                          ]
+                        },
+                        "placeLabel": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "lat": {
+                          "type": "number"
+                        },
+                        "lng": {
+                          "type": "number"
+                        },
+                        "radiusM": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "distanceM": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "unlocked": {
+                          "type": "boolean"
+                        },
+                        "isMine": {
+                          "type": "boolean"
+                        },
+                        "body": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "authorDisplayHint": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "authorAvatarSeed": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "authorAvatarConfig": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "backIndex": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "skinIndex": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "hairIndex": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "hairStyle": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "mouth": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "hidden",
+                            "removed"
+                          ]
+                        },
+                        "upvotes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "downvotes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "score": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "myVote": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "const": -1
+                            },
+                            {
+                              "type": "number",
+                              "const": 0
+                            },
+                            {
+                              "type": "number",
+                              "const": 1
+                            }
+                          ]
+                        },
+                        "commentsCount": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "expiresAt": {
+                          "type": "number"
+                        },
+                        "editedAt": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "visibility",
+                        "placeLabel",
+                        "lat",
+                        "lng",
+                        "radiusM",
+                        "distanceM",
+                        "unlocked",
+                        "isMine",
+                        "body",
+                        "authorDisplayHint",
+                        "authorAvatarSeed",
+                        "authorAvatarConfig",
+                        "status",
+                        "upvotes",
+                        "downvotes",
+                        "score",
+                        "myVote",
+                        "commentsCount",
+                        "expiresAt",
+                        "createdAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "note"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "airNoteId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "placeLabel": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "visibility": {
+                    "type": "string",
+                    "enum": [
+                      "public",
+                      "friends",
+                      "private"
+                    ]
+                  },
+                  "radiusM": {
+                    "type": "integer",
+                    "minimum": 25,
+                    "maximum": 1000
+                  }
+                },
+                "required": [
+                  "airNoteId",
+                  "body"
                 ],
                 "additionalProperties": false
               }
@@ -9678,6 +10464,12 @@
                         },
                         "expiresAt": {
                           "type": "number"
+                        },
+                        "editedAt": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
                         },
                         "createdAt": {
                           "type": "number"
@@ -9919,6 +10711,11 @@
                     "type": "number",
                     "minimum": -180,
                     "maximum": 180
+                  },
+                  "accuracyM": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 5000
                   }
                 },
                 "required": [
@@ -10037,6 +10834,12 @@
                               "removed"
                             ]
                           },
+                          "editedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "createdAt": {
                             "type": "number"
                           }
@@ -10094,6 +10897,11 @@
                     "type": "number",
                     "minimum": -180,
                     "maximum": 180
+                  },
+                  "accuracyM": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 5000
                   }
                 },
                 "required": [
@@ -10208,6 +11016,12 @@
                             "removed"
                           ]
                         },
+                        "editedAt": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
                         "createdAt": {
                           "type": "number"
                         }
@@ -10267,6 +11081,11 @@
                     "type": "number",
                     "minimum": -180,
                     "maximum": 180
+                  },
+                  "accuracyM": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 5000
                   }
                 },
                 "required": [
@@ -10274,6 +11093,168 @@
                   "body",
                   "lat",
                   "lng"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/airnotes/comment-edit": {
+      "post": {
+        "tags": [
+          "AirNotes"
+        ],
+        "summary": "Edit an AirNote comment owned by the authenticated author",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "comment": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "airNoteId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "authorDisplayHint": {
+                          "type": "string"
+                        },
+                        "authorAvatarSeed": {
+                          "type": "string"
+                        },
+                        "authorAvatarConfig": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "backIndex": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "skinIndex": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "hairIndex": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "hairStyle": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "mouth": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isMine": {
+                          "type": "boolean"
+                        },
+                        "body": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "hidden",
+                            "removed"
+                          ]
+                        },
+                        "editedAt": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "airNoteId",
+                        "authorDisplayHint",
+                        "authorAvatarSeed",
+                        "authorAvatarConfig",
+                        "isMine",
+                        "body",
+                        "status",
+                        "createdAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "comment"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "commentId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "commentId",
+                  "body"
                 ],
                 "additionalProperties": false
               }
@@ -12807,6 +13788,18 @@
                           "body": {
                             "type": "string"
                           },
+                          "locationLabel": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "distanceKm": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -12857,6 +13850,12 @@
                           },
                           "expiresAt": {
                             "type": "number"
+                          },
+                          "editedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           },
                           "createdAt": {
                             "type": "number"
@@ -13741,6 +14740,18 @@
                           "body": {
                             "type": "string"
                           },
+                          "locationLabel": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "distanceKm": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -13791,6 +14802,12 @@
                           },
                           "expiresAt": {
                             "type": "number"
+                          },
+                          "editedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           },
                           "createdAt": {
                             "type": "number"
@@ -14107,6 +15124,12 @@
                           },
                           "expiresAt": {
                             "type": "number"
+                          },
+                          "editedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           },
                           "createdAt": {
                             "type": "number"

@@ -21,6 +21,7 @@ interface StoredAirNote {
   radius_m: number;
   status: AirNoteStatusDto;
   expires_at: string;
+  edited_at: string | null;
   created_at: string;
 }
 
@@ -31,6 +32,7 @@ interface StoredComment {
   author_device_id: string | null;
   body: string;
   status: AirNoteStatusDto;
+  edited_at: string | null;
   created_at: string;
 }
 
@@ -175,10 +177,30 @@ export class InMemoryAirNotesRepository implements AirNotesRepository {
       radius_m: input.radiusM,
       status: "active",
       expires_at: input.expiresAtIso,
+      edited_at: null,
       created_at: new Date().toISOString(),
     };
     this.notes.set(stored.id, stored);
     return this.toRow(stored, input.authorUserId);
+  }
+
+  async updateNote(input: {
+    airNoteId: string;
+    body: string;
+    placeLabel: string | null;
+    visibility: AirNoteVisibilityDto;
+    radiusM: number;
+    editedAtIso: string;
+    viewerUserId: string;
+  }): Promise<AirNoteRow | null> {
+    const found = this.notes.get(input.airNoteId);
+    if (!found) return null;
+    found.body = input.body;
+    found.place_label = input.placeLabel;
+    found.visibility = input.visibility;
+    found.radius_m = input.radiusM;
+    found.edited_at = input.editedAtIso;
+    return this.toRow(found, input.viewerUserId);
   }
 
   async renewNote(
@@ -261,6 +283,7 @@ export class InMemoryAirNotesRepository implements AirNotesRepository {
       author_device_id: input.authorDeviceId,
       body: input.body,
       status: "active",
+      edited_at: null,
       created_at: new Date().toISOString(),
     };
     this.comments.set(stored.id, stored);
@@ -268,6 +291,18 @@ export class InMemoryAirNotesRepository implements AirNotesRepository {
       comment: this.toCommentRow(stored),
       commentsCount: this.countActiveComments(input.airNoteId),
     };
+  }
+
+  async updateCommentBody(
+    commentId: string,
+    body: string,
+    editedAtIso: string,
+  ): Promise<AirNoteCommentRow | null> {
+    const found = this.comments.get(commentId);
+    if (!found) return null;
+    found.body = body;
+    found.edited_at = editedAtIso;
+    return this.toCommentRow(found);
   }
 
   async setCommentStatus(commentId: string, status: AirNoteStatusDto): Promise<void> {

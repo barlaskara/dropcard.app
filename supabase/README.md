@@ -1,6 +1,6 @@
 # Supabase Database Migrations
 
-Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **14 ordered, idempotent SQL migrations** under `supabase/migrations/`:
+Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **15 ordered, idempotent SQL migrations** under `supabase/migrations/`:
 
 1. **`20261115000001_01_identity_profiles_storage.sql`**
    - Shared helpers (`touch_updated_at()`, `haversine_m()`).
@@ -49,6 +49,9 @@ Schema definitions, security lockdown policies, indexes, and atomic RPCs live ac
 14. **`20261203000014_14_host_portal_console_planes.sql`**
     - Creates completely isolated Better Auth tables for `host.dropnote.ch` (`host_users`, `host_sessions`, `host_accounts`, `host_verifications`, `host_passkeys`) and `console.dropnote.ch` (`console_users`, `console_sessions`, `console_accounts`, `console_verifications`, `console_passkeys`).
     - Adds `public.host_organizations` (business profile, subscription/POS/ERP metadata, `unverified` / `verified` / `suspended` state), `public.admin_audit_logs`, links `public.spaces` (`host_org_id`, `host_portal_user_id`), and extends `public.purge_expired_data()`.
+15. **`20261204000015_15_location_open_feed_and_edits.sql`**
+    - Adds optional coarse geo columns (`lat`, `lng`, `location_label` + partial geo index) to `public.space_posts` so Open Space feeds scope cleanly by area.
+    - Adds explicit `edited_at` timestamps to `public.space_posts`, `public.space_post_comments`, `public.air_notes`, and `public.air_note_comments`.
 
 ## Applying Migrations on Your Supabase Project
 

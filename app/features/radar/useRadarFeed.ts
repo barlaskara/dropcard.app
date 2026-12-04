@@ -5,10 +5,9 @@ import { apiClient } from "~/adapters/web/apiClient";
 import type { RadarPeerView } from "~/components/matchbox/RadarCard.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
-import { useGeolocation } from "~/composables/useGeolocation";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
-import { reverseGeocodeLabel } from "~/features/location/useLocationLock";
+import { reverseGeocodeLabel, useUserLocation } from "~/features/location/useUserLocation";
 import { getAnonToken } from "~/utils/anon";
 import { isNetworkOfflineError, sanitizeErrorMessage } from "~/utils/sanitize-error";
 import {
@@ -34,7 +33,14 @@ export function useRadarFeed() {
   const { authed, ready: authReady } = useAuthed();
   const { ready: deviceReady } = useDeviceIdentity();
   const isOnline = useOnlineStatus();
-  const { requestLocation, status: geoStatus, error: geoError } = useGeolocation();
+  const {
+    location: sharedLocation,
+    status: geoStatus,
+    error: geoError,
+    detectGps,
+    setManualLocation,
+    hydrateFromCoarseFallback,
+  } = useUserLocation();
   const {
     state,
     joinedSpaceIds,
@@ -112,9 +118,28 @@ export function useRadarFeed() {
   const activeVenueOffers = computed(() =>
     activeSpacePools.value.filter((p) => p.id !== "open" && p.offer?.active),
   );
-  const currentLocation = computed<RadarLocation | null>(
-    () => state.value.presence.location ?? null,
+  watch(
+    () => state.value.presence.location,
+    (loc) => {
+      if (loc && !sharedLocation.value) {
+        hydrateFromCoarseFallback({ lat: loc.lat, lng: loc.lng, label: loc.label });
+      }
+    },
+    { immediate: true },
   );
+
+  const currentLocation = computed<RadarLocation | null>(() => {
+    if (state.value.presence.location) return state.value.presence.location;
+    if (sharedLocation.value) {
+      return {
+        lat: roundCoarseCoord(sharedLocation.value.lat),
+        lng: roundCoarseCoord(sharedLocation.value.lng),
+        label: sharedLocation.value.label || "Current area",
+        detectedAt: sharedLocation.value.updatedAt,
+      };
+    }
+    return null;
+  });
   const currentRadiusKm = computed<number>(
     () => state.value.presence.radiusKm ?? DEFAULT_RADAR_RADIUS_KM,
   );
@@ -330,15 +355,16 @@ export function useRadarFeed() {
   });
 
   async function handleDetectGps() {
-    const coords = await requestLocation();
-    if (!coords) {
+    const detected = await detectGps({ forceFresh: true });
+    if (!detected) {
       if (geoError.value) toast.error(geoError.value);
       return;
     }
-    const coarseLat = roundCoarseCoord(coords.lat);
-    const coarseLng = roundCoarseCoord(coords.lng);
+    const coarseLat = roundCoarseCoord(detected.lat);
+    const coarseLng = roundCoarseCoord(detected.lng);
 
-    const label = (await reverseGeocodeLabel(coarseLat, coarseLng)) ?? "Current area";
+    const label =
+      detected.label || (await reverseGeocodeLabel(coarseLat, coarseLng)) || "Current area";
     setPresence({
       location: { lat: coarseLat, lng: coarseLng, label, detectedAt: Date.now() },
       radiusKm: currentRadiusKm.value,
@@ -346,7 +372,7 @@ export function useRadarFeed() {
     });
     needsLocation.value = false;
     openNeedsLocation.value = false;
-    toast.success(`GPS set to ${label} (~1.1 km grid)`);
+    toast.success(`Location set to ${label} (~1.1 km grid)`);
     loadingPeers.value = true;
     setTimeout(() => void refreshRadar(), 150);
   }
@@ -356,6 +382,15 @@ export function useRadarFeed() {
     radiusKm: number;
     filters: RadarFilters;
   }) {
+    if (payload.location) {
+      setManualLocation({
+        lat: payload.location.lat,
+        lng: payload.location.lng,
+        label: payload.location.label,
+        source: "search",
+        syncToRadar: false,
+      });
+    }
     setPresence({
       location: payload.location,
       radiusKm: payload.radiusKm,

@@ -18,7 +18,7 @@ export interface PickerGeoCoords {
 }
 
 export type PickerGeoStatus = "idle" | "locating" | "ready" | "error";
-export type PickerGeoSource = "gps" | "search" | null;
+export type PickerGeoSource = "gps" | "search" | "map_pin" | null;
 
 const props = withDefaults(
   defineProps<{
@@ -166,7 +166,13 @@ function handleKeyDown(e: KeyboardEvent) {
           >
             <CheckCircle2 class="size-3.5 shrink-0" aria-hidden="true" />
             <span>
-              {{ geoSource === "search" ? "Pinned via OSM" : "Pinned via GPS" }}
+              {{
+                geoSource === "search"
+                  ? "Pinned via OSM"
+                  : geoSource === "map_pin"
+                    ? "Pinned on map"
+                    : "Pinned via GPS"
+              }}
               {{ geoSource === "gps" && geoCoords.accuracyM ? ` (±${geoCoords.accuracyM}m)` : "" }}
             </span>
             <span class="text-[10px] text-muted-foreground">

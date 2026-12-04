@@ -32,6 +32,9 @@ export interface SpaceFeedPostRow {
   author_avatar_config: AvatarConfigDto | null;
   is_host: boolean;
   body: string;
+  lat: number | null;
+  lng: number | null;
+  location_label: string | null;
   status: SpacePostStatusDto;
   pinned: boolean;
   upvotes: number;
@@ -40,6 +43,7 @@ export interface SpaceFeedPostRow {
   my_vote: FeedVoteValueDto;
   comments_count: number;
   expires_at: string;
+  edited_at: string | null;
   created_at: string;
 }
 
@@ -55,6 +59,7 @@ export interface SpaceFeedCommentRow {
   is_host: boolean;
   body: string;
   status: SpaceCommentStatusDto;
+  edited_at: string | null;
   created_at: string;
 }
 
@@ -68,6 +73,7 @@ export interface UserCheckinState {
 export interface SpaceFeedRepository {
   findSpaceByShortId(shortId: string): Promise<SpaceFeedSpaceInfo | null>;
   findSpaceByPostId(postId: string): Promise<SpaceFeedSpaceInfo | null>;
+  findSpaceByCommentId(commentId: string): Promise<SpaceFeedSpaceInfo | null>;
   findUserCheckinState(
     spaceId: string,
     userId: string,
@@ -90,9 +96,18 @@ export interface SpaceFeedRepository {
     authorUserId: string;
     authorDeviceId: string | null;
     body: string;
+    lat?: number | null;
+    lng?: number | null;
+    locationLabel?: string | null;
     status: SpacePostStatusDto;
     expiresAtIso: string;
   }): Promise<SpaceFeedPostRow>;
+  updatePostBody(
+    postId: string,
+    body: string,
+    editedAtIso: string,
+    viewerUserId: string,
+  ): Promise<SpaceFeedPostRow | null>;
   setVote(input: {
     postId: string;
     userId: string;
@@ -111,6 +126,11 @@ export interface SpaceFeedRepository {
     authorDeviceId: string | null;
     body: string;
   }): Promise<{ comment: SpaceFeedCommentRow; commentsCount: number }>;
+  updateCommentBody(
+    commentId: string,
+    body: string,
+    editedAtIso: string,
+  ): Promise<SpaceFeedCommentRow | null>;
 
   updatePostStatus(postId: string, status: SpacePostStatusDto): Promise<void>;
   setPostPinned(postId: string, pinned: boolean): Promise<void>;

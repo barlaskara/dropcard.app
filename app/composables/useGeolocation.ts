@@ -2,7 +2,7 @@ import { onUnmounted, ref } from "vue";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 
 export type GeoStatus = "idle" | "locating" | "ready" | "error";
-export type GeoSource = "gps" | "search" | null;
+export type GeoSource = "gps" | "search" | "map_pin" | null;
 
 export interface GeoCoords {
   lat: number;
@@ -108,9 +108,9 @@ export function useGeolocation() {
     }
   }
 
-  function setManualLocation(next: GeoCoords) {
+  function setManualLocation(next: GeoCoords, nextSource: "search" | "map_pin" = "search") {
     coords.value = { lat: next.lat, lng: next.lng, accuracyM: null };
-    source.value = "search";
+    source.value = nextSource;
     status.value = "ready";
     error.value = null;
   }

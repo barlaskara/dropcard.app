@@ -24,17 +24,20 @@ const props = withDefaults(
     userLocation?: { lat: number; lng: number } | null;
     selectedId?: string | null;
     heightClass?: string;
+    interactivePin?: boolean;
   }>(),
   {
     zoom: 14,
     userLocation: null,
     selectedId: null,
     heightClass: "h-72 sm:h-80",
+    interactivePin: false,
   },
 );
 
 const emit = defineEmits<{
   selectMarker: [id: string];
+  pickLocation: [coords: { lat: number; lng: number }];
 }>();
 
 const mapContainerRef = ref<HTMLElement | null>(null);
@@ -146,7 +149,10 @@ function renderLayers() {
     });
 
     const marker = L.marker([item.lat, item.lng], { icon }).addTo(markersLayer);
-    marker.on("click", () => emit("selectMarker", item.id));
+    marker.on("click", (e) => {
+      if (L) L.DomEvent.stopPropagation(e);
+      emit("selectMarker", item.id);
+    });
   }
 }
 
@@ -189,6 +195,11 @@ onMounted(async () => {
 
   markersLayer = L.layerGroup().addTo(map);
   userLayer = L.layerGroup().addTo(map);
+  map.on("click", (e) => {
+    if (props.interactivePin) {
+      emit("pickLocation", { lat: e.latlng.lat, lng: e.latlng.lng });
+    }
+  });
   renderLayers();
 });
 
@@ -225,7 +236,10 @@ onUnmounted(() => {
       heightClass,
     ]"
   >
-    <div ref="mapContainerRef" class="h-full w-full bg-[#f4f1ea]" />
+    <div
+      ref="mapContainerRef"
+      :class="['h-full w-full bg-[#f4f1ea]', interactivePin && 'dn-map-interactive-pin']"
+    />
     <div
       v-if="tileLoadError"
       role="status"
@@ -240,5 +254,9 @@ onUnmounted(() => {
 :deep(.dn-leaflet-pill) {
   background: transparent;
   border: 0;
+}
+
+:deep(.dn-map-interactive-pin.leaflet-container) {
+  cursor: crosshair;
 }
 </style>

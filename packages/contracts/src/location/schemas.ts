@@ -23,10 +23,13 @@ export const locationReverseInputSchema = z.object({
   lng: z.coerce.number().min(-180).max(180),
 });
 
+export const geoSourceSchema = z.enum(["gps", "search", "map_pin"]);
+
 export const locationReverseOutputSchema = z.object({
   label: z.string().nullable(),
 });
 
+export type GeoSourceDto = z.infer<typeof geoSourceSchema>;
 export type LocationSuggestion = z.infer<typeof locationSuggestionSchema>;
 export type LocationSearchInput = z.infer<typeof locationSearchInputSchema>;
 export type LocationSearchOutput = z.infer<typeof locationSearchOutputSchema>;

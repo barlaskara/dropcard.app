@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import type { NearbySpacePinDto } from "@dropnote/contracts";
 import {
   Compass,
@@ -16,16 +16,21 @@ import {
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
+import LocationContextBar from "~/components/location/LocationContextBar.vue";
 import PoolCategoryIcon from "~/components/matchbox/PoolCategoryIcon.vue";
-import { useGeolocation } from "~/composables/useGeolocation";
+import { useUserLocation } from "~/features/location/useUserLocation";
 import LeafletMapCanvas, { type MapMarkerItem } from "~/features/map/LeafletMapCanvas.vue";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { POOL_CATEGORY_LABELS, type PoolCategory } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
 
-const { requestLocation, status: geoStatus, error: geoError } = useGeolocation();
-
-const userCoords = ref<{ lat: number; lng: number } | null>(null);
+const {
+  coords: userCoords,
+  status: geoStatus,
+  error: geoError,
+  ensureLocation,
+  detectGps,
+} = useUserLocation();
 const radiusKm = ref<number>(10);
 const viewMode = ref<"map" | "list">("map");
 const loading = ref(false);
@@ -73,15 +78,23 @@ async function fetchNearby(coords: { lat: number; lng: number }) {
   }
 }
 
-async function detectAndLoad() {
-  const coords = await requestLocation();
-  if (!coords) {
+async function detectAndLoad(forceFresh = false) {
+  const next = forceFresh ? await detectGps({ forceFresh: true }) : await ensureLocation();
+  if (!next) {
     if (geoError.value) toast.error(geoError.value);
     return;
   }
-  userCoords.value = { lat: coords.lat, lng: coords.lng };
-  await fetchNearby(userCoords.value);
+  await fetchNearby({ lat: next.lat, lng: next.lng });
 }
+
+watch(
+  () => [userCoords.value?.lat, userCoords.value?.lng] as const,
+  ([lat, lng], [prevLat, prevLng]) => {
+    if (typeof lat === "number" && typeof lng === "number" && (lat !== prevLat || lng !== prevLng)) {
+      void fetchNearby({ lat, lng });
+    }
+  },
+);
 
 function handleRadiusChange(nextKm: number) {
   radiusKm.value = nextKm;
@@ -148,12 +161,17 @@ onMounted(() => {
             :disabled="loading || geoStatus === 'locating'"
             aria-label="Refresh nearby map"
             class="theme-motion inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-60"
-            @click="userCoords ? void fetchNearby(userCoords) : void detectAndLoad()"
+            @click="userCoords ? void fetchNearby(userCoords) : void detectAndLoad(true)"
           >
             <RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" aria-hidden="true" />
           </button>
         </div>
       </div>
+
+      <LocationContextBar
+        compact
+        empty-prompt="Detect GPS or search an address to see nearby venue Spaces."
+      />
 
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="text-[11px] font-medium text-muted-foreground">Radius:</span>
@@ -193,7 +211,7 @@ onMounted(() => {
         type="button"
         :disabled="geoStatus === 'locating'"
         class="theme-motion inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
-        @click="detectAndLoad"
+        @click="void detectAndLoad(true)"
       >
         <Loader2 v-if="geoStatus === 'locating'" class="size-4 animate-spin" aria-hidden="true" />
         <LocateFixed v-else class="size-4" aria-hidden="true" />

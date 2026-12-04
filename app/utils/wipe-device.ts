@@ -1,5 +1,6 @@
 import { clearAllChatCaches } from "./chat-cache";
 import { clearAnonToken } from "./anon";
+import { clearStoredUserLocation } from "~/features/location/useUserLocation";
 import { clearDeviceIdentityStorage } from "./device-identity";
 import { getActiveNuxtApp, runInNuxtContext } from "./nuxt-context";
 import { authClient } from "~/adapters/web/authClient";
@@ -52,6 +53,7 @@ export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean
 
   clearAnonToken();
   clearAllChatCaches();
+  clearStoredUserLocation();
 
   try {
     const keysToRemove = [

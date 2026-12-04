@@ -8,6 +8,8 @@ import {
   type AirNoteCommentCreateInput,
   type AirNoteCommentCreateOutput,
   type AirNoteCommentDto,
+  type AirNoteCommentEditInput,
+  type AirNoteCommentEditOutput,
   type AirNoteCommentsListInput,
   type AirNoteCommentsListOutput,
   type AirNoteCreateInput,
@@ -15,6 +17,8 @@ import {
   type AirNoteDeleteInput,
   type AirNoteDeleteOutput,
   type AirNoteDto,
+  type AirNoteEditInput,
+  type AirNoteEditOutput,
   type AirNoteModerateInput,
   type AirNoteModerateOutput,
   type AirNoteRenewInput,
@@ -48,6 +52,12 @@ export interface AirNotesServiceDeps {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ACTIVE_AIRNOTES_PER_USER = 50;
+const MAX_GPS_ACCURACY_GRACE_M = 75;
+const DEFAULT_DISCOVERY_RADIUS_KM = 5;
+
+function effectiveAccuracyGrace(accuracyM?: number): number {
+  return Math.min(MAX_GPS_ACCURACY_GRACE_M, Math.max(0, Math.round(accuracyM ?? 0)));
+}
 
 function mapRowToDto(
   row: AirNoteRow,
@@ -79,6 +89,7 @@ function mapRowToDto(
     myVote: row.my_vote,
     commentsCount: row.comments_count,
     expiresAt: Date.parse(row.expires_at),
+    editedAt: row.edited_at ? Date.parse(row.edited_at) : null,
     createdAt: Date.parse(row.created_at),
   };
 }
@@ -96,6 +107,7 @@ function mapCommentRowToDto(
     isMine: viewerUserId !== null && row.author_user_id === viewerUserId,
     body: row.body,
     status: row.status,
+    editedAt: row.edited_at ? Date.parse(row.edited_at) : null,
     createdAt: Date.parse(row.created_at),
   };
 }
@@ -157,7 +169,7 @@ export class AirNotesService {
   private async resolveAccessibleNote(
     actor: AirNotesActor | null,
     airNoteId: string,
-    coords: { lat: number; lng: number },
+    coords: { lat: number; lng: number; accuracyM?: number },
     options: { requireActiveStatus?: boolean } = {},
   ): Promise<{ note: AirNoteRow; distanceM: number; isMine: boolean; isAdmin: boolean }> {
     const nowMs = this.now();
@@ -186,7 +198,8 @@ export class AirNotesService {
     }
 
     const distanceM = Math.round(haversineMeters(coords.lat, coords.lng, note.lat, note.lng));
-    if (!isMine && !isAdmin && distanceM > note.radius_m) {
+    const graceM = effectiveAccuracyGrace(coords.accuracyM);
+    if (!isMine && !isAdmin && distanceM > note.radius_m + graceM) {
       throw new ForbiddenError("Move inside this AirNote's radius to unlock and interact.", {
         code: "PROXIMITY_REQUIRED",
         distanceM,
@@ -203,7 +216,7 @@ export class AirNotesService {
   ): Promise<AirNotesNearbyOutput> {
     const nowMs = this.now();
     const nowIso = new Date(nowMs).toISOString();
-    const discoveryRadiusKm = input.discoveryRadiusKm ?? 3;
+    const discoveryRadiusKm = input.discoveryRadiusKm ?? DEFAULT_DISCOVERY_RADIUS_KM;
     const discoveryMeters = Math.round(discoveryRadiusKm * 1000);
     const bbox = computeBoundingBox(
       input.lat,
@@ -211,6 +224,7 @@ export class AirNotesService {
       discoveryRadiusKm + AIRNOTE_MAX_RADIUS_M / 1000,
     );
     const isAdmin = actor?.role === "admin";
+    const graceM = effectiveAccuracyGrace(input.accuracyM);
 
     const [candidates, friendIds, blockedUsers] = await Promise.all([
       this.repo.listNearbyCandidates({
@@ -235,9 +249,9 @@ export class AirNotesService {
       if (filterMode === "mine" && !isMine) continue;
 
       const distanceM = Math.round(haversineMeters(input.lat, input.lng, row.lat, row.lng));
-      if (distanceM > Math.max(discoveryMeters, row.radius_m)) continue;
+      if (distanceM > Math.max(discoveryMeters, row.radius_m + graceM)) continue;
 
-      const unlocked = isMine || isAdmin || distanceM <= row.radius_m;
+      const unlocked = isMine || isAdmin || distanceM <= row.radius_m + graceM;
       items.push(
         mapRowToDto(row, {
           viewerUserId: actor?.userId ?? null,
@@ -341,6 +355,61 @@ export class AirNotesService {
     };
   }
 
+  async editNote(actor: AirNotesActor, input: AirNoteEditInput): Promise<AirNoteEditOutput> {
+    const bodyCheck = validateTextNoLinks(input.body);
+    if (!bodyCheck.ok) {
+      throw new ValidationError(bodyCheck.message, { code: LINK_NOT_ALLOWED_CODE });
+    }
+
+    const nowMs = this.now();
+    const existing = await this.repo.findNoteById(input.airNoteId, actor.userId);
+    if (!existing || existing.status === "removed" || Date.parse(existing.expires_at) <= nowMs) {
+      throw new NotFoundError("This AirNote has already expired or been removed.");
+    }
+    if (existing.author_user_id !== actor.userId) {
+      throw new ForbiddenError("Only the creator of this AirNote can edit it.");
+    }
+
+    let nextPlaceLabel = existing.place_label;
+    if (input.placeLabel !== undefined) {
+      const cleaned = input.placeLabel === null ? null : input.placeLabel.trim() || null;
+      if (cleaned) {
+        const labelCheck = validateTextNoLinks(cleaned);
+        if (!labelCheck.ok) {
+          throw new ValidationError(labelCheck.message, { code: LINK_NOT_ALLOWED_CODE });
+        }
+      }
+      nextPlaceLabel = cleaned;
+    }
+
+    const nextVisibility = input.visibility ?? existing.visibility;
+    const nextRadiusM =
+      input.radiusM !== undefined
+        ? Math.max(AIRNOTE_MIN_RADIUS_M, Math.min(AIRNOTE_MAX_RADIUS_M, input.radiusM))
+        : existing.radius_m;
+
+    const updated = await this.repo.updateNote({
+      airNoteId: input.airNoteId,
+      body: input.body.trim(),
+      placeLabel: nextPlaceLabel,
+      visibility: nextVisibility,
+      radiusM: nextRadiusM,
+      editedAtIso: new Date(nowMs).toISOString(),
+      viewerUserId: actor.userId,
+    });
+    if (!updated) {
+      throw new NotFoundError("AirNote not found.");
+    }
+
+    return {
+      note: mapRowToDto(updated, {
+        viewerUserId: actor.userId,
+        distanceM: null,
+        unlocked: true,
+      }),
+    };
+  }
+
   async renew(actor: AirNotesActor, input: AirNoteRenewInput): Promise<AirNoteRenewOutput> {
     const nowMs = this.now();
     const existing = await this.repo.findNoteById(input.airNoteId, actor.userId);
@@ -386,7 +455,7 @@ export class AirNotesService {
     await this.resolveAccessibleNote(
       actor,
       input.airNoteId,
-      { lat: input.lat, lng: input.lng },
+      { lat: input.lat, lng: input.lng, accuracyM: input.accuracyM },
       { requireActiveStatus: true },
     );
 
@@ -413,6 +482,7 @@ export class AirNotesService {
     const { isAdmin } = await this.resolveAccessibleNote(actor, input.airNoteId, {
       lat: input.lat,
       lng: input.lng,
+      accuracyM: input.accuracyM,
     });
 
     const [rows, blockedUsers] = await Promise.all([
@@ -444,7 +514,7 @@ export class AirNotesService {
     await this.resolveAccessibleNote(
       actor,
       input.airNoteId,
-      { lat: input.lat, lng: input.lng },
+      { lat: input.lat, lng: input.lng, accuracyM: input.accuracyM },
       { requireActiveStatus: true },
     );
 
@@ -458,6 +528,42 @@ export class AirNotesService {
     return {
       comment: mapCommentRowToDto(comment, actor.userId),
       commentsCount,
+    };
+  }
+
+  async editComment(
+    actor: AirNotesActor,
+    input: AirNoteCommentEditInput,
+  ): Promise<AirNoteCommentEditOutput> {
+    const textCheck = validateTextNoLinks(input.body);
+    if (!textCheck.ok) {
+      throw new ValidationError(textCheck.message, { code: LINK_NOT_ALLOWED_CODE });
+    }
+
+    const comment = await this.repo.findCommentById(input.commentId);
+    if (!comment || comment.status !== "active") {
+      throw new NotFoundError("Comment not found.");
+    }
+    if (comment.author_user_id !== actor.userId) {
+      throw new ForbiddenError("You can only edit your own comments.");
+    }
+
+    const note = await this.repo.findNoteById(comment.air_note_id, actor.userId);
+    if (!note || note.status === "removed" || Date.parse(note.expires_at) <= this.now()) {
+      throw new NotFoundError("This AirNote could not be found or has expired.");
+    }
+
+    const updated = await this.repo.updateCommentBody(
+      input.commentId,
+      input.body.trim(),
+      new Date(this.now()).toISOString(),
+    );
+    if (!updated) {
+      throw new NotFoundError("Comment not found.");
+    }
+
+    return {
+      comment: mapCommentRowToDto(updated, actor.userId),
     };
   }
 

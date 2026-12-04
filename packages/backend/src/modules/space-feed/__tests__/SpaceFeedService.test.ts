@@ -207,4 +207,80 @@ describe("SpaceFeedService", () => {
     );
     expect(openFeed.posts).toHaveLength(0);
   });
+
+  it("scopes Open Space posts by location radius and allows author-only edits on posts and comments", async () => {
+    const { service } = setupSpaceFeed();
+
+    // User 1 posts in Zurich Open Space
+    const zurichPost = await service.createPost(
+      { userId: "user-1", deviceId: "dev-1" },
+      {
+        shortId: "open",
+        body: "Coffee outside Paradeplatz!",
+        lat: 47.3697,
+        lng: 8.5389,
+        locationLabel: "Paradeplatz",
+      },
+    );
+    expect(zurichPost.post.locationLabel).toBe("Paradeplatz");
+    expect(zurichPost.post.editedAt).toBeNull();
+
+    // User 2 in Geneva (220+ km away) should not see User 1's Zurich post
+    const genevaFeed = await service.listFeed(
+      { userId: "user-2", deviceId: "dev-2" },
+      { shortId: "open", lat: 46.2044, lng: 6.1432, radiusKm: 15 },
+    );
+    expect(genevaFeed.posts).toHaveLength(0);
+
+    // User 2 nearby in Zurich sees the post with distanceKm
+    const zurichFeed = await service.listFeed(
+      { userId: "user-2", deviceId: "dev-2" },
+      { shortId: "open", lat: 47.3769, lng: 8.5417, radiusKm: 15 },
+    );
+    expect(zurichFeed.posts).toHaveLength(1);
+    expect(zurichFeed.posts[0]?.distanceKm).toBeGreaterThan(0);
+
+    // Author can edit own post (rejecting links)
+    await expect(
+      service.editPost(
+        { userId: "user-1", deviceId: "dev-1" },
+        { postId: zurichPost.post.id, body: "See https://bad.link" },
+      ),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    // Other user cannot edit User 1's post
+    await expect(
+      service.editPost(
+        { userId: "user-2", deviceId: "dev-2" },
+        { postId: zurichPost.post.id, body: "Hijacked edit" },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    const editedPost = await service.editPost(
+      { userId: "user-1", deviceId: "dev-1" },
+      { postId: zurichPost.post.id, body: "Iced matcha outside Paradeplatz!" },
+    );
+    expect(editedPost.post.body).toBe("Iced matcha outside Paradeplatz!");
+    expect(editedPost.post.editedAt).toEqual(expect.any(Number));
+
+    // User 2 creates a comment, only User 2 can edit it
+    const comment = await service.createComment(
+      { userId: "user-2", deviceId: "dev-2" },
+      { postId: zurichPost.post.id, body: "On my way" },
+    );
+
+    await expect(
+      service.editComment(
+        { userId: "user-1", deviceId: "dev-1" },
+        { commentId: comment.comment.id, body: "Not mine" },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    const editedComment = await service.editComment(
+      { userId: "user-2", deviceId: "dev-2" },
+      { commentId: comment.comment.id, body: "Be there in 5 min!" },
+    );
+    expect(editedComment.comment.body).toBe("Be there in 5 min!");
+    expect(editedComment.comment.editedAt).toEqual(expect.any(Number));
+  });
 });

@@ -26,6 +26,7 @@ export interface AirNoteRow {
   my_vote: FeedVoteValueDto;
   comments_count: number;
   expires_at: string;
+  edited_at: string | null;
   created_at: string;
 }
 
@@ -39,6 +40,7 @@ export interface AirNoteCommentRow {
   author_avatar_config: AvatarConfigDto | null;
   body: string;
   status: AirNoteStatusDto;
+  edited_at: string | null;
   created_at: string;
 }
 
@@ -67,6 +69,15 @@ export interface AirNotesRepository {
     radiusM: number;
     expiresAtIso: string;
   }): Promise<AirNoteRow>;
+  updateNote(input: {
+    airNoteId: string;
+    body: string;
+    placeLabel: string | null;
+    visibility: AirNoteVisibilityDto;
+    radiusM: number;
+    editedAtIso: string;
+    viewerUserId: string;
+  }): Promise<AirNoteRow | null>;
   renewNote(airNoteId: string, expiresAtIso: string, viewerUserId: string): Promise<AirNoteRow | null>;
   deleteNote(airNoteId: string): Promise<void>;
   setNoteStatus(airNoteId: string, status: AirNoteStatusDto): Promise<void>;
@@ -86,6 +97,11 @@ export interface AirNotesRepository {
     authorDeviceId: string | null;
     body: string;
   }): Promise<{ comment: AirNoteCommentRow; commentsCount: number }>;
+  updateCommentBody(
+    commentId: string,
+    body: string,
+    editedAtIso: string,
+  ): Promise<AirNoteCommentRow | null>;
   setCommentStatus(commentId: string, status: AirNoteStatusDto): Promise<void>;
   deleteComment(commentId: string): Promise<void>;
 }

@@ -221,4 +221,77 @@ describe("AirNotesService", () => {
       }),
     ).rejects.toThrow(/up to 50/);
   });
+
+  it("supports GPS accuracy grace unlock, 50km discovery, and author-only note & comment editing", async () => {
+    const repo = new InMemoryAirNotesRepository();
+    const service = new AirNotesService({ repo });
+
+    const { note } = await service.create(AUTHOR, {
+      body: "Original lakeside note",
+      placeLabel: "Pier",
+      lat: SPOT.lat,
+      lng: SPOT.lng,
+      radiusM: 50,
+      visibility: "public",
+    });
+
+    // ~85m north of SPOT: strictly outside 50m radius without accuracy grace, unlocked with 60m GPS accuracy grace
+    const edgeSpot = { lat: SPOT.lat + 0.00076, lng: SPOT.lng };
+    const strictLocked = await service.listNearby(STRANGER, {
+      lat: edgeSpot.lat,
+      lng: edgeSpot.lng,
+      discoveryRadiusKm: 50,
+    });
+    expect(strictLocked.notes).toHaveLength(1);
+    expect(strictLocked.notes[0]!.unlocked).toBe(false);
+
+    const graceUnlocked = await service.listNearby(STRANGER, {
+      lat: edgeSpot.lat,
+      lng: edgeSpot.lng,
+      accuracyM: 60,
+      discoveryRadiusKm: 50,
+    });
+    expect(graceUnlocked.notes[0]!.unlocked).toBe(true);
+    expect(graceUnlocked.notes[0]!.body).toBe("Original lakeside note");
+
+    // Stranger cannot edit author's AirNote; author cannot inject links
+    await expect(
+      service.editNote(STRANGER, { airNoteId: note.id, body: "Hijacked" }),
+    ).rejects.toThrow(/Only the creator/);
+
+    await expect(
+      service.editNote(AUTHOR, { airNoteId: note.id, body: "Visit https://spam.example" }),
+    ).rejects.toMatchObject({ details: { code: LINK_NOT_ALLOWED_CODE } });
+
+    const editedNote = await service.editNote(AUTHOR, {
+      airNoteId: note.id,
+      body: "Updated lakeside note",
+      placeLabel: "North Pier",
+      radiusM: 150,
+      visibility: "friends",
+    });
+    expect(editedNote.note.body).toBe("Updated lakeside note");
+    expect(editedNote.note.placeLabel).toBe("North Pier");
+    expect(editedNote.note.radiusM).toBe(150);
+    expect(editedNote.note.visibility).toBe("friends");
+    expect(editedNote.note.editedAt).toEqual(expect.any(Number));
+
+    // Add & edit comment
+    const addedComment = await service.addComment(AUTHOR, {
+      airNoteId: note.id,
+      body: "Original comment",
+      lat: SPOT.lat,
+      lng: SPOT.lng,
+    });
+    await expect(
+      service.editComment(STRANGER, { commentId: addedComment.comment.id, body: "Not mine" }),
+    ).rejects.toThrow(/own comments/);
+
+    const editedComment = await service.editComment(AUTHOR, {
+      commentId: addedComment.comment.id,
+      body: "Edited comment",
+    });
+    expect(editedComment.comment.body).toBe("Edited comment");
+    expect(editedComment.comment.editedAt).toEqual(expect.any(Number));
+  });
 });

@@ -1,20 +1,8 @@
 import { computed, onUnmounted, ref } from "vue";
-import { apiClient } from "~/adapters/web/apiClient";
 import { useGeolocation, type GeoCoords } from "~/composables/useGeolocation";
+import { reverseGeocodeLabel, useUserLocation } from "~/features/location/useUserLocation";
 
-/**
- * Best-effort reverse geocoding via the typed location service.
- * Never throws; returns null when offline or unresolvable.
- */
-export async function reverseGeocodeLabel(lat: number, lng: number): Promise<string | null> {
-  try {
-    const res = await apiClient.location.reverse({ lat, lng });
-    const label = res?.label?.trim();
-    return label ? label : null;
-  } catch {
-    return null;
-  }
-}
+export { reverseGeocodeLabel };
 
 export interface UseLocationLockOptions {
   defaultRadiusM?: number;
@@ -26,6 +14,9 @@ export function useLocationLock(options: UseLocationLockOptions = {}) {
   const pinLocation = ref(false);
   const radiusM = ref(defaultRadiusM);
   const locationLabel = ref("");
+
+  const { location: sharedLocation, setManualLocation: setSharedManualLocation } =
+    useUserLocation();
 
   const {
     status: geoStatus,
@@ -55,8 +46,14 @@ export function useLocationLock(options: UseLocationLockOptions = {}) {
   }
 
   function selectOsmLocation(coords: GeoCoords, label: string): void {
-    setManualLocation(coords);
+    setManualLocation(coords, "search");
     locationLabel.value = label;
+    setSharedManualLocation({
+      lat: coords.lat,
+      lng: coords.lng,
+      label,
+      source: "search",
+    });
     options.onClearError?.();
   }
 
@@ -64,7 +61,18 @@ export function useLocationLock(options: UseLocationLockOptions = {}) {
     const next = !pinLocation.value;
     pinLocation.value = next;
     if (next && !geoCoords.value) {
-      void requestGps();
+      const shared = sharedLocation.value;
+      if (shared) {
+        setManualLocation(
+          { lat: shared.lat, lng: shared.lng, accuracyM: shared.accuracyM },
+          shared.source === "gps" ? "search" : shared.source,
+        );
+        if (shared.label && !locationLabel.value.trim()) {
+          locationLabel.value = shared.label;
+        }
+      } else {
+        void requestGps();
+      }
     }
   }
 

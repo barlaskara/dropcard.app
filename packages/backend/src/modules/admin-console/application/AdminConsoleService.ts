@@ -67,6 +67,8 @@ function mapPostRowToDto(row: SpaceFeedPostRow): SpaceFeedPostDto {
     isMine: false,
     isHost: row.is_host,
     body: row.body,
+    locationLabel: row.location_label ?? null,
+    distanceKm: null,
     status: row.status,
     pinned: row.pinned,
     upvotes: row.upvotes,
@@ -75,6 +77,7 @@ function mapPostRowToDto(row: SpaceFeedPostRow): SpaceFeedPostDto {
     myVote: 0,
     commentsCount: row.comments_count,
     expiresAt: Date.parse(row.expires_at),
+    editedAt: row.edited_at ? Date.parse(row.edited_at) : null,
     createdAt: Date.parse(row.created_at),
   };
 }
@@ -101,6 +104,7 @@ function mapAirNoteRowToDto(row: AirNoteRow): AirNoteDto {
     myVote: 0,
     commentsCount: row.comments_count,
     expiresAt: Date.parse(row.expires_at),
+    editedAt: row.edited_at ? Date.parse(row.edited_at) : null,
     createdAt: Date.parse(row.created_at),
   };
 }

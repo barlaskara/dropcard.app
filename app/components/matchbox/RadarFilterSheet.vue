@@ -1,18 +1,19 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { onUnmounted, ref, watch } from "vue";
+import type { LocationSuggestion } from "@dropnote/contracts";
 import {
   Check,
   LocateFixed,
   Loader2,
   MapPin,
   RotateCcw,
+  Search,
   ShieldCheck,
   X,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
-import { useGeolocation } from "~/composables/useGeolocation";
-import { reverseGeocodeLabel } from "~/features/location/useLocationLock";
+import { reverseGeocodeLabel, useUserLocation } from "~/features/location/useUserLocation";
 import {
   DEFAULT_MAX_AGE,
   DEFAULT_MIN_AGE,
@@ -48,13 +49,54 @@ const emit = defineEmits<{
 const RADIUS_PRESETS = [5, 15, 25, 50] as const;
 const GENDER_LIST: GenderOption[] = ["woman", "man", "nonbinary", "other"];
 
-const { requestLocation, status: geoStatus, error: geoError } = useGeolocation();
+const {
+  status: geoStatus,
+  error: geoError,
+  detectGps,
+  searchPlaces,
+} = useUserLocation();
 
 const draftLocation = ref<RadarLocation | null>(props.location);
 const draftRadius = ref<number>(props.radiusKm || DEFAULT_RADAR_RADIUS_KM);
 const draftGenders = ref<GenderOption[]>([...(props.filters?.genders ?? [])]);
 const draftMinAge = ref<number>(props.filters?.minAge ?? DEFAULT_MIN_AGE);
 const draftMaxAge = ref<number>(props.filters?.maxAge ?? DEFAULT_MAX_AGE);
+
+const placeQuery = ref("");
+const placeSuggestions = ref<LocationSuggestion[]>([]);
+const searchingPlaces = ref(false);
+let placeTimer: ReturnType<typeof setTimeout> | null = null;
+let placeSeq = 0;
+
+onUnmounted(() => {
+  if (placeTimer) clearTimeout(placeTimer);
+});
+
+watch(placeQuery, (q) => {
+  if (placeTimer) clearTimeout(placeTimer);
+  const trimmed = q.trim();
+  if (trimmed.length < 2) {
+    placeSuggestions.value = [];
+    searchingPlaces.value = false;
+    return;
+  }
+  const seq = ++placeSeq;
+  searchingPlaces.value = true;
+  placeTimer = setTimeout(() => {
+    void (async () => {
+      try {
+        const res = await searchPlaces(trimmed);
+        if (seq !== placeSeq) return;
+        placeSuggestions.value = res;
+      } catch {
+        if (seq !== placeSeq) return;
+        placeSuggestions.value = [];
+      } finally {
+        if (seq === placeSeq) searchingPlaces.value = false;
+      }
+    })();
+  }, 280);
+});
 
 watch(
   () => props.open,
@@ -65,27 +107,46 @@ watch(
     draftGenders.value = [...(props.filters?.genders ?? [])];
     draftMinAge.value = props.filters?.minAge ?? DEFAULT_MIN_AGE;
     draftMaxAge.value = props.filters?.maxAge ?? DEFAULT_MAX_AGE;
+    placeQuery.value = "";
+    placeSuggestions.value = [];
   },
 );
 
 async function handleDetectGps() {
-  const coords = await requestLocation();
-  if (!coords) {
+  const detected = await detectGps({ forceFresh: true });
+  if (!detected) {
     if (geoError.value) toast.error(geoError.value);
     return;
   }
   // Truncate immediately to 2 decimal places (~1.1 km grid) to protect exact address
-  const coarseLat = roundCoarseCoord(coords.lat);
-  const coarseLng = roundCoarseCoord(coords.lng);
+  const coarseLat = roundCoarseCoord(detected.lat);
+  const coarseLng = roundCoarseCoord(detected.lng);
 
-  const label = (await reverseGeocodeLabel(coarseLat, coarseLng)) ?? "Current area";
+  const label = detected.label || (await reverseGeocodeLabel(coarseLat, coarseLng)) || "Current area";
   draftLocation.value = {
     lat: coarseLat,
     lng: coarseLng,
     label,
     detectedAt: Date.now(),
   };
-  toast.success(`GPS detected · ${label} (~1.1 km grid)`);
+  toast.success(`Location detected · ${label} (~1.1 km grid)`);
+}
+
+function handleSelectPlaceSuggestion(item: LocationSuggestion) {
+  const coarseLat = roundCoarseCoord(item.lat);
+  const coarseLng = roundCoarseCoord(item.lng);
+  const label = item.subtitle
+    ? `${item.label}, ${item.subtitle.split(",")[0]!.trim()}`
+    : item.label;
+  draftLocation.value = {
+    lat: coarseLat,
+    lng: coarseLng,
+    label: label.slice(0, 60),
+    detectedAt: Date.now(),
+  };
+  placeQuery.value = "";
+  placeSuggestions.value = [];
+  toast.success(`Area set to ${draftLocation.value.label} (~1.1 km grid)`);
 }
 
 function toggleGender(g: GenderOption) {
@@ -195,10 +256,52 @@ function handleApply() {
       <p v-else class="text-xs leading-relaxed text-muted-foreground">
         {{
           hasOpenActive
-            ? "GPS detection is required to see or appear to Open Nearby visitors. Hosted venue spaces you joined via QR still work without GPS."
-            : "Open Nearby is currently paused. Detect GPS anytime you want to browse nearby visitors."
+            ? "Location is required to see or appear to Open Nearby visitors. Hosted venue spaces you joined via QR still work without GPS."
+            : "Open Nearby is currently paused. Set your area via GPS or address search anytime you want to browse nearby."
         }}
       </p>
+
+      <!-- Desktop / Fallback Address Search (rounded immediately to ~1.1 km) -->
+      <div class="space-y-1.5">
+        <div class="relative flex items-center">
+          <Search
+            class="pointer-events-none absolute left-3 size-3.5 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            v-model="placeQuery"
+            type="text"
+            placeholder="Or search city, neighborhood, or café (OpenStreetMap)…"
+            class="min-h-10 w-full rounded-xl border border-border bg-background pl-8 pr-8 text-xs text-foreground outline-none focus-visible:border-ring"
+          />
+          <Loader2
+            v-if="searchingPlaces"
+            class="absolute right-3 size-3.5 animate-spin text-primary"
+            aria-hidden="true"
+          />
+        </div>
+
+        <ul
+          v-if="placeSuggestions.length > 0"
+          class="max-h-40 divide-y divide-border/60 overflow-y-auto rounded-xl border border-border bg-card shadow-sm"
+        >
+          <li v-for="item in placeSuggestions" :key="item.id">
+            <button
+              type="button"
+              class="flex w-full items-start gap-2 px-3 py-2 text-left text-xs hover:bg-secondary/70"
+              @click="handleSelectPlaceSuggestion(item)"
+            >
+              <MapPin class="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+              <span class="min-w-0 flex-1">
+                <span class="block truncate font-semibold text-foreground">{{ item.label }}</span>
+                <span v-if="item.subtitle" class="block truncate text-[10px] text-muted-foreground">
+                  {{ item.subtitle }}
+                </span>
+              </span>
+            </button>
+          </li>
+        </ul>
+      </div>
 
       <!-- Privacy & Anti-Abuse Guarantee -->
       <div class="flex items-start gap-2 rounded-xl border border-border bg-background/80 p-3 text-[11px] leading-relaxed text-muted-foreground">

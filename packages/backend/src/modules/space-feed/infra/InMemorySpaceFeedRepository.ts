@@ -59,6 +59,12 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
     return this.spaces.find((s) => s.id === post.space_id) ?? null;
   }
 
+  async findSpaceByCommentId(commentId: string): Promise<SpaceFeedSpaceInfo | null> {
+    const comment = this.comments.find((c) => c.id === commentId);
+    if (!comment) return null;
+    return this.spaces.find((s) => s.id === comment.space_id) ?? null;
+  }
+
   async findUserCheckinState(
     spaceId: string,
     userId: string,
@@ -132,6 +138,9 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
     authorUserId: string;
     authorDeviceId: string | null;
     body: string;
+    lat?: number | null;
+    lng?: number | null;
+    locationLabel?: string | null;
     status: SpacePostStatusDto;
     expiresAtIso: string;
   }): Promise<SpaceFeedPostRow> {
@@ -148,6 +157,9 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
       author_avatar_config: null,
       is_host: space?.host_id === input.authorUserId,
       body: input.body,
+      lat: input.lat ?? null,
+      lng: input.lng ?? null,
+      location_label: input.locationLabel ?? null,
       status: input.status,
       pinned: false,
       upvotes: 0,
@@ -156,10 +168,24 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
       my_vote: 0,
       comments_count: 0,
       expires_at: input.expiresAtIso,
+      edited_at: null,
       created_at: new Date().toISOString(),
     };
     this.posts.unshift(row);
     return row;
+  }
+
+  async updatePostBody(
+    postId: string,
+    body: string,
+    editedAtIso: string,
+    viewerUserId: string,
+  ): Promise<SpaceFeedPostRow | null> {
+    const post = this.posts.find((p) => p.id === postId);
+    if (!post) return null;
+    post.body = body;
+    post.edited_at = editedAtIso;
+    return this.hydratePostForViewer(post, viewerUserId);
   }
 
   async setVote(input: {
@@ -228,6 +254,7 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
       is_host: space?.host_id === input.authorUserId,
       body: input.body,
       status: "approved",
+      edited_at: null,
       created_at: new Date().toISOString(),
     };
     this.comments.push(comment);
@@ -238,6 +265,18 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
       ).length;
     }
     return { comment, commentsCount: post?.comments_count ?? 1 };
+  }
+
+  async updateCommentBody(
+    commentId: string,
+    body: string,
+    editedAtIso: string,
+  ): Promise<SpaceFeedCommentRow | null> {
+    const comment = this.comments.find((c) => c.id === commentId);
+    if (!comment) return null;
+    comment.body = body;
+    comment.edited_at = editedAtIso;
+    return comment;
   }
 
   async updatePostStatus(postId: string, status: SpacePostStatusDto): Promise<void> {
