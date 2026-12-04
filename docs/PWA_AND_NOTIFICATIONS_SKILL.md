@@ -79,7 +79,7 @@ DropNote separates **OS permission** (`Notification.permission`), **in-app pause
 
 - **4-Tier Cache Split:**
   - `dropnote-shell-v5`: Manifest, icons, notification badge.
-const CACHEABLE_PAGE_ROUTES = ["/", "/chats", "/scan", "/drop/dropcode", "/drop/qr", "/settings", "/profile", "/offline", "/about"]`. (Intentionally excludes `/portal/*` and `/console/*` plane routes so business/admin dashboards always serve fresh state.)
+  - `dropnote-pages-v5`: Caches `CACHEABLE_PAGE_ROUTES` (`["/", "/chats", "/scan", "/drop/dropcode", "/drop/qr", "/settings", "/profile", "/offline", "/about"]`), intentionally excluding `/portal/*` and `/console/*` plane routes so business/admin dashboards always serve fresh state.
   - `dropnote-assets-v5`: Production Nuxt JS/CSS/fonts (capped at `MAX_ASSET_ENTRIES = 80`).
   - `dropnote-opencv-v1` (`OPENCV_CACHE`): `/opencv/opencv.js` & `.wasm`, intentionally versioned independently so routine app updates do **not** re-download multi-MB CV binaries.
 - **Installed-PWA Idle Warming (`bootstrap.client.ts`):** `WARM_CACHE` warms app shell; `WARM_PWA_HEAVY` (OpenCV + core PWA routes) triggers via `requestIdleCallback` **only** inside installed standalone PWAs and skips when `navigator.connection.saveData` is true.
@@ -94,7 +94,7 @@ const CACHEABLE_PAGE_ROUTES = ["/", "/chats", "/scan", "/drop/dropcode", "/drop/
 2. **Vercel Serverless Delivery Stability:** Fixed `host=fcm.googleapis.com status=network` socket hang-ups by using a non-`keepAlive` `https.Agent`, raising timeout to `5_000 ms`, adding a `300 ms` transient network retry, and pruning APNs `400 BadDeviceToken` + `410 Unregistered`.
 3. **Seamless Allow / Pause / OS Toggle / Reload Lifecycle:** Added `dn_push_user_paused` vs. OS permission auto-recovery, `visibilitychange` foreground re-sync in `bootstrap.client.ts`, session fingerprint dedup (`dn_push_sync_fp`), early SW `pushsubscriptionchange` permission guard, removed unnecessary `/api/push/public-key` mount prefetches, and fixed paused state UI in `PushNotificationsCard.vue`.
 4. **Private Realtime & Client Engine:** Stateless batched Supabase REST Broadcast (`server/utils/realtime.ts`), RLS-protected `inbox:user:<uid>` channel (Migration `07`), reconnect backoff, multi-tab sync, `syncPending` coalescing, and App Badge sync (`useNotifications.ts`).
-5. **Automated Coverage:** `server/utils/__tests__/push.test.ts` (8 tests) and `server/utils/__tests__/realtime.test.ts` (3 tests) within the 35-file / 146-test Vitest suite. Also includes in-app `chat_left` delivery (`NotificationService.notifyPeerLeft`) intentionally omitting `pushPayload` to avoid noisy OS pushes when a chat party leaves.
+5. **Automated Coverage:** `server/utils/__tests__/push.test.ts` (8 tests) and `server/utils/__tests__/realtime.test.ts` (3 tests) within the 36-file / 151-test Vitest suite. Also includes in-app `chat_left` delivery (`NotificationService.notifyPeerLeft`) intentionally omitting `pushPayload` to avoid noisy OS pushes when a chat party leaves.
 
 ---
 

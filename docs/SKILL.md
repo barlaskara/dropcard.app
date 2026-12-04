@@ -1,6 +1,6 @@
 ---
 name: dropnote-agent
-description: Operational runbook and AI Agent skill for DropNote (dropnote.ch). Covers the Layered Vertical Split monorepo architecture (13 vertical slices, 101 Nitro routes / 98 OpenAPI 3.1 endpoints), strict ESLint/Nitro package boundaries, 3-plane subdomain auth & isolation (`dropnote.ch` / `host.dropnote.ch` / `console.dropnote.ch`), portable Better Auth + Passkeys + Nodemailer SMTP + Turnstile/hCaptcha (`docs/PORTABLE_AUTH_AND_EMAIL.md`), Wi-Fi-safe disposable email policy (41 personal domains + business validation), PostgreSQL RLS/RPC/safety/chat-leave/Spaces/AirNotes/plane migrations (`01`–`14`), Dropper auth & 4-reply Receiver quota, Spaces 2.0 (geofenced QR+GPS check-in, Wave matching, Verified Venue map, Space Feed), AirNotes (`/airnotes`, `/drop/airnote`), light-mode Leaflet tile config (`tileConfig.ts`, `isolate z-0`), adaptive Nitro polling (`RealtimeClientPort`), VAPID Web Push & installed-PWA caching (`sw-push.js` v5), Print Kit Mini Tarot specs, current baseline, and prioritized remaining roadmap.
+description: Operational runbook and AI Agent skill for DropNote (dropnote.ch). Covers the Layered Vertical Split monorepo architecture (13 vertical slices, 105 Nitro routes / 102 OpenAPI 3.1 endpoints), strict ESLint/Nitro package boundaries, 3-plane subdomain auth & isolation (`dropnote.ch` / `host.dropnote.ch` / `console.dropnote.ch`), portable Better Auth + Passkeys + Nodemailer SMTP + Turnstile/hCaptcha (`docs/PORTABLE_AUTH_AND_EMAIL.md`), Wi-Fi-safe disposable email policy (41 personal domains + business validation), PostgreSQL RLS/RPC/safety/chat-leave/Spaces/AirNotes/plane/location migrations (`01`–`15`), Dropper auth & 4-reply Receiver quota, unified client location service (`useUserLocation`, `LocationContextBar`, `geo.ts`, `map_pin`), Spaces 2.0 (geofenced QR+GPS check-in, Wave matching, Verified Venue map, area-scoped Open Space Feed + inline editing), AirNotes (`/airnotes`, `/drop/airnote`, `75 m` GPS grace, `5 km` default / `1–50 km` radius, inline editing), light-mode Leaflet tile config (`tileConfig.ts`, `isolate z-0`, `interactivePin`), adaptive Nitro polling (`RealtimeClientPort`), VAPID Web Push & installed-PWA caching (`sw-push.js` v5), Print Kit Mini Tarot specs, current baseline, and prioritized remaining roadmap.
 ---
 
 # DropNote Agent Skill & Runbook
@@ -17,8 +17,8 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + PostgreSQL (`pg` + Supabase adapters) PWA
 
 | Package | Role | Must NEVER Import (`no-restricted-imports`) |
 | :--- | :--- | :--- |
-| **`@dropnote/contracts`** | Pure Zod schemas, DTOs, `auth/emailPolicy` (41-domain personal allowlist + `normalizeAndValidateBusinessEmail`), `safety/textPolicy` (`validateTextNoLinks`), `airnotes`, `host-portal`, `admin-console`, `space-feed`, `radar`, `chats` (`poll`, `leave`, `rename`), OpenAPI 3.1 generator (`buildOpenApiDocument()` → `docs/openapi.json`, **98 paths**). | `vue`, `nuxt`, `h3`, `@supabase/*`, `@dropnote/ui`, `@dropnote/backend`, `@dropnote/app-core`, `~/`, `~~/` |
-| **`@dropnote/app-core`** | Platform-agnostic typed `createApiClient` (`notes`, `airnotes`, `hostPortal`, `console`, `chats` + `poll`/`leave`/`rename`, `contacts`, `radar`, `spaceFeed`, `safety`, `identity`, `profile`, `location`, `push`, `health`), `StoragePort`, chat cache helpers (`frozen`, `peer_left`, `custom_title`). | `vue`, `nuxt`, `nuxt/*`, `#imports`, `#app`, `h3`, `@dropnote/ui`, `@dropnote/backend`, `~/`, `~~/` |
+| **`@dropnote/contracts`** | Pure Zod schemas, DTOs, `auth/emailPolicy` (41-domain personal allowlist + `normalizeAndValidateBusinessEmail`), `safety/textPolicy` (`validateTextNoLinks`), `location` (`geoSourceSchema`: `gps \| search \| map_pin`), `airnotes` (`accuracyM`, `discoveryRadiusKm` up to `50`, edit schemas), `host-portal`, `admin-console`, `space-feed` (coarse geo list/create + edit schemas), `radar`, `chats` (`poll`, `leave`, `rename`), OpenAPI 3.1 generator (`buildOpenApiDocument()` → `docs/openapi.json`, **102 paths**). | `vue`, `nuxt`, `h3`, `@supabase/*`, `@dropnote/ui`, `@dropnote/backend`, `@dropnote/app-core`, `~/`, `~~/` |
+| **`@dropnote/app-core`** | Platform-agnostic typed `createApiClient` (`notes`, `airnotes` + `edit`/`editComment`, `hostPortal`, `console`, `chats` + `poll`/`leave`/`rename`, `contacts`, `radar`, `spaceFeed` + `editPost`/`editComment`, `safety`, `identity`, `profile`, `location`, `push`, `health`), `StoragePort`, chat cache helpers (`frozen`, `peer_left`, `custom_title`). | `vue`, `nuxt`, `nuxt/*`, `#imports`, `#app`, `h3`, `@dropnote/ui`, `@dropnote/backend`, `~/`, `~~/` |
 | **`@dropnote/backend`** | **13 vertical slices** (`admin-console`, `airnotes`, `chats`, `contacts`, `host-portal`, `identity` w/ Consumer + Host + Console Better Auth & `AuthAbusePolicy` + `EmailHmac`, `location`, `notes`, `notifications`, `profile`, `radar`, `safety` w/ `PostgresSafetyRepository`, `space-feed`), `composition/`, `kernel/` (inc. `PresenceRepository`, `kernel/email/` `EmailSenderPort` + Nodemailer + Console + templates). | `h3`, `nitropack`, `nitropack/*`, `nuxt`, `nuxt/*`, `#imports`, `vue`, `@dropnote/ui`, `~/` |
 | **`@dropnote/ui`** | Pure Vue 3 primitives (`UiAlert`, `UiBadge`, `UiButton`, `UiCard`, `UiInput`, `UiModal`), widgets (`CartoonAvatar`, `CountdownBadge`, `LocationPickerCard`, `OfflineFallbackCard`, `QrCodeView`, `UiAppShell`, `UiBottomNav`), plus subpaths `@dropnote/ui/tokens` and `@dropnote/ui/avatar`. | `nuxt`, `nuxt/*`, `#imports`, `#app`, `h3`, `@supabase/*`, `vue-sonner`, `@dropnote/backend`, `@dropnote/app-core`, `~/`, `~~/` |
 | **`@dropnote/vision-core`** | Pure OpenCV marker detection, quad validation, `64×64` normalization, similarity matching, geo checks. | `vue`, `nuxt`, `nuxt/*`, `#imports`, `h3`, `@supabase/*`, `@dropnote/vision-web`, `@dropnote/ui`, `@dropnote/backend`, `~/`, `~~/` |
@@ -35,10 +35,12 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + PostgreSQL (`pg` + Supabase adapters) PWA
    - `app/middleware/plane-routing.global.ts` keeps `host.*` traffic on `/portal*` (+ `/print`) and `console.*` traffic on `/console*`.
    - `server/middleware/csrf.ts` + `server/utils/csrf.ts` enforce same-origin (`Sec-Fetch-Site`, `Origin`/`Referer`) across all cookie-authenticated mutations (`mb_device`, `better-auth`, `dn-host`, `dn-console`).
 7. **Leaflet Map Invariants (`app/features/map/`):**
-   - `LeafletMapCanvas.vue` wraps its map node in `isolate z-0` so Leaflet's internal `z-index: 400–1000` panes never overlap modals, navbars, or sheets.
+   - `LeafletMapCanvas.vue` wraps its map node in `isolate z-0` so Leaflet's internal `z-index: 400–1000` panes never overlap modals, navbars, or sheets, and supports interactive click-to-pin (`interactivePin` prop + `pickLocation` emit, stopping marker click propagation).
    - Maps always render in default light mode decoupled from app dark themes (`resolveMapTileConfig` in `app/features/map/tileConfig.ts`), defaulting to keyless OpenStreetMap (`osm`) and supporting keyed `carto` (`?key=`), `maptiler`, `stadia`, `mapbox`, `geoapify`, and `custom` templates via `NUXT_PUBLIC_MAP_PROVIDER` / `NUXT_PUBLIC_MAP_API_KEY` / `NUXT_PUBLIC_MAP_TILE_URL` / `NUXT_PUBLIC_MAP_ATTRIBUTION`.
-8. **Presence Metadata Isolation:** `devices.label` access inside `packages/backend` must go exclusively through `PresenceRepository`.
-9. **Package TS Rules:** All 6 packages have standalone `tsconfig.json` (`strict: true`, `noEmit: true`, `allowImportingTsExtensions: true`), verified independently via `npm run verify:packages`.
+8. **Unified Client Location Service (`app/features/location/`):**
+   - All location-aware flows (DropCode/QR Location Lock, Radar, Open Space Feed, AirNotes) **must** read/update coordinates through `useUserLocation()` (`dropnote.user_location.v1`, 30-minute GPS TTL, sticky `search` / `map_pin` manual overrides, single-flight `detectGps`, cached `reverseGeocodeLabel`, shared `watchPosition`, Radar coarse sync, cleared via `app/utils/wipe-device.ts`), pure geo helpers in `app/features/location/geo.ts` (`LOW_ACCURACY_GPS_THRESHOLD_M = 250`), and `app/components/location/LocationContextBar.vue`. Do not create isolated per-page `navigator.geolocation` state.
+9. **Presence Metadata Isolation:** `devices.label` access inside `packages/backend` must go exclusively through `PresenceRepository`.
+10. **Package TS Rules:** All 6 packages have standalone `tsconfig.json` (`strict: true`, `noEmit: true`, `allowImportingTsExtensions: true`), verified independently via `npm run verify:packages`.
 
 ---
 
@@ -65,20 +67,24 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + PostgreSQL (`pg` + Supabase adapters) PWA
 3. **Dropper Auth & 4-Reply Receiver Quota:** Creating Notes/AirNotes requires `actor.userId` (`ACCOUNT_REQUIRED`, fronted by `DropAuthGate.vue` on `/drop/dropcode`, `/drop/qr`, and `/drop/airnote`). Anonymous scanning/replying stops after **`4` replies** (`RECEIVER_ANON_REPLY_LIMIT = 4`, `STEP_UP_VERIFICATION_REQUIRED` with `sessionStorage` draft preservation).
 4. **Per-Side Soft Chat Deletion & Private Custom Titles (Migration `10`):** Leaving sets `left_a_at` / `left_b_at`, sends in-app `chat_left` (zero OS push) to the peer, preserves read-only peer history until deleted/expired, excludes left/frozen chats from fresh reconnects (`findContactChat`), and supports link-free `POST /api/chats/rename`.
 
-### C. Spaces 2.0 & AirNotes (`Migrations 11, 13, 14`)
+### C. Spaces 2.0 & AirNotes (`Migrations 11, 13, 14, 15`)
 1. **Spaces 2.0 (`modules/radar`, `modules/space-feed`, `modules/host-portal`):**
    - Physical QR + GPS geofenced check-in with automatic pause-on-exit/resume (`space_checkins` / `pool_checkins`).
    - Mutuality action is **`Wave`** (supporting multi-promo Space offers & Space Feed posts/comments/votes filtered by active check-in).
-   - Nearby discovery (`NearbySpacesMap.vue` + `RadarService`) surfaces anonymized live headcounts and Console Admin-approved `verifiedVenue` badges (`Verified`).
-2. **AirNotes (`/airnotes`, `/drop/airnote`, `modules/airnotes`, Migration `13`):**
+   - Open Space (`short_id === "open"`) stores coarse area coordinates (`roundCoarseCoord`) and optional `locationLabel`, scoping reads by radius (`DEFAULT_OPEN_FEED_RADIUS_KM = 15`, `1–50 km`) while keeping the author's own, pinned, and legacy unlocated posts.
+   - Author-only inline editing (`POST /api/spaces/feed/post-edit`, `POST /api/spaces/feed/comment-edit`) enforces `assertCanWriteToSpace` + `validateTextNoLinks` and sets explicit `edited_at`.
+   - Nearby discovery (`NearbySpacesMap.vue` + `RadarService`) surfaces anonymized live headcounts and Console Admin-approved `verifiedVenue` badges (`Verified`), with `RadarFilterSheet.vue` supporting OSM address search alongside `useUserLocation`.
+2. **AirNotes (`/airnotes`, `/drop/airnote`, `modules/airnotes`, `Migrations 13, 15`):**
    - Drop radius **`25 m–1000 m`**, visibility **`public | friends | private`**, expiry up to **`90` days** (renewable), capped at **50 active AirNotes** per user.
-   - Server strips `body` and author hints whenever the caller is outside the unlock radius (unless author/friends rule allows view), and rejects votes/comments outside radius (`PROXIMITY_REQUIRED`).
-   - Creating AirNotes lives on its own page `/drop/airnote` (with live `LeafletMapCanvas` drop-zone radius preview), while `/airnotes` handles discovery (`Nearby` + `Walk Watch`) and `My AirNotes` management.
+   - Discovery defaults to **`5 km`** (`DEFAULT_DISCOVERY_RADIUS_KM = 5`, presets `1 / 5 / 10 / 25 / 50 km`, max `50 km`), applies a bounded GPS accuracy grace (`MAX_GPS_ACCURACY_GRACE_M = 75`) during unlock/proximity checks, strips `body` and author hints server-side when outside radius (unless author/friends rule allows view), and rejects votes/comments outside radius (`PROXIMITY_REQUIRED`).
+   - Creating AirNotes lives on its own page `/drop/airnote` (with interactive `LeafletMapCanvas` `interactivePin` drop-zone preview), while `/airnotes` handles discovery (`Nearby` + `Walk Watch` + `Pin spot` toggle + reactive auth/location refetch) and `My AirNotes` management.
+   - Author-only inline editing (`POST /api/airnotes/edit`, `POST /api/airnotes/comment-edit`) allows updating AirNote body, landmark hint, visibility, and radius (on both Nearby and My AirNotes tabs) as well as comments, enforcing `validateTextNoLinks` and setting explicit `edited_at`.
 
-### D. PostgreSQL Security, RLS Lockdown & Atomic RPCs (`Migrations 05`–`14`)
+### D. PostgreSQL Security, RLS Lockdown & Atomic RPCs (`Migrations 05`–`15`)
 1. **PostgREST Grant Revocation:** Public/authenticated PostgREST table grants are revoked across consumer auth/chat/note/safety/radar tables as well as `host_*`, `console_*`, `host_organizations`, `admin_audit_logs`, `space_*`, and `air_notes*`. All mutations and peer reads execute via Nitro (`pg.Pool` / `service_role`); `profile-photos` uploads proxy through `POST /api/profile/avatar` (`5 MB`, `image/{jpeg,png,webp}`).
 2. **Atomic RPCs (`supabase/migrations/*_06_*.sql` & later):** `increment_qr_claims_atomic`, `toggle_chat_keep_atomic`, `redeem_space_offer_atomic`, `list_chat_summaries`, `migrate_devices_into_target_atomic`, `cleanup_expired_anonymous_devices`, and `purge_expired_data`. Keep `shared/supabase/types.ts` synced with every migration.
-3. **Supabase CLI Push Pitfall (`realtime.messages`):** Never include `ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;` in migrations (`supabase_realtime_admin` owns it; `ALTER TABLE` fails `supabase db push` with `ERROR: must be owner of table messages`).
+3. **Explicit `edited_at` vs. Trigger `updated_at` (`Migration 15`):** User-editable content tables (`space_posts`, `space_post_comments`, `air_notes`, `air_note_comments`) track an explicit `edited_at` timestamp for edit badges (`· edited`); never repurpose `updated_at`, because database triggers bump `updated_at` on votes, comment counts, and renewals.
+4. **Supabase CLI Push Pitfall (`realtime.messages`):** Never include `ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;` in migrations (`supabase_realtime_admin` owns it; `ALTER TABLE` fails `supabase db push` with `ERROR: must be owner of table messages`).
 
 ### E. Portable Client Realtime, VAPID Web Push & Installed-PWA Caching (`sw-push.js` `v5`)
 - **Zero Direct Browser Realtime Subscriptions:** `app/adapters/web/realtimeClient.ts` polls `POST /api/chats/poll` adaptively (`2.5s -> 5s -> 8s`, pausing when hidden/offline) paired with VAPID Web Push, multi-tab `BroadcastChannel`, `navigator.setAppBadge`, and `syncPending` coalescing.
@@ -98,7 +104,8 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + PostgreSQL (`pg` + Supabase adapters) PWA
   - **Milestone 2A:** Zero-link enforcement, `modules/safety` (Report/Block/Unblock/3-reporter auto-suspend), `DropAuthGate`, 4-reply Receiver quota, per-side soft chat deletion, private custom titles (`/api/chats/rename`), Passkey speed/progress UI.
   - **Spaces 2.0 (Phase 1) + Auth Hardening:** Geofenced QR+GPS Space check-in, `Wave` rename, moderated Space Feed (`modules/space-feed`), `NearbySpacesMap`, multi-promo offers, Wi-Fi-safe device-scoped abuse blocking, business email domain normalization, `DROPNOTE_ADMIN_EMAILS`, Migration `12` `auth_verifications` purge.
   - **AirNotes (Phase 2) + Map/UX Polish:** Proximity-locked geo-notes (`modules/airnotes`, `Migration 13`), `/airnotes` w/ Walk Watch, dedicated `/drop/airnote` page w/ live GPS radius preview, `LeafletMapCanvas` `isolate z-0` fix, decoupled default light-mode maps, and configurable tile provider API key (`osm` keyless fallback; keyed `carto`, `maptiler`, `stadia`, `mapbox`, `geoapify`, `custom`).
-  - **3-Plane Subdomain Split (Phase 3):** Isolated `dropnote.ch` / `host.dropnote.ch` (`/portal`, immediate active Business Hosts, CAPTCHA on `/portal/auth`, admin-reviewed `Verified Venue` badge) / `console.dropnote.ch` (`/console`, strict `DROPNOTE_ADMIN_EMAILS`, `admin_audit_logs`), preserving casual free `/host` (`Migration 14`, **101** Nitro routes / **98** OpenAPI paths, **35** test files / **146** tests).
+  - **3-Plane Subdomain Split (Phase 3):** Isolated `dropnote.ch` / `host.dropnote.ch` (`/portal`, immediate active Business Hosts, CAPTCHA on `/portal/auth`, admin-reviewed `Verified Venue` badge) / `console.dropnote.ch` (`/console`, strict `DROPNOTE_ADMIN_EMAILS`, `admin_audit_logs`), preserving casual free `/host` (`Migration 14`).
+  - **Unified Location Service, Open Space Geo-Scoping & Content Editing (`Migration 15`):** Centralized `useUserLocation` + `geo.ts` w/ `250 m` desktop accuracy warning + `LocationContextBar.vue`, `interactivePin` (`map_pin`) across `LeafletMapCanvas.vue` & `LocationPickerCard.vue`, OSM search in `RadarFilterSheet.vue`, `75 m` AirNotes GPS accuracy grace + `5 km` default (`1–50 km`) radius + reactive auth/location refetch, `15 km` coarse geo-scoped Open Space feed, and author-only inline edit flows + `edited_at` for Space Feed posts/comments and AirNotes/comments (**105** Nitro routes / **102** OpenAPI paths, **36** test files / **151** tests).
 
 ### Remaining Tasks (Next Sessions — Prioritized)
 1. **Milestone 2B · Legal Pages, Versioned 18+ Consent Gate & Helplines Drawer:**
@@ -134,12 +141,12 @@ shared/                     # plane.ts (+ __tests__/plane.test.ts), browser-guar
 app/
 ├── adapters/web/           # apiClient.ts, authClient.ts, hostAuthClient.ts, consoleAuthClient.ts, avatarStorage.ts, realtimeClient.ts
 ├── middleware/             # plane-routing.global.ts
-├── features/               # airnotes/, chats/, contacts/, location/, map/ (LeafletMapCanvas.vue, tileConfig.ts), print-kit/, profile/, radar/, scanner/
-├── components/             # Thin wrappers + airnotes/, auth/CaptchaWidget.vue, drawcode/, matchbox/
+├── features/               # airnotes/, chats/, contacts/, location/ (geo.ts, useUserLocation.ts, useLocationLock.ts, __tests__/geo.test.ts), map/ (LeafletMapCanvas.vue w/ interactivePin, tileConfig.ts), print-kit/, profile/, radar/ (useRadarFeed.ts, useSpaceFeed.ts, etc.), scanner/
+├── components/             # Thin wrappers + airnotes/, auth/CaptchaWidget.vue, drawcode/, location/LocationContextBar.vue, matchbox/
 └── pages/                  # 27 pages: /, /about, /airnotes, /auth, /chats, /chat/[chatId], /console/{auth,index}, /debug (noindex), /drop/{airnote,dropcode,qr}, /host, /join/[poolId], /n/[shortId], /offline, /portal/{auth,index}, /print, /profile/*, /radar, /scan, /settings, /spaces/*
 
 server/
-├── api/                    # 101 Nitro endpoints (98 documented in docs/openapi.json + 3 Better Auth catch-alls)
+├── api/                    # 105 Nitro endpoints (102 documented in docs/openapi.json + 3 Better Auth catch-alls)
 ├── middleware/             # csrf.ts (multi-plane same-origin enforcement)
 └── utils/                  # auth, better-auth, cleanup, contacts, container, csrf, db, device-consolidation, device-session, email, identity, plane-auth, push, realtime, runtime-env, server-utils, spaces, supabase, validate
 ```
@@ -148,7 +155,7 @@ server/
 ```sh
 npm run openapi:generate   # Regenerate docs/openapi.json from @dropnote/contracts
 npm run verify:packages    # Standalone tsc / vue-tsc across all 6 workspaces
-npm run test               # Vitest suite (35 files, 146 tests)
+npm run test               # Vitest suite (36 files, 151 tests)
 npm run typecheck          # Full Nuxt/App vue-tsc --noEmit
 npm run lint               # ESLint across app, server, shared, packages
 npm run build              # Production Nuxt + Nitro build (requires ~/.nuxtrc read outside sandbox)
