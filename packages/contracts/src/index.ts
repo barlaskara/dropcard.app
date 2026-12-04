@@ -12,6 +12,8 @@ export * from "./profile/schemas";
 export * from "./radar/schemas";
 export * from "./spaces-feed/schemas";
 export * from "./airnotes/schemas";
+export * from "./host-portal/schemas";
+export * from "./admin-console/schemas";
 export * from "./safety/schemas";
 export * from "./safety/textPolicy";
 export * from "./openapi/buildOpenApiDocument";

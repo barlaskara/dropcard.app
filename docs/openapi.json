@@ -5188,6 +5188,9 @@
                           "hasOffers": {
                             "type": "boolean"
                           },
+                          "verifiedVenue": {
+                            "type": "boolean"
+                          },
                           "distanceM": {
                             "type": "number"
                           },
@@ -10354,6 +10357,4138 @@
                   "action",
                   "targetId"
                 ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-auth/session": {
+      "get": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "Read current isolated Host Portal session and organization",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "authenticated": {
+                      "type": "boolean"
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "email": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "hasPasskey": {
+                              "type": "boolean"
+                            },
+                            "passkeyCount": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "email",
+                            "name",
+                            "hasPasskey",
+                            "passkeyCount"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "organization": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "ownerHostUserId": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "businessName": {
+                              "type": "string"
+                            },
+                            "businessType": {
+                              "type": "string",
+                              "enum": [
+                                "cafe",
+                                "bar",
+                                "university",
+                                "festival",
+                                "coworking",
+                                "library",
+                                "event",
+                                "other"
+                              ]
+                            },
+                            "addressLine": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "city": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "country": {
+                              "type": "string"
+                            },
+                            "websiteUrl": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "contactPhone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "taxOrRegId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "planTier": {
+                              "type": "string",
+                              "enum": [
+                                "starter",
+                                "pro",
+                                "enterprise"
+                              ]
+                            },
+                            "subscriptionStatus": {
+                              "type": "string",
+                              "enum": [
+                                "trialing",
+                                "active",
+                                "past_due",
+                                "canceled"
+                              ]
+                            },
+                            "verificationStatus": {
+                              "type": "string",
+                              "enum": [
+                                "unverified",
+                                "verified",
+                                "suspended"
+                              ]
+                            },
+                            "verifiedAt": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "verificationNote": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "posProvider": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "erpExternalRef": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "number"
+                            },
+                            "updatedAt": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "ownerHostUserId",
+                            "businessName",
+                            "businessType",
+                            "addressLine",
+                            "city",
+                            "country",
+                            "websiteUrl",
+                            "contactPhone",
+                            "taxOrRegId",
+                            "planTier",
+                            "subscriptionStatus",
+                            "verificationStatus",
+                            "verifiedAt",
+                            "verificationNote",
+                            "posProvider",
+                            "erpExternalRef",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "authenticated",
+                    "user",
+                    "organization"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-portal/org/get": {
+      "post": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "Get the authenticated host user's business organization profile",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "organization": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "ownerHostUserId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "businessName": {
+                          "type": "string"
+                        },
+                        "businessType": {
+                          "type": "string",
+                          "enum": [
+                            "cafe",
+                            "bar",
+                            "university",
+                            "festival",
+                            "coworking",
+                            "library",
+                            "event",
+                            "other"
+                          ]
+                        },
+                        "addressLine": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "city": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "country": {
+                          "type": "string"
+                        },
+                        "websiteUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "contactPhone": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "taxOrRegId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "planTier": {
+                          "type": "string",
+                          "enum": [
+                            "starter",
+                            "pro",
+                            "enterprise"
+                          ]
+                        },
+                        "subscriptionStatus": {
+                          "type": "string",
+                          "enum": [
+                            "trialing",
+                            "active",
+                            "past_due",
+                            "canceled"
+                          ]
+                        },
+                        "verificationStatus": {
+                          "type": "string",
+                          "enum": [
+                            "unverified",
+                            "verified",
+                            "suspended"
+                          ]
+                        },
+                        "verifiedAt": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "verificationNote": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "posProvider": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "erpExternalRef": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "number"
+                        },
+                        "updatedAt": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "ownerHostUserId",
+                        "businessName",
+                        "businessType",
+                        "addressLine",
+                        "city",
+                        "country",
+                        "websiteUrl",
+                        "contactPhone",
+                        "taxOrRegId",
+                        "planTier",
+                        "subscriptionStatus",
+                        "verificationStatus",
+                        "verifiedAt",
+                        "verificationNote",
+                        "posProvider",
+                        "erpExternalRef",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "organization"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-portal/org/upsert": {
+      "post": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "Create or update Host Portal business organization profile",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "organization": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "ownerHostUserId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "businessName": {
+                          "type": "string"
+                        },
+                        "businessType": {
+                          "type": "string",
+                          "enum": [
+                            "cafe",
+                            "bar",
+                            "university",
+                            "festival",
+                            "coworking",
+                            "library",
+                            "event",
+                            "other"
+                          ]
+                        },
+                        "addressLine": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "city": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "country": {
+                          "type": "string"
+                        },
+                        "websiteUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "contactPhone": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "taxOrRegId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "planTier": {
+                          "type": "string",
+                          "enum": [
+                            "starter",
+                            "pro",
+                            "enterprise"
+                          ]
+                        },
+                        "subscriptionStatus": {
+                          "type": "string",
+                          "enum": [
+                            "trialing",
+                            "active",
+                            "past_due",
+                            "canceled"
+                          ]
+                        },
+                        "verificationStatus": {
+                          "type": "string",
+                          "enum": [
+                            "unverified",
+                            "verified",
+                            "suspended"
+                          ]
+                        },
+                        "verifiedAt": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "verificationNote": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "posProvider": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "erpExternalRef": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "number"
+                        },
+                        "updatedAt": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "ownerHostUserId",
+                        "businessName",
+                        "businessType",
+                        "addressLine",
+                        "city",
+                        "country",
+                        "websiteUrl",
+                        "contactPhone",
+                        "taxOrRegId",
+                        "planTier",
+                        "subscriptionStatus",
+                        "verificationStatus",
+                        "verifiedAt",
+                        "verificationNote",
+                        "posProvider",
+                        "erpExternalRef",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "organization"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "businessName": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 120
+                  },
+                  "businessType": {
+                    "default": "cafe",
+                    "type": "string",
+                    "enum": [
+                      "cafe",
+                      "bar",
+                      "university",
+                      "festival",
+                      "coworking",
+                      "library",
+                      "event",
+                      "other"
+                    ]
+                  },
+                  "addressLine": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 160
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "city": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "country": {
+                    "default": "CH",
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 4
+                  },
+                  "websiteUrl": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "format": "uri"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "contactPhone": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "taxOrRegId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "planTier": {
+                    "type": "string",
+                    "enum": [
+                      "starter",
+                      "pro",
+                      "enterprise"
+                    ]
+                  },
+                  "posProvider": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 60
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "erpExternalRef": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "businessName",
+                  "businessType",
+                  "country"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-portal/spaces/list": {
+      "post": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "List Spaces owned by the authenticated Host Portal organization",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "organization": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "ownerHostUserId": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "businessName": {
+                              "type": "string"
+                            },
+                            "businessType": {
+                              "type": "string",
+                              "enum": [
+                                "cafe",
+                                "bar",
+                                "university",
+                                "festival",
+                                "coworking",
+                                "library",
+                                "event",
+                                "other"
+                              ]
+                            },
+                            "addressLine": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "city": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "country": {
+                              "type": "string"
+                            },
+                            "websiteUrl": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "contactPhone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "taxOrRegId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "planTier": {
+                              "type": "string",
+                              "enum": [
+                                "starter",
+                                "pro",
+                                "enterprise"
+                              ]
+                            },
+                            "subscriptionStatus": {
+                              "type": "string",
+                              "enum": [
+                                "trialing",
+                                "active",
+                                "past_due",
+                                "canceled"
+                              ]
+                            },
+                            "verificationStatus": {
+                              "type": "string",
+                              "enum": [
+                                "unverified",
+                                "verified",
+                                "suspended"
+                              ]
+                            },
+                            "verifiedAt": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "verificationNote": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "posProvider": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "erpExternalRef": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "number"
+                            },
+                            "updatedAt": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "ownerHostUserId",
+                            "businessName",
+                            "businessType",
+                            "addressLine",
+                            "city",
+                            "country",
+                            "websiteUrl",
+                            "contactPhone",
+                            "taxOrRegId",
+                            "planTier",
+                            "subscriptionStatus",
+                            "verificationStatus",
+                            "verifiedAt",
+                            "verificationNote",
+                            "posProvider",
+                            "erpExternalRef",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "spaces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "dbId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "type": "string"
+                          },
+                          "blurb": {
+                            "type": "string"
+                          },
+                          "hostedByMe": {
+                            "type": "boolean"
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "type": "number"
+                          },
+                          "liveVisitors": {
+                            "type": "number"
+                          },
+                          "lat": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "lng": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "radiusM": {
+                            "type": "number"
+                          },
+                          "discoverableOnMap": {
+                            "type": "boolean"
+                          },
+                          "requirePreapproval": {
+                            "type": "boolean"
+                          },
+                          "feedPaused": {
+                            "type": "boolean"
+                          },
+                          "checkinTtlMinutes": {
+                            "type": "number"
+                          },
+                          "endsAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "offer": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              "discountLabel": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 24
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 2,
+                                "maxLength": 24
+                              },
+                              "terms": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "active": {
+                                "default": true,
+                                "type": "boolean"
+                              },
+                              "triggerType": {
+                                "type": "string",
+                                "enum": [
+                                  "pair_match",
+                                  "game_winner",
+                                  "puzzle_match",
+                                  "general"
+                                ]
+                              },
+                              "maxRedemptions": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "expiresAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "redemptions": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "title",
+                              "discountLabel",
+                              "code",
+                              "terms",
+                              "active",
+                              "redemptions"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "offers": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                },
+                                "discountLabel": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 24
+                                },
+                                "code": {
+                                  "type": "string",
+                                  "minLength": 2,
+                                  "maxLength": 24
+                                },
+                                "terms": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 160
+                                },
+                                "active": {
+                                  "default": true,
+                                  "type": "boolean"
+                                },
+                                "triggerType": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pair_match",
+                                    "game_winner",
+                                    "puzzle_match",
+                                    "general"
+                                  ]
+                                },
+                                "maxRedemptions": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "expiresAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "redemptions": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "title",
+                                "discountLabel",
+                                "code",
+                                "terms",
+                                "active",
+                                "redemptions"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "category",
+                          "blurb",
+                          "hostedByMe",
+                          "active",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "organization",
+                    "spaces"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-portal/spaces/create": {
+      "post": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "Create a new Space under the authenticated Host Portal organization",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pool": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "dbId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "category": {
+                          "type": "string"
+                        },
+                        "blurb": {
+                          "type": "string"
+                        },
+                        "hostedByMe": {
+                          "type": "boolean"
+                        },
+                        "active": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "number"
+                        },
+                        "liveVisitors": {
+                          "type": "number"
+                        },
+                        "lat": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "lng": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "radiusM": {
+                          "type": "number"
+                        },
+                        "discoverableOnMap": {
+                          "type": "boolean"
+                        },
+                        "requirePreapproval": {
+                          "type": "boolean"
+                        },
+                        "feedPaused": {
+                          "type": "boolean"
+                        },
+                        "checkinTtlMinutes": {
+                          "type": "number"
+                        },
+                        "endsAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "offer": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            },
+                            "discountLabel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 24
+                            },
+                            "code": {
+                              "type": "string",
+                              "minLength": 2,
+                              "maxLength": 24
+                            },
+                            "terms": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160
+                            },
+                            "active": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "triggerType": {
+                              "type": "string",
+                              "enum": [
+                                "pair_match",
+                                "game_winner",
+                                "puzzle_match",
+                                "general"
+                              ]
+                            },
+                            "maxRedemptions": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "expiresAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "redemptions": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "discountLabel",
+                            "code",
+                            "terms",
+                            "active",
+                            "redemptions"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "offers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              "discountLabel": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 24
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 2,
+                                "maxLength": 24
+                              },
+                              "terms": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "active": {
+                                "default": true,
+                                "type": "boolean"
+                              },
+                              "triggerType": {
+                                "type": "string",
+                                "enum": [
+                                  "pair_match",
+                                  "game_winner",
+                                  "puzzle_match",
+                                  "general"
+                                ]
+                              },
+                              "maxRedemptions": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "expiresAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "redemptions": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "title",
+                              "discountLabel",
+                              "code",
+                              "terms",
+                              "active",
+                              "redemptions"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "category",
+                        "blurb",
+                        "hostedByMe",
+                        "active",
+                        "createdAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "pool"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shortId": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 40,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 48
+                  },
+                  "category": {
+                    "default": "cafe",
+                    "type": "string",
+                    "enum": [
+                      "cafe",
+                      "bar",
+                      "university",
+                      "festival",
+                      "coworking",
+                      "library",
+                      "event",
+                      "other"
+                    ]
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 200
+                  },
+                  "lat": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "lng": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "radiusM": {
+                    "type": "integer",
+                    "minimum": 50,
+                    "maximum": 5000
+                  },
+                  "discoverableOnMap": {
+                    "type": "boolean"
+                  },
+                  "requirePreapproval": {
+                    "type": "boolean"
+                  },
+                  "checkinTtlMinutes": {
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 1440
+                  },
+                  "endsAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "offer": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "discountLabel": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 24
+                      },
+                      "code": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 24
+                      },
+                      "terms": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      },
+                      "active": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "triggerType": {
+                        "type": "string",
+                        "enum": [
+                          "pair_match",
+                          "game_winner",
+                          "puzzle_match",
+                          "general"
+                        ]
+                      },
+                      "maxRedemptions": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "expiresAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "title",
+                      "discountLabel",
+                      "code",
+                      "terms",
+                      "active"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "shortId",
+                  "name",
+                  "category",
+                  "description"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-portal/spaces/settings": {
+      "post": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "Update geofence, pre-approval, and TTL settings for a Host Portal Space",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "pool": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "dbId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "category": {
+                          "type": "string"
+                        },
+                        "blurb": {
+                          "type": "string"
+                        },
+                        "hostedByMe": {
+                          "type": "boolean"
+                        },
+                        "active": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "number"
+                        },
+                        "liveVisitors": {
+                          "type": "number"
+                        },
+                        "lat": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "lng": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "radiusM": {
+                          "type": "number"
+                        },
+                        "discoverableOnMap": {
+                          "type": "boolean"
+                        },
+                        "requirePreapproval": {
+                          "type": "boolean"
+                        },
+                        "feedPaused": {
+                          "type": "boolean"
+                        },
+                        "checkinTtlMinutes": {
+                          "type": "number"
+                        },
+                        "endsAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "offer": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            },
+                            "discountLabel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 24
+                            },
+                            "code": {
+                              "type": "string",
+                              "minLength": 2,
+                              "maxLength": 24
+                            },
+                            "terms": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160
+                            },
+                            "active": {
+                              "default": true,
+                              "type": "boolean"
+                            },
+                            "triggerType": {
+                              "type": "string",
+                              "enum": [
+                                "pair_match",
+                                "game_winner",
+                                "puzzle_match",
+                                "general"
+                              ]
+                            },
+                            "maxRedemptions": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "expiresAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "redemptions": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "discountLabel",
+                            "code",
+                            "terms",
+                            "active",
+                            "redemptions"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "offers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              "discountLabel": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 24
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 2,
+                                "maxLength": 24
+                              },
+                              "terms": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "active": {
+                                "default": true,
+                                "type": "boolean"
+                              },
+                              "triggerType": {
+                                "type": "string",
+                                "enum": [
+                                  "pair_match",
+                                  "game_winner",
+                                  "puzzle_match",
+                                  "general"
+                                ]
+                              },
+                              "maxRedemptions": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "expiresAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "redemptions": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "title",
+                              "discountLabel",
+                              "code",
+                              "terms",
+                              "active",
+                              "redemptions"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "category",
+                        "blurb",
+                        "hostedByMe",
+                        "active",
+                        "createdAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "pool"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shortId": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 40,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  },
+                  "discoverableOnMap": {
+                    "type": "boolean"
+                  },
+                  "requirePreapproval": {
+                    "type": "boolean"
+                  },
+                  "feedPaused": {
+                    "type": "boolean"
+                  },
+                  "checkinTtlMinutes": {
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 1440
+                  },
+                  "endsAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "shortId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-portal/spaces/clear": {
+      "post": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "Clear active check-ins and feed posts in a Host Portal Space",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "clearedCheckins": {
+                      "type": "number"
+                    },
+                    "clearedPosts": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "clearedCheckins",
+                    "clearedPosts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shortId": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 40,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  }
+                },
+                "required": [
+                  "shortId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-portal/spaces/toggle": {
+      "post": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "Pause or resume a Host Portal Space",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shortId": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 40,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  },
+                  "active": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "shortId",
+                  "active"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-portal/spaces/delete": {
+      "post": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "Delete a Host Portal Space and its artifacts",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shortId": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 40,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  }
+                },
+                "required": [
+                  "shortId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-portal/offers/upsert": {
+      "post": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "Create or update a venue promo offer for a Host Portal Space",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "offer": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        "discountLabel": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 24
+                        },
+                        "code": {
+                          "type": "string",
+                          "minLength": 2,
+                          "maxLength": 24
+                        },
+                        "terms": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "active": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "triggerType": {
+                          "type": "string",
+                          "enum": [
+                            "pair_match",
+                            "game_winner",
+                            "puzzle_match",
+                            "general"
+                          ]
+                        },
+                        "maxRedemptions": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "expiresAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "redemptions": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "discountLabel",
+                        "code",
+                        "terms",
+                        "active",
+                        "redemptions"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "offer"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shortId": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 40,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  },
+                  "offer": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "discountLabel": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 24
+                      },
+                      "code": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 24
+                      },
+                      "terms": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      },
+                      "active": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "triggerType": {
+                        "type": "string",
+                        "enum": [
+                          "pair_match",
+                          "game_winner",
+                          "puzzle_match",
+                          "general"
+                        ]
+                      },
+                      "maxRedemptions": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "expiresAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "title",
+                      "discountLabel",
+                      "code",
+                      "terms",
+                      "active"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "shortId",
+                  "offer"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-portal/offers/delete": {
+      "post": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "Delete a venue promo offer for a Host Portal Space",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shortId": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 40,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  },
+                  "offerId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "shortId",
+                  "offerId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-portal/feed/list": {
+      "post": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "List Space feed posts (including pending posts) for Host Portal moderation",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "posts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "spaceId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "shortId": {
+                            "type": "string"
+                          },
+                          "authorDisplayHint": {
+                            "type": "string"
+                          },
+                          "authorAvatarSeed": {
+                            "type": "string"
+                          },
+                          "authorAvatarConfig": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "backIndex": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "skinIndex": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "hairIndex": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "hairStyle": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "eyes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "mouth": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "accessory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "isMine": {
+                            "type": "boolean"
+                          },
+                          "isHost": {
+                            "type": "boolean"
+                          },
+                          "body": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "approved",
+                              "pending",
+                              "hidden",
+                              "removed"
+                            ]
+                          },
+                          "pinned": {
+                            "type": "boolean"
+                          },
+                          "upvotes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "downvotes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "score": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "myVote": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "const": -1
+                              },
+                              {
+                                "type": "number",
+                                "const": 0
+                              },
+                              {
+                                "type": "number",
+                                "const": 1
+                              }
+                            ]
+                          },
+                          "commentsCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "expiresAt": {
+                            "type": "number"
+                          },
+                          "createdAt": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "spaceId",
+                          "shortId",
+                          "authorDisplayHint",
+                          "authorAvatarSeed",
+                          "authorAvatarConfig",
+                          "isMine",
+                          "isHost",
+                          "body",
+                          "status",
+                          "pinned",
+                          "upvotes",
+                          "downvotes",
+                          "score",
+                          "myVote",
+                          "commentsCount",
+                          "expiresAt",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "canPost": {
+                      "type": "boolean"
+                    },
+                    "canModerate": {
+                      "type": "boolean"
+                    },
+                    "feedPaused": {
+                      "type": "boolean"
+                    },
+                    "requirePreapproval": {
+                      "type": "boolean"
+                    },
+                    "checkinStatus": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "paused_away",
+                        "not_checked_in",
+                        "moderator"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "posts",
+                    "canPost",
+                    "canModerate",
+                    "feedPaused",
+                    "requirePreapproval",
+                    "checkinStatus"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shortId": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 40,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "recent",
+                      "top"
+                    ]
+                  },
+                  "includePending": {
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "shortId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/host-portal/feed/moderate": {
+      "post": {
+        "tags": [
+          "HostPortal"
+        ],
+        "summary": "Moderate a Space feed post, comment, or member from Host Portal",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "approve_post",
+                        "pin_post",
+                        "unpin_post",
+                        "hide_post",
+                        "delete_post",
+                        "hide_comment",
+                        "delete_comment",
+                        "mute_author",
+                        "kick_author"
+                      ]
+                    },
+                    "targetId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "action",
+                    "targetId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shortId": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 40,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "approve_post",
+                      "pin_post",
+                      "unpin_post",
+                      "hide_post",
+                      "delete_post",
+                      "hide_comment",
+                      "delete_comment",
+                      "mute_author",
+                      "kick_author"
+                    ]
+                  },
+                  "targetId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "muteMinutes": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 10080
+                  }
+                },
+                "required": [
+                  "shortId",
+                  "action",
+                  "targetId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console-auth/session": {
+      "get": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Read current isolated Admin Console session",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "authenticated": {
+                      "type": "boolean"
+                    },
+                    "admin": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "email": {
+                              "type": "string"
+                            },
+                            "hasPasskey": {
+                              "type": "boolean"
+                            },
+                            "passkeyCount": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "email",
+                            "hasPasskey",
+                            "passkeyCount"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "authenticated",
+                    "admin"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/overview": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Read platform overview metrics for Console Admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "totalHostOrgs": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "unverifiedHostOrgs": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "verifiedHostOrgs": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "suspendedHostOrgs": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "openFeedPostsCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "publicAirNotesCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "recentReportsCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "suspendedConsumerUsersCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "totalHostOrgs",
+                    "unverifiedHostOrgs",
+                    "verifiedHostOrgs",
+                    "suspendedHostOrgs",
+                    "openFeedPostsCount",
+                    "publicAirNotesCount",
+                    "recentReportsCount",
+                    "suspendedConsumerUsersCount"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/hosts/list": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "List Host Portal organizations for verification review",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "ownerHostUserId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "businessName": {
+                            "type": "string"
+                          },
+                          "businessType": {
+                            "type": "string",
+                            "enum": [
+                              "cafe",
+                              "bar",
+                              "university",
+                              "festival",
+                              "coworking",
+                              "library",
+                              "event",
+                              "other"
+                            ]
+                          },
+                          "addressLine": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "city": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "country": {
+                            "type": "string"
+                          },
+                          "websiteUrl": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "contactPhone": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "taxOrRegId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "planTier": {
+                            "type": "string",
+                            "enum": [
+                              "starter",
+                              "pro",
+                              "enterprise"
+                            ]
+                          },
+                          "subscriptionStatus": {
+                            "type": "string",
+                            "enum": [
+                              "trialing",
+                              "active",
+                              "past_due",
+                              "canceled"
+                            ]
+                          },
+                          "verificationStatus": {
+                            "type": "string",
+                            "enum": [
+                              "unverified",
+                              "verified",
+                              "suspended"
+                            ]
+                          },
+                          "verifiedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "verificationNote": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "posProvider": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "erpExternalRef": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "number"
+                          },
+                          "updatedAt": {
+                            "type": "number"
+                          },
+                          "ownerEmail": {
+                            "type": "string"
+                          },
+                          "spacesCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "ownerHostUserId",
+                          "businessName",
+                          "businessType",
+                          "addressLine",
+                          "city",
+                          "country",
+                          "websiteUrl",
+                          "contactPhone",
+                          "taxOrRegId",
+                          "planTier",
+                          "subscriptionStatus",
+                          "verificationStatus",
+                          "verifiedAt",
+                          "verificationNote",
+                          "posProvider",
+                          "erpExternalRef",
+                          "createdAt",
+                          "updatedAt",
+                          "ownerEmail",
+                          "spacesCount"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "organizations"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "unverified",
+                      "verified",
+                      "suspended"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/hosts/review": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Verify, unverify, or suspend a Host Portal business organization",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "organization": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "ownerHostUserId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "businessName": {
+                          "type": "string"
+                        },
+                        "businessType": {
+                          "type": "string",
+                          "enum": [
+                            "cafe",
+                            "bar",
+                            "university",
+                            "festival",
+                            "coworking",
+                            "library",
+                            "event",
+                            "other"
+                          ]
+                        },
+                        "addressLine": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "city": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "country": {
+                          "type": "string"
+                        },
+                        "websiteUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "contactPhone": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "taxOrRegId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "planTier": {
+                          "type": "string",
+                          "enum": [
+                            "starter",
+                            "pro",
+                            "enterprise"
+                          ]
+                        },
+                        "subscriptionStatus": {
+                          "type": "string",
+                          "enum": [
+                            "trialing",
+                            "active",
+                            "past_due",
+                            "canceled"
+                          ]
+                        },
+                        "verificationStatus": {
+                          "type": "string",
+                          "enum": [
+                            "unverified",
+                            "verified",
+                            "suspended"
+                          ]
+                        },
+                        "verifiedAt": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "verificationNote": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "posProvider": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "erpExternalRef": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "number"
+                        },
+                        "updatedAt": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "ownerHostUserId",
+                        "businessName",
+                        "businessType",
+                        "addressLine",
+                        "city",
+                        "country",
+                        "websiteUrl",
+                        "contactPhone",
+                        "taxOrRegId",
+                        "planTier",
+                        "subscriptionStatus",
+                        "verificationStatus",
+                        "verifiedAt",
+                        "verificationNote",
+                        "posProvider",
+                        "erpExternalRef",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "organization"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "orgId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "verify",
+                      "unverify",
+                      "suspend"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "orgId",
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/open-feed/list": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "List Open Public Space feed posts for admin moderation",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "posts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "spaceId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "shortId": {
+                            "type": "string"
+                          },
+                          "authorDisplayHint": {
+                            "type": "string"
+                          },
+                          "authorAvatarSeed": {
+                            "type": "string"
+                          },
+                          "authorAvatarConfig": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "backIndex": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "skinIndex": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "hairIndex": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "hairStyle": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "eyes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "mouth": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "accessory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "isMine": {
+                            "type": "boolean"
+                          },
+                          "isHost": {
+                            "type": "boolean"
+                          },
+                          "body": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "approved",
+                              "pending",
+                              "hidden",
+                              "removed"
+                            ]
+                          },
+                          "pinned": {
+                            "type": "boolean"
+                          },
+                          "upvotes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "downvotes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "score": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "myVote": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "const": -1
+                              },
+                              {
+                                "type": "number",
+                                "const": 0
+                              },
+                              {
+                                "type": "number",
+                                "const": 1
+                              }
+                            ]
+                          },
+                          "commentsCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "expiresAt": {
+                            "type": "number"
+                          },
+                          "createdAt": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "spaceId",
+                          "shortId",
+                          "authorDisplayHint",
+                          "authorAvatarSeed",
+                          "authorAvatarConfig",
+                          "isMine",
+                          "isHost",
+                          "body",
+                          "status",
+                          "pinned",
+                          "upvotes",
+                          "downvotes",
+                          "score",
+                          "myVote",
+                          "commentsCount",
+                          "expiresAt",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "posts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/open-feed/moderate": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Moderate Open Public Space feed posts, comments, or authors",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "approve_post",
+                      "pin_post",
+                      "unpin_post",
+                      "hide_post",
+                      "delete_post",
+                      "hide_comment",
+                      "delete_comment",
+                      "mute_author",
+                      "kick_author"
+                    ]
+                  },
+                  "targetId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "muteMinutes": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 10080
+                  }
+                },
+                "required": [
+                  "action",
+                  "targetId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/airnotes/list": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "List public AirNotes for admin safety review",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "visibility": {
+                            "type": "string",
+                            "enum": [
+                              "public",
+                              "friends",
+                              "private"
+                            ]
+                          },
+                          "placeLabel": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "lat": {
+                            "type": "number"
+                          },
+                          "lng": {
+                            "type": "number"
+                          },
+                          "radiusM": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "distanceM": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "unlocked": {
+                            "type": "boolean"
+                          },
+                          "isMine": {
+                            "type": "boolean"
+                          },
+                          "body": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "authorDisplayHint": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "authorAvatarSeed": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "authorAvatarConfig": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "backIndex": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "skinIndex": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "hairIndex": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "hairStyle": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "eyes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "mouth": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "accessory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "hidden",
+                              "removed"
+                            ]
+                          },
+                          "upvotes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "downvotes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "score": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "myVote": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "const": -1
+                              },
+                              {
+                                "type": "number",
+                                "const": 0
+                              },
+                              {
+                                "type": "number",
+                                "const": 1
+                              }
+                            ]
+                          },
+                          "commentsCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "expiresAt": {
+                            "type": "number"
+                          },
+                          "createdAt": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "visibility",
+                          "placeLabel",
+                          "lat",
+                          "lng",
+                          "radiusM",
+                          "distanceM",
+                          "unlocked",
+                          "isMine",
+                          "body",
+                          "authorDisplayHint",
+                          "authorAvatarSeed",
+                          "authorAvatarConfig",
+                          "status",
+                          "upvotes",
+                          "downvotes",
+                          "score",
+                          "myVote",
+                          "commentsCount",
+                          "expiresAt",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "notes"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/airnotes/moderate": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Hide or delete a public AirNote or comment from Admin Console",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "hide_note",
+                      "delete_note",
+                      "hide_comment",
+                      "delete_comment"
+                    ]
+                  },
+                  "targetId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "action",
+                  "targetId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/safety/reports": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "List recent user abuse reports and suspension statuses",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reports": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "targetKind": {
+                            "type": "string"
+                          },
+                          "targetId": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "reportedUserId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "reportedUserBannedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "reportedUserStrikeCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "createdAt": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "targetKind",
+                          "targetId",
+                          "reason",
+                          "note",
+                          "reportedUserId",
+                          "reportedUserBannedAt",
+                          "reportedUserStrikeCount",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "reports"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/safety/ban": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Suspend or unban a consumer account with admin audit logging",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "suspend",
+                      "unban"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "userId",
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/audit/list": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "List immutable Console Admin moderation audit log entries",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "logs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "adminEmail": {
+                            "type": "string"
+                          },
+                          "action": {
+                            "type": "string"
+                          },
+                          "targetType": {
+                            "type": "string"
+                          },
+                          "targetId": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "adminEmail",
+                          "action",
+                          "targetType",
+                          "targetId",
+                          "reason",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "logs"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
                 "additionalProperties": false
               }
             }

@@ -1,6 +1,6 @@
 # Supabase Database Migrations
 
-Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **13 ordered, idempotent SQL migrations** under `supabase/migrations/`:
+Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **14 ordered, idempotent SQL migrations** under `supabase/migrations/`:
 
 1. **`20261115000001_01_identity_profiles_storage.sql`**
    - Shared helpers (`touch_updated_at()`, `haversine_m()`).
@@ -46,6 +46,9 @@ Schema definitions, security lockdown policies, indexes, and atomic RPCs live ac
 13. **`20261203000013_13_airnotes.sql`**
     - Creates RLS-locked `public.air_notes`, `public.air_note_comments`, and `public.air_note_votes` tables (custom 25m–1000m radius, `public` / `friends` / `private` visibility, up to 90-day expiry).
     - Extends `public.purge_expired_data()` to remove expired and week-old removed AirNotes alongside all existing cleanup steps.
+14. **`20261203000014_14_host_portal_console_planes.sql`**
+    - Creates completely isolated Better Auth tables for `host.dropnote.ch` (`host_users`, `host_sessions`, `host_accounts`, `host_verifications`, `host_passkeys`) and `console.dropnote.ch` (`console_users`, `console_sessions`, `console_accounts`, `console_verifications`, `console_passkeys`).
+    - Adds `public.host_organizations` (business profile, subscription/POS/ERP metadata, `unverified` / `verified` / `suspended` state), `public.admin_audit_logs`, links `public.spaces` (`host_org_id`, `host_portal_user_id`), and extends `public.purge_expired_data()`.
 
 ## Applying Migrations on Your Supabase Project
 

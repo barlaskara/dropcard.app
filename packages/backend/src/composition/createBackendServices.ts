@@ -43,6 +43,16 @@ import {
   type AirNotesRepository,
 } from "../modules/airnotes";
 import {
+  AdminConsoleService,
+  InMemoryAdminConsoleRepository,
+  type AdminConsoleRepository,
+} from "../modules/admin-console";
+import {
+  HostPortalService,
+  InMemoryHostPortalRepository,
+  type HostPortalRepository,
+} from "../modules/host-portal";
+import {
   InMemorySpaceFeedRepository,
   SpaceFeedService,
   type SpaceFeedRepository,
@@ -62,6 +72,8 @@ export interface BackendDependencies {
   safetyRepo?: SafetyRepository;
   spaceFeedRepo?: SpaceFeedRepository;
   airNotesRepo?: AirNotesRepository;
+  hostPortalRepo?: HostPortalRepository;
+  adminConsoleRepo?: AdminConsoleRepository;
   deviceCrypto?: DeviceCryptoPort;
   emailSender?: EmailSenderPort;
   appUrl?: string;
@@ -80,6 +92,8 @@ export interface BackendServices {
   radar: RadarService;
   spaceFeed: SpaceFeedService;
   airNotes: AirNotesService;
+  hostPortal: HostPortalService;
+  adminConsole: AdminConsoleService;
 }
 
 export function createBackendServices(deps: BackendDependencies = {}): BackendServices {
@@ -99,6 +113,8 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
   const safetyRepo = deps.safetyRepo ?? new InMemorySafetyRepository();
   const spaceFeedRepo = deps.spaceFeedRepo ?? new InMemorySpaceFeedRepository();
   const airNotesRepo = deps.airNotesRepo ?? new InMemoryAirNotesRepository();
+  const hostPortalRepo = deps.hostPortalRepo ?? new InMemoryHostPortalRepository();
+  const adminConsoleRepo = deps.adminConsoleRepo ?? new InMemoryAdminConsoleRepository();
   const deviceCrypto = deps.deviceCrypto ?? new InMemoryDeviceCryptoAdapter();
 
   const safety = new SafetyService({
@@ -115,6 +131,17 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
   const airNotes = new AirNotesService({
     repo: airNotesRepo,
     safety,
+  });
+
+  const hostPortal = new HostPortalService({
+    repo: hostPortalRepo,
+    spaceFeedRepo,
+  });
+
+  const adminConsole = new AdminConsoleService({
+    repo: adminConsoleRepo,
+    spaceFeedRepo,
+    airNotesRepo,
   });
 
   return {
@@ -158,5 +185,7 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
     }),
     spaceFeed,
     airNotes,
+    hostPortal,
+    adminConsole,
   };
 }

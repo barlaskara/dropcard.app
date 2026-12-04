@@ -229,6 +229,7 @@ export const nearbySpacePinDtoSchema = z.object({
   radiusM: z.number(),
   liveVisitors: z.number(),
   hasOffers: z.boolean(),
+  verifiedVenue: z.boolean().optional(),
   distanceM: z.number(),
   canJoinRemotely: z.literal(false),
 });

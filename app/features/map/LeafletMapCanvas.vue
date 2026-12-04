@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
-import { useTheme } from "~/composables/useTheme";
+import { useRuntimeConfig } from "#imports";
+import { resolveMapTileConfig, type ResolvedMapTileConfig } from "./tileConfig";
 
 export interface MapMarkerItem {
   id: string;
@@ -37,25 +38,25 @@ const emit = defineEmits<{
 }>();
 
 const mapContainerRef = ref<HTMLElement | null>(null);
-const { theme } = useTheme();
+const tileLoadError = ref(false);
+const runtimeConfig = useRuntimeConfig();
 
 let L: typeof import("leaflet") | null = null;
 let map: import("leaflet").Map | null = null;
 let tileLayer: import("leaflet").TileLayer | null = null;
 let markersLayer: import("leaflet").LayerGroup | null = null;
 let userLayer: import("leaflet").LayerGroup | null = null;
+let loadedAnyTile = false;
+let tileErrorCount = 0;
 
-function isDarkTheme(): boolean {
-  if (typeof document !== "undefined") {
-    return document.documentElement.classList.contains("dark");
-  }
-  return theme.value === "night";
-}
-
-function tileUrlForTheme(): string {
-  return isDarkTheme()
-    ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-    : "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
+function currentTileConfig(): ResolvedMapTileConfig {
+  const pub = runtimeConfig.public;
+  return resolveMapTileConfig({
+    provider: String(pub.mapProvider || ""),
+    apiKey: String(pub.mapApiKey || ""),
+    tileUrl: String(pub.mapTileUrl || ""),
+    attribution: String(pub.mapAttribution || ""),
+  });
 }
 
 function escapeHtml(raw: string): string {
@@ -166,10 +167,25 @@ onMounted(async () => {
     attributionControl: true,
   });
 
-  tileLayer = L.tileLayer(tileUrlForTheme(), {
-    maxZoom: 19,
-    attribution: "&copy; OpenStreetMap &copy; CARTO",
+  const tileCfg = currentTileConfig();
+  tileLayer = L.tileLayer(tileCfg.url, {
+    maxZoom: tileCfg.maxZoom,
+    attribution: tileCfg.attribution,
+    ...(tileCfg.subdomains ? { subdomains: tileCfg.subdomains } : {}),
   }).addTo(map);
+
+  tileLayer.on("tileload", () => {
+    loadedAnyTile = true;
+    tileErrorCount = 0;
+    tileLoadError.value = false;
+  });
+
+  tileLayer.on("tileerror", () => {
+    tileErrorCount += 1;
+    if (!loadedAnyTile && tileErrorCount >= 3) {
+      tileLoadError.value = true;
+    }
+  });
 
   markersLayer = L.layerGroup().addTo(map);
   userLayer = L.layerGroup().addTo(map);
@@ -191,12 +207,6 @@ watch(
   { deep: true },
 );
 
-watch(theme, () => {
-  if (tileLayer) {
-    tileLayer.setUrl(tileUrlForTheme());
-  }
-});
-
 onUnmounted(() => {
   if (map) {
     map.remove();
@@ -210,9 +220,20 @@ onUnmounted(() => {
 
 <template>
   <div
-    ref="mapContainerRef"
-    :class="['w-full overflow-hidden rounded-2xl border border-border bg-secondary/40', heightClass]"
-  />
+    :class="[
+      'relative isolate z-0 w-full overflow-hidden rounded-2xl border border-border bg-secondary/40',
+      heightClass,
+    ]"
+  >
+    <div ref="mapContainerRef" class="h-full w-full bg-[#f4f1ea]" />
+    <div
+      v-if="tileLoadError"
+      role="status"
+      class="pointer-events-none absolute inset-x-3 bottom-3 z-[500] rounded-xl border border-amber-500/40 bg-background/90 px-3 py-1.5 text-[11px] font-medium text-foreground shadow-sm backdrop-blur"
+    >
+      Map tiles could not load — check NUXT_PUBLIC_MAP_PROVIDER / NUXT_PUBLIC_MAP_API_KEY.
+    </div>
+  </div>
 </template>
 
 <style scoped>

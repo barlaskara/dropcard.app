@@ -84,4 +84,16 @@ Controlled by `CAPTCHA_ENABLED` and `CAPTCHA_PROVIDER` via `server/api/auth/conf
 ## 7. Portable Realtime Polling & Single-`.env` Runtime Resolution
 
 - **`RealtimeClientPort` (`app/adapters/web/realtimeClient.ts`):** Replaces browser-side `supabase.channel(...)` in `useChatRealtime.ts` and `useNotifications.ts` with visibility- and network-aware adaptive cursor polling against `POST /api/chats/poll` (`2.5s -> 5s -> 8s`, pauses when hidden/offline) paired with existing VAPID Web Push, ready for future swap to Nitro SSE or Centrifugo.
-- **`resolveDropNoteRuntimeEnv` (`server/utils/runtime-env.ts`):** Resolves `local` vs `production` settings from a single `.env` (`DROPNOTE_ENV` or `NODE_ENV`), supporting optional `*_LOCAL` / `*_PROD` overrides (`BETTER_AUTH_URL_*`, `WEBAUTHN_RP_ID_*`, `WEBAUTHN_ORIGINS_*`, `TURNSTILE_HOSTNAMES_*`, `EMAIL_PROVIDER_*`) and deriving `useSecureCookies` from `https://`.
+- **`resolveDropNoteRuntimeEnv` (`server/utils/runtime-env.ts`):** Resolves `local` vs `production` settings from a single `.env` (`DROPNOTE_ENV` or `NODE_ENV`), supporting optional `*_LOCAL` / `*_PROD` overrides (`BETTER_AUTH_URL_*`, `WEBAUTHN_RP_ID_*`, `WEBAUTHN_ORIGINS_*`, `HOST_AUTH_URL_*`, `HOST_WEBAUTHN_RP_ID_*`, `CONSOLE_AUTH_URL_*`, `CONSOLE_WEBAUTHN_RP_ID_*`, `TURNSTILE_HOSTNAMES_*`, `EMAIL_PROVIDER_*`, `TRUST_PROXY`) and deriving `useSecureCookies` from `https://`.
+
+---
+
+## 8. 3-Plane Subdomain Auth Split (`Migration 14`)
+
+A single Nuxt 4 / Nitro server hosts three isolated authentication planes with host-only cookies (`shared/plane.ts`, `app/middleware/plane-routing.global.ts`):
+
+| Plane | Hostname (`dev` / `prod`) | Auth Base Path & Cookie Prefix | Tables | Auth Rules |
+| :--- | :--- | :--- | :--- | :--- |
+| **Consumer** | `localhost:3000` / `dropnote.ch` | `/api/auth` · `better-auth` | `public.users`, `auth_*`, `user_passkeys` | Passwordless Email OTP + Passkey, 41-domain personal allowlist |
+| **Host Portal** | `host.localhost:3000` / `host.dropnote.ch` | `/api/host-auth` · `dn-host` | `public.host_users`, `host_*`, `host_passkeys`, `host_organizations` | Email + Password + OTP + Passkey, `normalizeAndValidateBusinessEmail()` |
+| **Admin Console** | `console.localhost:3000` / `console.dropnote.ch` | `/api/console-auth` · `dn-console` | `public.console_users`, `console_*`, `console_passkeys`, `admin_audit_logs` | Strict `DROPNOTE_ADMIN_EMAILS` allowlist, passwordless OTP + Passkey only |

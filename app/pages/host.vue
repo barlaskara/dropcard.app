@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Loader2, Plus, Printer, WifiOff } from "lucide-vue-next";
+import { Building2, Loader2, Plus, Printer, WifiOff } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import HostModeDashboard from "~/components/matchbox/HostModeDashboard.vue";
@@ -10,6 +10,7 @@ import { useAuthed } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import type { MatchPool } from "~~/shared/matchbox/types";
+import { buildPlaneUrl } from "~~/shared/plane";
 
 useSeoMeta({
   title: "Host Mode — DropNote",
@@ -29,6 +30,10 @@ const createdId = computed(() =>
   typeof route.query.created === "string" && route.query.created.trim()
     ? route.query.created.trim()
     : null,
+);
+
+const hostPortalUrl = computed(() =>
+  import.meta.client ? buildPlaneUrl("host", window.location.origin, "/portal") : "https://host.dropnote.ch/portal",
 );
 
 async function retryConnection() {
@@ -106,6 +111,24 @@ async function handleOpenRadar(pool: MatchPool) {
     />
 
     <div v-else class="space-y-4">
+      <div class="surface-card flex flex-wrap items-center justify-between gap-3 border-primary/25 bg-primary/5 p-3.5 text-xs">
+        <div class="space-y-0.5">
+          <p class="inline-flex items-center gap-1.5 font-bold text-foreground">
+            <Building2 class="size-3.5 text-primary" aria-hidden="true" />
+            Running a café, bar, campus, or event?
+          </p>
+          <p class="text-muted-foreground">
+            Personal Host Mode here stays free for casual rooms. Open the dedicated B2B Host Portal for team login, Verified Venue badge, and POS/ERP tools.
+          </p>
+        </div>
+        <a
+          :href="hostPortalUrl"
+          class="theme-motion inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3 font-bold text-primary-foreground shadow-soft"
+        >
+          Open Host Portal
+        </a>
+      </div>
+
       <div
         v-if="!isOnline"
         class="surface-card flex items-start gap-2.5 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-foreground"

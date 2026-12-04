@@ -1,7 +1,9 @@
 import { createError, type H3Event } from "h3";
 import {
   DomainError,
+  PostgresAdminConsoleRepository,
   PostgresAirNotesRepository,
+  PostgresHostPortalRepository,
   PostgresSafetyRepository,
   PostgresSpaceFeedRepository,
   SupabaseChatRepository,
@@ -176,6 +178,14 @@ export function getBackendServices(): BackendServices {
       ? new PostgresAirNotesRepository(() => getDbPool())
       : undefined;
 
+    const hostPortalRepo = hasConfiguredDatabase()
+      ? new PostgresHostPortalRepository(() => getDbPool())
+      : undefined;
+
+    const adminConsoleRepo = hasConfiguredDatabase()
+      ? new PostgresAdminConsoleRepository(() => getDbPool())
+      : undefined;
+
     const deviceCrypto: DeviceCryptoPort = {
       verifySessionToken: (token) => verifyDeviceSession(token ?? undefined),
       mintSessionToken: mintDeviceSession,
@@ -205,6 +215,8 @@ export function getBackendServices(): BackendServices {
       safetyRepo,
       spaceFeedRepo,
       airNotesRepo,
+      hostPortalRepo,
+      adminConsoleRepo,
       deviceCrypto,
       emailSender: getEmailSender(),
       appUrl: process.env.BETTER_AUTH_URL || process.env.NUXT_PUBLIC_APP_URL || "https://dropnote.ch",

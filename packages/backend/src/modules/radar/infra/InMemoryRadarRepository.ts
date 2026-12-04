@@ -73,6 +73,16 @@ export class InMemoryRadarRepository implements RadarRepository {
     );
   }
 
+  verifiedOrgIds = new Set<string>();
+
+  async findVerifiedHostOrgIds(orgIds: string[]): Promise<Set<string>> {
+    const out = new Set<string>();
+    for (const id of orgIds) {
+      if (this.verifiedOrgIds.has(id)) out.add(id);
+    }
+    return out;
+  }
+
   async findDiscoverableActiveSpaces(): Promise<RadarSpaceRecord[]> {
     return this.spaces.filter(
       (s) =>

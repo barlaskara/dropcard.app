@@ -21,6 +21,16 @@ export {
   type DropNoteAuth,
   type DropNoteAuthConfig,
 } from "./infra/createDropNoteAuth";
+export {
+  createHostPortalAuth,
+  type DropNoteHostAuth,
+  type HostPortalAuthConfig,
+} from "./infra/createHostPortalAuth";
+export {
+  createConsoleAdminAuth,
+  type DropNoteConsoleAuth,
+  type ConsoleAdminAuthConfig,
+} from "./infra/createConsoleAdminAuth";
 export { IdentityService, type IdentityServiceDeps } from "./application/IdentityService";
 export type {
   DeletedChatTarget,

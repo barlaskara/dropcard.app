@@ -10,6 +10,7 @@ import {
   MapPin,
   QrCode,
   RefreshCw,
+  ShieldCheck,
   TicketPercent,
   Users,
 } from "lucide-vue-next";
@@ -225,9 +226,18 @@ onMounted(() => {
                 <PoolCategoryIcon kind="space" :category="(selectedSpace.category as PoolCategory)" />
               </span>
               <div class="min-w-0">
-                <h3 class="truncate font-display text-sm font-bold text-foreground">
-                  {{ selectedSpace.name }}
-                </h3>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <h3 class="truncate font-display text-sm font-bold text-foreground">
+                    {{ selectedSpace.name }}
+                  </h3>
+                  <span
+                    v-if="selectedSpace.verifiedVenue"
+                    class="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400"
+                  >
+                    <ShieldCheck class="size-2.5" aria-hidden="true" />
+                    Verified
+                  </span>
+                </div>
                 <p class="text-[11px] text-muted-foreground">
                   {{ POOL_CATEGORY_LABELS[selectedSpace.category as PoolCategory] ?? "Venue Space" }} ·
                   {{ formatDistance(selectedSpace.distanceM) }} away
@@ -276,7 +286,16 @@ onMounted(() => {
               <PoolCategoryIcon kind="space" :category="(sp.category as PoolCategory)" />
             </span>
             <div class="min-w-0 space-y-1">
-              <h3 class="truncate font-display text-sm font-bold text-foreground">{{ sp.name }}</h3>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <h3 class="truncate font-display text-sm font-bold text-foreground">{{ sp.name }}</h3>
+                <span
+                  v-if="sp.verifiedVenue"
+                  class="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400"
+                >
+                  <ShieldCheck class="size-2.5" aria-hidden="true" />
+                  Verified
+                </span>
+              </div>
               <p class="text-xs text-muted-foreground">
                 {{ formatDistance(sp.distanceM) }} away · {{ sp.radiusM }}m check-in zone
               </p>

@@ -8,7 +8,14 @@ export interface DropNoteRuntimeEnv {
   betterAuthUrl: string;
   webauthnRpId: string;
   webauthnOrigins: string[];
+  hostAuthUrl: string;
+  hostWebauthnRpId: string;
+  hostWebauthnOrigins: string[];
+  consoleAuthUrl: string;
+  consoleWebauthnRpId: string;
+  consoleWebauthnOrigins: string[];
   turnstileAllowedHostnames: string[];
+  hostTurnstileAllowedHostnames: string[];
   emailProvider: string;
   useSecureCookies: boolean;
   trustProxy: boolean;
@@ -145,6 +152,55 @@ export function resolveDropNoteRuntimeEnv(
             : [betterAuthUrl, "http://localhost:3000", "http://127.0.0.1:3000"],
         );
 
+  const hostAuthUrl = pickEnv(env, isProduction, {
+    localKey: "HOST_AUTH_URL_LOCAL",
+    prodKey: "HOST_AUTH_URL_PROD",
+    fallbackKey: "HOST_AUTH_URL",
+    localDefault: "http://host.localhost:3000",
+    prodDefault: "https://host.dropnote.ch",
+  }).replace(/\/+$/, "");
+
+  const hostWebauthnRpId = pickEnv(env, isProduction, {
+    localKey: "HOST_WEBAUTHN_RP_ID_LOCAL",
+    prodKey: "HOST_WEBAUTHN_RP_ID_PROD",
+    fallbackKey: "HOST_WEBAUTHN_RP_ID",
+    localDefault: extractHostname(hostAuthUrl) ?? "host.localhost",
+    prodDefault: extractHostname(hostAuthUrl) ?? "host.dropnote.ch",
+  });
+
+  const hostWebauthnOrigins = Array.from(
+    new Set(
+      [hostAuthUrl, ...(env.HOST_WEBAUTHN_ORIGINS ?? "").split(",").map((s) => s.trim())].filter(
+        Boolean,
+      ),
+    ),
+  );
+
+  const consoleAuthUrl = pickEnv(env, isProduction, {
+    localKey: "CONSOLE_AUTH_URL_LOCAL",
+    prodKey: "CONSOLE_AUTH_URL_PROD",
+    fallbackKey: "CONSOLE_AUTH_URL",
+    localDefault: "http://console.localhost:3000",
+    prodDefault: "https://console.dropnote.ch",
+  }).replace(/\/+$/, "");
+
+  const consoleWebauthnRpId = pickEnv(env, isProduction, {
+    localKey: "CONSOLE_WEBAUTHN_RP_ID_LOCAL",
+    prodKey: "CONSOLE_WEBAUTHN_RP_ID_PROD",
+    fallbackKey: "CONSOLE_WEBAUTHN_RP_ID",
+    localDefault: extractHostname(consoleAuthUrl) ?? "console.localhost",
+    prodDefault: extractHostname(consoleAuthUrl) ?? "console.dropnote.ch",
+  });
+
+  const consoleWebauthnOrigins = Array.from(
+    new Set(
+      [
+        consoleAuthUrl,
+        ...(env.CONSOLE_WEBAUTHN_ORIGINS ?? "").split(",").map((s) => s.trim()),
+      ].filter(Boolean),
+    ),
+  );
+
   const rawTurnstileHostnames = pickEnv(env, isProduction, {
     localKey: "TURNSTILE_HOSTNAMES_LOCAL",
     prodKey: "TURNSTILE_HOSTNAMES_PROD",
@@ -176,6 +232,24 @@ export function resolveDropNoteRuntimeEnv(
     ),
   );
 
+  const derivedHostTurnstileHostnames = [
+    ...parsedTurnstileHostnames,
+    ...[hostAuthUrl, ...hostWebauthnOrigins]
+      .map((entry) => extractHostname(entry))
+      .filter((host): host is string => Boolean(host)),
+    ...(isProduction ? [] : ["host.localhost", "localhost", "127.0.0.1", "host.dropnote.test"]),
+  ];
+
+  const hostTurnstileAllowedHostnames = Array.from(
+    new Set(
+      isProduction
+        ? derivedHostTurnstileHostnames.filter(
+            (host) => host !== "localhost" && host !== "127.0.0.1" && host !== "host.localhost",
+          )
+        : derivedHostTurnstileHostnames,
+    ),
+  );
+
   // Blank defaults let `createEmailSenderFromConfig` auto-use SMTP whenever `SMTP_HOST` is set.
   const emailProvider = pickEnv(env, isProduction, {
     localKey: "EMAIL_PROVIDER_LOCAL",
@@ -204,7 +278,14 @@ export function resolveDropNoteRuntimeEnv(
     betterAuthUrl,
     webauthnRpId,
     webauthnOrigins,
+    hostAuthUrl,
+    hostWebauthnRpId,
+    hostWebauthnOrigins,
+    consoleAuthUrl,
+    consoleWebauthnRpId,
+    consoleWebauthnOrigins,
     turnstileAllowedHostnames,
+    hostTurnstileAllowedHostnames,
     emailProvider,
     useSecureCookies: betterAuthUrl.startsWith("https://"),
     trustProxy,

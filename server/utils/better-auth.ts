@@ -1,11 +1,20 @@
 import { createHash } from "node:crypto";
 import process from "node:process";
-import { createDropNoteAuth, type DropNoteAuth } from "@dropnote/backend";
+import {
+  createConsoleAdminAuth,
+  createDropNoteAuth,
+  createHostPortalAuth,
+  type DropNoteAuth,
+  type DropNoteConsoleAuth,
+  type DropNoteHostAuth,
+} from "@dropnote/backend";
 import { getDbPool } from "./db";
 import { getEmailSender } from "./email";
 import { resolveDropNoteRuntimeEnv } from "./runtime-env";
 
 let _auth: DropNoteAuth | undefined;
+let _hostAuth: DropNoteHostAuth | undefined;
+let _consoleAuth: DropNoteConsoleAuth | undefined;
 
 function deriveDeterministicSecret(label: string, fallbackMaterial: string): string {
   return createHash("sha256").update(`${label}:${fallbackMaterial}`).digest("hex");
@@ -105,4 +114,98 @@ export function getDropNoteAuth(): DropNoteAuth {
   }
 
   return _auth;
+}
+
+export function getHostPortalAuth(): DropNoteHostAuth {
+  if (!_hostAuth) {
+    const runtimeEnv = resolveDropNoteRuntimeEnv(process.env);
+    const {
+      isProduction,
+      hostAuthUrl: baseURL,
+      hostWebauthnRpId: rpID,
+      hostWebauthnOrigins: webauthnOrigins,
+    } = runtimeEnv;
+    const trustedOrigins = Array.from(
+      new Set([
+        baseURL,
+        ...webauthnOrigins,
+        ...(!isProduction
+          ? ["http://host.localhost:3000", "https://host.dropnote.test", "http://host.dropnote.test:3000"]
+          : []),
+      ]),
+    );
+    const secret = deriveDeterministicSecret("dropnote:host-portal:v1", resolveAuthSecret(isProduction));
+    const emailHmacPepper = resolveEmailHmacPepper(resolveAuthSecret(isProduction));
+    const captchaCfg = getCaptchaServerConfig();
+
+    _hostAuth = createHostPortalAuth({
+      pool: getDbPool(),
+      emailSender: getEmailSender(),
+      secret,
+      baseURL,
+      trustedOrigins,
+      rpID,
+      webauthnOrigins,
+      emailHmacPepper,
+      isProduction,
+      trustProxy: runtimeEnv.trustProxy,
+      captcha: captchaCfg.enabled
+        ? {
+            enabled: true,
+            provider: captchaCfg.provider,
+            secretKey: captchaCfg.secretKey,
+            allowedHostnames:
+              captchaCfg.provider === "turnstile"
+                ? runtimeEnv.hostTurnstileAllowedHostnames
+                : undefined,
+          }
+        : undefined,
+    });
+  }
+
+  return _hostAuth;
+}
+
+export function getConsoleAdminAuth(): DropNoteConsoleAuth {
+  if (!_consoleAuth) {
+    const runtimeEnv = resolveDropNoteRuntimeEnv(process.env);
+    const {
+      isProduction,
+      consoleAuthUrl: baseURL,
+      consoleWebauthnRpId: rpID,
+      consoleWebauthnOrigins: webauthnOrigins,
+    } = runtimeEnv;
+    const trustedOrigins = Array.from(
+      new Set([
+        baseURL,
+        ...webauthnOrigins,
+        ...(!isProduction
+          ? [
+              "http://console.localhost:3000",
+              "https://console.dropnote.test",
+              "http://console.dropnote.test:3000",
+            ]
+          : []),
+      ]),
+    );
+    const secret = deriveDeterministicSecret(
+      "dropnote:console-admin:v1",
+      resolveAuthSecret(isProduction),
+    );
+    const emailHmacPepper = resolveEmailHmacPepper(resolveAuthSecret(isProduction));
+
+    _consoleAuth = createConsoleAdminAuth({
+      pool: getDbPool(),
+      emailSender: getEmailSender(),
+      secret,
+      baseURL,
+      trustedOrigins,
+      rpID,
+      webauthnOrigins,
+      emailHmacPepper,
+      adminEmails: runtimeEnv.adminEmails,
+    });
+  }
+
+  return _consoleAuth;
 }

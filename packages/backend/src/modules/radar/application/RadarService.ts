@@ -710,11 +710,21 @@ export class RadarService {
     withinRange.sort((a, b) => a.distanceM - b.distanceM);
     const topSpaces = withinRange.slice(0, 60);
     const spaceIds = topSpaces.map((item) => item.space.id);
+    const orgIds = Array.from(
+      new Set(
+        topSpaces
+          .map((item) => item.space.host_org_id)
+          .filter((id): id is string => typeof id === "string" && id.length > 0),
+      ),
+    );
     const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
 
-    const [offersMap, checkins] = await Promise.all([
+    const [offersMap, checkins, verifiedOrgIds] = await Promise.all([
       this.radar.findOffersListBySpaceIds(spaceIds),
       this.radar.findLiveCheckinsBySpaceIds(spaceIds, sinceIso, 1500, nowIso),
+      orgIds.length > 0 && this.radar.findVerifiedHostOrgIds
+        ? this.radar.findVerifiedHostOrgIds(orgIds)
+        : Promise.resolve(new Set<string>()),
     ]);
 
     const headcounts = new Map<string, number>();
@@ -725,6 +735,9 @@ export class RadarService {
     const pins: NearbySpacePinDto[] = topSpaces.map(({ space, distanceM }) => {
       const offers = offersMap.get(space.id) ?? [];
       const hasOffers = offers.some((o) => Boolean(o.active));
+      const verifiedVenue = Boolean(
+        space.host_org_id && verifiedOrgIds.has(space.host_org_id),
+      );
       return {
         id: space.short_id,
         name: space.name,
@@ -735,6 +748,7 @@ export class RadarService {
         radiusM: space.radius_m ?? 300,
         liveVisitors: headcounts.get(space.id) ?? 0,
         hasOffers,
+        verifiedVenue,
         distanceM,
         canJoinRemotely: false,
       };

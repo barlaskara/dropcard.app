@@ -35,6 +35,7 @@ export default defineConfig({
     include: [
       "packages/**/__tests__/**/*.test.ts",
       "server/**/__tests__/**/*.test.ts",
+      "shared/**/__tests__/**/*.test.ts",
       "app/**/__tests__/**/*.test.ts",
     ],
   },

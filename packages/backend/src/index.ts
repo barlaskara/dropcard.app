@@ -11,5 +11,7 @@ export * from "./modules/profile";
 export * from "./modules/radar";
 export * from "./modules/space-feed";
 export * from "./modules/airnotes";
+export * from "./modules/host-portal";
+export * from "./modules/admin-console";
 export * from "./modules/safety";
 export * from "./composition/createBackendServices";

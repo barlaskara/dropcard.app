@@ -25,7 +25,7 @@ function normalizeGender(val: unknown): GenderOptionDto | null {
 }
 
 const SPACE_SELECT_COLS =
-  "id, short_id, name, category, description, host_id, host_device_id, lat, lng, radius_m, discoverable_on_map, require_preapproval, feed_paused, checkin_ttl_minutes, last_cleared_at, active, ends_at, created_at";
+  "id, short_id, name, category, description, host_id, host_device_id, host_org_id, lat, lng, radius_m, discoverable_on_map, require_preapproval, feed_paused, checkin_ttl_minutes, last_cleared_at, active, ends_at, created_at";
 
 const OFFER_SELECT_COLS =
   "id, space_id, title, discount_label, code, terms, active, trigger_type, max_redemptions, expires_at, redemptions_count";
@@ -118,6 +118,20 @@ export class SupabaseRadarRepository implements RadarRepository {
     }
 
     return Array.from(byId.values());
+  }
+
+  async findVerifiedHostOrgIds(orgIds: string[]): Promise<Set<string>> {
+    const out = new Set<string>();
+    if (orgIds.length === 0) return out;
+    const { data } = await this.deps.supabase
+      .from("host_organizations")
+      .select("id")
+      .in("id", orgIds)
+      .eq("verification_status", "verified");
+    for (const row of (data ?? []) as Array<{ id?: string }>) {
+      if (row.id) out.add(row.id);
+    }
+    return out;
   }
 
   async findDiscoverableActiveSpaces(): Promise<RadarSpaceRecord[]> {

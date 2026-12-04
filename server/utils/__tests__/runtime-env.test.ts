@@ -158,4 +158,21 @@ describe("resolveDropNoteRuntimeEnv", () => {
       resolveDropNoteRuntimeEnv({ NODE_ENV: "production", TRUST_PROXY: "false" }).trustProxy,
     ).toBe(false);
   });
+
+  it("resolves host and console subdomain URLs and isolated WebAuthn RP IDs", () => {
+    const local = resolveDropNoteRuntimeEnv({ NODE_ENV: "development" });
+    expect(local.hostAuthUrl).toBe("http://host.localhost:3000");
+    expect(local.hostWebauthnRpId).toBe("host.localhost");
+    expect(local.hostTurnstileAllowedHostnames).toContain("host.localhost");
+    expect(local.consoleAuthUrl).toBe("http://console.localhost:3000");
+    expect(local.consoleWebauthnRpId).toBe("console.localhost");
+
+    const prod = resolveDropNoteRuntimeEnv({ NODE_ENV: "production" });
+    expect(prod.hostAuthUrl).toBe("https://host.dropnote.ch");
+    expect(prod.hostWebauthnRpId).toBe("host.dropnote.ch");
+    expect(prod.hostTurnstileAllowedHostnames).toContain("host.dropnote.ch");
+    expect(prod.hostTurnstileAllowedHostnames).not.toContain("host.localhost");
+    expect(prod.consoleAuthUrl).toBe("https://console.dropnote.ch");
+    expect(prod.consoleWebauthnRpId).toBe("console.dropnote.ch");
+  });
 });

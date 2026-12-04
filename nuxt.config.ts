@@ -109,6 +109,16 @@ export default defineNuxtConfig({
         process.env.NUXT_PUBLIC_TURNSTILE_SITE_KEY || process.env.TURNSTILE_SITE_KEY || "",
       hcaptchaSiteKey:
         process.env.NUXT_PUBLIC_HCAPTCHA_SITE_KEY || process.env.HCAPTCHA_SITE_KEY || "",
+      mapProvider: process.env.NUXT_PUBLIC_MAP_PROVIDER || process.env.MAP_PROVIDER || "",
+      mapApiKey: process.env.NUXT_PUBLIC_MAP_API_KEY || process.env.MAP_API_KEY || "",
+      mapTileUrl:
+        process.env.NUXT_PUBLIC_MAP_TILE_URL ||
+        process.env.MAP_TILE_URL ||
+        process.env.NUXT_PUBLIC_MAP_TILE_URL_LIGHT ||
+        process.env.MAP_TILE_URL_LIGHT ||
+        "",
+      mapAttribution:
+        process.env.NUXT_PUBLIC_MAP_ATTRIBUTION || process.env.MAP_ATTRIBUTION || "",
     },
   },
 

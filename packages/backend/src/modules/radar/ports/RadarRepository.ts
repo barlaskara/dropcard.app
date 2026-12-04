@@ -14,6 +14,7 @@ export interface RadarSpaceRecord {
   description: string | null;
   host_id: string | null;
   host_device_id: string | null;
+  host_org_id?: string | null;
   lat: number | null;
   lng: number | null;
   radius_m: number | null;
@@ -102,6 +103,7 @@ export interface RadarRepository {
   findSpaceByShortIdIlike(shortId: string): Promise<RadarSpaceRecord | null>;
   findHostedSpaces(userId: string, deviceId: string | null): Promise<RadarSpaceRecord[]>;
   findDiscoverableActiveSpaces(): Promise<RadarSpaceRecord[]>;
+  findVerifiedHostOrgIds?(orgIds: string[]): Promise<Set<string>>;
   createSpace(input: {
     short_id: string;
     name: string;

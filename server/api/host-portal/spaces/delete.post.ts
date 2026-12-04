@@ -1,0 +1,15 @@
+import { hostPortalSpaceDeleteInputSchema } from "@dropnote/contracts";
+import { getBackendServices, handleDomainError } from "../../../utils/container";
+import { requireHostAuth } from "../../../utils/plane-auth";
+import { enforceRateLimit, readValidatedBodySafe } from "../../../utils/validate";
+
+export default defineEventHandler(async (event) => {
+  const host = await requireHostAuth(event);
+  enforceRateLimit(event, "host-portal:spaces:delete", 10, 60_000);
+  const data = await readValidatedBodySafe(event, hostPortalSpaceDeleteInputSchema);
+  try {
+    return await getBackendServices().hostPortal.deleteSpace(host.hostUserId, data);
+  } catch (err) {
+    handleDomainError(err, event);
+  }
+});

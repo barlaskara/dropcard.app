@@ -911,6 +911,75 @@ export type Database = {
           },
         ]
       }
+      host_organizations: {
+        Row: {
+          address_line: string | null
+          business_name: string
+          business_type: string
+          city: string | null
+          contact_phone: string | null
+          country: string
+          created_at: string
+          erp_external_ref: string | null
+          id: string
+          owner_host_user_id: string
+          plan_tier: string
+          pos_provider: string | null
+          subscription_status: string
+          tax_or_reg_id: string | null
+          updated_at: string
+          verification_note: string | null
+          verification_status: string
+          verified_at: string | null
+          verified_by_email: string | null
+          website_url: string | null
+        }
+        Insert: {
+          address_line?: string | null
+          business_name: string
+          business_type?: string
+          city?: string | null
+          contact_phone?: string | null
+          country?: string
+          created_at?: string
+          erp_external_ref?: string | null
+          id?: string
+          owner_host_user_id: string
+          plan_tier?: string
+          pos_provider?: string | null
+          subscription_status?: string
+          tax_or_reg_id?: string | null
+          updated_at?: string
+          verification_note?: string | null
+          verification_status?: string
+          verified_at?: string | null
+          verified_by_email?: string | null
+          website_url?: string | null
+        }
+        Update: {
+          address_line?: string | null
+          business_name?: string
+          business_type?: string
+          city?: string | null
+          contact_phone?: string | null
+          country?: string
+          created_at?: string
+          erp_external_ref?: string | null
+          id?: string
+          owner_host_user_id?: string
+          plan_tier?: string
+          pos_provider?: string | null
+          subscription_status?: string
+          tax_or_reg_id?: string | null
+          updated_at?: string
+          verification_note?: string | null
+          verification_status?: string
+          verified_at?: string | null
+          verified_by_email?: string | null
+          website_url?: string | null
+        }
+        Relationships: []
+      }
       spaces: {
         Row: {
           active: boolean
@@ -923,6 +992,8 @@ export type Database = {
           feed_paused: boolean
           host_device_id: string | null
           host_id: string | null
+          host_org_id: string | null
+          host_portal_user_id: string | null
           id: string
           last_cleared_at: string | null
           lat: number | null
@@ -944,6 +1015,8 @@ export type Database = {
           feed_paused?: boolean
           host_device_id?: string | null
           host_id?: string | null
+          host_org_id?: string | null
+          host_portal_user_id?: string | null
           id?: string
           last_cleared_at?: string | null
           lat?: number | null
@@ -965,6 +1038,8 @@ export type Database = {
           feed_paused?: boolean
           host_device_id?: string | null
           host_id?: string | null
+          host_org_id?: string | null
+          host_portal_user_id?: string | null
           id?: string
           last_cleared_at?: string | null
           lat?: number | null

@@ -11,7 +11,6 @@ import {
   RefreshCw,
 } from "lucide-vue-next";
 import AirNoteCard from "~/components/airnotes/AirNoteCard.vue";
-import AirNoteComposerModal from "~/components/airnotes/AirNoteComposerModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
@@ -45,7 +44,6 @@ const {
   lockedCount,
   loading,
   loadingMine,
-  creating,
   loadError,
   commentsByNote,
   loadingCommentsByNote,
@@ -53,7 +51,6 @@ const {
   detectLocationAndLoad,
   refreshNearby,
   refreshMyNotes,
-  createNote,
   renewNote,
   deleteNote,
   voteNote,
@@ -64,7 +61,6 @@ const {
 } = useAirNotes();
 
 const activeTab = ref<"nearby" | "mine">(route.query.tab === "mine" ? "mine" : "nearby");
-const composerOpen = ref(route.query.compose === "1");
 const selectedNoteId = ref<string | null>(null);
 
 const mapCenter = computed(() => {
@@ -112,14 +108,11 @@ function handleSortChange(sort: "nearest" | "recent" | "top") {
   void refreshNearby();
 }
 
-async function handleCreateSubmit(payload: Parameters<typeof createNote>[0]) {
-  const ok = await createNote(payload);
-  if (ok) {
-    composerOpen.value = false;
+onMounted(async () => {
+  if (route.query.compose === "1") {
+    await navigateTo("/drop/airnote?from=airnotes", { replace: true });
+    return;
   }
-}
-
-onMounted(() => {
   void detectLocationAndLoad();
   if (activeTab.value === "mine") {
     void refreshMyNotes();
@@ -132,21 +125,20 @@ onMounted(() => {
     <template #right>
       <NuxtLink
         v-if="!authed"
-        to="/auth?next=/airnotes"
+        to="/auth?next=/drop/airnote"
         class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground shadow-soft"
       >
         <Lock class="size-3.5" aria-hidden="true" />
         <span>Sign in to drop</span>
       </NuxtLink>
-      <button
+      <NuxtLink
         v-else
-        type="button"
+        to="/drop/airnote?from=airnotes"
         class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground shadow-soft hover:opacity-95"
-        @click="composerOpen = true"
       >
         <Plus class="size-3.5" aria-hidden="true" />
         <span>Drop AirNote</span>
-      </button>
+      </NuxtLink>
     </template>
 
     <template v-if="authed" #tabs>
@@ -372,20 +364,19 @@ onMounted(() => {
           <div class="pt-1">
             <NuxtLink
               v-if="!authed"
-              to="/auth?next=/airnotes"
+              to="/auth?next=/drop/airnote"
               class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground"
             >
               Sign in to drop the first note
             </NuxtLink>
-            <button
+            <NuxtLink
               v-else
-              type="button"
+              to="/drop/airnote?from=airnotes"
               class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground"
-              @click="composerOpen = true"
             >
               <Plus class="size-3.5" aria-hidden="true" />
               <span>Drop AirNote Here</span>
-            </button>
+            </NuxtLink>
           </div>
         </div>
 
@@ -426,14 +417,13 @@ onMounted(() => {
           <p class="text-xs text-muted-foreground">
             Dropped AirNotes stay live at that spot up to 90 days and can be renewed here before expiry.
           </p>
-          <button
-            type="button"
+          <NuxtLink
+            to="/drop/airnote?from=airnotes"
             class="theme-motion mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground"
-            @click="composerOpen = true"
           >
             <Plus class="size-3.5" aria-hidden="true" />
             <span>Drop Your First AirNote</span>
-          </button>
+          </NuxtLink>
         </div>
 
         <div v-else class="space-y-3">
@@ -451,15 +441,5 @@ onMounted(() => {
         </div>
       </template>
     </div>
-
-    <AirNoteComposerModal
-      :open="composerOpen"
-      :coords="userCoords"
-      :submitting="creating"
-      :locating="geoStatus === 'locating'"
-      @close="composerOpen = false"
-      @refresh-location="void detectLocationAndLoad()"
-      @submit="(payload) => void handleCreateSubmit(payload)"
-    />
   </AppShell>
 </template>

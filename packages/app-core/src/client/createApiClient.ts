@@ -32,6 +32,19 @@ import type {
   ChatRenameOutput,
   ChatSendInput,
   ChatSendOutput,
+  ConsoleAirNotesListOutput,
+  ConsoleAirNotesModerateInput,
+  ConsoleAuditLogsOutput,
+  ConsoleAuthSessionOutput,
+  ConsoleHostReviewInput,
+  ConsoleHostReviewOutput,
+  ConsoleHostsListInput,
+  ConsoleHostsListOutput,
+  ConsoleOpenFeedListOutput,
+  ConsoleOpenFeedModerateInput,
+  ConsoleOverviewOutput,
+  ConsoleSafetyReportsOutput,
+  ConsoleUserBanInput,
   ContactKeepInput,
   ContactKeepOutput,
   ContactListRequestsInput,
@@ -135,6 +148,24 @@ import type {
   SpaceToggleOutput,
   SpaceWaveInput,
   SpaceWaveOutput,
+  HostAuthSessionOutput,
+  HostOrgUpsertInput,
+  HostOrgUpsertOutput,
+  HostPortalFeedListInput,
+  HostPortalFeedListOutput,
+  HostPortalFeedModerateInput,
+  HostPortalFeedModerateOutput,
+  HostPortalOfferDeleteInput,
+  HostPortalOfferUpsertInput,
+  HostPortalSpaceClearInput,
+  HostPortalSpaceClearOutput,
+  HostPortalSpaceCreateInput,
+  HostPortalSpaceCreateOutput,
+  HostPortalSpaceDeleteInput,
+  HostPortalSpaceSettingsInput,
+  HostPortalSpaceSettingsOutput,
+  HostPortalSpaceToggleInput,
+  HostPortalSpacesListOutput,
 } from "@dropnote/contracts";
 import type { HttpTransport } from "../ports/platform";
 
@@ -588,6 +619,146 @@ export function createApiClient(options: ApiClientOptions) {
       },
       listBlocks(): Promise<SafetyBlocksListOutput> {
         return transport.get<SafetyBlocksListOutput>(joinUrl(baseUrl, "/api/safety/blocks"));
+      },
+    },
+    hostPortal: {
+      session(): Promise<HostAuthSessionOutput> {
+        return transport.get<HostAuthSessionOutput>(joinUrl(baseUrl, "/api/host-auth/session"));
+      },
+      getOrg(): Promise<HostOrgUpsertOutput> {
+        return transport.post<HostOrgUpsertOutput>(joinUrl(baseUrl, "/api/host-portal/org/get"), {});
+      },
+      upsertOrg(input: HostOrgUpsertInput): Promise<HostOrgUpsertOutput> {
+        return transport.post<HostOrgUpsertOutput>(
+          joinUrl(baseUrl, "/api/host-portal/org/upsert"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listSpaces(): Promise<HostPortalSpacesListOutput> {
+        return transport.post<HostPortalSpacesListOutput>(
+          joinUrl(baseUrl, "/api/host-portal/spaces/list"),
+          {},
+        );
+      },
+      createSpace(input: HostPortalSpaceCreateInput): Promise<HostPortalSpaceCreateOutput> {
+        return transport.post<HostPortalSpaceCreateOutput>(
+          joinUrl(baseUrl, "/api/host-portal/spaces/create"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      updateSpaceSettings(
+        input: HostPortalSpaceSettingsInput,
+      ): Promise<HostPortalSpaceSettingsOutput> {
+        return transport.post<HostPortalSpaceSettingsOutput>(
+          joinUrl(baseUrl, "/api/host-portal/spaces/settings"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      clearSpace(input: HostPortalSpaceClearInput): Promise<HostPortalSpaceClearOutput> {
+        return transport.post<HostPortalSpaceClearOutput>(
+          joinUrl(baseUrl, "/api/host-portal/spaces/clear"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      toggleSpace(input: HostPortalSpaceToggleInput): Promise<{ ok: true }> {
+        return transport.post<{ ok: true }>(
+          joinUrl(baseUrl, "/api/host-portal/spaces/toggle"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      deleteSpace(input: HostPortalSpaceDeleteInput): Promise<{ ok: true }> {
+        return transport.post<{ ok: true }>(
+          joinUrl(baseUrl, "/api/host-portal/spaces/delete"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      upsertOffer(input: HostPortalOfferUpsertInput): Promise<SpaceOfferUpsertOutput> {
+        return transport.post<SpaceOfferUpsertOutput>(
+          joinUrl(baseUrl, "/api/host-portal/offers/upsert"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      deleteOffer(input: HostPortalOfferDeleteInput): Promise<SpaceOfferDeleteOutput> {
+        return transport.post<SpaceOfferDeleteOutput>(
+          joinUrl(baseUrl, "/api/host-portal/offers/delete"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listFeed(input: HostPortalFeedListInput): Promise<HostPortalFeedListOutput> {
+        return transport.post<HostPortalFeedListOutput>(
+          joinUrl(baseUrl, "/api/host-portal/feed/list"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      moderateFeed(input: HostPortalFeedModerateInput): Promise<HostPortalFeedModerateOutput> {
+        return transport.post<HostPortalFeedModerateOutput>(
+          joinUrl(baseUrl, "/api/host-portal/feed/moderate"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+    },
+    console: {
+      session(): Promise<ConsoleAuthSessionOutput> {
+        return transport.get<ConsoleAuthSessionOutput>(
+          joinUrl(baseUrl, "/api/console-auth/session"),
+        );
+      },
+      overview(): Promise<ConsoleOverviewOutput> {
+        return transport.post<ConsoleOverviewOutput>(joinUrl(baseUrl, "/api/console/overview"), {});
+      },
+      listHosts(input: ConsoleHostsListInput = {}): Promise<ConsoleHostsListOutput> {
+        return transport.post<ConsoleHostsListOutput>(
+          joinUrl(baseUrl, "/api/console/hosts/list"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      reviewHost(input: ConsoleHostReviewInput): Promise<ConsoleHostReviewOutput> {
+        return transport.post<ConsoleHostReviewOutput>(
+          joinUrl(baseUrl, "/api/console/hosts/review"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listOpenFeed(): Promise<ConsoleOpenFeedListOutput> {
+        return transport.post<ConsoleOpenFeedListOutput>(
+          joinUrl(baseUrl, "/api/console/open-feed/list"),
+          {},
+        );
+      },
+      moderateOpenFeed(input: ConsoleOpenFeedModerateInput): Promise<{ ok: true }> {
+        return transport.post<{ ok: true }>(
+          joinUrl(baseUrl, "/api/console/open-feed/moderate"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listAirNotes(): Promise<ConsoleAirNotesListOutput> {
+        return transport.post<ConsoleAirNotesListOutput>(
+          joinUrl(baseUrl, "/api/console/airnotes/list"),
+          {},
+        );
+      },
+      moderateAirNote(input: ConsoleAirNotesModerateInput): Promise<{ ok: true }> {
+        return transport.post<{ ok: true }>(
+          joinUrl(baseUrl, "/api/console/airnotes/moderate"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listSafetyReports(): Promise<ConsoleSafetyReportsOutput> {
+        return transport.post<ConsoleSafetyReportsOutput>(
+          joinUrl(baseUrl, "/api/console/safety/reports"),
+          {},
+        );
+      },
+      setUserBan(input: ConsoleUserBanInput): Promise<{ ok: true }> {
+        return transport.post<{ ok: true }>(
+          joinUrl(baseUrl, "/api/console/safety/ban"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listAuditLogs(): Promise<ConsoleAuditLogsOutput> {
+        return transport.post<ConsoleAuditLogsOutput>(
+          joinUrl(baseUrl, "/api/console/audit/list"),
+          {},
+        );
       },
     },
   };
