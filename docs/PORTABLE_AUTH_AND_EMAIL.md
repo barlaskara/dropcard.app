@@ -1,7 +1,7 @@
-# Portable Auth, Passkeys, Email & Realtime Boundary (Milestone 1)
+# Portable Auth, Passkeys, Email & Realtime Boundary
 
-**Last Updated:** 2026-11-30  
-**Scope:** Governance & Architecture Milestone 1 & Auth/Passkey Hardening (2026-12-02) — Passwordless Email OTP + WebAuthn Passkeys, Staged Passkey Login Optimization, Portable Nodemailer Email, Adaptive Nitro Chat Polling, and Zero Browser-to-Supabase Calls.
+**Last Updated:** 2026-12-04  
+**Scope:** Multi-Plane Better Auth (Consumer / Host Portal / Admin Console), WebAuthn Passkeys, Wi-Fi-Safe Disposable Email Policy, Portable Nodemailer SMTP, Turnstile/hCaptcha (incl. `host.dropnote.ch`), `RealtimeClientPort` Polling, and Zero Browser-to-Supabase Calls.
 
 ---
 
@@ -76,7 +76,8 @@ Located in `packages/backend/src/kernel/email/`:
 
 Controlled by `CAPTCHA_ENABLED` and `CAPTCHA_PROVIDER` via `server/api/auth/config.get.ts` and `app/components/auth/CaptchaWidget.vue`:
 
-- **Cloudflare Turnstile (default):** Lazily injects `challenges.cloudflare.com/turnstile/v0/api.js?render=explicit` only on `/auth` when enabled, binds `action: "email-otp-signin"`, and validates `expectedAction` + `allowedHostnames` server-side in Better Auth's `captcha()` plugin (automatically stripping `localhost`/`127.0.0.1` in production).
+- **Cloudflare Turnstile (default):** Lazily injects `challenges.cloudflare.com/turnstile/v0/api.js?render=explicit` only on `/auth` and `/portal/auth` when enabled, binds `action: "email-otp-signin"`, and validates `expectedAction` + `allowedHostnames` server-side in Better Auth's `captcha()` plugin (automatically stripping `localhost`/`127.0.0.1` in production).
+  - **Host Portal (`/portal/auth`):** Password registration and OTP flows render `<CaptchaWidget />` and pass `x-captcha-response` through `app/adapters/web/hostAuthClient.ts`. `server/utils/runtime-env.ts` resolves `hostTurnstileAllowedHostnames` (including `host.localhost` / `host.dropnote.test` locally and `host.dropnote.ch` in production, overridable via `TURNSTILE_HOSTNAMES_*`), which must also be listed in your Cloudflare Turnstile widget's Allowed Hostnames.
 - **hCaptcha optional fallback:** Zero extra npm packages; `js.hcaptcha.com/1/api.js` is never loaded unless `CAPTCHA_PROVIDER=hcaptcha` is configured.
 
 ---
@@ -95,5 +96,9 @@ A single Nuxt 4 / Nitro server hosts three isolated authentication planes with h
 | Plane | Hostname (`dev` / `prod`) | Auth Base Path & Cookie Prefix | Tables | Auth Rules |
 | :--- | :--- | :--- | :--- | :--- |
 | **Consumer** | `localhost:3000` / `dropnote.ch` | `/api/auth` · `better-auth` | `public.users`, `auth_*`, `user_passkeys` | Passwordless Email OTP + Passkey, 41-domain personal allowlist |
-| **Host Portal** | `host.localhost:3000` / `host.dropnote.ch` | `/api/host-auth` · `dn-host` | `public.host_users`, `host_*`, `host_passkeys`, `host_organizations` | Email + Password + OTP + Passkey, `normalizeAndValidateBusinessEmail()` |
-| **Admin Console** | `console.localhost:3000` / `console.dropnote.ch` | `/api/console-auth` · `dn-console` | `public.console_users`, `console_*`, `console_passkeys`, `admin_audit_logs` | Strict `DROPNOTE_ADMIN_EMAILS` allowlist, passwordless OTP + Passkey only |
+| **Host Portal** | `host.localhost:3000` / `host.dropnote.ch` | `/api/host-auth` · `dn-host` | `public.host_users`, `host_*`, `host_passkeys`, `host_organizations` | Email + Password + OTP + Passkey, `normalizeAndValidateBusinessEmail()`, CAPTCHA-protected |
+| **Admin Console** | `console.localhost:3000` / `console.dropnote.ch` | `/api/console-auth` · `dn-console` | `public.console_users`, `console_*`, `console_passkeys`, `admin_audit_logs` | Strict `DROPNOTE_ADMIN_EMAILS` allowlist (clear error when unset), passwordless OTP + Passkey only |
+
+### Local Subdomain Testing
+- `vite.server.allowedHosts` (`nuxt.config.ts`) permits `.localhost` and `.dropnote.test`, and `server/utils/runtime-env.ts` resolves origin/WebAuthn defaults for `http://localhost:3000`, `http://host.localhost:3000`, and `http://console.localhost:3000` out of the box (Chromium & Safari resolve `*.localhost` to `127.0.0.1` without `/etc/hosts` edits).
+- Keep your browser on `localhost` rather than `127.0.0.1` if testing shared cookie behavior on consumer routes, and make sure `DROPNOTE_ADMIN_EMAILS` contains your operator email before signing into `http://console.localhost:3000/console/auth`.
