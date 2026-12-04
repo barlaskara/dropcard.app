@@ -3,6 +3,8 @@ import type {
   ConsoleAuditLogDto,
   ConsoleHostOrgItemDto,
   ConsoleOverviewOutput,
+  ConsoleSpaceItemDto,
+  HostBusinessTypeDto,
   HostVerificationStatusDto,
 } from "@dropnote/contracts";
 import type { AirNoteRow } from "../../airnotes";
@@ -12,6 +14,7 @@ import type { AdminConsoleRepository } from "../ports/AdminConsoleRepository";
 
 export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
   hostOrgs = new Map<string, { org: HostOrganizationRow; ownerEmail: string; spacesCount: number }>();
+  spaces = new Map<string, ConsoleSpaceItemDto>();
   openPosts: SpaceFeedPostRow[] = [];
   publicAirNotes: AirNoteRow[] = [];
   abuseReports: ConsoleAbuseReportItemDto[] = [];
@@ -103,6 +106,76 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
 
   async pauseAllOrgSpaces(orgId: string): Promise<void> {
     this.pausedOrgIds.add(orgId);
+  }
+
+  seedSpace(space: ConsoleSpaceItemDto) {
+    this.spaces.set(space.dbId ?? space.id, space);
+  }
+
+  async listSpaces(input: {
+    orgId?: string;
+    search?: string;
+    sinceIso: string;
+    nowIso: string;
+  }): Promise<ConsoleSpaceItemDto[]> {
+    const q = input.search?.trim().toLowerCase() ?? "";
+    const out: ConsoleSpaceItemDto[] = [];
+    for (const sp of this.spaces.values()) {
+      if (sp.id === "open") continue;
+      if (input.orgId && sp.hostOrgId !== input.orgId) continue;
+      if (
+        q &&
+        !sp.name.toLowerCase().includes(q) &&
+        !sp.id.toLowerCase().includes(q) &&
+        !(sp.hostBusinessName ?? "").toLowerCase().includes(q)
+      ) {
+        continue;
+      }
+      out.push(sp);
+    }
+    return out;
+  }
+
+  async findSpaceById(spaceId: string): Promise<ConsoleSpaceItemDto | null> {
+    return this.spaces.get(spaceId) ?? null;
+  }
+
+  async updateSpace(
+    spaceId: string,
+    patch: {
+      name?: string;
+      category?: HostBusinessTypeDto;
+      description?: string;
+      lat?: number | null;
+      lng?: number | null;
+      radius_m?: number;
+      discoverable_on_map?: boolean;
+      active?: boolean;
+      require_preapproval?: boolean;
+      feed_paused?: boolean;
+      checkin_ttl_minutes?: number;
+      ends_at?: string | null;
+    },
+  ): Promise<ConsoleSpaceItemDto | null> {
+    const existing = this.spaces.get(spaceId);
+    if (!existing || existing.id === "open") return null;
+    const updated: ConsoleSpaceItemDto = {
+      ...existing,
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.category !== undefined ? { category: patch.category } : {}),
+      ...(patch.description !== undefined ? { blurb: patch.description } : {}),
+      ...(patch.lat !== undefined ? { lat: patch.lat } : {}),
+      ...(patch.lng !== undefined ? { lng: patch.lng } : {}),
+      ...(patch.radius_m !== undefined ? { radiusM: patch.radius_m } : {}),
+      ...(patch.discoverable_on_map !== undefined ? { discoverableOnMap: patch.discoverable_on_map } : {}),
+      ...(patch.active !== undefined ? { active: patch.active } : {}),
+      ...(patch.require_preapproval !== undefined ? { requirePreapproval: patch.require_preapproval } : {}),
+      ...(patch.feed_paused !== undefined ? { feedPaused: patch.feed_paused } : {}),
+      ...(patch.checkin_ttl_minutes !== undefined ? { checkinTtlMinutes: patch.checkin_ttl_minutes } : {}),
+      ...(patch.ends_at !== undefined ? { endsAt: patch.ends_at } : {}),
+    };
+    this.spaces.set(spaceId, updated);
+    return updated;
   }
 
   async listOpenFeedPosts(): Promise<SpaceFeedPostRow[]> {

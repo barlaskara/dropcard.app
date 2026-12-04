@@ -5,6 +5,7 @@ import type {
   ConsoleAuditLogDto,
   ConsoleHostOrgItemDto,
   ConsoleOverviewOutput,
+  ConsoleSpaceItemDto,
   HostBusinessTypeDto,
   HostPlanTierDto,
   HostSubscriptionStatusDto,
@@ -179,6 +180,198 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
       `UPDATE public.spaces SET active = false WHERE host_org_id = $1::uuid`,
       [orgId],
     );
+  }
+
+  private mapConsoleSpaceRow(r: Record<string, unknown>): ConsoleSpaceItemDto {
+    return {
+      id: String(r.short_id),
+      dbId: String(r.id),
+      name: String(r.name),
+      category: (r.category as string | null) ?? "other",
+      blurb: (r.description as string | null) ?? "",
+      hostedByMe: false,
+      active: Boolean(r.active),
+      createdAt: Date.parse(toIso(r.created_at as string | Date)),
+      liveVisitors: r.live_visitors != null ? Number(r.live_visitors) : 0,
+      lat: r.lat != null ? Number(r.lat) : null,
+      lng: r.lng != null ? Number(r.lng) : null,
+      radiusM: r.radius_m != null ? Number(r.radius_m) : 300,
+      discoverableOnMap: r.discoverable_on_map !== false,
+      requirePreapproval: Boolean(r.require_preapproval),
+      feedPaused: Boolean(r.feed_paused),
+      checkinTtlMinutes: r.checkin_ttl_minutes != null ? Number(r.checkin_ttl_minutes) : 180,
+      endsAt: r.ends_at ? toIso(r.ends_at as string | Date) : null,
+      hostOrgId: (r.host_org_id as string | null) ?? null,
+      hostBusinessName: (r.host_business_name as string | null) ?? null,
+      hostOwnerEmail: (r.host_owner_email as string | null) ?? null,
+      hostVerificationStatus: (r.host_verification_status as HostVerificationStatusDto | null) ?? null,
+    };
+  }
+
+  async listSpaces(input: {
+    orgId?: string;
+    search?: string;
+    sinceIso: string;
+    nowIso: string;
+  }): Promise<ConsoleSpaceItemDto[]> {
+    const pool = this.getPool();
+    const cleanSearch = input.search?.trim() ? `%${input.search.trim()}%` : null;
+    const res = await pool.query(
+      `SELECT s.id, s.short_id, s.name, s.category, s.description, s.lat, s.lng, s.radius_m,
+              s.discoverable_on_map, s.require_preapproval, s.feed_paused, s.checkin_ttl_minutes,
+              s.active, s.ends_at, s.created_at, s.host_org_id,
+              o.business_name AS host_business_name,
+              o.verification_status AS host_verification_status,
+              u.email AS host_owner_email,
+              (
+                SELECT count(*)::int
+                FROM public.pool_checkins pc
+                WHERE pc.space_id = s.id
+                  AND pc.paused_at IS NULL
+                  AND pc.last_seen_at >= $1::timestamptz
+                  AND (pc.expires_at IS NULL OR pc.expires_at > $2::timestamptz)
+              ) AS live_visitors
+       FROM public.spaces s
+       LEFT JOIN public.host_organizations o ON o.id = s.host_org_id
+       LEFT JOIN public.host_users u ON u.id = o.owner_host_user_id
+       WHERE s.short_id <> 'open'
+         AND ($3::uuid IS NULL OR s.host_org_id = $3::uuid)
+         AND (
+           $4::text IS NULL
+           OR s.name ILIKE $4
+           OR s.short_id ILIKE $4
+           OR COALESCE(o.business_name, '') ILIKE $4
+         )
+       ORDER BY s.created_at DESC
+       LIMIT 150`,
+      [input.sinceIso, input.nowIso, input.orgId ?? null, cleanSearch],
+    );
+    return res.rows.map((r) => this.mapConsoleSpaceRow(r as Record<string, unknown>));
+  }
+
+  async findSpaceById(spaceId: string): Promise<ConsoleSpaceItemDto | null> {
+    const pool = this.getPool();
+    const res = await pool.query(
+      `SELECT s.id, s.short_id, s.name, s.category, s.description, s.lat, s.lng, s.radius_m,
+              s.discoverable_on_map, s.require_preapproval, s.feed_paused, s.checkin_ttl_minutes,
+              s.active, s.ends_at, s.created_at, s.host_org_id,
+              o.business_name AS host_business_name,
+              o.verification_status AS host_verification_status,
+              u.email AS host_owner_email,
+              0 AS live_visitors
+       FROM public.spaces s
+       LEFT JOIN public.host_organizations o ON o.id = s.host_org_id
+       LEFT JOIN public.host_users u ON u.id = o.owner_host_user_id
+       WHERE s.id = $1::uuid
+       LIMIT 1`,
+      [spaceId],
+    );
+    return res.rows[0] ? this.mapConsoleSpaceRow(res.rows[0] as Record<string, unknown>) : null;
+  }
+
+  async updateSpace(
+    spaceId: string,
+    patch: {
+      name?: string;
+      category?: HostBusinessTypeDto;
+      description?: string;
+      lat?: number | null;
+      lng?: number | null;
+      radius_m?: number;
+      discoverable_on_map?: boolean;
+      active?: boolean;
+      require_preapproval?: boolean;
+      feed_paused?: boolean;
+      checkin_ttl_minutes?: number;
+      ends_at?: string | null;
+    },
+    ctx: { sinceIso: string; nowIso: string },
+  ): Promise<ConsoleSpaceItemDto | null> {
+    const pool = this.getPool();
+    const sets: string[] = [];
+    const vals: unknown[] = [spaceId];
+    let idx = 2;
+
+    if (patch.name !== undefined) {
+      sets.push(`name = $${idx++}`);
+      vals.push(patch.name);
+    }
+    if (patch.category !== undefined) {
+      sets.push(`category = $${idx++}`);
+      vals.push(patch.category);
+    }
+    if (patch.description !== undefined) {
+      sets.push(`description = $${idx++}`);
+      vals.push(patch.description);
+    }
+    if (patch.lat !== undefined) {
+      sets.push(`lat = $${idx++}`);
+      vals.push(patch.lat);
+    }
+    if (patch.lng !== undefined) {
+      sets.push(`lng = $${idx++}`);
+      vals.push(patch.lng);
+    }
+    if (patch.radius_m !== undefined) {
+      sets.push(`radius_m = $${idx++}`);
+      vals.push(patch.radius_m);
+    }
+    if (patch.discoverable_on_map !== undefined) {
+      sets.push(`discoverable_on_map = $${idx++}`);
+      vals.push(patch.discoverable_on_map);
+    }
+    if (patch.active !== undefined) {
+      sets.push(`active = $${idx++}`);
+      vals.push(patch.active);
+    }
+    if (patch.require_preapproval !== undefined) {
+      sets.push(`require_preapproval = $${idx++}`);
+      vals.push(patch.require_preapproval);
+    }
+    if (patch.feed_paused !== undefined) {
+      sets.push(`feed_paused = $${idx++}`);
+      vals.push(patch.feed_paused);
+    }
+    if (patch.checkin_ttl_minutes !== undefined) {
+      sets.push(`checkin_ttl_minutes = $${idx++}`);
+      vals.push(patch.checkin_ttl_minutes);
+    }
+    if (patch.ends_at !== undefined) {
+      sets.push(`ends_at = $${idx++}::timestamptz`);
+      vals.push(patch.ends_at);
+    }
+
+    if (sets.length > 0) {
+      const upd = await pool.query(
+        `UPDATE public.spaces SET ${sets.join(", ")} WHERE id = $1::uuid AND short_id <> 'open' RETURNING id`,
+        vals,
+      );
+      if ((upd.rowCount ?? 0) === 0) return null;
+    }
+
+    const res = await pool.query(
+      `SELECT s.id, s.short_id, s.name, s.category, s.description, s.lat, s.lng, s.radius_m,
+              s.discoverable_on_map, s.require_preapproval, s.feed_paused, s.checkin_ttl_minutes,
+              s.active, s.ends_at, s.created_at, s.host_org_id,
+              o.business_name AS host_business_name,
+              o.verification_status AS host_verification_status,
+              u.email AS host_owner_email,
+              (
+                SELECT count(*)::int
+                FROM public.pool_checkins pc
+                WHERE pc.space_id = s.id
+                  AND pc.paused_at IS NULL
+                  AND pc.last_seen_at >= $2::timestamptz
+                  AND (pc.expires_at IS NULL OR pc.expires_at > $3::timestamptz)
+              ) AS live_visitors
+       FROM public.spaces s
+       LEFT JOIN public.host_organizations o ON o.id = s.host_org_id
+       LEFT JOIN public.host_users u ON u.id = o.owner_host_user_id
+       WHERE s.id = $1::uuid AND s.short_id <> 'open'
+       LIMIT 1`,
+      [spaceId, ctx.sinceIso, ctx.nowIso],
+    );
+    return res.rows[0] ? this.mapConsoleSpaceRow(res.rows[0] as Record<string, unknown>) : null;
   }
 
   async listOpenFeedPosts(nowIso: string): Promise<SpaceFeedPostRow[]> {

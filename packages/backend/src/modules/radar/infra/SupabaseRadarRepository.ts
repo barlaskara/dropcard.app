@@ -3,6 +3,7 @@ import type {
   GenderOptionDto,
   PoolOfferInputDto,
 } from "@dropnote/contracts";
+import type { Pool } from "pg";
 import { ConflictError, InternalError } from "../../../kernel/errors";
 import { isSafeFilterValue } from "../../chats";
 import type {
@@ -16,8 +17,38 @@ import type {
 
 export interface SupabaseRadarRepositoryDeps {
   supabase: any;
+  getPool?: () => Pool;
   cleanupPoolArtifacts: (spaceId: string, shortId?: string) => Promise<{ checkedOutCount: number }>;
   acceptRequest: (requestId: string) => Promise<string>;
+}
+
+function toIsoOrNull(val: unknown): string | null {
+  if (val == null) return null;
+  return val instanceof Date ? val.toISOString() : String(val);
+}
+
+function mapPgSpaceRow(r: Record<string, unknown>): RadarSpaceRecord {
+  return {
+    id: String(r.id),
+    short_id: String(r.short_id),
+    name: String(r.name),
+    category: (r.category as string | null) ?? null,
+    description: (r.description as string | null) ?? null,
+    host_id: (r.host_id as string | null) ?? null,
+    host_device_id: (r.host_device_id as string | null) ?? null,
+    host_org_id: (r.host_org_id as string | null) ?? null,
+    lat: r.lat != null ? Number(r.lat) : null,
+    lng: r.lng != null ? Number(r.lng) : null,
+    radius_m: r.radius_m != null ? Number(r.radius_m) : null,
+    discoverable_on_map: r.discoverable_on_map as boolean | null,
+    require_preapproval: r.require_preapproval as boolean | null,
+    feed_paused: r.feed_paused as boolean | null,
+    checkin_ttl_minutes: r.checkin_ttl_minutes != null ? Number(r.checkin_ttl_minutes) : null,
+    last_cleared_at: toIsoOrNull(r.last_cleared_at),
+    active: r.active as boolean | null,
+    ends_at: toIsoOrNull(r.ends_at),
+    created_at: toIsoOrNull(r.created_at) ?? new Date().toISOString(),
+  };
 }
 
 function normalizeGender(val: unknown): GenderOptionDto | null {
@@ -123,27 +154,83 @@ export class SupabaseRadarRepository implements RadarRepository {
   async findVerifiedHostOrgIds(orgIds: string[]): Promise<Set<string>> {
     const out = new Set<string>();
     if (orgIds.length === 0) return out;
-    const { data } = await this.deps.supabase
+    if (this.deps.getPool) {
+      const res = await this.deps.getPool().query(
+        `SELECT id FROM public.host_organizations WHERE id = ANY($1::uuid[]) AND verification_status = 'verified'`,
+        [orgIds],
+      );
+      for (const row of res.rows as Array<{ id?: string }>) {
+        if (row.id) out.add(row.id);
+      }
+      return out;
+    }
+    const { data, error } = await this.deps.supabase
       .from("host_organizations")
       .select("id")
       .in("id", orgIds)
       .eq("verification_status", "verified");
+    if (error) {
+      throw new InternalError("Could not verify host organizations.");
+    }
     for (const row of (data ?? []) as Array<{ id?: string }>) {
       if (row.id) out.add(row.id);
     }
     return out;
   }
 
-  async findDiscoverableActiveSpaces(): Promise<RadarSpaceRecord[]> {
-    const { data } = await this.deps.supabase
+  async findDiscoverableActiveSpaces(bounds?: {
+    minLat: number;
+    maxLat: number;
+    minLng: number;
+    maxLng: number;
+  }): Promise<RadarSpaceRecord[]> {
+    if (this.deps.getPool) {
+      const pool = this.deps.getPool();
+      const params: unknown[] = [];
+      let boundsClause = "";
+      if (bounds) {
+        params.push(bounds.minLat, bounds.maxLat, bounds.minLng, bounds.maxLng);
+        boundsClause = `AND lat BETWEEN $1 AND $2 AND lng BETWEEN $3 AND $4`;
+      }
+      const res = await pool.query(
+        `SELECT ${SPACE_SELECT_COLS}
+         FROM public.spaces
+         WHERE active = true
+           AND COALESCE(discoverable_on_map, true) = true
+           AND short_id <> 'open'
+           AND lat IS NOT NULL
+           AND lng IS NOT NULL
+           ${boundsClause}
+         ORDER BY created_at DESC
+         LIMIT 300`,
+        params,
+      );
+      return res.rows.map((r) => mapPgSpaceRow(r as Record<string, unknown>));
+    }
+
+    let query = this.deps.supabase
       .from("spaces")
       .select(SPACE_SELECT_COLS)
       .eq("active", true)
       .eq("discoverable_on_map", true)
       .neq("short_id", "open")
       .not("lat", "is", null)
-      .not("lng", "is", null)
+      .not("lng", "is", null);
+
+    if (bounds) {
+      query = query
+        .gte("lat", bounds.minLat)
+        .lte("lat", bounds.maxLat)
+        .gte("lng", bounds.minLng)
+        .lte("lng", bounds.maxLng);
+    }
+
+    const { data, error } = await query
+      .order("created_at", { ascending: false })
       .limit(300);
+    if (error) {
+      throw new InternalError("Could not query nearby venue Spaces.");
+    }
     return (data ?? []) as RadarSpaceRecord[];
   }
 

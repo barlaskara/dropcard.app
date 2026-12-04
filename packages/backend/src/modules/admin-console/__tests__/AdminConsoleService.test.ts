@@ -1,3 +1,4 @@
+import { LINK_NOT_ALLOWED_CODE } from "@dropnote/contracts";
 import { describe, expect, it } from "vitest";
 import { InMemoryAirNotesRepository } from "../../airnotes";
 import { InMemorySpaceFeedRepository } from "../../space-feed";
@@ -97,5 +98,75 @@ describe("AdminConsoleService", () => {
 
     const logs = await service.listAuditLogs();
     expect(logs.logs).toHaveLength(3);
+  });
+
+  it("lists and edits venue spaces with unified coords validation, zero-link checks, and audit logs", async () => {
+    const repo = new InMemoryAdminConsoleRepository();
+    const service = new AdminConsoleService({ repo });
+    const spaceId = "55555555-5555-4555-8555-555555555555";
+
+    repo.seedSpace({
+      id: "linden-cafe",
+      dbId: spaceId,
+      name: "Linden Café",
+      category: "cafe",
+      blurb: "Neighborhood coffee house.",
+      hostedByMe: false,
+      active: true,
+      createdAt: Date.now(),
+      liveVisitors: 2,
+      lat: 47.3729,
+      lng: 8.5407,
+      radiusM: 250,
+      discoverableOnMap: true,
+      requirePreapproval: false,
+      feedPaused: false,
+      checkinTtlMinutes: 180,
+      endsAt: null,
+      hostOrgId: "11111111-1111-4111-8111-111111111111",
+      hostBusinessName: "Linden GmbH",
+      hostOwnerEmail: "owner@linden.ch",
+      hostVerificationStatus: "verified",
+    });
+
+    const listed = await service.listSpaces({ search: "linden" });
+    expect(listed.spaces).toHaveLength(1);
+    expect(listed.spaces[0]!.id).toBe("linden-cafe");
+
+    await expect(
+      service.updateSpace(ADMIN, {
+        spaceId,
+        description: "Click https://phishing.example",
+      }),
+    ).rejects.toMatchObject({ details: { code: LINK_NOT_ALLOWED_CODE } });
+
+    await expect(
+      service.updateSpace(ADMIN, {
+        spaceId,
+        lat: 47.38,
+      }),
+    ).rejects.toThrow(/latitude and longitude/i);
+
+    const updated = await service.updateSpace(ADMIN, {
+      spaceId,
+      name: "Linden Roastery",
+      category: "bar",
+      description: "Updated verified garden entrance.",
+      lat: 47.3735,
+      lng: 8.5412,
+      radiusM: 350,
+      discoverableOnMap: true,
+      reason: "Corrected venue pin",
+    });
+
+    expect(updated.space.name).toBe("Linden Roastery");
+    expect(updated.space.lat).toBe(47.3735);
+    expect(updated.space.radiusM).toBe(350);
+
+    const logs = await service.listAuditLogs();
+    expect(logs.logs[0]?.action).toBe("space_update");
+    expect(logs.logs[0]?.targetType).toBe("space");
+    expect(logs.logs[0]?.targetId).toBe(spaceId);
+    expect(logs.logs[0]?.reason).toBe("Corrected venue pin");
   });
 });

@@ -83,15 +83,26 @@ export class InMemoryRadarRepository implements RadarRepository {
     return out;
   }
 
-  async findDiscoverableActiveSpaces(): Promise<RadarSpaceRecord[]> {
-    return this.spaces.filter(
-      (s) =>
-        s.short_id !== "open" &&
-        Boolean(s.active) &&
-        s.discoverable_on_map !== false &&
-        typeof s.lat === "number" &&
-        typeof s.lng === "number",
-    );
+  async findDiscoverableActiveSpaces(bounds?: {
+    minLat: number;
+    maxLat: number;
+    minLng: number;
+    maxLng: number;
+  }): Promise<RadarSpaceRecord[]> {
+    return this.spaces.filter((s) => {
+      if (s.short_id === "open" || !s.active || s.discoverable_on_map === false) return false;
+      if (s.lat == null || s.lng == null) return false;
+      const lat = Number(s.lat);
+      const lng = Number(s.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+      if (
+        bounds &&
+        (lat < bounds.minLat || lat > bounds.maxLat || lng < bounds.minLng || lng > bounds.maxLng)
+      ) {
+        return false;
+      }
+      return true;
+    });
   }
 
   async createSpace(input: {

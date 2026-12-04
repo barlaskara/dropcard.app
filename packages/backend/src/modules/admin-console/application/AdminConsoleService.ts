@@ -1,24 +1,31 @@
-import type {
-  AirNoteDto,
-  ConsoleAirNotesListOutput,
-  ConsoleAirNotesModerateInput,
-  ConsoleAuditLogsOutput,
-  ConsoleHostReviewInput,
-  ConsoleHostReviewOutput,
-  ConsoleHostsListInput,
-  ConsoleHostsListOutput,
-  ConsoleOpenFeedListOutput,
-  ConsoleOpenFeedModerateInput,
-  ConsoleOverviewOutput,
-  ConsoleSafetyReportsOutput,
-  ConsoleUserBanInput,
-  HostOrganizationDto,
-  HostVerificationStatusDto,
-  SpaceFeedPostDto,
+import {
+  LINK_NOT_ALLOWED_CODE,
+  validateTextNoLinks,
+  type AirNoteDto,
+  type ConsoleAirNotesListOutput,
+  type ConsoleAirNotesModerateInput,
+  type ConsoleAuditLogsOutput,
+  type ConsoleHostReviewInput,
+  type ConsoleHostReviewOutput,
+  type ConsoleHostsListInput,
+  type ConsoleHostsListOutput,
+  type ConsoleOpenFeedListOutput,
+  type ConsoleOpenFeedModerateInput,
+  type ConsoleOverviewOutput,
+  type ConsoleSafetyReportsOutput,
+  type ConsoleSpaceUpdateInput,
+  type ConsoleSpaceUpdateOutput,
+  type ConsoleSpacesListInput,
+  type ConsoleSpacesListOutput,
+  type ConsoleUserBanInput,
+  type HostOrganizationDto,
+  type HostVerificationStatusDto,
+  type SpaceFeedPostDto,
 } from "@dropnote/contracts";
-import { NotFoundError } from "../../../kernel/errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "../../../kernel/errors";
 import type { AirNoteRow, AirNotesRepository } from "../../airnotes";
 import type { HostOrganizationRow } from "../../host-portal";
+import { CHECKIN_ACTIVE_WINDOW_MS } from "../../radar";
 import type { SpaceFeedPostRow, SpaceFeedRepository } from "../../space-feed";
 import type {
   AdminConsoleActor,
@@ -174,6 +181,89 @@ export class AdminConsoleService {
       ok: true,
       organization: mapHostOrgRowToDto(updated),
     };
+  }
+
+  async listSpaces(input: ConsoleSpacesListInput): Promise<ConsoleSpacesListOutput> {
+    const nowMs = this.now();
+    const spaces = await this.repo.listSpaces({
+      orgId: input.orgId,
+      search: input.search,
+      sinceIso: new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString(),
+      nowIso: new Date(nowMs).toISOString(),
+    });
+    return { spaces };
+  }
+
+  async updateSpace(
+    admin: AdminConsoleActor,
+    input: ConsoleSpaceUpdateInput,
+  ): Promise<ConsoleSpaceUpdateOutput> {
+    if (input.name !== undefined) {
+      const check = validateTextNoLinks(input.name);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
+      }
+    }
+    if (input.description !== undefined) {
+      const check = validateTextNoLinks(input.description);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
+      }
+    }
+    if ((input.lat !== undefined) !== (input.lng !== undefined)) {
+      throw new ValidationError("Provide both latitude and longitude or clear both.");
+    }
+    if (
+      (input.lat === null && input.lng != null) ||
+      (input.lng === null && input.lat != null)
+    ) {
+      throw new ValidationError("Provide both latitude and longitude or clear both.");
+    }
+
+    const existing = await this.repo.findSpaceById(input.spaceId);
+    if (!existing) {
+      throw new NotFoundError("Venue Space not found.");
+    }
+    if (existing.id === "open") {
+      throw new ForbiddenError("The global Open Space cannot be edited as a venue.");
+    }
+
+    const nowMs = this.now();
+    const updated = await this.repo.updateSpace(
+      input.spaceId,
+      {
+        name: input.name?.trim(),
+        category: input.category,
+        description: input.description?.trim(),
+        lat: input.lat,
+        lng: input.lng,
+        radius_m: input.radiusM,
+        discoverable_on_map: input.discoverableOnMap,
+        active: input.active,
+        require_preapproval: input.requirePreapproval,
+        feed_paused: input.feedPaused,
+        checkin_ttl_minutes: input.checkinTtlMinutes,
+        ends_at: input.endsAt,
+      },
+      {
+        sinceIso: new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString(),
+        nowIso: new Date(nowMs).toISOString(),
+      },
+    );
+    if (!updated) {
+      throw new NotFoundError("Venue Space not found.");
+    }
+
+    await this.repo.insertAuditLog({
+      adminUserId: admin.adminUserId,
+      adminEmail: admin.email,
+      action: "space_update",
+      targetType: "space",
+      targetId: input.spaceId,
+      reason: input.reason?.trim() || null,
+    });
+
+    return { ok: true, space: updated };
   }
 
   async listOpenFeed(): Promise<ConsoleOpenFeedListOutput> {

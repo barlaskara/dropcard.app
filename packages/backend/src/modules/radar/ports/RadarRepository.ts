@@ -102,7 +102,12 @@ export interface RadarRepository {
   findSpaceByShortId(shortId: string): Promise<RadarSpaceRecord | null>;
   findSpaceByShortIdIlike(shortId: string): Promise<RadarSpaceRecord | null>;
   findHostedSpaces(userId: string, deviceId: string | null): Promise<RadarSpaceRecord[]>;
-  findDiscoverableActiveSpaces(): Promise<RadarSpaceRecord[]>;
+  findDiscoverableActiveSpaces(bounds?: {
+    minLat: number;
+    maxLat: number;
+    minLng: number;
+    maxLng: number;
+  }): Promise<RadarSpaceRecord[]>;
   findVerifiedHostOrgIds?(orgIds: string[]): Promise<Set<string>>;
   createSpace(input: {
     short_id: string;

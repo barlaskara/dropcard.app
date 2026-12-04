@@ -220,6 +220,12 @@ export class PostgresHostPortalRepository implements HostPortalRepository {
   async updateSpaceSettings(
     spaceId: string,
     patch: {
+      name?: string;
+      category?: HostBusinessTypeDto;
+      description?: string;
+      lat?: number | null;
+      lng?: number | null;
+      radius_m?: number;
       discoverable_on_map?: boolean;
       require_preapproval?: boolean;
       feed_paused?: boolean;
@@ -232,6 +238,30 @@ export class PostgresHostPortalRepository implements HostPortalRepository {
     const vals: unknown[] = [spaceId];
     let idx = 2;
 
+    if (patch.name !== undefined) {
+      sets.push(`name = $${idx++}`);
+      vals.push(patch.name);
+    }
+    if (patch.category !== undefined) {
+      sets.push(`category = $${idx++}`);
+      vals.push(patch.category);
+    }
+    if (patch.description !== undefined) {
+      sets.push(`description = $${idx++}`);
+      vals.push(patch.description);
+    }
+    if (patch.lat !== undefined) {
+      sets.push(`lat = $${idx++}`);
+      vals.push(patch.lat);
+    }
+    if (patch.lng !== undefined) {
+      sets.push(`lng = $${idx++}`);
+      vals.push(patch.lng);
+    }
+    if (patch.radius_m !== undefined) {
+      sets.push(`radius_m = $${idx++}`);
+      vals.push(patch.radius_m);
+    }
     if (patch.discoverable_on_map !== undefined) {
       sets.push(`discoverable_on_map = $${idx++}`);
       vals.push(patch.discoverable_on_map);

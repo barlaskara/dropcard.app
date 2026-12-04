@@ -3,6 +3,8 @@ import type {
   ConsoleAuditLogDto,
   ConsoleHostOrgItemDto,
   ConsoleOverviewOutput,
+  ConsoleSpaceItemDto,
+  HostBusinessTypeDto,
   HostVerificationStatusDto,
 } from "@dropnote/contracts";
 import type { AirNoteRow } from "../../airnotes";
@@ -26,6 +28,31 @@ export interface AdminConsoleRepository {
     verifiedAtIso: string | null;
   }): Promise<HostOrganizationRow | null>;
   pauseAllOrgSpaces(orgId: string): Promise<void>;
+  listSpaces(input: {
+    orgId?: string;
+    search?: string;
+    sinceIso: string;
+    nowIso: string;
+  }): Promise<ConsoleSpaceItemDto[]>;
+  findSpaceById(spaceId: string): Promise<ConsoleSpaceItemDto | null>;
+  updateSpace(
+    spaceId: string,
+    patch: {
+      name?: string;
+      category?: HostBusinessTypeDto;
+      description?: string;
+      lat?: number | null;
+      lng?: number | null;
+      radius_m?: number;
+      discoverable_on_map?: boolean;
+      active?: boolean;
+      require_preapproval?: boolean;
+      feed_paused?: boolean;
+      checkin_ttl_minutes?: number;
+      ends_at?: string | null;
+    },
+    ctx: { sinceIso: string; nowIso: string },
+  ): Promise<ConsoleSpaceItemDto | null>;
   listOpenFeedPosts(nowIso: string): Promise<SpaceFeedPostRow[]>;
   listPublicAirNotes(nowIso: string): Promise<AirNoteRow[]>;
   listAbuseReports(): Promise<ConsoleAbuseReportItemDto[]>;

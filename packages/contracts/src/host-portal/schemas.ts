@@ -92,7 +92,7 @@ export const hostPortalSpacesListOutputSchema = z.object({
 
 export const hostPortalSpaceCreateInputSchema = z.object({
   shortId: safeSpaceSlugSchema,
-  name: z.string().trim().min(2).max(48),
+  name: z.string().trim().min(2).max(60),
   category: hostBusinessTypeSchema.default("cafe"),
   description: z.string().trim().min(4).max(200),
   lat: z.number().min(-90).max(90).nullable().optional(),
@@ -111,6 +111,12 @@ export const hostPortalSpaceCreateOutputSchema = z.object({
 
 export const hostPortalSpaceSettingsInputSchema = z.object({
   shortId: safeSpaceSlugSchema,
+  name: z.string().trim().min(2).max(60).optional(),
+  category: hostBusinessTypeSchema.optional(),
+  description: z.string().trim().min(4).max(200).optional(),
+  lat: z.number().min(-90).max(90).nullable().optional(),
+  lng: z.number().min(-180).max(180).nullable().optional(),
+  radiusM: z.number().int().min(50).max(5000).optional(),
   discoverableOnMap: z.boolean().optional(),
   requirePreapproval: z.boolean().optional(),
   feedPaused: z.boolean().optional(),

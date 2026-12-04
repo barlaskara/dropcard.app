@@ -162,6 +162,7 @@ export function getBackendServices(): BackendServices {
 
     const radarRepo = new SupabaseRadarRepository({
       supabase: supabaseAdmin,
+      getPool: hasConfiguredDatabase() ? () => getDbPool() : undefined,
       cleanupPoolArtifacts,
       acceptRequest,
     });

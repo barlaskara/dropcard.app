@@ -30,6 +30,7 @@ const {
   error: geoError,
   ensureLocation,
   detectGps,
+  setManualLocation,
 } = useUserLocation();
 const radiusKm = ref<number>(10);
 const viewMode = ref<"map" | "list">("map");
@@ -37,10 +38,19 @@ const loading = ref(false);
 const loadError = ref<string | null>(null);
 const spaces = ref<NearbySpacePinDto[]>([]);
 const selectedSpaceId = ref<string | null>(null);
+const pinMode = ref(false);
+let requestSeq = 0;
 
 const selectedSpace = computed(
   () => spaces.value.find((s) => s.id === selectedSpaceId.value) ?? spaces.value[0] ?? null,
 );
+
+const mapCenter = computed(() => {
+  const selected = spaces.value.find((s) => s.id === selectedSpaceId.value);
+  if (selected) return { lat: selected.lat, lng: selected.lng };
+  if (userCoords.value) return userCoords.value;
+  return { lat: 47.3769, lng: 8.5417 };
+});
 
 const mapMarkers = computed<MapMarkerItem[]>(() =>
   spaces.value.map((s) => ({
@@ -59,6 +69,7 @@ function formatDistance(distanceM: number): string {
 }
 
 async function fetchNearby(coords: { lat: number; lng: number }) {
+  const seq = ++requestSeq;
   loading.value = true;
   loadError.value = null;
   try {
@@ -67,24 +78,49 @@ async function fetchNearby(coords: { lat: number; lng: number }) {
       lng: coords.lng,
       radiusKm: radiusKm.value,
     });
+    if (seq !== requestSeq) return;
     spaces.value = res.spaces;
     if (res.spaces.length > 0 && !res.spaces.some((s) => s.id === selectedSpaceId.value)) {
       selectedSpaceId.value = res.spaces[0]!.id;
+    } else if (res.spaces.length === 0) {
+      selectedSpaceId.value = null;
     }
   } catch (e) {
+    if (seq !== requestSeq) return;
     loadError.value = sanitizeErrorMessage(e, "Could not load nearby Spaces right now.");
   } finally {
-    loading.value = false;
+    if (seq === requestSeq) {
+      loading.value = false;
+    }
   }
 }
 
 async function detectAndLoad(forceFresh = false) {
+  const prevLat = userCoords.value?.lat;
+  const prevLng = userCoords.value?.lng;
   const next = forceFresh ? await detectGps({ forceFresh: true }) : await ensureLocation();
   if (!next) {
     if (geoError.value) toast.error(geoError.value);
     return;
   }
-  await fetchNearby({ lat: next.lat, lng: next.lng });
+  if (next.lat === prevLat && next.lng === prevLng) {
+    await fetchNearby({ lat: next.lat, lng: next.lng });
+  }
+}
+
+function handlePickMapSpot(picked: { lat: number; lng: number }) {
+  const sameCoords =
+    userCoords.value?.lat === picked.lat && userCoords.value?.lng === picked.lng;
+  setManualLocation({
+    lat: picked.lat,
+    lng: picked.lng,
+    source: "map_pin",
+  });
+  pinMode.value = false;
+  toast.success("Pinned search area on map.");
+  if (sameCoords) {
+    void fetchNearby({ lat: picked.lat, lng: picked.lng });
+  }
 }
 
 watch(
@@ -123,6 +159,23 @@ onMounted(() => {
         </div>
 
         <div class="flex items-center gap-1.5">
+          <button
+            v-if="userCoords && viewMode === 'map'"
+            type="button"
+            :class="
+              cn(
+                'theme-motion inline-flex min-h-9 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold',
+                pinMode
+                  ? 'border-primary bg-primary/15 text-primary'
+                  : 'border-border bg-secondary text-secondary-foreground',
+              )
+            "
+            @click="pinMode = !pinMode"
+          >
+            <MapPin class="size-3.5" aria-hidden="true" />
+            <span>{{ pinMode ? "Tap map…" : "Pin spot" }}</span>
+          </button>
+
           <div class="inline-flex rounded-xl border border-border bg-secondary p-0.5 text-[11px]">
             <button
               type="button"
@@ -169,6 +222,7 @@ onMounted(() => {
       </div>
 
       <LocationContextBar
+        allow-map-pin-hint
         compact
         empty-prompt="Detect GPS or search an address to see nearby venue Spaces."
       />
@@ -176,7 +230,7 @@ onMounted(() => {
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="text-[11px] font-medium text-muted-foreground">Radius:</span>
         <button
-          v-for="r in [2, 5, 10, 25]"
+          v-for="r in [2, 5, 10, 25, 50]"
           :key="r"
           type="button"
           :class="
@@ -225,14 +279,26 @@ onMounted(() => {
       </div>
 
       <template v-if="viewMode === 'map'">
-        <LeafletMapCanvas
-          :center="userCoords"
-          :zoom="radiusKm <= 2 ? 15 : radiusKm <= 5 ? 14 : 12"
-          :markers="mapMarkers"
-          :user-location="userCoords"
-          :selected-id="selectedSpace?.id ?? null"
-          @select-marker="selectedSpaceId = $event"
-        />
+        <ClientOnly>
+          <LeafletMapCanvas
+            :center="mapCenter"
+            :zoom="radiusKm >= 25 ? 11 : radiusKm >= 10 ? 12 : radiusKm <= 2 ? 15 : 14"
+            :markers="mapMarkers"
+            :user-location="userCoords"
+            :interactive-pin="pinMode"
+            :selected-id="selectedSpace?.id ?? null"
+            @select-marker="selectedSpaceId = $event"
+            @pick-location="handlePickMapSpot"
+          />
+        </ClientOnly>
+
+        <div
+          v-if="!loading && !loadError && spaces.length === 0"
+          class="surface-card p-5 text-center text-xs text-muted-foreground"
+        >
+          No discoverable DropNote venue Spaces found within {{ radiusKm }} km — widen the radius,
+          search an address, or tap <strong class="text-foreground">Pin spot</strong>.
+        </div>
 
         <div
           v-if="selectedSpace"

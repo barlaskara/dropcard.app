@@ -54,6 +54,12 @@ export interface HostPortalRepository {
   updateSpaceSettings(
     spaceId: string,
     patch: {
+      name?: string;
+      category?: HostBusinessTypeDto;
+      description?: string;
+      lat?: number | null;
+      lng?: number | null;
+      radius_m?: number;
       discoverable_on_map?: boolean;
       require_preapproval?: boolean;
       feed_paused?: boolean;

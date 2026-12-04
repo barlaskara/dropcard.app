@@ -20,6 +20,7 @@ import {
   MapPin,
   MessageSquare,
   Pause,
+  Pencil,
   Pin,
   Play,
   Plus,
@@ -32,6 +33,8 @@ import {
 import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
 import { hostAuthClient } from "~/adapters/web/hostAuthClient";
+import VenueLocationPicker from "~/components/location/VenueLocationPicker.vue";
+import { formatCoordsShort } from "~/features/location/geo";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { cn } from "~~/shared/utils";
 
@@ -70,12 +73,42 @@ const spaceCode = ref("");
 const spaceName = ref("");
 const spaceCategory = ref<HostBusinessTypeDto>("cafe");
 const spaceDesc = ref("");
-const spaceLat = ref<string>("47.3769");
-const spaceLng = ref<string>("8.5417");
+const spaceLat = ref<number | null>(null);
+const spaceLng = ref<number | null>(null);
 const spaceRadiusM = ref<number>(300);
+const spaceDiscoverableOnMap = ref(true);
 const spacePreapproval = ref(false);
 const spaceTtlMin = ref<number>(180);
 const savingSpace = ref(false);
+
+// Edit existing space inline form
+const editingShortId = ref<string | null>(null);
+const editName = ref("");
+const editCategory = ref<HostBusinessTypeDto>("cafe");
+const editDesc = ref("");
+const editLat = ref<number | null>(null);
+const editLng = ref<number | null>(null);
+const editRadiusM = ref<number>(300);
+const editDiscoverable = ref(true);
+const editPreapproval = ref(false);
+const editFeedPaused = ref(false);
+const editTtlMin = ref<number>(180);
+const savingEdit = ref(false);
+
+const BUSINESS_TYPES: Array<{ id: HostBusinessTypeDto; label: string }> = [
+  { id: "cafe", label: "Café" },
+  { id: "bar", label: "Bar / Lounge" },
+  { id: "university", label: "University / Campus" },
+  { id: "festival", label: "Festival / Event" },
+  { id: "coworking", label: "Coworking" },
+  { id: "library", label: "Library" },
+  { id: "event", label: "Event" },
+  { id: "other", label: "Other" },
+];
+
+function asHostBusinessType(raw: string | null | undefined): HostBusinessTypeDto {
+  return BUSINESS_TYPES.some((t) => t.id === raw) ? (raw as HostBusinessTypeDto) : "cafe";
+}
 
 // Selected space inline feed moderation + promo add
 const activeFeedShortId = ref<string | null>(null);
@@ -158,17 +191,15 @@ async function createSpace() {
   if (savingSpace.value) return;
   savingSpace.value = true;
   try {
-    const latNum = Number.parseFloat(spaceLat.value);
-    const lngNum = Number.parseFloat(spaceLng.value);
     const res = await apiClient.hostPortal.createSpace({
       shortId: spaceCode.value.trim().toLowerCase(),
       name: spaceName.value.trim(),
       category: spaceCategory.value,
       description: spaceDesc.value.trim(),
-      lat: Number.isFinite(latNum) ? latNum : null,
-      lng: Number.isFinite(lngNum) ? lngNum : null,
+      lat: spaceLat.value,
+      lng: spaceLng.value,
       radiusM: spaceRadiusM.value,
-      discoverableOnMap: true,
+      discoverableOnMap: spaceDiscoverableOnMap.value,
       requirePreapproval: spacePreapproval.value,
       checkinTtlMinutes: spaceTtlMin.value,
     });
@@ -177,11 +208,59 @@ async function createSpace() {
     spaceCode.value = "";
     spaceName.value = "";
     spaceDesc.value = "";
+    spaceLat.value = null;
+    spaceLng.value = null;
+    spaceDiscoverableOnMap.value = true;
     toast.success(`Space "${res.pool.name}" is live.`);
   } catch (e) {
     toast.error(sanitizeErrorMessage(e, "Could not create Space."));
   } finally {
     savingSpace.value = false;
+  }
+}
+
+function startEditSpace(sp: RadarPoolSummaryDto) {
+  if (editingShortId.value === sp.id) {
+    editingShortId.value = null;
+    return;
+  }
+  editingShortId.value = sp.id;
+  editName.value = sp.name;
+  editCategory.value = asHostBusinessType(sp.category);
+  editDesc.value = sp.blurb;
+  editLat.value = sp.lat ?? null;
+  editLng.value = sp.lng ?? null;
+  editRadiusM.value = sp.radiusM ?? 300;
+  editDiscoverable.value = sp.discoverableOnMap !== false;
+  editPreapproval.value = Boolean(sp.requirePreapproval);
+  editFeedPaused.value = Boolean(sp.feedPaused);
+  editTtlMin.value = sp.checkinTtlMinutes ?? 180;
+}
+
+async function saveSpaceEdit() {
+  if (!editingShortId.value || savingEdit.value) return;
+  savingEdit.value = true;
+  try {
+    const res = await apiClient.hostPortal.updateSpaceSettings({
+      shortId: editingShortId.value,
+      name: editName.value.trim(),
+      category: editCategory.value,
+      description: editDesc.value.trim(),
+      lat: editLat.value,
+      lng: editLng.value,
+      radiusM: editRadiusM.value,
+      discoverableOnMap: editDiscoverable.value,
+      requirePreapproval: editPreapproval.value,
+      feedPaused: editFeedPaused.value,
+      checkinTtlMinutes: editTtlMin.value,
+    });
+    spaces.value = spaces.value.map((s) => (s.id === res.pool.id ? res.pool : s));
+    editingShortId.value = null;
+    toast.success(`Updated "${res.pool.name}".`);
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not update Space."));
+  } finally {
+    savingEdit.value = false;
   }
 }
 
@@ -462,14 +541,12 @@ onMounted(() => {
               />
             </div>
 
-            <div class="grid gap-3 sm:grid-cols-4">
+            <div class="grid gap-3 sm:grid-cols-3">
               <div class="space-y-1">
-                <label class="font-semibold text-foreground">Lat</label>
-                <input v-model="spaceLat" class="min-h-9 w-full rounded-xl border border-border bg-background px-3 font-mono" />
-              </div>
-              <div class="space-y-1">
-                <label class="font-semibold text-foreground">Lng</label>
-                <input v-model="spaceLng" class="min-h-9 w-full rounded-xl border border-border bg-background px-3 font-mono" />
+                <label class="font-semibold text-foreground">Category</label>
+                <select v-model="spaceCategory" class="min-h-9 w-full rounded-xl border border-border bg-background px-3">
+                  <option v-for="t in BUSINESS_TYPES" :key="t.id" :value="t.id">{{ t.label }}</option>
+                </select>
               </div>
               <div class="space-y-1">
                 <label class="font-semibold text-foreground">Geofence (m)</label>
@@ -481,10 +558,23 @@ onMounted(() => {
               </div>
             </div>
 
-            <label class="inline-flex items-center gap-2 text-xs text-foreground">
-              <input v-model="spacePreapproval" type="checkbox" class="accent-primary" />
-              <span>Require host pre-approval before visitor feed posts appear</span>
-            </label>
+            <VenueLocationPicker
+              v-model:lat="spaceLat"
+              v-model:lng="spaceLng"
+              :radius-m="spaceRadiusM"
+              :venue-label="spaceName || 'New Venue'"
+            />
+
+            <div class="flex flex-col gap-1.5">
+              <label class="inline-flex items-center gap-2 text-xs text-foreground">
+                <input v-model="spaceDiscoverableOnMap" type="checkbox" class="accent-primary" />
+                <span>Show venue pin &amp; live count on Nearby Map</span>
+              </label>
+              <label class="inline-flex items-center gap-2 text-xs text-foreground">
+                <input v-model="spacePreapproval" type="checkbox" class="accent-primary" />
+                <span>Require host pre-approval before visitor feed posts appear</span>
+              </label>
+            </div>
 
             <div class="flex justify-end">
               <button
@@ -528,9 +618,45 @@ onMounted(() => {
                   </span>
                 </div>
                 <p class="mt-1 text-xs text-muted-foreground">{{ sp.blurb }}</p>
+                <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
+                  <span class="rounded bg-secondary px-1.5 py-0.5 font-semibold uppercase">
+                    {{ sp.category }}
+                  </span>
+                  <span class="font-mono tabular-nums">Geofence {{ sp.radiusM ?? 300 }}m</span>
+                  <span
+                    :class="
+                      sp.discoverableOnMap !== false
+                        ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                        : 'text-muted-foreground'
+                    "
+                  >
+                    {{ sp.discoverableOnMap !== false ? "On Nearby Map" : "Hidden from Map" }}
+                  </span>
+                  <span v-if="sp.lat != null && sp.lng != null" class="font-mono tabular-nums">
+                    {{ formatCoordsShort(sp.lat, sp.lng) }}
+                  </span>
+                  <span v-else class="font-semibold text-amber-600 dark:text-amber-400">
+                    No map location set
+                  </span>
+                </div>
               </div>
 
               <div class="flex flex-wrap gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  :class="
+                    cn(
+                      'inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 font-semibold',
+                      editingShortId === sp.id
+                        ? 'border-primary bg-primary/15 text-primary'
+                        : 'border-border bg-secondary',
+                    )
+                  "
+                  @click="startEditSpace(sp)"
+                >
+                  <Pencil class="size-3" aria-hidden="true" />
+                  {{ editingShortId === sp.id ? "Close Edit" : "Edit" }}
+                </button>
                 <button
                   type="button"
                   class="inline-flex min-h-8 items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 font-semibold"
@@ -573,6 +699,103 @@ onMounted(() => {
                 </button>
               </div>
             </div>
+
+            <!-- Inline Venue Edit Form -->
+            <form
+              v-if="editingShortId === sp.id"
+              class="space-y-3 rounded-xl border border-primary/30 bg-secondary/20 p-3.5 text-xs"
+              @submit.prevent="saveSpaceEdit"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <p class="font-display text-xs font-bold text-foreground">Edit Venue Space</p>
+                <button
+                  type="button"
+                  class="text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                  @click="editingShortId = null"
+                >
+                  Cancel
+                </button>
+              </div>
+
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div class="space-y-1">
+                  <label class="font-semibold text-foreground">Venue display name</label>
+                  <input
+                    v-model="editName"
+                    required
+                    maxlength="60"
+                    class="min-h-9 w-full rounded-xl border border-border bg-background px-3"
+                  />
+                </div>
+                <div class="space-y-1">
+                  <label class="font-semibold text-foreground">Category</label>
+                  <select v-model="editCategory" class="min-h-9 w-full rounded-xl border border-border bg-background px-3">
+                    <option v-for="t in BUSINESS_TYPES" :key="t.id" :value="t.id">{{ t.label }}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="space-y-1">
+                <label class="font-semibold text-foreground">Description (text-only)</label>
+                <input
+                  v-model="editDesc"
+                  required
+                  maxlength="200"
+                  class="min-h-9 w-full rounded-xl border border-border bg-background px-3"
+                />
+              </div>
+
+              <VenueLocationPicker
+                v-model:lat="editLat"
+                v-model:lng="editLng"
+                :radius-m="editRadiusM"
+                :venue-label="editName || sp.name"
+              />
+
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div class="space-y-1">
+                  <label class="font-semibold text-foreground">Geofence (m)</label>
+                  <input v-model.number="editRadiusM" type="number" min="50" max="5000" class="min-h-9 w-full rounded-xl border border-border bg-background px-3 font-mono" />
+                </div>
+                <div class="space-y-1">
+                  <label class="font-semibold text-foreground">Check-in TTL (min)</label>
+                  <input v-model.number="editTtlMin" type="number" min="15" max="1440" class="min-h-9 w-full rounded-xl border border-border bg-background px-3 font-mono" />
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <label class="inline-flex items-center gap-2">
+                  <input v-model="editDiscoverable" type="checkbox" class="accent-primary" />
+                  <span>Discoverable on Nearby Venues Map</span>
+                </label>
+                <label class="inline-flex items-center gap-2">
+                  <input v-model="editPreapproval" type="checkbox" class="accent-primary" />
+                  <span>Require host pre-approval for Space Feed posts</span>
+                </label>
+                <label class="inline-flex items-center gap-2">
+                  <input v-model="editFeedPaused" type="checkbox" class="accent-primary" />
+                  <span>Pause Space Feed posting</span>
+                </label>
+              </div>
+
+              <div class="flex justify-end gap-2">
+                <button
+                  type="button"
+                  class="min-h-9 rounded-xl border border-border bg-background px-3 font-semibold"
+                  @click="editingShortId = null"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  :disabled="savingEdit"
+                  class="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-4 font-bold text-primary-foreground disabled:opacity-50"
+                >
+                  <Loader2 v-if="savingEdit" class="size-3.5 animate-spin" aria-hidden="true" />
+                  <span>Save Venue Changes</span>
+                </button>
+              </div>
+            </form>
 
             <!-- Inline Quick Promo Form -->
             <form

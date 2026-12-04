@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { airNoteDtoSchema, airNoteModerationActionSchema } from "../airnotes/schemas";
-import { hostOrganizationDtoSchema, hostVerificationStatusSchema } from "../host-portal/schemas";
+import {
+  hostBusinessTypeSchema,
+  hostOrganizationDtoSchema,
+  hostVerificationStatusSchema,
+} from "../host-portal/schemas";
+import { radarPoolSummarySchema } from "../radar/schemas";
 import {
   spaceFeedModerationActionSchema,
   spaceFeedPostDtoSchema,
@@ -116,6 +121,44 @@ export const consoleAuditLogsOutputSchema = z.object({
   logs: z.array(consoleAuditLogDtoSchema),
 });
 
+export const consoleSpaceItemSchema = radarPoolSummarySchema.extend({
+  hostOrgId: z.string().uuid().nullable(),
+  hostBusinessName: z.string().nullable(),
+  hostOwnerEmail: z.string().nullable(),
+  hostVerificationStatus: hostVerificationStatusSchema.nullable(),
+});
+
+export const consoleSpacesListInputSchema = z.object({
+  orgId: z.string().uuid().optional(),
+  search: z.string().trim().max(80).optional(),
+});
+
+export const consoleSpacesListOutputSchema = z.object({
+  spaces: z.array(consoleSpaceItemSchema),
+});
+
+export const consoleSpaceUpdateInputSchema = z.object({
+  spaceId: z.string().uuid(),
+  name: z.string().trim().min(2).max(60).optional(),
+  category: hostBusinessTypeSchema.optional(),
+  description: z.string().trim().min(4).max(200).optional(),
+  lat: z.number().min(-90).max(90).nullable().optional(),
+  lng: z.number().min(-180).max(180).nullable().optional(),
+  radiusM: z.number().int().min(25).max(5000).optional(),
+  discoverableOnMap: z.boolean().optional(),
+  active: z.boolean().optional(),
+  requirePreapproval: z.boolean().optional(),
+  feedPaused: z.boolean().optional(),
+  checkinTtlMinutes: z.number().int().min(15).max(1440).optional(),
+  endsAt: z.string().datetime().nullable().optional(),
+  reason: z.string().trim().max(200).optional(),
+});
+
+export const consoleSpaceUpdateOutputSchema = z.object({
+  ok: z.literal(true),
+  space: consoleSpaceItemSchema,
+});
+
 export type ConsoleAdminUserDto = z.infer<typeof consoleAdminUserDtoSchema>;
 export type ConsoleAuthSessionOutput = z.infer<typeof consoleAuthSessionOutputSchema>;
 export type ConsoleOverviewOutput = z.infer<typeof consoleOverviewOutputSchema>;
@@ -134,3 +177,8 @@ export type ConsoleSafetyReportsOutput = z.infer<typeof consoleSafetyReportsOutp
 export type ConsoleUserBanInput = z.infer<typeof consoleUserBanInputSchema>;
 export type ConsoleAuditLogDto = z.infer<typeof consoleAuditLogDtoSchema>;
 export type ConsoleAuditLogsOutput = z.infer<typeof consoleAuditLogsOutputSchema>;
+export type ConsoleSpaceItemDto = z.infer<typeof consoleSpaceItemSchema>;
+export type ConsoleSpacesListInput = z.infer<typeof consoleSpacesListInputSchema>;
+export type ConsoleSpacesListOutput = z.infer<typeof consoleSpacesListOutputSchema>;
+export type ConsoleSpaceUpdateInput = z.infer<typeof consoleSpaceUpdateInputSchema>;
+export type ConsoleSpaceUpdateOutput = z.infer<typeof consoleSpaceUpdateOutputSchema>;

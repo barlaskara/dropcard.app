@@ -86,4 +86,57 @@ describe("HostPortalService", () => {
       }),
     ).rejects.toMatchObject({ details: { code: "ORG_SUSPENDED" } });
   });
+
+  it("edits venue name, category, description, coords, and geofence with link and coord validation", async () => {
+    const repo = new InMemoryHostPortalRepository();
+    const service = new HostPortalService({ repo });
+
+    await service.upsertOrg(HOST_1, {
+      businessName: "Kaffeehaus",
+      businessType: "cafe",
+      country: "CH",
+    });
+
+    await service.createSpace(HOST_1, {
+      shortId: "kaffee-zh",
+      name: "Kaffeehaus",
+      category: "cafe",
+      description: "Meet other guests at the long oak table.",
+      lat: 47.3769,
+      lng: 8.5417,
+      radiusM: 250,
+    });
+
+    await expect(
+      service.updateSpaceSettings(HOST_1, {
+        shortId: "kaffee-zh",
+        name: "Visit https://evil.example",
+      }),
+    ).rejects.toMatchObject({ details: { code: LINK_NOT_ALLOWED_CODE } });
+
+    await expect(
+      service.updateSpaceSettings(HOST_1, {
+        shortId: "kaffee-zh",
+        lat: 47.38,
+      }),
+    ).rejects.toThrow(/latitude and longitude/i);
+
+    const updated = await service.updateSpaceSettings(HOST_1, {
+      shortId: "kaffee-zh",
+      name: "Kaffeehaus Paradeplatz",
+      category: "bar",
+      description: "Evening espresso & wine social table.",
+      lat: 47.3697,
+      lng: 8.5389,
+      radiusM: 400,
+      discoverableOnMap: true,
+    });
+
+    expect(updated.pool.name).toBe("Kaffeehaus Paradeplatz");
+    expect(updated.pool.category).toBe("bar");
+    expect(updated.pool.blurb).toBe("Evening espresso & wine social table.");
+    expect(updated.pool.lat).toBe(47.3697);
+    expect(updated.pool.lng).toBe(8.5389);
+    expect(updated.pool.radiusM).toBe(400);
+  });
 });

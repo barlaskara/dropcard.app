@@ -504,4 +504,93 @@ describe("RadarService", () => {
     expect(capturedInput!.anon_token_a!.startsWith("device:")).toBe(false);
     expect(capturedInput!.anon_token_b.startsWith("device:")).toBe(false);
   });
+
+  it("lists nearby discoverable spaces using bounding box, verified org badge, numeric coercion, and large geofence overlap", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { radar, service } = setupRadar(nowMs);
+    let capturedBounds: { minLat: number; maxLat: number; minLng: number; maxLng: number } | undefined;
+    const origFind = radar.findDiscoverableActiveSpaces.bind(radar);
+    radar.findDiscoverableActiveSpaces = async (bounds) => {
+      capturedBounds = bounds;
+      return origFind(bounds);
+    };
+
+    radar.verifiedOrgIds.add("org-verified");
+    radar.spaces.push(
+      {
+        id: "sp-verified",
+        short_id: "verified-cafe",
+        name: "Verified Café",
+        category: "cafe",
+        description: "Verified spot",
+        host_id: null,
+        host_device_id: null,
+        host_org_id: "org-verified",
+        lat: "47.3769" as unknown as number,
+        lng: "8.5417" as unknown as number,
+        radius_m: 300,
+        discoverable_on_map: true,
+        require_preapproval: false,
+        feed_paused: false,
+        checkin_ttl_minutes: 180,
+        last_cleared_at: null,
+        active: true,
+        ends_at: null,
+        created_at: new Date(nowMs).toISOString(),
+      },
+      {
+        id: "sp-festival-overlap",
+        short_id: "big-fest",
+        name: "Big Festival",
+        category: "festival",
+        description: "Wide geofence festival",
+        host_id: "user-host",
+        host_device_id: DEV_ME,
+        lat: 47.392, // ~1.68 km north
+        lng: 8.5417,
+        radius_m: 3000, // 3 km geofence overlaps 1 km search radius
+        discoverable_on_map: true,
+        require_preapproval: false,
+        feed_paused: false,
+        checkin_ttl_minutes: 180,
+        last_cleared_at: null,
+        active: true,
+        ends_at: null,
+        created_at: new Date(nowMs).toISOString(),
+      },
+      {
+        id: "sp-far",
+        short_id: "far-bar",
+        name: "Geneva Lounge",
+        category: "bar",
+        description: "Too far",
+        host_id: "user-host",
+        host_device_id: DEV_ME,
+        lat: 46.2044,
+        lng: 6.1432,
+        radius_m: 200,
+        discoverable_on_map: true,
+        require_preapproval: false,
+        feed_paused: false,
+        checkin_ttl_minutes: 180,
+        last_cleared_at: null,
+        active: true,
+        ends_at: null,
+        created_at: new Date(nowMs).toISOString(),
+      },
+    );
+
+    const res = await service.listNearbySpaces({
+      lat: 47.3769,
+      lng: 8.5417,
+      radiusKm: 1,
+    });
+
+    expect(capturedBounds).toBeDefined();
+    expect(capturedBounds!.minLat).toBeLessThan(47.3769);
+    expect(capturedBounds!.maxLat).toBeGreaterThan(47.3769);
+    expect(res.spaces.map((s) => s.id)).toEqual(["verified-cafe", "big-fest"]);
+    expect(res.spaces[0]!.verifiedVenue).toBe(true);
+    expect(typeof res.spaces[0]!.lat).toBe("number");
+  });
 });

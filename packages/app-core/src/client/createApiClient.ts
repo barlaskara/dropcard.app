@@ -48,6 +48,10 @@ import type {
   ConsoleOpenFeedModerateInput,
   ConsoleOverviewOutput,
   ConsoleSafetyReportsOutput,
+  ConsoleSpaceUpdateInput,
+  ConsoleSpaceUpdateOutput,
+  ConsoleSpacesListInput,
+  ConsoleSpacesListOutput,
   ConsoleUserBanInput,
   ContactKeepInput,
   ContactKeepOutput,
@@ -747,6 +751,18 @@ export function createApiClient(options: ApiClientOptions) {
       reviewHost(input: ConsoleHostReviewInput): Promise<ConsoleHostReviewOutput> {
         return transport.post<ConsoleHostReviewOutput>(
           joinUrl(baseUrl, "/api/console/hosts/review"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listSpaces(input: ConsoleSpacesListInput = {}): Promise<ConsoleSpacesListOutput> {
+        return transport.post<ConsoleSpacesListOutput>(
+          joinUrl(baseUrl, "/api/console/spaces/list"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      updateSpace(input: ConsoleSpaceUpdateInput): Promise<ConsoleSpaceUpdateOutput> {
+        return transport.post<ConsoleSpaceUpdateOutput>(
+          joinUrl(baseUrl, "/api/console/spaces/update"),
           input as unknown as Record<string, unknown>,
         );
       },

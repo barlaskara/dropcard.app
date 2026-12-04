@@ -690,16 +690,31 @@ export class RadarService {
   async listNearbySpaces(input: NearbySpacesInput): Promise<NearbySpacesOutput> {
     const nowMs = this.now();
     const nowIso = new Date(nowMs).toISOString();
-    const maxDistanceM = (input.radiusKm ?? 10) * 1000;
-    const candidates = await this.radar.findDiscoverableActiveSpaces();
+    const radiusKm = input.radiusKm ?? 10;
+    const maxDistanceM = radiusKm * 1000;
+    const bboxKm = radiusKm + 5;
+    const latDelta = bboxKm / 111.0;
+    const cosLat = Math.max(0.15, Math.abs(Math.cos((input.lat * Math.PI) / 180)));
+    const lngDelta = bboxKm / (111.0 * cosLat);
+    const bounds = {
+      minLat: Math.max(-90, input.lat - latDelta),
+      maxLat: Math.min(90, input.lat + latDelta),
+      minLng: Math.max(-180, input.lng - lngDelta),
+      maxLng: Math.min(180, input.lng + lngDelta),
+    };
+    const candidates = await this.radar.findDiscoverableActiveSpaces(bounds);
 
     const withinRange: Array<{ space: RadarSpaceRecord; distanceM: number }> = [];
     for (const s of candidates) {
       if (isSpaceExpired(s.ends_at, nowMs)) continue;
-      if (typeof s.lat !== "number" || typeof s.lng !== "number") continue;
-      const distanceM = haversineMeters(input.lat, input.lng, s.lat, s.lng);
-      if (distanceM <= maxDistanceM) {
-        withinRange.push({ space: s, distanceM });
+      if (s.lat == null || s.lng == null) continue;
+      const lat = Number(s.lat);
+      const lng = Number(s.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      const distanceM = haversineMeters(input.lat, input.lng, lat, lng);
+      const effectiveRadiusM = Math.max(maxDistanceM, Number(s.radius_m ?? 0));
+      if (distanceM <= effectiveRadiusM) {
+        withinRange.push({ space: { ...s, lat, lng }, distanceM });
       }
     }
 

@@ -281,8 +281,36 @@ export class HostPortalService {
     hostUserId: string,
     input: HostPortalSpaceSettingsInput,
   ): Promise<HostPortalSpaceSettingsOutput> {
+    if (input.name !== undefined) {
+      const nameCheck = validateTextNoLinks(input.name);
+      if (!nameCheck.ok) {
+        throw new ValidationError(nameCheck.message, { code: LINK_NOT_ALLOWED_CODE });
+      }
+    }
+    if (input.description !== undefined) {
+      const descCheck = validateTextNoLinks(input.description);
+      if (!descCheck.ok) {
+        throw new ValidationError(descCheck.message, { code: LINK_NOT_ALLOWED_CODE });
+      }
+    }
+    if ((input.lat !== undefined) !== (input.lng !== undefined)) {
+      throw new ValidationError("Provide both latitude and longitude or clear both.");
+    }
+    if (
+      (input.lat === null && input.lng != null) ||
+      (input.lng === null && input.lat != null)
+    ) {
+      throw new ValidationError("Provide both latitude and longitude or clear both.");
+    }
+
     const { space } = await this.requireOwnedSpace(hostUserId, input.shortId);
     const updated = await this.repo.updateSpaceSettings(space.id, {
+      name: input.name?.trim(),
+      category: input.category,
+      description: input.description?.trim(),
+      lat: input.lat,
+      lng: input.lng,
+      radius_m: input.radiusM,
       discoverable_on_map: input.discoverableOnMap,
       require_preapproval: input.requirePreapproval,
       feed_paused: input.feedPaused,

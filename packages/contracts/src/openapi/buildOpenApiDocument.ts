@@ -13,6 +13,10 @@ import {
   consoleOpenFeedModerateInputSchema,
   consoleOverviewOutputSchema,
   consoleSafetyReportsOutputSchema,
+  consoleSpaceUpdateInputSchema,
+  consoleSpaceUpdateOutputSchema,
+  consoleSpacesListInputSchema,
+  consoleSpacesListOutputSchema,
   consoleUserBanInputSchema,
 } from "../admin-console/schemas";
 import {
@@ -1059,6 +1063,24 @@ export const API_ENDPOINTS: OpenApiEndpointDef[] = [
     auth: "supabase",
     bodySchema: consoleHostReviewInputSchema,
     responseSchema: consoleHostReviewOutputSchema,
+  },
+  {
+    method: "post",
+    path: "/api/console/spaces/list",
+    tag: "AdminConsole",
+    summary: "List hosted venue Spaces across organizations for admin inspection and editing",
+    auth: "supabase",
+    bodySchema: consoleSpacesListInputSchema,
+    responseSchema: consoleSpacesListOutputSchema,
+  },
+  {
+    method: "post",
+    path: "/api/console/spaces/update",
+    tag: "AdminConsole",
+    summary: "Update venue Space details, coordinates, geofence radius, or availability from Admin Console",
+    auth: "supabase",
+    bodySchema: consoleSpaceUpdateInputSchema,
+    responseSchema: consoleSpaceUpdateOutputSchema,
   },
   {
     method: "post",

@@ -131,6 +131,12 @@ export class InMemoryHostPortalRepository implements HostPortalRepository {
   async updateSpaceSettings(
     spaceId: string,
     patch: {
+      name?: string;
+      category?: HostOrganizationRow["business_type"];
+      description?: string;
+      lat?: number | null;
+      lng?: number | null;
+      radius_m?: number;
       discoverable_on_map?: boolean;
       require_preapproval?: boolean;
       feed_paused?: boolean;
