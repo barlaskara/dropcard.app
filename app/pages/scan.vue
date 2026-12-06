@@ -29,6 +29,7 @@ import type {
   ScannedContactInfo,
 } from "~/components/drawcode/scanTypes";
 import { initDeviceIdentity, useDeviceIdentity } from "~/composables/useDeviceIdentity";
+import { useAuthed } from "~/composables/useAuthed";
 import { apiClient } from "~/adapters/web/apiClient";
 import { useCameraVisionSession } from "~/features/scanner/useCameraVisionSession";
 import { getCurrentCoords } from "~/composables/useGeolocation";
@@ -81,6 +82,7 @@ type ScanMode = "qr" | "dropcode";
 const route = useRoute();
 const scanMode = ref<ScanMode>(route.query.mode === "qr" ? "qr" : "dropcode");
 const isOnline = useOnlineStatus();
+const { canAccessRadarSpaces } = useAuthed();
 const { ready: deviceReady } = useDeviceIdentity();
 const { syncChats, syncPendingRequests } = useNotifications();
 const scanStatus = ref<ScanStatus>("scanning");
@@ -344,6 +346,11 @@ function routeToQrTarget(target: ScannedQrTarget) {
   void releaseLock();
 
   if (target.kind === "join") {
+    if (!canAccessRadarSpaces.value) {
+      toast.info("Spaces are not enabled in this release yet.");
+      handledQr = false;
+      return;
+    }
     toast.success("Space QR detected");
     void navigateTo({ path: `/join/${target.poolId}`, query: target.search });
   } else if (target.kind === "note") {
@@ -1324,7 +1331,7 @@ const scannerStatusLabel = computed(() => {
           </p>
         </div>
 
-        <div class="surface-card space-y-2.5 p-4">
+        <div v-if="canAccessRadarSpaces" class="surface-card space-y-2.5 p-4">
           <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
             <QrCode class="size-4 text-primary" aria-hidden="true" />
             <span>Joining a Café or Uni Space manually?</span>

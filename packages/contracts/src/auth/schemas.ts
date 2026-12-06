@@ -10,9 +10,14 @@ export const authSessionUserSchema = z.object({
   passkeyCount: z.number().int().min(0),
 });
 
+export const authFeatureFlagsSchema = z.object({
+  radarSpaces: z.boolean(),
+});
+
 export const authSessionOutputSchema = z.object({
   authenticated: z.boolean(),
   user: authSessionUserSchema.nullable(),
+  features: authFeatureFlagsSchema,
 });
 
 export const authPasskeySummarySchema = z.object({
@@ -35,6 +40,7 @@ export const authConfigOutputSchema = z.object({
 
 export type AuthUserRole = z.infer<typeof authUserRoleSchema>;
 export type AuthSessionUserDto = z.infer<typeof authSessionUserSchema>;
+export type AuthFeatureFlagsDto = z.infer<typeof authFeatureFlagsSchema>;
 export type AuthSessionOutput = z.infer<typeof authSessionOutputSchema>;
 export type AuthPasskeySummaryDto = z.infer<typeof authPasskeySummarySchema>;
 export type AuthPasskeyListOutput = z.infer<typeof authPasskeyListOutputSchema>;

@@ -30,7 +30,7 @@ export const RADAR_CAPTION_IDEAS = [
 
 export function useRadarFeed() {
   const route = useRoute();
-  const { authed, ready: authReady } = useAuthed();
+  const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
   const { ready: deviceReady } = useDeviceIdentity();
   const isOnline = useOnlineStatus();
   const {
@@ -63,8 +63,9 @@ export function useRadarFeed() {
   );
 
   watch(
-    () => [route.query.tab, route.query.sub, route.query.space] as const,
-    ([t, sub, space]) => {
+    [() => route.query.tab, () => route.query.sub, () => route.query.space, canAccessRadarSpaces] as const,
+    ([t, sub, space, canUseRadar]) => {
+      if (!canUseRadar) return;
       if (sub === "host") {
         void navigateTo("/host", { replace: true });
         return;
@@ -179,7 +180,7 @@ export function useRadarFeed() {
       loadingPeers.value = false;
       return;
     }
-    if (!authed.value) {
+    if (!authed.value || !canAccessRadarSpaces.value) {
       livePeers.value = [];
       loadingPeers.value = false;
       radarError.value = null;
@@ -291,13 +292,13 @@ export function useRadarFeed() {
   }
 
   watch(
-    [authReady, authed, deviceReady, () => activeSpaceIds.value.join(",")],
-    ([isAuthReady, isAuthed, isDeviceReady]) => {
+    [authReady, authed, canAccessRadarSpaces, deviceReady, () => activeSpaceIds.value.join(",")],
+    ([isAuthReady, isAuthed, canUseRadar, isDeviceReady]) => {
       if (pollTimer) {
         clearInterval(pollTimer);
         pollTimer = null;
       }
-      if (!isAuthReady || !isAuthed) {
+      if (!isAuthReady || !isAuthed || !canUseRadar) {
         livePeers.value = [];
         loadingPeers.value = false;
         return;
@@ -313,7 +314,14 @@ export function useRadarFeed() {
   );
 
   watch(isOnline, (online, prev) => {
-    if (online && prev === false && authReady.value && authed.value && deviceReady.value) {
+    if (
+      online &&
+      prev === false &&
+      authReady.value &&
+      authed.value &&
+      canAccessRadarSpaces.value &&
+      deviceReady.value
+    ) {
       loadingPeers.value = true;
       void refreshRadar();
     }

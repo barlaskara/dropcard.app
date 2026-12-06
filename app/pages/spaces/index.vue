@@ -2,6 +2,7 @@
 import { ref, watch } from "vue";
 import { Compass, Layers, Loader2, Store } from "lucide-vue-next";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import FeatureUnavailableCard from "~/components/matchbox/FeatureUnavailableCard.vue";
 import NearbySpacesMap from "~/components/matchbox/NearbySpacesMap.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
@@ -21,7 +22,7 @@ useSeoMeta({
 });
 
 const route = useRoute();
-const { authed, ready: authReady } = useAuthed();
+const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
 const isOnline = useOnlineStatus();
 const retrying = ref(false);
 const spacesTab = ref<"mine" | "map">(route.query.view === "map" ? "map" : "mine");
@@ -65,7 +66,7 @@ function handleOpenFeed(pool: MatchPool) {
 
 <template>
   <AppShell title="Spaces" subtitle="Venue Spaces &amp; Nearby Map">
-    <template v-if="authed" #right>
+    <template v-if="authed && canAccessRadarSpaces" #right>
       <NuxtLink
         to="/host"
         class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
@@ -75,11 +76,34 @@ function handleOpenFeed(pool: MatchPool) {
       </NuxtLink>
     </template>
 
-    <template v-if="authed" #tabs>
+    <template v-if="authed && canAccessRadarSpaces" #tabs>
       <RadarSpacesHeaderTabs active="spaces" />
     </template>
 
-    <div class="space-y-4">
+    <OfflineFallbackCard
+      v-if="!isOnline && !authReady"
+      title="You are currently offline"
+      description="Checking into Spaces and syncing live venue visibility require an internet connection."
+      :retrying="retrying"
+      @retry="retryConnection"
+    />
+
+    <div
+      v-else-if="!authReady"
+      class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
+    >
+      <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
+      <span>Checking session…</span>
+    </div>
+
+    <FeatureUnavailableCard
+      v-else-if="!canAccessRadarSpaces"
+      title="Spaces aren't in this release"
+      description="Venue Spaces and Nearby Map are disabled for this release. You can still discover and drop location-bound AirNotes, DropCodes, and Quick QRs."
+      next-path="/spaces"
+    />
+
+    <div v-else class="space-y-4">
       <div
         role="tablist"
         aria-label="Spaces view"

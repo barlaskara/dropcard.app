@@ -1,5 +1,5 @@
 import { computed } from "vue";
-import type { AuthSessionUserDto } from "@dropnote/contracts";
+import type { AuthFeatureFlagsDto, AuthSessionUserDto } from "@dropnote/contracts";
 import { apiClient } from "~/adapters/web/apiClient";
 
 export interface AppAuthSession {
@@ -25,15 +25,22 @@ function getAuthBroadcastChannel(): BroadcastChannel | null {
 export function useAuthed() {
   const session = useState<AppAuthSession | null>("mb-auth-session", () => null);
   const ready = useState<boolean>("mb-auth-ready", () => false);
+  const features = useState<AuthFeatureFlagsDto>("mb-auth-features", () => ({
+    radarSpaces: false,
+  }));
   const user = computed(() => session.value?.user ?? null);
   const authed = computed(() => Boolean(session.value?.user?.id));
-  return { authed, session, user, ready };
+  const canAccessRadarSpaces = computed(() => features.value.radarSpaces);
+  return { authed, session, user, ready, features, canAccessRadarSpaces };
 }
 
 export function setAuthSessionState(next: AppAuthSession | null, broadcast = false): void {
-  const { session, ready } = useAuthed();
+  const { session, ready, features } = useAuthed();
   session.value = next;
   ready.value = true;
+  if (!next) {
+    features.value = { radarSpaces: false };
+  }
   if (broadcast) {
     try {
       getAuthBroadcastChannel()?.postMessage({ kind: "auth-changed" });
@@ -47,12 +54,13 @@ export function refreshAuthSession(broadcast = false): Promise<AppAuthSession | 
   if (typeof window === "undefined") return Promise.resolve(null);
   if (inflightRefresh) return inflightRefresh;
 
-  const { session, ready } = useAuthed();
+  const { session, ready, features } = useAuthed();
   inflightRefresh = apiClient.auth
     .session()
     .then((res) => {
       const next = res.authenticated && res.user ? { user: res.user } : null;
       session.value = next;
+      features.value = res.features ?? { radarSpaces: false };
       ready.value = true;
       if (broadcast) {
         try {

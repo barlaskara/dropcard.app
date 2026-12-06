@@ -175,4 +175,22 @@ describe("resolveDropNoteRuntimeEnv", () => {
     expect(prod.consoleAuthUrl).toBe("https://console.dropnote.ch");
     expect(prod.consoleWebauthnRpId).toBe("console.dropnote.ch");
   });
+
+  it("defaults radarSpacesEnabled to false and resolves dev allowlist emails", () => {
+    const defaults = resolveDropNoteRuntimeEnv({ NODE_ENV: "production" });
+    expect(defaults.radarSpacesEnabled).toBe(false);
+    expect(defaults.radarSpacesAllowlistEmails).toEqual([]);
+
+    const localDefaults = resolveDropNoteRuntimeEnv({ NODE_ENV: "development" });
+    expect(localDefaults.radarSpacesEnabled).toBe(false);
+
+    const enabled = resolveDropNoteRuntimeEnv({
+      NODE_ENV: "production",
+      RADAR_SPACES_ENABLED_LOCAL: "false",
+      RADAR_SPACES_ENABLED_PROD: "true",
+      RADAR_SPACES_ALLOWLIST_EMAILS: " Dev@Gmail.com , founder@dropnote.ch ",
+    });
+    expect(enabled.radarSpacesEnabled).toBe(true);
+    expect(enabled.radarSpacesAllowlistEmails).toEqual(["dev@gmail.com", "founder@dropnote.ch"]);
+  });
 });

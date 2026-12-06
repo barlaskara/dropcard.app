@@ -5,6 +5,7 @@ import { Camera, Loader2, Radio, WifiOff } from "lucide-vue-next";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import AvatarEditorSheet from "~/components/matchbox/AvatarEditorSheet.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
+import FeatureUnavailableCard from "~/components/matchbox/FeatureUnavailableCard.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import { useAuthed } from "~/composables/useAuthed";
@@ -34,7 +35,7 @@ const {
   setPresence,
 } = useMatchbox();
 const identity = computed(() => state.value.identity);
-const { authed, ready: authReady } = useAuthed();
+const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
 const isOnline = useOnlineStatus();
 const retrying = ref(false);
 
@@ -213,7 +214,7 @@ async function handleAvatarSave(patch: {
     subtitle="Customize how you appear on Radar"
     :back="{ to: '/profile', label: 'Profile' }"
   >
-    <template v-if="authed" #right>
+    <template v-if="authed && canAccessRadarSpaces" #right>
       <NuxtLink
         to="/radar"
         class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
@@ -224,7 +225,7 @@ async function handleAvatarSave(patch: {
     </template>
 
     <OfflineFallbackCard
-      v-if="!isOnline && (!authReady || !authed)"
+      v-if="!isOnline && (!authReady || (!authed && canAccessRadarSpaces))"
       title="You are currently offline"
       description="Editing and syncing your Radar discovery profile requires an internet connection."
       :retrying="retrying"
@@ -238,6 +239,13 @@ async function handleAvatarSave(patch: {
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
       <span>Checking session…</span>
     </div>
+
+    <FeatureUnavailableCard
+      v-else-if="!canAccessRadarSpaces"
+      title="Radar Profile isn't in this release"
+      description="Radar discovery cards are disabled for this release. Your Avatar Studio, Personal Contact QR, and AirNotes remain active."
+      next-path="/profile/radar"
+    />
 
     <RadarAuthGate
       v-else-if="!authed"

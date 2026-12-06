@@ -12,6 +12,7 @@ import {
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import FeatureUnavailableCard from "~/components/matchbox/FeatureUnavailableCard.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import PoolCategoryIcon from "~/components/matchbox/PoolCategoryIcon.vue";
@@ -30,7 +31,7 @@ useSeoMeta({
 });
 
 const route = useRoute();
-const { authed, ready: authReady } = useAuthed();
+const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
 const isOnline = useOnlineStatus();
 const { state, poolLiveCount, joinAndVerifySpace, lookupSpace, isSpaceActive } = useMatchbox();
 const { requestLocation, status: geoStatus, error: geoError } = useGeolocation();
@@ -80,7 +81,7 @@ async function verifySpace() {
     lookupState.value = "error";
     return;
   }
-  if (!authed.value || !poolId.value || poolId.value === "open") {
+  if (!authed.value || !canAccessRadarSpaces.value || !poolId.value || poolId.value === "open") {
     lookupState.value = poolId.value === "open" ? "found" : "idle";
     return;
   }
@@ -102,9 +103,9 @@ async function verifySpace() {
 }
 
 watch(
-  [authReady, authed, poolId],
-  ([ready, isAuthed]) => {
-    if (ready && isAuthed) {
+  [authReady, authed, canAccessRadarSpaces, poolId],
+  ([ready, isAuthed, canUseRadar]) => {
+    if (ready && isAuthed && canUseRadar) {
       void verifySpace();
     }
   },
@@ -227,12 +228,18 @@ async function handleJoin() {
     />
 
     <div
-      v-else-if="!authReady || (authed && lookupState === 'loading')"
+      v-else-if="!authReady || (authed && canAccessRadarSpaces && lookupState === 'loading')"
       class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
     >
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
       <span>{{ !authReady ? "Checking session…" : "Verifying Space…" }}</span>
     </div>
+
+    <FeatureUnavailableCard
+      v-else-if="!canAccessRadarSpaces"
+      title="Spaces aren't in this release"
+      description="Venue Space check-ins are disabled for this release. You can still explore AirNotes, DropCodes, and Quick QRs."
+    />
 
     <RadarAuthGate
       v-else-if="!authed"

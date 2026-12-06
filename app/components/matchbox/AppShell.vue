@@ -4,6 +4,7 @@ import { UiAppShell } from "@dropnote/ui";
 import BackButton from "~/components/matchbox/BackButton.vue";
 import WaveBalanceChip from "~/components/matchbox/WaveBalanceChip.vue";
 import PWAInstallButton from "~/components/matchbox/PWAInstallButton.vue";
+import { useAuthed } from "~/composables/useAuthed";
 import { isMainNavPath } from "~/utils/navigation";
 
 const props = defineProps<{
@@ -15,6 +16,7 @@ const props = defineProps<{
 }>();
 
 const route = useRoute();
+const { canAccessRadarSpaces } = useAuthed();
 const isMainNav = computed(() => isMainNavPath(route.path));
 
 const showBack = computed(() => {
@@ -38,7 +40,10 @@ const showBack = computed(() => {
     <template #right>
       <PWAInstallButton variant="compact" />
       <slot name="right">
-        <WaveBalanceChip v-if="!hideDefaultRight" class="hidden xs:inline-flex" />
+        <WaveBalanceChip
+          v-if="canAccessRadarSpaces && !hideDefaultRight"
+          class="hidden xs:inline-flex"
+        />
       </slot>
     </template>
 

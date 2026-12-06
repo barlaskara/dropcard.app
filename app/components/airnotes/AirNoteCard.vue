@@ -596,7 +596,10 @@ function submitComment() {
         </button>
       </form>
       <p v-else class="text-[11px] text-muted-foreground">
-        <NuxtLink to="/auth?next=/airnotes" class="font-semibold text-primary underline">
+        <NuxtLink
+          :to="$route.path === '/radar' ? '/auth?next=/radar' : '/auth?next=/airnotes'"
+          class="font-semibold text-primary underline"
+        >
           Sign in
         </NuxtLink>
         to upvote or leave a proximity-verified comment here.

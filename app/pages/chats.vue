@@ -32,6 +32,7 @@ import { apiClient } from "~/adapters/web/apiClient";
 import { removeCachedChat, writeCachedChatsSnapshot } from "~/utils/chat-cache";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { useAnonToken } from "~/composables/useAnonToken";
+import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
 import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
@@ -77,6 +78,7 @@ function chatTitle(c: ChatRow): string {
   return custom || defaultChatTitle(c);
 }
 
+const { canAccessRadarSpaces } = useAuthed();
 const anonToken = useAnonToken();
 const isOnline = useOnlineStatus();
 const { ready } = useDeviceIdentity();
@@ -260,10 +262,11 @@ const hasAnyContent = computed(
   () =>
     chats.value.length > 0 ||
     unreadEvents.value.length > 0 ||
-    activeMatches.value.length > 0 ||
-    pendingMatches.value.length > 0 ||
-    requests.value.length > 0 ||
-    waitingWaves.value.length > 0,
+    (canAccessRadarSpaces.value &&
+      (activeMatches.value.length > 0 ||
+        pendingMatches.value.length > 0 ||
+        requests.value.length > 0 ||
+        waitingWaves.value.length > 0)),
 );
 
 const chatSections = computed(() => [
@@ -621,7 +624,7 @@ const chatSections = computed(() => [
         </template>
 
         <section
-          v-if="activeMatches.length > 0 || pendingMatches.length > 0"
+          v-if="canAccessRadarSpaces && (activeMatches.length > 0 || pendingMatches.length > 0)"
           class="space-y-3"
         >
           <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -631,7 +634,7 @@ const chatSections = computed(() => [
           <PendingMatchCard v-for="m in pendingMatches" :key="m.id" :match="m" />
         </section>
 
-        <section v-if="requests.length > 0" class="space-y-3">
+        <section v-if="canAccessRadarSpaces && requests.length > 0" class="space-y-3">
           <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Message requests sent
           </h2>
@@ -644,7 +647,7 @@ const chatSections = computed(() => [
           </div>
         </section>
 
-        <section v-if="waitingWaves.length > 0" class="space-y-3">
+        <section v-if="canAccessRadarSpaces && waitingWaves.length > 0" class="space-y-3">
           <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Waves waiting
           </h2>

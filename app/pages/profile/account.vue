@@ -45,7 +45,7 @@ useSeoMeta({
   ogDescription: "Passkeys, email verification, and account deletion on dropnote.ch.",
 });
 
-const { authed, session, ready: authReady } = useAuthed();
+const { authed, session, ready: authReady, canAccessRadarSpaces } = useAuthed();
 const isOnline = useOnlineStatus();
 const { signingOut, signOutStage, signOut } = useSignOut();
 
@@ -312,7 +312,11 @@ async function handleDeleteAccount() {
             <span class="text-sm font-semibold text-foreground">Anonymous device mode</span>
           </div>
           <p class="text-xs leading-relaxed text-muted-foreground">
-            Sign in with a Passkey or trusted email code to sync chats across devices and unlock Spaces.
+            {{
+              canAccessRadarSpaces
+                ? "Sign in with a Passkey or trusted email code to sync chats across devices and unlock Spaces."
+                : "Sign in with a Passkey or trusted email code to sync chats across devices and drop Notes or AirNotes."
+            }}
           </p>
         </div>
 

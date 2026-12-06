@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { MapPin, MessagesSquare, X } from "lucide-vue-next";
+import { useAuthed } from "~/composables/useAuthed";
 
 defineProps<{
   pendingChatsCount?: number;
@@ -8,6 +9,8 @@ defineProps<{
 const emit = defineEmits<{
   hide: [];
 }>();
+
+const { canAccessRadarSpaces } = useAuthed();
 </script>
 
 <template>
@@ -52,6 +55,7 @@ const emit = defineEmits<{
         <span>Pending Chats{{ pendingChatsCount ? ` (${pendingChatsCount})` : "" }}</span>
       </NuxtLink>
       <NuxtLink
+        v-if="canAccessRadarSpaces"
         to="/spaces"
         class="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
       >

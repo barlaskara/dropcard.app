@@ -8,7 +8,7 @@ import { useNotifications } from "~/composables/useNotifications";
 
 const route = useRoute();
 const { chatNavBadgeCount } = useNotifications();
-const { authed, ready: authReady } = useAuthed();
+const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
 const { isKeyboardOpen } = useMobileKeyboard();
 
 function isActivePath(to: string, exact: boolean, matchPrefixes?: string[]) {
@@ -39,10 +39,10 @@ const items = computed<BottomNavItem[]>(() => [
     href: "/radar",
     label: "Radar",
     icon: Radar,
-    active: isActivePath("/radar", false, ["/radar", "/spaces", "/host"]),
+    active: isActivePath("/radar", false, ["/radar", "/airnotes", "/spaces", "/host"]),
     badge: 0,
     primary: false,
-    locked: authReady.value && !authed.value,
+    locked: canAccessRadarSpaces.value ? (authReady.value && !authed.value) : false,
   },
   {
     id: "scan",

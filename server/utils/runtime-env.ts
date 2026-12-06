@@ -20,6 +20,8 @@ export interface DropNoteRuntimeEnv {
   useSecureCookies: boolean;
   trustProxy: boolean;
   adminEmails: string[];
+  radarSpacesEnabled: boolean;
+  radarSpacesAllowlistEmails: string[];
 }
 
 interface PickEnvOptions {
@@ -272,6 +274,20 @@ export function resolveDropNoteRuntimeEnv(
     .map((entry) => entry.trim().toLowerCase())
     .filter(Boolean);
 
+  const rawRadarSpacesEnabled = pickEnv(env, isProduction, {
+    localKey: "RADAR_SPACES_ENABLED_LOCAL",
+    prodKey: "RADAR_SPACES_ENABLED_PROD",
+    fallbackKey: "RADAR_SPACES_ENABLED",
+    localDefault: "false",
+    prodDefault: "false",
+  }).toLowerCase();
+  const radarSpacesEnabled = rawRadarSpacesEnabled === "true" || rawRadarSpacesEnabled === "1";
+
+  const radarSpacesAllowlistEmails = (env.RADAR_SPACES_ALLOWLIST_EMAILS ?? "")
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+
   return {
     mode,
     isProduction,
@@ -290,5 +306,7 @@ export function resolveDropNoteRuntimeEnv(
     useSecureCookies: betterAuthUrl.startsWith("https://"),
     trustProxy,
     adminEmails,
+    radarSpacesEnabled,
+    radarSpacesAllowlistEmails,
   };
 }

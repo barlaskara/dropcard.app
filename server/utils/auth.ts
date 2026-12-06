@@ -23,23 +23,33 @@ function buildHeadersFromEvent(event: H3Event): Headers {
 }
 
 export async function getOptionalAuth(event: H3Event): Promise<AuthContext | null> {
+  if (event.context.__dropnoteAuthResolved) {
+    return (event.context.__dropnoteAuth as AuthContext | null | undefined) ?? null;
+  }
+
+  const cacheAndReturn = (resolved: AuthContext | null): AuthContext | null => {
+    event.context.__dropnoteAuthResolved = true;
+    event.context.__dropnoteAuth = resolved;
+    return resolved;
+  };
+
   if (!hasConfiguredDatabase()) {
     if (process.env.NODE_ENV === "production") {
-      return null;
+      return cacheAndReturn(null);
     }
     const authHeader = getHeader(event, "authorization");
     if (authHeader?.startsWith("Bearer mock-session-")) {
       const token = authHeader.slice("Bearer ".length).trim();
       const userId =
         token.slice("mock-session-".length, "mock-session-".length + 36) || "mock-authed-user";
-      return {
+      return cacheAndReturn({
         userId,
         email: null,
         role: "user",
         claims: { sub: userId },
-      };
+      });
     }
-    return null;
+    return cacheAndReturn(null);
   }
 
   try {
@@ -50,24 +60,24 @@ export async function getOptionalAuth(event: H3Event): Promise<AuthContext | nul
     const user = result?.user as
       | { id?: string; email?: string | null; role?: string | null; bannedAt?: unknown }
       | undefined;
-    if (!user?.id) return null;
+    if (!user?.id) return cacheAndReturn(null);
     if (user.bannedAt != null) {
       throw createError({
         statusCode: 403,
         statusMessage: "This account has been suspended.",
       });
     }
-    return {
+    return cacheAndReturn({
       userId: user.id,
       email: user.email ?? null,
       role: user.role === "admin" ? "admin" : "user",
       claims: { sub: user.id },
-    };
+    });
   } catch (err) {
     if (err && typeof err === "object" && "statusCode" in err && (err as { statusCode?: number }).statusCode === 403) {
       throw err;
     }
-    return null;
+    return cacheAndReturn(null);
   }
 }
 

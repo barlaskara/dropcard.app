@@ -67,8 +67,11 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + PostgreSQL (`pg` + Supabase adapters) PWA
 3. **Dropper Auth & 4-Reply Receiver Quota:** Creating Notes/AirNotes requires `actor.userId` (`ACCOUNT_REQUIRED`, fronted by `DropAuthGate.vue` on `/drop/dropcode`, `/drop/qr`, and `/drop/airnote`). Anonymous scanning/replying stops after **`4` replies** (`RECEIVER_ANON_REPLY_LIMIT = 4`, `STEP_UP_VERIFICATION_REQUIRED` with `sessionStorage` draft preservation).
 4. **Per-Side Soft Chat Deletion & Private Custom Titles (Migration `10`):** Leaving sets `left_a_at` / `left_b_at`, sends in-app `chat_left` (zero OS push) to the peer, preserves read-only peer history until deleted/expired, excludes left/frozen chats from fresh reconnects (`findContactChat`), and supports link-free `POST /api/chats/rename`.
 
-### C. Spaces 2.0 & AirNotes (`Migrations 11, 13, 14, 15`)
-1. **Spaces 2.0 (`modules/radar`, `modules/space-feed`, `modules/host-portal`):**
+### C. Spaces 2.0, Release Gate & AirNotes (`Migrations 11, 13, 14, 15`)
+1. **Consumer Radar & Spaces Release Gate (`RADAR_SPACES_ENABLED`, `RADAR_SPACES_ALLOWLIST_EMAILS`, `server/middleware/feature-gates.ts`):**
+   - By default (`RADAR_SPACES_ENABLED=false`), consumer Radar, Spaces, `/host`, `/spaces*`, `/join/[poolId]`, `/profile/radar`, and all `/api/spaces/**` routes are disabled (`403 FEATURE_DISABLED`) for anonymous and general email users without deleting code, while `/radar` renders the AirNotes feed (`AirNotesFeedView.vue`).
+   - Development accounts listed in `RADAR_SPACES_ALLOWLIST_EMAILS` (exposed only via `GET /api/auth/session` `features.radarSpaces`) or setting `RADAR_SPACES_ENABLED=true` retain full consumer Radar & Spaces access. Host Portal (`host.dropnote.ch`) and Admin Console (`console.dropnote.ch`) remain completely unaffected.
+2. **Spaces 2.0 (`modules/radar`, `modules/space-feed`, `modules/host-portal`):**
    - Physical QR + GPS geofenced check-in with automatic pause-on-exit/resume (`space_checkins` / `pool_checkins`).
    - Mutuality action is **`Wave`** (supporting multi-promo Space offers & Space Feed posts/comments/votes filtered by active check-in).
    - Open Space (`short_id === "open"`) stores coarse area coordinates (`roundCoarseCoord`) and optional `locationLabel`, scoping reads by radius (`DEFAULT_OPEN_FEED_RADIUS_KM = 15`, `1–50 km`) while keeping the author's own, pinned, and legacy unlocated posts.

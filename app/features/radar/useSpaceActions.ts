@@ -23,6 +23,7 @@ import { formatFallbackSpaceName, normalizeSpaceLists } from "./storage";
 export interface SpaceActionsDeps {
   state: Ref<AppState>;
   authed: Ref<boolean>;
+  radarSpacesEnabled: ComputedRef<boolean>;
   remoteBalance: Ref<RadarBalance | null>;
   pausedAwaySpaceIds: Ref<string[]>;
   joinedSpaceIds: ComputedRef<string[]>;
@@ -31,7 +32,15 @@ export interface SpaceActionsDeps {
 }
 
 export function useSpaceActions(deps: SpaceActionsDeps) {
-  const { state, authed, remoteBalance, pausedAwaySpaceIds, joinedSpaceIds, isSpaceActive } = deps;
+  const {
+    state,
+    authed,
+    radarSpacesEnabled,
+    remoteBalance,
+    pausedAwaySpaceIds,
+    joinedSpaceIds,
+    isSpaceActive,
+  } = deps;
 
   const markSpacesRemoved = (missingIds: string[], notifyToast = true): RemovedSpaceNotice[] => {
     const cleanIds = Array.from(
@@ -109,7 +118,7 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
   };
 
   const syncPools = async () => {
-    if (!authed.value) return;
+    if (!authed.value || !radarSpacesEnabled.value) return;
     try {
       const currentJoinedNonOpen = joinedSpaceIds.value.filter((id) => id !== "open");
       const res = await apiClient.radar.snapshot({
@@ -179,7 +188,7 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
   };
 
   const pushCheckinHeartbeat = (merged: PresenceSetup, clearLoc = false) => {
-    if (!authed.value) return;
+    if (!authed.value || !radarSpacesEnabled.value) return;
     const norm = normalizeSpaceLists(merged);
     const loc = merged.location;
     const filters = merged.filters;

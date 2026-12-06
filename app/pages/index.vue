@@ -24,7 +24,7 @@ useSeoMeta({
     "Create a hand-drawn DropCode or Quick QR Note to open an anonymous 48h chat with Swiss-grade privacy on dropnote.ch.",
 });
 
-const { authed } = useAuthed();
+const { authed, canAccessRadarSpaces } = useAuthed();
 const { chatsSnapshot } = useNotifications();
 const pendingChatsCount = computed(
   () => chatsSnapshot.value.filter((c) => c.waiting_for_join).length,
@@ -109,20 +109,27 @@ const HOW_IT_WORKS_STEPS = [
             <MessagesSquare class="size-3.5 text-primary" aria-hidden="true" />
             <span>Pending Chats{{ pendingChatsCount ? ` (${pendingChatsCount})` : "" }}</span>
           </NuxtLink>
+          <template v-if="canAccessRadarSpaces">
+            <span aria-hidden="true" class="text-border">·</span>
+            <NuxtLink to="/spaces" class="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground hover:underline">
+              <MapPin class="size-3.5 text-primary" aria-hidden="true" />
+              <span>Café &amp; Uni Spaces</span>
+            </NuxtLink>
+          </template>
           <span aria-hidden="true" class="text-border">·</span>
-          <NuxtLink to="/spaces" class="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground hover:underline">
-            <MapPin class="size-3.5 text-primary" aria-hidden="true" />
-            <span>Café &amp; Uni Spaces</span>
-          </NuxtLink>
-          <span aria-hidden="true" class="text-border">·</span>
-          <NuxtLink to="/airnotes" class="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground hover:underline">
+          <NuxtLink
+            :to="canAccessRadarSpaces ? '/airnotes' : '/radar'"
+            class="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground hover:underline"
+          >
             <MapPin class="size-3.5 text-primary" aria-hidden="true" />
             <span>AirNotes</span>
           </NuxtLink>
-          <span aria-hidden="true" class="text-border">·</span>
-          <NuxtLink to="/host" class="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground hover:underline">
-            <span>Host Mode</span>
-          </NuxtLink>
+          <template v-if="canAccessRadarSpaces">
+            <span aria-hidden="true" class="text-border">·</span>
+            <NuxtLink to="/host" class="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground hover:underline">
+              <span>Host Mode</span>
+            </NuxtLink>
+          </template>
         </div>
       </div>
 

@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { Loader2, Layers } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import FeatureUnavailableCard from "~/components/matchbox/FeatureUnavailableCard.vue";
 import HostCreatePoolForm, { type CreatePoolInput } from "~/components/matchbox/HostCreatePoolForm.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
@@ -18,7 +19,7 @@ useSeoMeta({
   ogDescription: "Create a QR venue or event Space on dropnote.ch.",
 });
 
-const { authed, ready: authReady } = useAuthed();
+const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
 const isOnline = useOnlineStatus();
 const { createPool } = useMatchbox();
 const retrying = ref(false);
@@ -57,7 +58,7 @@ function handleCreateSpace(input: CreatePoolInput) {
     subtitle="Set up a QR venue or event Space on dropnote.ch"
     :back="{ to: '/host', label: 'Host Mode' }"
   >
-    <template v-if="authed" #right>
+    <template v-if="authed && canAccessRadarSpaces" #right>
       <NuxtLink
         to="/spaces"
         class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
@@ -68,7 +69,7 @@ function handleCreateSpace(input: CreatePoolInput) {
     </template>
 
     <OfflineFallbackCard
-      v-if="!isOnline"
+      v-if="!isOnline && (!authReady || canAccessRadarSpaces)"
       title="You are currently offline"
       description="Creating and registering a new QR Space requires an active internet connection."
       :retrying="retrying"
@@ -82,6 +83,13 @@ function handleCreateSpace(input: CreatePoolInput) {
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
       <span>Checking session…</span>
     </div>
+
+    <FeatureUnavailableCard
+      v-else-if="!canAccessRadarSpaces"
+      title="Creating Spaces isn't in this release"
+      description="Consumer Space creation is disabled for this release. Use AirNotes, DropCodes, or Quick QRs instead."
+      next-path="/spaces/create"
+    />
 
     <RadarAuthGate
       v-else-if="!authed"

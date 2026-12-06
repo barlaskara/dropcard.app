@@ -20,10 +20,22 @@ useSeoMeta({
 });
 
 const route = useRoute();
-const backTo = computed(() => (route.query.from === "airnotes" ? "/airnotes" : "/"));
-const backLabel = computed(() => (route.query.from === "airnotes" ? "AirNotes" : "Drop"));
+const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
+const backTo = computed(() =>
+  route.query.from === "radar"
+    ? "/radar"
+    : route.query.from === "airnotes"
+      ? "/airnotes"
+      : "/",
+);
+const backLabel = computed(() =>
+  route.query.from === "radar"
+    ? "Radar"
+    : route.query.from === "airnotes"
+      ? "AirNotes"
+      : "Drop",
+);
 
-const { authed, ready: authReady } = useAuthed();
 const isOnline = useOnlineStatus();
 const {
   location: sharedLocation,
@@ -138,7 +150,11 @@ async function handleSubmit() {
       expiresInDays: expiresInDays.value,
     });
     toast.success(`AirNote dropped (${res.note.radiusM}m radius).`);
-    await navigateTo("/airnotes?tab=mine");
+    const targetFeed =
+      route.query.from === "radar" || !canAccessRadarSpaces.value
+        ? "/radar?tab=mine"
+        : "/airnotes?tab=mine";
+    await navigateTo(targetFeed);
   } catch (e: unknown) {
     error.value = sanitizeErrorMessage(e, "Could not drop AirNote.");
   } finally {

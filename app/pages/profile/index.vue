@@ -63,7 +63,7 @@ const {
 } = useMatchbox();
 const identity = computed(() => state.value.identity);
 const { copyText } = useCopyFeedback();
-const { authed, session, ready: authReady } = useAuthed();
+const { authed, session, ready: authReady, canAccessRadarSpaces } = useAuthed();
 const { signingOut, signOutStage, signOut } = useSignOut();
 
 const avatarEditorOpen = ref(false);
@@ -222,7 +222,7 @@ async function handleAvatarSave(patch: {
         avatarSeed: identity.value.avatarSeed || identity.value.publicKeyHex,
         anonToken: getAnonToken() || undefined,
       });
-      toast.success("Avatar synced to Profile & Radar");
+      toast.success(canAccessRadarSpaces.value ? "Avatar synced to Profile & Radar" : "Avatar synced to Profile");
     } catch {
       toast.success("Avatar saved locally");
     }
@@ -374,7 +374,7 @@ async function handleAvatarSave(patch: {
       </section>
 
       <!-- 2. Real Server-Backed Allowances -->
-      <section class="grid grid-cols-2 gap-3">
+      <section v-if="canAccessRadarSpaces" class="grid grid-cols-2 gap-3">
         <NuxtLink to="/radar" class="surface-card block p-4 transition-colors hover:border-primary/40">
           <p class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             Wave balance
@@ -404,8 +404,11 @@ async function handleAvatarSave(patch: {
           <div class="min-w-0 space-y-1">
             <p class="text-sm font-semibold text-foreground">Sign in with Email</p>
             <p class="text-xs leading-relaxed text-muted-foreground">
-              Right now you're anonymous on this device. Sign in with a 6-digit email code to back
-              up your identity across devices and unlock Radar &amp; Spaces.
+              {{
+                canAccessRadarSpaces
+                  ? "Right now you're anonymous on this device. Sign in with a 6-digit email code to back up your identity across devices and unlock Radar & Spaces."
+                  : "Right now you're anonymous on this device. Sign in with a 6-digit email code to back up your identity across devices and drop Notes or AirNotes."
+              }}
             </p>
           </div>
           <NuxtLink
@@ -427,6 +430,7 @@ async function handleAvatarSave(patch: {
         ]"
       >
         <NuxtLink
+          v-if="canAccessRadarSpaces"
           to="/profile/radar"
           class="theme-motion flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-surface-2"
         >

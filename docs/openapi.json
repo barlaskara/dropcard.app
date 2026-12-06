@@ -274,11 +274,24 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "features": {
+                      "type": "object",
+                      "properties": {
+                        "radarSpaces": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "radarSpaces"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "authenticated",
-                    "user"
+                    "user",
+                    "features"
                   ],
                   "additionalProperties": false
                 }

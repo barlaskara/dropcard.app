@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { Building2, Loader2, Plus, Printer, WifiOff } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
+import FeatureUnavailableCard from "~/components/matchbox/FeatureUnavailableCard.vue";
 import HostModeDashboard from "~/components/matchbox/HostModeDashboard.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
@@ -21,7 +22,7 @@ useSeoMeta({
 });
 
 const route = useRoute();
-const { authed, ready: authReady } = useAuthed();
+const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
 const isOnline = useOnlineStatus();
 const { isSpaceActive, setSpaceActive } = useMatchbox();
 const retrying = ref(false);
@@ -67,7 +68,7 @@ async function handleOpenRadar(pool: MatchPool) {
     subtitle="Manage hosted Spaces, QR posters & perks"
     :back="{ to: '/spaces', label: 'Spaces' }"
   >
-    <template #right>
+    <template v-if="canAccessRadarSpaces" #right>
       <div class="flex items-center gap-1.5">
         <NuxtLink
           :to="{ path: '/print', query: { from: 'host' } }"
@@ -88,7 +89,7 @@ async function handleOpenRadar(pool: MatchPool) {
     </template>
 
     <OfflineFallbackCard
-      v-if="!isOnline && (!authReady || !authed)"
+      v-if="!isOnline && (!authReady || (!authed && canAccessRadarSpaces))"
       title="You are currently offline"
       description="Host Mode requires an internet connection to manage QR Spaces and track live visitors."
       :retrying="retrying"
@@ -102,6 +103,13 @@ async function handleOpenRadar(pool: MatchPool) {
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
       <span>Checking session…</span>
     </div>
+
+    <FeatureUnavailableCard
+      v-else-if="!canAccessRadarSpaces"
+      title="Consumer Host Mode isn't in this release"
+      description="Consumer QR Space hosting is disabled for this release. Business partners can continue using the Host Portal on host.dropnote.ch."
+      next-path="/host"
+    />
 
     <RadarAuthGate
       v-else-if="!authed"
