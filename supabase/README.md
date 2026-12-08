@@ -1,6 +1,6 @@
 # Supabase Database Migrations
 
-Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **15 ordered, idempotent SQL migrations** under `supabase/migrations/`:
+Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **16 ordered, idempotent SQL migrations** under `supabase/migrations/`:
 
 1. **`20261115000001_01_identity_profiles_storage.sql`**
    - Shared helpers (`touch_updated_at()`, `haversine_m()`).
@@ -52,6 +52,9 @@ Schema definitions, security lockdown policies, indexes, and atomic RPCs live ac
 15. **`20261204000015_15_location_open_feed_and_edits.sql`**
     - Adds optional coarse geo columns (`lat`, `lng`, `location_label` + partial geo index) to `public.space_posts` so Open Space feeds scope cleanly by area.
     - Adds explicit `edited_at` timestamps to `public.space_posts`, `public.space_post_comments`, `public.air_notes`, and `public.air_note_comments`.
+16. **`20261208000016_16_note_join_48h_timer.sql`**
+    - Changes `public.qr_codes.expires_at` default to `now() + INTERVAL '7 days'` and `public.chats.expires_at` default to `NULL` so pending unjoined chats do not start their 48h countdown until another participant scans/joins.
+    - Adds partial index `chats_pending_unjoined_note_idx` and updates `public.purge_expired_data()` so expired 7-day unjoined pending chats are cleaned up cleanly while live joined chats keep their linked QR metadata.
 
 ## Applying Migrations on Your Supabase Project
 

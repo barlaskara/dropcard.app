@@ -171,7 +171,7 @@ const pageSubtitle = computed(() =>
               class="w-full resize-none rounded-2xl border border-border bg-background p-3 text-sm text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/60"
             />
             <div class="flex justify-between text-[11px] text-muted-foreground tabular-nums">
-              <span>Auto-burns after 48h</span>
+              <span>48h chat starts when scanned · valid 7d</span>
               <span>{{ message.length }}/200</span>
             </div>
           </div>

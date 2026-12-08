@@ -409,4 +409,47 @@ describe("ChatService & ChatPolicy", () => {
     await service.leave({ chatId: "chat-pending" }, alice);
     expect(repo.cleanedUpChatIds).toContain("chat-pending");
   });
+
+  it("keeps unjoined pending chats active until qr_codes.expires_at passes, then expires and cleans up", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, service } = setupChats(nowMs);
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+
+    repo.seedChat({
+      id: "chat-unjoined-7d",
+      kind: "note",
+      qr_code_id: "qr-unjoined-7d",
+      device_a: "dev-a",
+      device_b: null,
+      anon_token_a: "tok-a",
+      anon_token_b: null,
+      participant_a_id: "usr-a",
+      participant_b_id: null,
+      bound_at: null,
+      expires_at: null,
+      last_activity_at: new Date(nowMs).toISOString(),
+      created_at: new Date(nowMs).toISOString(),
+      qr_codes: {
+        message: "Pending opener",
+        short_id: "777888",
+        expires_at: new Date(nowMs + 7 * 24 * 3600 * 1000).toISOString(),
+      },
+    });
+
+    const listed = await service.list(alice);
+    expect(listed.chats).toHaveLength(1);
+    expect(listed.chats[0]?.waiting_for_join).toBe(true);
+    expect(listed.chats[0]?.expires_at).toBeNull();
+
+    const fetched = await service.get({ chatId: "chat-unjoined-7d" }, alice);
+    expect(fetched.chat.waiting_for_join).toBe(true);
+    expect(fetched.chat.expires_at).toBeNull();
+
+    // Once the linked QR expires after 7 days, unjoined pending chat expires and triggers cleanup
+    repo.chats.get("chat-unjoined-7d")!.qr_codes!.expires_at = new Date(nowMs - 1000).toISOString();
+    await expect(service.get({ chatId: "chat-unjoined-7d" }, alice)).rejects.toBeInstanceOf(
+      ExpiredError,
+    );
+    expect(repo.cleanedUpChatIds).toContain("chat-unjoined-7d");
+  });
 });

@@ -87,12 +87,14 @@ export class NotificationService {
     actorDeviceId: string | null;
     actorUserId: string | null;
     notifyRoom?: boolean;
+    expiresAt?: string | null;
   }): Promise<void> {
     if (input.notifyRoom) {
       await this.realtime
         .broadcastChatState(input.chatId, "note_claimed", {
           chatId: input.chatId,
           waiting_for_join: false,
+          ...(input.expiresAt !== undefined ? { expires_at: input.expiresAt } : {}),
         })
         .catch(() => {});
     }

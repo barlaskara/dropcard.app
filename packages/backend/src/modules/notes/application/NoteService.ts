@@ -31,6 +31,8 @@ import {
 import type { NotificationService } from "../../notifications";
 import type { SafetyService } from "../../safety";
 import {
+  NOTE_JOINED_CHAT_TTL_MS,
+  NOTE_UNCLAIMED_TTL_MS,
   evaluateGeoGate,
   hasSlotLeft,
   isChatPendingUnjoined,
@@ -136,6 +138,9 @@ export class NoteService {
       }
     }
 
+    const nowMs = this.now();
+    const unclaimedExpiresAtIso = new Date(nowMs + NOTE_UNCLAIMED_TTL_MS).toISOString();
+
     let shortId = this.generateShortId();
     for (let attempt = 0; attempt < 5; attempt++) {
       const taken = await this.repo.existsByShortId(shortId);
@@ -160,6 +165,7 @@ export class NoteService {
           lng: hasPin ? input.lng! : null,
           radius_m: radiusM,
           location_label: input.locationLabel ?? null,
+          expires_at: unclaimedExpiresAtIso,
         });
         break;
       } catch (err) {
@@ -186,7 +192,7 @@ export class NoteService {
       device_b: null,
       participant_a_id: actor.userId,
       participant_b_id: null,
-      expires_at: row.expires_at,
+      expires_at: null,
     });
 
     if (pendingChat?.id && input.message.trim()) {
@@ -415,6 +421,12 @@ export class NoteService {
       if (activeOwnerChat) return { chatId: activeOwnerChat.id, role: "a" };
     }
 
+    const nowIso = new Date(nowMs).toISOString();
+    const joinedExpiresAtMs = nowMs + NOTE_JOINED_CHAT_TTL_MS;
+    const joinedExpiresAtIso = new Date(joinedExpiresAtMs).toISOString();
+    const shouldExtendNoteExpiry =
+      !qr.expires_at || Date.parse(qr.expires_at) < joinedExpiresAtMs;
+
     if (pending && !owner) {
       const bothSignedIn = Boolean(pending.participant_a_id && actor.userId);
       const bound = await this.repo.bindPendingChatParticipant({
@@ -422,13 +434,16 @@ export class NoteService {
         anonToken: actor.anonToken,
         deviceId: actor.deviceId,
         userId: actor.userId,
-        ...(bothSignedIn && !pending.bound_at
-          ? { boundAtIso: new Date(nowMs).toISOString() }
-          : {}),
+        ...(bothSignedIn && !pending.bound_at ? { boundAtIso: nowIso } : {}),
+        expiresAtIso: joinedExpiresAtIso,
+        lastActivityAtIso: nowIso,
       });
 
       if (bound) {
         await this.repo.incrementClaimsUsed(qr.id, (qr.claims_used ?? 0) + 1);
+        if (shouldExtendNoteExpiry) {
+          await this.repo.extendNoteExpiry(qr.id, joinedExpiresAtIso);
+        }
 
         await this.notifications
           .notifyNoteClaimed({
@@ -439,6 +454,7 @@ export class NoteService {
             actorDeviceId: actor.deviceId,
             actorUserId: actor.userId,
             notifyRoom: true,
+            expiresAt: joinedExpiresAtIso,
           })
           .catch(() => {});
 
@@ -477,8 +493,8 @@ export class NoteService {
       device_b: owner ? null : actor.deviceId,
       participant_a_id: qr.owner_id ?? (owner ? actor.userId : null),
       participant_b_id: owner ? null : actor.userId,
-      bound_at: bothSignedInMulti ? new Date(nowMs).toISOString() : null,
-      expires_at: qr.expires_at,
+      bound_at: bothSignedInMulti ? nowIso : null,
+      expires_at: owner ? null : joinedExpiresAtIso,
     });
     if (!chat) {
       throw new InternalError("Could not open chat.");
@@ -490,6 +506,9 @@ export class NoteService {
 
     if (!owner) {
       await this.repo.incrementClaimsUsed(qr.id, (qr.claims_used ?? 0) + 1);
+      if (shouldExtendNoteExpiry) {
+        await this.repo.extendNoteExpiry(qr.id, joinedExpiresAtIso);
+      }
 
       await this.notifications
         .notifyNoteClaimed({
@@ -500,6 +519,7 @@ export class NoteService {
           actorDeviceId: actor.deviceId,
           actorUserId: actor.userId,
           notifyRoom: false,
+          expiresAt: joinedExpiresAtIso,
         })
         .catch(() => {});
     }

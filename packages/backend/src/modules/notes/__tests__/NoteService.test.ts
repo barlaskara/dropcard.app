@@ -13,7 +13,12 @@ import {
   InMemoryRealtimeAdapter,
   NotificationService,
 } from "../../notifications";
-import { InMemoryNoteRepository, NoteService } from "../index";
+import {
+  InMemoryNoteRepository,
+  NOTE_JOINED_CHAT_TTL_MS,
+  NOTE_UNCLAIMED_TTL_MS,
+  NoteService,
+} from "../index";
 
 function makePatternHex(seed = 1): string {
   const bitmap = new Uint8Array(64 * 64);
@@ -43,20 +48,21 @@ function makeActor(overrides: Partial<ActorIdentity> & { anonToken: string }): A
   };
 }
 
-function setupNotes(nowMs = 1_700_000_000_000) {
+function setupNotes(nowOrFn: number | (() => number) = 1_700_000_000_000) {
+  const getNow = typeof nowOrFn === "function" ? nowOrFn : () => nowOrFn;
   const repo = new InMemoryNoteRepository();
   const realtime = new InMemoryRealtimeAdapter();
   const push = new InMemoryPushChannelAdapter("webpush");
   const notifications = new NotificationService({
     realtime,
     pushChannels: [push],
-    now: () => nowMs,
+    now: getNow,
   });
   let seq = 100001;
   const service = new NoteService({
     repo,
     notifications,
-    now: () => nowMs,
+    now: getNow,
     generateShortId: () => String(seq++),
   });
   return { repo, realtime, push, service };
@@ -103,6 +109,8 @@ describe("NoteService", () => {
     expect(created.short_id).toBe("100001");
     expect(created.chatId).toBeTruthy();
     expect(repo.messages[0]?.body).toBe("Secret coffee note");
+    expect(Date.parse(created.expires_at)).toBe(1_700_000_000_000 + NOTE_UNCLAIMED_TTL_MS);
+    expect(repo.chats.get(created.chatId!)?.expires_at).toBeNull();
 
     await expect(
       service.create(
@@ -310,12 +318,16 @@ describe("NoteService", () => {
     );
 
     // Simulate race: another scanner already bound slot B directly in repo
+    const joinedExpIso = new Date(nowMs + NOTE_JOINED_CHAT_TTL_MS).toISOString();
+    const nowIso = new Date(nowMs).toISOString();
     await repo.bindPendingChatParticipant({
       chatId: single.chatId!,
       anonToken: guest1.anonToken,
       deviceId: guest1.deviceId,
       userId: guest1.userId,
-      boundAtIso: new Date(nowMs).toISOString(),
+      boundAtIso: nowIso,
+      expiresAtIso: joinedExpIso,
+      lastActivityAtIso: nowIso,
     });
     expect(
       await repo.bindPendingChatParticipant({
@@ -323,6 +335,8 @@ describe("NoteService", () => {
         anonToken: guest2.anonToken,
         deviceId: guest2.deviceId,
         userId: guest2.userId,
+        expiresAtIso: joinedExpIso,
+        lastActivityAtIso: nowIso,
       }),
     ).toBe(false);
 
@@ -418,5 +432,64 @@ describe("NoteService", () => {
     await expect(
       service.claim({ shortId: created.short_id, lat: 47.372, lng: 8.541 }, receiver),
     ).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("starts 48h chat timer only on join, extends Day-6 QR expiry, and isolates multi-claim timers", async () => {
+    let currentNow = 1_700_000_000_000;
+    const { repo, realtime, service } = setupNotes(() => currentNow);
+    const owner = makeActor({
+      deviceId: "dev-owner",
+      userId: "user-owner",
+      anonToken: "anon_owner_1234567890",
+    });
+    const scanner1 = makeActor({
+      deviceId: "dev-s1",
+      userId: "user-s1",
+      anonToken: "anon_s1_1234567890",
+    });
+    const scanner2 = makeActor({
+      deviceId: "dev-s2",
+      userId: "user-s2",
+      anonToken: "anon_s2_1234567890",
+    });
+
+    // Day 0: creator drops note (7d unclaimed QR expiry, pending chat has expires_at = null)
+    const created = await service.create({ message: "Coffee hello", claimLimit: 1 }, owner);
+    const pendingChat = repo.chats.get(created.chatId!)!;
+    expect(pendingChat.expires_at).toBeNull();
+    expect(Date.parse(created.expires_at)).toBe(currentNow + NOTE_UNCLAIMED_TTL_MS);
+
+    // Day 3: scanner1 claims -> chat gets fresh 48h timer from join time + broadcast payload includes expires_at
+    currentNow += 3 * 24 * 3600 * 1000;
+    const joinMs = currentNow;
+    const expectedJoinedExpiryIso = new Date(joinMs + NOTE_JOINED_CHAT_TTL_MS).toISOString();
+    await service.claim({ shortId: created.short_id }, scanner1);
+    expect(repo.chats.get(created.chatId!)?.expires_at).toBe(expectedJoinedExpiryIso);
+    expect(realtime.chatStates.at(-1)?.payload).toMatchObject({
+      chatId: created.chatId,
+      waiting_for_join: false,
+      expires_at: expectedJoinedExpiryIso,
+    });
+
+    // Day 6: multi-claim note scanned near end of 7d window extends qr_codes.expires_at to Day 8 (join + 48h)
+    const t0 = 1_700_000_000_000;
+    currentNow = t0;
+    const multi = await service.create({ message: "Multi note", claimLimit: 2 }, owner);
+    expect(repo.chats.get(multi.chatId!)?.expires_at).toBeNull();
+
+    currentNow = t0 + 6 * 24 * 3600 * 1000;
+    const firstClaim = await service.claim({ shortId: multi.short_id }, scanner1);
+    const firstExpectedExpiry = new Date(currentNow + NOTE_JOINED_CHAT_TTL_MS).toISOString();
+    expect(repo.chats.get(firstClaim.chatId)?.expires_at).toBe(firstExpectedExpiry);
+    expect(repo.notes.get(multi.id)?.expires_at).toBe(firstExpectedExpiry);
+
+    // 12 hours later: second scanner gets an independent 48h timer & QR extends further
+    currentNow += 12 * 3600 * 1000;
+    const secondClaim = await service.claim({ shortId: multi.short_id }, scanner2);
+    const secondExpectedExpiry = new Date(currentNow + NOTE_JOINED_CHAT_TTL_MS).toISOString();
+    expect(secondClaim.chatId).not.toBe(firstClaim.chatId);
+    expect(repo.chats.get(secondClaim.chatId)?.expires_at).toBe(secondExpectedExpiry);
+    expect(repo.chats.get(firstClaim.chatId)?.expires_at).toBe(firstExpectedExpiry);
+    expect(repo.notes.get(multi.id)?.expires_at).toBe(secondExpectedExpiry);
   });
 });

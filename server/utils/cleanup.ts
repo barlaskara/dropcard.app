@@ -398,6 +398,7 @@ export async function cleanupQrNote(
   qrId: string,
   options?: { pruneExpiredDevices?: boolean },
 ) {
+  const nowMs = Date.now();
   const { data: qrRow } = await supabaseAdmin
     .from("qr_codes")
     .select("id, owner_device_id, owner_anon_token")
@@ -406,13 +407,26 @@ export async function cleanupQrNote(
 
   const { data: linkedChats } = await supabaseAdmin
     .from("chats")
-    .select("id, device_a, device_b, anon_token_a, anon_token_b")
+    .select(
+      "id, kind, device_a, device_b, anon_token_a, anon_token_b, participant_b_id, expires_at, last_activity_at",
+    )
     .eq("qr_code_id", qrId);
 
-  const chatIds = (linkedChats ?? []).map((c) => c.id);
-  const candidateDeviceIds: Array<string | null | undefined> = [qrRow?.owner_device_id];
-  const candidateAnonTokens: Array<string | null | undefined> = [qrRow?.owner_anon_token];
-  for (const chat of linkedChats ?? []) {
+  const deletableChats = (linkedChats ?? []).filter((c) => {
+    const isPendingUnjoined =
+      c.anon_token_b == null && c.device_b == null && c.participant_b_id == null;
+    return isPendingUnjoined || isChatExpired(c, nowMs);
+  });
+  const hasLiveJoinedChats = (linkedChats ?? []).length > deletableChats.length;
+
+  const chatIds = deletableChats.map((c) => c.id);
+  const candidateDeviceIds: Array<string | null | undefined> = [];
+  const candidateAnonTokens: Array<string | null | undefined> = [];
+  if (!hasLiveJoinedChats) {
+    candidateDeviceIds.push(qrRow?.owner_device_id);
+    candidateAnonTokens.push(qrRow?.owner_anon_token);
+  }
+  for (const chat of deletableChats) {
     candidateDeviceIds.push(chat.device_a, chat.device_b);
     candidateAnonTokens.push(chat.anon_token_a, chat.anon_token_b);
   }
@@ -425,16 +439,18 @@ export async function cleanupQrNote(
 
     await supabaseAdmin.from("messages").delete().in("chat_id", chatIds);
     await supabaseAdmin.from("contact_requests").delete().in("chat_id", chatIds);
+    await supabaseAdmin.from("chats").delete().in("id", chatIds);
 
     if (linkedRequests && linkedRequests.length > 0) {
       await pruneDmNotesForDeletedRequests(linkedRequests).catch(() => {});
     }
   }
 
-  await supabaseAdmin.from("chats").delete().eq("qr_code_id", qrId);
-  await supabaseAdmin.from("qr_codes").delete().eq("id", qrId).eq("kind", "note");
+  if (!hasLiveJoinedChats) {
+    await supabaseAdmin.from("qr_codes").delete().eq("id", qrId).eq("kind", "note");
+  }
 
-  if (options?.pruneExpiredDevices) {
+  if (options?.pruneExpiredDevices && (candidateDeviceIds.length > 0 || candidateAnonTokens.length > 0)) {
     await cleanupExpiredAnonymousDevices({
       candidateDeviceIds,
       candidateAnonTokens,
@@ -564,9 +580,21 @@ async function cleanupExpiredChatsAndDevicesFallback(nowMs = Date.now()) {
     .lt("last_activity_at", staleContactIso)
     .limit(200);
 
+  const { data: orphanedPendingChats } = await supabaseAdmin
+    .from("chats")
+    .select("id, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_b_id")
+    .eq("kind", "note")
+    .is("expires_at", null)
+    .is("qr_code_id", null)
+    .is("anon_token_b", null)
+    .is("device_b", null)
+    .is("participant_b_id", null)
+    .limit(200);
+
   const expiredById = new Map<string, NonNullable<typeof expiredTimedChats>[number]>();
   for (const c of expiredTimedChats ?? []) expiredById.set(c.id, c);
   for (const c of staleContactChats ?? []) expiredById.set(c.id, c);
+  for (const c of orphanedPendingChats ?? []) expiredById.set(c.id, c);
 
   for (const chat of expiredById.values()) {
     candidateDeviceIds.push(chat.device_a, chat.device_b);

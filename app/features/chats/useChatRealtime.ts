@@ -39,6 +39,7 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
       let disposed = false;
       let latestCursorIso: string | undefined;
       let prevWaitingForJoin: boolean | null = null;
+      let prevExpiresAt: string | null | undefined = undefined;
       let prevMyKeep: boolean | null = null;
       let prevTheirKeep: boolean | null = null;
       let prevKind: "note" | "contact" | null = null;
@@ -81,14 +82,21 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
               }
             }
 
-            if (prevWaitingForJoin === true && res.chat.waiting_for_join === false) {
+            if (
+              (prevWaitingForJoin === true && res.chat.waiting_for_join === false) ||
+              (prevExpiresAt === null &&
+                res.chat.expires_at != null &&
+                res.chat.waiting_for_join === false)
+            ) {
               hadChanges = true;
               options.onNoteClaimed({
                 chatId: id,
                 waiting_for_join: false,
+                expires_at: res.chat.expires_at,
               });
             }
             prevWaitingForJoin = res.chat.waiting_for_join;
+            prevExpiresAt = res.chat.expires_at;
 
             const keepChanged =
               prevKind !== null &&

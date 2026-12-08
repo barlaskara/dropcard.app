@@ -135,6 +135,8 @@ export class SupabaseNoteRepository implements NoteRepository {
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
+    expiresAtIso: string;
+    lastActivityAtIso: string;
   }): Promise<boolean> {
     const { data, error } = await this.deps.supabase
       .from("chats")
@@ -142,6 +144,8 @@ export class SupabaseNoteRepository implements NoteRepository {
         anon_token_b: input.anonToken,
         device_b: input.deviceId,
         participant_b_id: input.userId,
+        expires_at: input.expiresAtIso,
+        last_activity_at: input.lastActivityAtIso,
         ...(input.boundAtIso ? { bound_at: input.boundAtIso } : {}),
       })
       .eq("id", input.chatId)
@@ -155,6 +159,14 @@ export class SupabaseNoteRepository implements NoteRepository {
       throw new InternalError("Could not join chat.");
     }
     return Boolean(data);
+  }
+
+  async extendNoteExpiry(noteId: string, minExpiresAtIso: string): Promise<void> {
+    await this.deps.supabase
+      .from("qr_codes")
+      .update({ expires_at: minExpiresAtIso })
+      .eq("id", noteId)
+      .lt("expires_at", minExpiresAtIso);
   }
 
   async incrementClaimsUsed(noteId: string, nextClaimsUsed: number): Promise<void> {

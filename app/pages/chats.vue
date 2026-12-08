@@ -515,6 +515,12 @@ const chatSections = computed(() => [
                           </span>
                         </template>
                         <CountdownBadge v-else-if="c.expires_at" :expires-at="c.expires_at" />
+                        <span
+                          v-else-if="c.kind === 'note' && c.waiting_for_join"
+                          class="shrink-0 rounded-full bg-pulse/10 px-2.5 py-0.5 text-[10px] font-semibold text-pulse ring-1 ring-pulse/20"
+                        >
+                          48h on join
+                        </span>
                       </div>
                     </div>
 

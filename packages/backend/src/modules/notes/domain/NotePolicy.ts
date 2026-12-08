@@ -9,6 +9,8 @@ export {
 } from "../../chats/domain/ChatPolicy";
 
 export const GPS_UNLOCK_TOLERANCE_M = 50;
+export const NOTE_UNCLAIMED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const NOTE_JOINED_CHAT_TTL_MS = 48 * 60 * 60 * 1000;
 
 export interface NoteRecord {
   id: string;

@@ -3,7 +3,6 @@ import { ref, computed, watch, onMounted } from "vue";
 import { Copy, Share2, MessageCircle, UserPlus, Check, Pencil, Lock } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
-import CountdownBadge from "~/components/CountdownBadge.vue";
 import BackButton from "~/components/matchbox/BackButton.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import QRCodeView from "~/components/matchbox/QRCodeView.vue";
@@ -229,7 +228,6 @@ const isUnavailableToViewer = computed(
     !resolved.value.existingChatId &&
     !resolved.value.mine,
 );
-const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
 </script>
 
 <template>
@@ -475,8 +473,13 @@ const expiresAt = computed(() => resolved.value?.expiresAt ?? null);
           }}
         </button>
 
-        <div class="mt-6 text-center">
-          <CountdownBadge :expires-at="expiresAt" />
+        <div v-if="!resolved.existingChatId" class="mt-6 text-center">
+          <span
+            class="inline-flex items-center gap-2 rounded-full bg-pulse/10 px-3 py-1 text-xs font-medium font-display text-pulse ring-1 ring-pulse/20"
+          >
+            <span class="size-1.5 rounded-full bg-pulse" />
+            48h chat starts when you open it
+          </span>
         </div>
       </template>
 

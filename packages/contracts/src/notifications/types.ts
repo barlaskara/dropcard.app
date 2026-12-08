@@ -37,6 +37,7 @@ export interface ChatKeepEventPayload {
 export interface NoteClaimedEventPayload {
   chatId: string;
   waiting_for_join: boolean;
+  expires_at?: string | null;
 }
 
 export interface ChatRemovedEventPayload {

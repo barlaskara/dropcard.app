@@ -24,6 +24,7 @@ export interface ChatQrMeta {
   doodle_hex?: string | null;
   radius_m?: number | null;
   location_label?: string | null;
+  expires_at?: string | null;
 }
 
 export interface ChatRowRecord extends ChatSlots {
@@ -147,12 +148,27 @@ export function isChatRecordExpired(
     kind?: string | null;
     expires_at?: string | null;
     last_activity_at?: string | null;
+    anon_token_b?: string | null;
+    device_b?: string | null;
+    participant_b_id?: string | null;
+    qr_codes?: Pick<ChatQrMeta, "expires_at"> | null;
   },
   nowMs = Date.now(),
 ): boolean {
   if (chat.expires_at) {
     const exp = Date.parse(chat.expires_at);
     if (Number.isFinite(exp) && exp <= nowMs) return true;
+  }
+  if (
+    (chat.kind ?? "note") === "note" &&
+    chat.expires_at == null &&
+    chat.anon_token_b === null &&
+    chat.device_b === null &&
+    chat.participant_b_id === null &&
+    chat.qr_codes?.expires_at
+  ) {
+    const qrExp = Date.parse(chat.qr_codes.expires_at);
+    if (Number.isFinite(qrExp) && qrExp <= nowMs) return true;
   }
   if ((chat.kind ?? "note") === "contact" && chat.last_activity_at) {
     const last = Date.parse(chat.last_activity_at);

@@ -71,7 +71,6 @@ export class InMemoryNoteRepository implements NoteRepository {
   async createNote(input: CreateNoteRecordInput): Promise<NoteRecord> {
     const id = `note-${this.idSeq++}`;
     const nowIso = new Date().toISOString();
-    const expiresIso = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
     const record: NoteRecord = {
       id,
       short_id: input.short_id,
@@ -81,7 +80,7 @@ export class InMemoryNoteRepository implements NoteRepository {
       claim_limit: input.claim_limit,
       claims_used: 0,
       locked: false,
-      expires_at: expiresIso,
+      expires_at: input.expires_at,
       created_at: nowIso,
       owner_anon_token: input.owner_anon_token,
       owner_device_id: input.owner_device_id,
@@ -138,6 +137,8 @@ export class InMemoryNoteRepository implements NoteRepository {
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
+    expiresAtIso: string;
+    lastActivityAtIso: string;
   }): Promise<boolean> {
     const chat = this.chats.get(input.chatId);
     if (!chat) return false;
@@ -147,8 +148,18 @@ export class InMemoryNoteRepository implements NoteRepository {
     chat.anon_token_b = input.anonToken;
     chat.device_b = input.deviceId;
     chat.participant_b_id = input.userId;
+    chat.expires_at = input.expiresAtIso;
+    chat.last_activity_at = input.lastActivityAtIso;
     if (input.boundAtIso) chat.bound_at = input.boundAtIso;
     return true;
+  }
+
+  async extendNoteExpiry(noteId: string, minExpiresAtIso: string): Promise<void> {
+    const note = this.notes.get(noteId);
+    if (!note) return;
+    if (!note.expires_at || Date.parse(note.expires_at) < Date.parse(minExpiresAtIso)) {
+      note.expires_at = minExpiresAtIso;
+    }
   }
 
   async incrementClaimsUsed(noteId: string, nextClaimsUsed: number): Promise<void> {

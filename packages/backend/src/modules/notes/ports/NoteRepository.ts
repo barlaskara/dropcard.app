@@ -14,6 +14,7 @@ export interface CreateNoteRecordInput {
   lng: number | null;
   radius_m: number | null;
   location_label: string | null;
+  expires_at: string;
 }
 
 export interface CreateNoteChatInput {
@@ -25,7 +26,7 @@ export interface CreateNoteChatInput {
   participant_a_id: string | null;
   participant_b_id: string | null;
   bound_at?: string | null;
-  expires_at: string;
+  expires_at: string | null;
 }
 
 export interface NoteRepository {
@@ -43,7 +44,10 @@ export interface NoteRepository {
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
+    expiresAtIso: string;
+    lastActivityAtIso: string;
   }): Promise<boolean>;
+  extendNoteExpiry(noteId: string, minExpiresAtIso: string): Promise<void>;
   incrementClaimsUsed(noteId: string, nextClaimsUsed: number): Promise<void>;
   updateNoteMessage(noteId: string, message: string): Promise<void>;
   updateActiveChatOpeners(noteId: string, message: string, nowMs: number): Promise<void>;

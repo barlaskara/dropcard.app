@@ -567,10 +567,19 @@ const { realtimeActive, nudgeRealtime } = useChatRealtime({
   },
   onNoteClaimed: (data) => {
     if (!state.value) return;
+    const nextChat = {
+      ...state.value.chat,
+      waiting_for_join: Boolean(data.waiting_for_join),
+      ...(data.expires_at !== undefined ? { expires_at: data.expires_at } : {}),
+    };
     state.value = {
       ...state.value,
-      chat: { ...state.value.chat, waiting_for_join: Boolean(data.waiting_for_join) },
+      chat: nextChat,
     };
+    mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+      ...nextChat,
+      role: state.value.role,
+    });
     void syncChats();
   },
   onKeepUpdated: (data) => {
@@ -912,7 +921,7 @@ const headerSubtitle = computed(() => {
       ? `Expires in ${timerLabel.value} · Live`
       : `Expires in ${timerLabel.value}`;
   }
-  return waitingForJoin.value ? "Pending · waiting for scan" : "Active chat";
+  return waitingForJoin.value ? "Pending · 48h starts on join" : "Active chat";
 });
 
 const activePool = computed(() =>
@@ -1100,8 +1109,8 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           <p class="leading-relaxed text-muted-foreground">
             {{
               doodleBitmap
-                ? "Hand out your physical DropCode or show it below. As soon as someone scans it, they join this chat automatically."
-                : "Show the QR code or share the link. As soon as someone scans it, they join this chat automatically."
+                ? "Hand out your physical DropCode or show it below. Your 48h chat timer starts as soon as someone scans it and joins."
+                : "Show the QR code or share the link. Your 48h chat timer starts as soon as someone scans it and joins."
             }}
           </p>
           <div v-if="doodleBitmap" class="py-1">

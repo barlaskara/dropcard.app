@@ -14,6 +14,8 @@ export {
 } from "./infra/InMemoryNoteRepository";
 export {
   GPS_UNLOCK_TOLERANCE_M,
+  NOTE_JOINED_CHAT_TTL_MS,
+  NOTE_UNCLAIMED_TTL_MS,
   evaluateGeoGate,
   isChatPendingUnjoined,
   isChatRecordExpired,
