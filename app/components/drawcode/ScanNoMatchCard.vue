@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { ArrowRight, FileQuestion, KeyRound, RotateCcw } from "lucide-vue-next";
+import { ArrowRight, FileQuestion, KeyRound, PenTool, RotateCcw } from "lucide-vue-next";
 
 defineProps<{
   busy?: boolean;
@@ -28,10 +28,10 @@ function handleSubmitCode() {
 
     <div>
       <h2 class="font-display text-lg font-bold text-foreground">
-        Drawing Not Recognized
+        This DropCode is empty
       </h2>
       <p class="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
-        Camera markers locked, but couldn't verify this exact doodle. You can scan again or use the 6-digit DropCode on the note.
+        No active chat is attached to this DropCode. Capture it to drop a note, scan again, or enter a 6-digit code below.
       </p>
     </div>
 
@@ -44,7 +44,7 @@ function handleSubmitCode() {
         </span>
       </div>
       <p class="text-[11px] text-muted-foreground leading-snug">
-        Every DropCode or note has a 6-digit code printed or written on it (e.g. #749201).
+        Enter the 6-digit code shown on an active DropCode note — each new capture gets a fresh 6-digit code.
       </p>
       <form class="flex items-center gap-2" @submit.prevent="handleSubmitCode">
         <input
@@ -65,21 +65,22 @@ function handleSubmitCode() {
       </form>
     </div>
 
-    <div class="flex gap-2">
+    <div class="flex flex-col gap-2 sm:flex-row">
+      <NuxtLink
+        to="/drop/dropcode"
+        class="theme-motion flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground shadow-soft hover:opacity-95"
+      >
+        <PenTool class="size-3.5" aria-hidden="true" />
+        <span>Capture it to drop a note</span>
+      </NuxtLink>
       <button
         type="button"
-        class="theme-motion flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border bg-secondary text-xs font-bold text-secondary-foreground hover:bg-secondary/80"
+        class="theme-motion flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-secondary px-4 text-xs font-bold text-secondary-foreground hover:bg-secondary/80"
         @click="emit('reset')"
       >
         <RotateCcw class="size-3.5" aria-hidden="true" />
         <span>Scan Again</span>
       </button>
-      <NuxtLink
-        to="/"
-        class="theme-motion flex min-h-11 items-center justify-center rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
-      >
-        Drop a Note
-      </NuxtLink>
     </div>
   </div>
 </template>

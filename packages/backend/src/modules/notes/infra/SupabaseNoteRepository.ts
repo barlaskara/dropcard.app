@@ -169,6 +169,14 @@ export class SupabaseNoteRepository implements NoteRepository {
       .lt("expires_at", minExpiresAtIso);
   }
 
+  async deleteNote(noteId: string): Promise<void> {
+    await this.deps.supabase
+      .from("qr_codes")
+      .delete()
+      .eq("id", noteId)
+      .eq("kind", "note");
+  }
+
   async incrementClaimsUsed(noteId: string, nextClaimsUsed: number): Promise<void> {
     const { error } = await this.deps.supabase.rpc("increment_qr_claims_atomic", {
       p_note_id: noteId,

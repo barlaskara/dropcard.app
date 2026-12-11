@@ -29,10 +29,11 @@ export interface ChatRepository {
   touchChatActivity(chatId: string, nowIso: string): Promise<void>;
   markSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void>;
   updateSlotTitle(chatId: string, slot: "a" | "b", title: string | null): Promise<void>;
+  deleteNoteQr(qrCodeId: string): Promise<void>;
   cleanupExpiredChat(
     chat: Pick<
       ChatRowRecord,
       "id" | "qr_code_id" | "anon_token_b" | "device_b" | "participant_b_id"
-    >,
+    > & { forceDeleteQr?: boolean },
   ): Promise<void>;
 }

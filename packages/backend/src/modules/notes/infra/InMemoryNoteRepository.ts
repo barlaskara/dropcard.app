@@ -162,6 +162,15 @@ export class InMemoryNoteRepository implements NoteRepository {
     }
   }
 
+  async deleteNote(noteId: string): Promise<void> {
+    this.notes.delete(noteId);
+    for (const chat of this.chats.values()) {
+      if (chat.qr_code_id === noteId) {
+        chat.qr_code_id = null;
+      }
+    }
+  }
+
   async incrementClaimsUsed(noteId: string, nextClaimsUsed: number): Promise<void> {
     const note = this.notes.get(noteId);
     if (note) note.claims_used = nextClaimsUsed;

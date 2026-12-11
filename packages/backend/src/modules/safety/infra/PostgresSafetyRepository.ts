@@ -425,7 +425,11 @@ export class PostgresSafetyRepository implements SafetyRepository {
     };
   }
 
-  async freezeChat(chatId: string, reason: string): Promise<void> {
+  async freezeChat(
+    chatId: string,
+    reason: string,
+    actor?: Pick<ActorIdentity, "userId" | "deviceId" | "anonToken">,
+  ): Promise<void> {
     const pool = this.getPool();
     await pool.query(
       `UPDATE public.chats
@@ -433,6 +437,22 @@ export class PostgresSafetyRepository implements SafetyRepository {
            frozen_reason = COALESCE(frozen_reason, $2)
        WHERE id = $1::uuid`,
       [chatId, reason],
+    );
+
+    await pool.query(
+      `DELETE FROM public.qr_codes q
+       USING public.chats c
+       WHERE c.id = $1::uuid
+         AND q.id = c.qr_code_id
+         AND q.kind = 'note'
+         AND (
+           q.claim_limit <= 1
+           OR q.claims_used >= q.claim_limit
+           OR ($2::uuid IS NOT NULL AND q.owner_id = $2::uuid)
+           OR ($3::uuid IS NOT NULL AND q.owner_device_id = $3::uuid)
+           OR ($4::text IS NOT NULL AND q.owner_anon_token = $4::text)
+         )`,
+      [chatId, actor?.userId ?? null, actor?.deviceId ?? null, actor?.anonToken ?? null],
     );
   }
 

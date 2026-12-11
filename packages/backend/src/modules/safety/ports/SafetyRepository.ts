@@ -67,7 +67,11 @@ export interface SafetyRepository {
 
   getBlockedPeers(actor: ActorIdentity): Promise<{ userIds: string[]; deviceIds: string[] }>;
 
-  freezeChat(chatId: string, reason: string): Promise<void>;
+  freezeChat(
+    chatId: string,
+    reason: string,
+    actor?: Pick<ActorIdentity, "userId" | "deviceId" | "anonToken">,
+  ): Promise<void>;
 
   createAbuseReport(input: CreateAbuseReportInput): Promise<{ id: string; inserted: boolean }>;
 

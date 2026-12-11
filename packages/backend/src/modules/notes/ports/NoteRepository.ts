@@ -48,6 +48,7 @@ export interface NoteRepository {
     lastActivityAtIso: string;
   }): Promise<boolean>;
   extendNoteExpiry(noteId: string, minExpiresAtIso: string): Promise<void>;
+  deleteNote(noteId: string): Promise<void>;
   incrementClaimsUsed(noteId: string, nextClaimsUsed: number): Promise<void>;
   updateNoteMessage(noteId: string, message: string): Promise<void>;
   updateActiveChatOpeners(noteId: string, message: string, nowMs: number): Promise<void>;

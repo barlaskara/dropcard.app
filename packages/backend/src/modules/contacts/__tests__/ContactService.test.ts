@@ -630,4 +630,101 @@ describe("ContactService", () => {
     expect(leftClaimerRes.claimLimitReached).toBe(true);
     expect(leftClaimerRes.message).toBeNull();
   });
+
+  it("removeChat deletes note qr_codes immediately on 1-to-1 or creator leave, preserving open multi-claim notes on receiver leave", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, service } = setupContacts(nowMs);
+
+    repo.qrCodes.push(
+      {
+        id: "qr-single",
+        short_id: "SINGL01",
+        kind: "note",
+        message: "1-on-1",
+        label: null,
+        doodle_hex: "deadbeef",
+        owner_device_id: "dev-owner",
+        owner_anon_token: null,
+        owner_id: "user-owner",
+        expires_at: new Date(nowMs + 86_400_000).toISOString(),
+        locked: false,
+        claim_limit: 1,
+        claims_used: 1,
+        lat: null,
+        lng: null,
+        radius_m: null,
+        location_label: null,
+      },
+      {
+        id: "qr-multi",
+        short_id: "MULTI01",
+        kind: "note",
+        message: "Multi",
+        label: null,
+        doodle_hex: "cafebabe",
+        owner_device_id: "dev-owner",
+        owner_anon_token: null,
+        owner_id: "user-owner",
+        expires_at: new Date(nowMs + 86_400_000).toISOString(),
+        locked: false,
+        claim_limit: 3,
+        claims_used: 1,
+        lat: null,
+        lng: null,
+        radius_m: null,
+        location_label: null,
+      },
+    );
+
+    repo.chats.push(
+      {
+        id: "chat-single",
+        kind: "note",
+        qr_code_id: "qr-single",
+        keep_a: false,
+        keep_b: false,
+        expires_at: new Date(nowMs + 3_600_000).toISOString(),
+        last_activity_at: new Date(nowMs).toISOString(),
+        device_a: "dev-owner",
+        device_b: "dev-recv",
+        anon_token_a: null,
+        anon_token_b: "anon_recv_1234",
+        participant_a_id: "user-owner",
+        participant_b_id: null,
+      },
+      {
+        id: "chat-multi",
+        kind: "note",
+        qr_code_id: "qr-multi",
+        keep_a: false,
+        keep_b: false,
+        expires_at: new Date(nowMs + 3_600_000).toISOString(),
+        last_activity_at: new Date(nowMs).toISOString(),
+        device_a: "dev-owner",
+        device_b: "dev-recv",
+        anon_token_a: null,
+        anon_token_b: "anon_recv_1234",
+        participant_a_id: "user-owner",
+        participant_b_id: null,
+      },
+    );
+
+    const ownerActor = makeActor({ deviceId: "dev-owner", userId: "user-owner" });
+    const recvActor = makeActor({ deviceId: "dev-recv", anonToken: "anon_recv_1234" });
+
+    // 1-to-1 chat removed by receiver -> immediately removes qr-single
+    await service.removeChat(recvActor, { chatId: "chat-single" });
+    expect(repo.deletedQrCodeIds).toContain("qr-single");
+    expect(repo.qrCodes.some((q) => q.id === "qr-single")).toBe(false);
+
+    // Multi-claim chat removed by receiver -> keeps qr-multi for remaining 2 slots
+    await service.removeChat(recvActor, { chatId: "chat-multi" });
+    expect(repo.deletedQrCodeIds).not.toContain("qr-multi");
+    expect(repo.qrCodes.some((q) => q.id === "qr-multi")).toBe(true);
+
+    // Multi-claim chat removed by creator -> immediately removes qr-multi
+    await service.removeChat(ownerActor, { chatId: "chat-multi" });
+    expect(repo.deletedQrCodeIds).toContain("qr-multi");
+    expect(repo.qrCodes.some((q) => q.id === "qr-multi")).toBe(false);
+  });
 });

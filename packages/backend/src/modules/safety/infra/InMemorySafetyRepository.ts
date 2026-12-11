@@ -166,7 +166,11 @@ export class InMemorySafetyRepository implements SafetyRepository {
     return { userIds: Array.from(userIds), deviceIds: Array.from(deviceIds) };
   }
 
-  async freezeChat(chatId: string, reason: string): Promise<void> {
+  async freezeChat(
+    chatId: string,
+    reason: string,
+    _actor?: Pick<ActorIdentity, "userId" | "deviceId" | "anonToken">,
+  ): Promise<void> {
     if (!this.frozenChats.has(chatId)) {
       this.frozenChats.set(chatId, reason);
     }

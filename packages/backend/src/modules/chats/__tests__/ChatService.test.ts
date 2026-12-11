@@ -452,4 +452,59 @@ describe("ChatService & ChatPolicy", () => {
     );
     expect(repo.cleanedUpChatIds).toContain("chat-unjoined-7d");
   });
+
+  it("deletes qr_codes immediately on 1-to-1 leave or creator leave, while keeping multi-claim qr_codes when receiver leaves", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, service } = setupChats(nowMs);
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const bob = makeActor({ deviceId: "dev-b", userId: "usr-b", anonToken: "tok-b" });
+
+    // 1-to-1 chat: even if receiver (slot B) leaves first, qr_codes is deleted immediately
+    repo.seedChat({
+      id: "chat-1on1",
+      kind: "note",
+      qr_code_id: "qr-1on1",
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-b",
+      bound_at: new Date(nowMs).toISOString(),
+      expires_at: new Date(nowMs + 3600_000).toISOString(),
+      last_activity_at: new Date(nowMs).toISOString(),
+      created_at: new Date(nowMs).toISOString(),
+      qr_codes: { message: "Hi", short_id: "111222", claim_limit: 1, claims_used: 1 },
+    });
+
+    await service.leave({ chatId: "chat-1on1" }, bob);
+    expect(repo.deletedQrCodeIds).toContain("qr-1on1");
+    expect(repo.chats.get("chat-1on1")?.left_b_at).toBeTruthy();
+
+    // Multi-claim chat with remaining slots: receiver leaving preserves qr_codes; creator leaving deletes it
+    repo.seedChat({
+      id: "chat-multi",
+      kind: "note",
+      qr_code_id: "qr-multi",
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-b",
+      bound_at: new Date(nowMs).toISOString(),
+      expires_at: new Date(nowMs + 3600_000).toISOString(),
+      last_activity_at: new Date(nowMs).toISOString(),
+      created_at: new Date(nowMs).toISOString(),
+      qr_codes: { message: "Multi", short_id: "333444", claim_limit: 3, claims_used: 1 },
+    });
+
+    await service.leave({ chatId: "chat-multi" }, bob);
+    expect(repo.deletedQrCodeIds).not.toContain("qr-multi");
+
+    // Creator (slot A) leaves -> hard-deletes chat (since peer already left) AND force-deletes qr_codes
+    await service.leave({ chatId: "chat-multi" }, alice);
+    expect(repo.deletedQrCodeIds).toContain("qr-multi");
+    expect(repo.cleanedUpChatIds).toContain("chat-multi");
+  });
 });

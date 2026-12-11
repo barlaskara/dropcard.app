@@ -24,6 +24,7 @@ export {
   make6DigitCode,
   noteRowToStoredDrawCode,
   resolveChatSlot,
+  shouldDeleteNoteQrOnLeave,
   type GeoGateResult,
   type NoteChatRecord,
   type NoteRecord,

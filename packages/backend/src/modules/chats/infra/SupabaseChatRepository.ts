@@ -14,6 +14,7 @@ export interface SupabaseChatRepositoryDeps {
     chatId: string;
     qrCodeId: string | null;
     wasPendingUnjoined: boolean;
+    forceDeleteQr?: boolean;
   }) => Promise<void>;
 }
 
@@ -213,16 +214,25 @@ export class SupabaseChatRepository implements ChatRepository {
     }
   }
 
+  async deleteNoteQr(qrCodeId: string): Promise<void> {
+    await this.deps.supabase
+      .from("qr_codes")
+      .delete()
+      .eq("id", qrCodeId)
+      .eq("kind", "note");
+  }
+
   async cleanupExpiredChat(
     chat: Pick<
       ChatRowRecord,
       "id" | "qr_code_id" | "anon_token_b" | "device_b" | "participant_b_id"
-    >,
+    > & { forceDeleteQr?: boolean },
   ): Promise<void> {
     await this.deps.cleanupExpiredChat({
       chatId: chat.id,
       qrCodeId: chat.qr_code_id,
       wasPendingUnjoined: isChatPendingUnjoined(chat),
+      forceDeleteQr: chat.forceDeleteQr,
     });
   }
 }

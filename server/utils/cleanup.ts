@@ -318,11 +318,20 @@ export async function cleanupExpiredAnonymousDevices(options?: {
   return { deletedDeviceIds };
 }
 
+export async function deleteNoteQrOnly(qrCodeId: string): Promise<void> {
+  await supabaseAdmin
+    .from("qr_codes")
+    .delete()
+    .eq("id", qrCodeId)
+    .eq("kind", "note");
+}
+
 export async function cleanupChatArtifacts(options: {
   chatId: string;
   qrCodeId?: string | null;
   wasPendingUnjoined?: boolean;
   pruneExpiredDevices?: boolean;
+  forceDeleteQr?: boolean;
 }) {
   const { data: chatRow } = await supabaseAdmin
     .from("chats")
@@ -372,15 +381,16 @@ export async function cleanupChatArtifacts(options: {
 
       const noChatsLeft = !remainingChats || remainingChats.length === 0;
       const shouldRemoveQr =
-        noChatsLeft &&
-        ((qr.claim_limit ?? 1) <= 1 ||
-          (qr.claims_used ?? 0) >= (qr.claim_limit ?? 1) ||
-          Boolean(qr.locked) ||
-          wasPendingUnjoined ||
-          isExpiredIso(qr.expires_at, Date.now()));
+        Boolean(options.forceDeleteQr) ||
+        (qr.claim_limit ?? 1) <= 1 ||
+        (qr.claims_used ?? 0) >= (qr.claim_limit ?? 1) ||
+        Boolean(qr.locked) ||
+        wasPendingUnjoined ||
+        isExpiredIso(qr.expires_at, Date.now()) ||
+        noChatsLeft;
 
       if (shouldRemoveQr) {
-        await supabaseAdmin.from("qr_codes").delete().eq("id", qr.id);
+        await deleteNoteQrOnly(qr.id);
       }
     }
   }
@@ -446,9 +456,7 @@ export async function cleanupQrNote(
     }
   }
 
-  if (!hasLiveJoinedChats) {
-    await supabaseAdmin.from("qr_codes").delete().eq("id", qrId).eq("kind", "note");
-  }
+  await deleteNoteQrOnly(qrId);
 
   if (options?.pruneExpiredDevices && (candidateDeviceIds.length > 0 || candidateAnonTokens.length > 0)) {
     await cleanupExpiredAnonymousDevices({
@@ -619,6 +627,18 @@ async function cleanupExpiredChatsAndDevicesFallback(nowMs = Date.now()) {
     candidateDeviceIds.push(qr.owner_device_id);
     candidateAnonTokens.push(qr.owner_anon_token);
     await cleanupQrNote(qr.id, { pruneExpiredDevices: false }).catch(() => {});
+  }
+
+  const { data: staleClaimedOrLockedQrs } = await supabaseAdmin
+    .from("qr_codes")
+    .select("id, claims_used, claim_limit, locked")
+    .eq("kind", "note")
+    .limit(500);
+
+  for (const qr of staleClaimedOrLockedQrs ?? []) {
+    if (qr.locked || (qr.claims_used ?? 0) >= (qr.claim_limit ?? 1)) {
+      await deleteNoteQrOnly(qr.id).catch(() => {});
+    }
   }
 
   await cleanupExpiredAnonymousDevices({

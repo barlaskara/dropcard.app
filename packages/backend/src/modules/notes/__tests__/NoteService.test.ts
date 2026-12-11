@@ -5,6 +5,7 @@ import {
   ConflictError,
   ExpiredError,
   ForbiddenError,
+  NotFoundError,
   UnauthorizedError,
   ValidationError,
 } from "../../../kernel/errors";
@@ -212,35 +213,41 @@ describe("NoteService", () => {
       service.claim({ shortId: created.short_id, lat: 47.4, lng: 8.6 }, guest1),
     ).rejects.toBeInstanceOf(ForbiddenError);
 
-    // Non-owner inside range claims the pending chat & notifies owner
+    // Non-owner inside range claims the pending chat, notifies owner, and consumes single-use qr_codes row
     const claimed = await service.claim(
       { shortId: created.short_id, lat: 47.372, lng: 8.541 },
       guest1,
     );
     expect(claimed).toEqual({ chatId: created.chatId, role: "b" });
+    expect(repo.notes.has(created.id)).toBe(false);
+    expect(repo.chats.get(created.chatId!)?.qr_code_id).toBeNull();
+    expect(repo.messages.some((m) => m.chat_id === created.chatId && m.body === "Opener")).toBe(true);
     await Promise.resolve();
     expect(realtime.chatStates).toHaveLength(1);
     expect(realtime.inboxEvents).toHaveLength(1);
     expect(push.deliveries).toHaveLength(1);
 
-    // Re-claiming by same guest returns existing slot idempotently
-    const reclaimed = await service.claim(
-      { shortId: created.short_id, lat: 47.372, lng: 8.541 },
-      guest1,
+    // Since qr_codes was removed on claim_limit=1, second guest sees NotFoundError on shortId
+    await expect(
+      service.claim({ shortId: created.short_id, lat: 47.372, lng: 8.541 }, guest2),
+    ).rejects.toBeInstanceOf(NotFoundError);
+
+    // Multi-claim note keeps qr_codes while slots remain and returns idempotent slot to same guest
+    const multiNote = await service.create(
+      { message: "Multi opener", claimLimit: 2 },
+      owner,
     );
-    expect(reclaimed).toEqual({ chatId: created.chatId, role: "b" });
+    const firstMulti = await service.claim({ shortId: multiNote.short_id }, guest1);
+    expect(repo.notes.has(multiNote.id)).toBe(true);
+    const reclaimedMulti = await service.claim({ shortId: multiNote.short_id }, guest1);
+    expect(reclaimedMulti).toEqual(firstMulti);
 
-    // Second guest hits claim_limit = 1
+    // Expired unclaimed note triggers cleanup + ExpiredError
+    repo.notes.get(multiNote.id)!.expires_at = new Date(nowMs - 1000).toISOString();
     await expect(
-      service.claim({ shortId: created.short_id, lat: 47.372, lng: 8.541 }, guest2),
-    ).rejects.toBeInstanceOf(ConflictError);
-
-    // Expired note triggers cleanup + ExpiredError
-    repo.notes.get(created.id)!.expires_at = new Date(nowMs - 1000).toISOString();
-    await expect(
-      service.claim({ shortId: created.short_id, lat: 47.372, lng: 8.541 }, guest2),
+      service.claim({ shortId: multiNote.short_id }, guest2),
     ).rejects.toBeInstanceOf(ExpiredError);
-    expect(repo.cleanedUpNoteIds).toContain(created.id);
+    expect(repo.cleanedUpNoteIds).toContain(multiNote.id);
   });
 
   it("enforces strict userId ownership when editing bound notes", async () => {
@@ -355,7 +362,7 @@ describe("NoteService", () => {
     expect(repo.chats.get(second.chatId)?.bound_at).toBeTruthy();
   });
 
-  it("reports already_claimed to strangers without leaking secrets, while returning existingChatId to participants", async () => {
+  it("removes claimed DropCodes immediately for reuse, while preserving multi-claim match rules until exhausted", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, service } = setupNotes(nowMs);
     const owner = makeActor({
@@ -373,7 +380,7 @@ describe("NoteService", () => {
     });
 
     const doodleHex = makePatternHex(2);
-    const created = await service.create(
+    const single = await service.create(
       {
         message: "Private cafe opener",
         label: "Corner Table",
@@ -388,50 +395,56 @@ describe("NoteService", () => {
     );
 
     const claimed = await service.claim(
-      { shortId: created.short_id, lat: 47.372, lng: 8.541 },
+      { shortId: single.short_id, lat: 47.372, lng: 8.541 },
       receiver,
     );
-    expect(claimed.chatId).toBe(created.chatId);
+    expect(claimed.chatId).toBe(single.chatId);
+    expect(repo.notes.has(single.id)).toBe(false);
 
-    // Stranger scanning claimed DropCode gets already_claimed with zero secret/shortId/title leak
-    const strangerMatch = await service.match({ queryHex: doodleHex }, stranger);
-    expect(strangerMatch.matched).toBe(true);
-    expect(strangerMatch.status).toBe("already_claimed");
-    if (strangerMatch.matched && strangerMatch.status === "already_claimed") {
-      expect(strangerMatch.claimLimit).toBe(1);
-      expect(strangerMatch.claimsUsed).toBe(1);
-      expect("shortId" in strangerMatch).toBe(false);
-      expect("title" in strangerMatch).toBe(false);
-      expect("message" in strangerMatch).toBe(false);
-    }
+    // Scanning the claimed single-use DropCode now reports empty (no_match), ready to be captured again
+    const afterClaimMatch = await service.match({ queryHex: doodleHex }, stranger);
+    expect(afterClaimMatch).toEqual({ matched: false, status: "no_match" });
 
-    // Existing receiver re-scanning gets unlocked + existingChatId even without re-checking GPS
+    // Re-capturing the exact same hand-drawn DropCode succeeds immediately with a fresh 6-digit code
+    const reused = await service.create(
+      {
+        message: "Fresh opener on same drawing",
+        claimLimit: 2,
+        doodleHex,
+      },
+      owner,
+    );
+    expect(reused.short_id).not.toBe(single.short_id);
+
+    // Claiming 1 of 2 slots keeps DropCode scannable for the remaining slot and recognizes participants
+    const multiClaimed = await service.claim({ shortId: reused.short_id }, receiver);
     const receiverMatch = await service.match({ queryHex: doodleHex }, receiver);
     expect(receiverMatch.matched).toBe(true);
     expect(receiverMatch.status).toBe("unlocked");
     if (receiverMatch.matched && receiverMatch.status === "unlocked") {
-      expect(receiverMatch.existingChatId).toBe(created.chatId);
-      expect(receiverMatch.claimLimitReached).toBe(true);
+      expect(receiverMatch.existingChatId).toBe(multiClaimed.chatId);
+      expect(receiverMatch.claimLimitReached).toBe(false);
       expect(receiverMatch.mine).toBe(false);
     }
 
-    // Creator scanning own claimed DropCode gets unlocked + existingChatId + mine=true without GPS
     const ownerMatch = await service.match({ queryHex: doodleHex }, owner);
     expect(ownerMatch.matched).toBe(true);
     expect(ownerMatch.status).toBe("unlocked");
     if (ownerMatch.matched && ownerMatch.status === "unlocked") {
-      expect(ownerMatch.existingChatId).toBe(created.chatId);
-      expect(ownerMatch.claimLimitReached).toBe(true);
+      expect(ownerMatch.existingChatId).toBe(multiClaimed.chatId);
       expect(ownerMatch.mine).toBe(true);
     }
 
-    // After receiver leaves the chat, re-scanning treats them as already_claimed & claim throws ConflictError
-    repo.chats.get(created.chatId!)!.left_b_at = new Date(nowMs).toISOString();
-    const afterLeaveMatch = await service.match({ queryHex: doodleHex }, receiver);
-    expect(afterLeaveMatch.status).toBe("already_claimed");
-    await expect(
-      service.claim({ shortId: created.short_id, lat: 47.372, lng: 8.541 }, receiver),
-    ).rejects.toBeInstanceOf(ConflictError);
+    // Once exhausted (e.g., claims_used = claim_limit on a retained row), strangers see already_claimed without leaks
+    repo.notes.get(reused.id)!.claims_used = 2;
+    const strangerMatch = await service.match({ queryHex: doodleHex }, stranger);
+    expect(strangerMatch.matched).toBe(true);
+    expect(strangerMatch.status).toBe("already_claimed");
+    if (strangerMatch.matched && strangerMatch.status === "already_claimed") {
+      expect("shortId" in strangerMatch).toBe(false);
+      expect("title" in strangerMatch).toBe(false);
+      expect("message" in strangerMatch).toBe(false);
+    }
   });
 
   it("starts 48h chat timer only on join, extends Day-6 QR expiry, and isolates multi-claim timers", async () => {
@@ -459,22 +472,27 @@ describe("NoteService", () => {
     expect(pendingChat.expires_at).toBeNull();
     expect(Date.parse(created.expires_at)).toBe(currentNow + NOTE_UNCLAIMED_TTL_MS);
 
-    // Day 3: scanner1 claims -> chat gets fresh 48h timer from join time + broadcast payload includes expires_at
+    // Day 3: scanner1 claims -> chat gets fresh 48h timer from join time, broadcast includes expires_at, QR deleted
     currentNow += 3 * 24 * 3600 * 1000;
     const joinMs = currentNow;
     const expectedJoinedExpiryIso = new Date(joinMs + NOTE_JOINED_CHAT_TTL_MS).toISOString();
     await service.claim({ shortId: created.short_id }, scanner1);
     expect(repo.chats.get(created.chatId!)?.expires_at).toBe(expectedJoinedExpiryIso);
+    expect(repo.notes.has(created.id)).toBe(false);
     expect(realtime.chatStates.at(-1)?.payload).toMatchObject({
       chatId: created.chatId,
       waiting_for_join: false,
       expires_at: expectedJoinedExpiryIso,
     });
 
-    // Day 6: multi-claim note scanned near end of 7d window extends qr_codes.expires_at to Day 8 (join + 48h)
+    // Day 6: multi-claim note (limit 2) extends qr_codes.expires_at to Day 8 on 1st claim
     const t0 = 1_700_000_000_000;
     currentNow = t0;
-    const multi = await service.create({ message: "Multi note", claimLimit: 2 }, owner);
+    const doodleHex = makePatternHex(3);
+    const multi = await service.create(
+      { message: "Multi note", claimLimit: 2, doodleHex },
+      owner,
+    );
     expect(repo.chats.get(multi.chatId!)?.expires_at).toBeNull();
 
     currentNow = t0 + 6 * 24 * 3600 * 1000;
@@ -483,13 +501,87 @@ describe("NoteService", () => {
     expect(repo.chats.get(firstClaim.chatId)?.expires_at).toBe(firstExpectedExpiry);
     expect(repo.notes.get(multi.id)?.expires_at).toBe(firstExpectedExpiry);
 
-    // 12 hours later: second scanner gets an independent 48h timer & QR extends further
+    // 12 hours later: 2nd scanner reaches claimLimit=2 -> independent 48h timer + qr_codes deleted + doodle reusable
     currentNow += 12 * 3600 * 1000;
     const secondClaim = await service.claim({ shortId: multi.short_id }, scanner2);
     const secondExpectedExpiry = new Date(currentNow + NOTE_JOINED_CHAT_TTL_MS).toISOString();
     expect(secondClaim.chatId).not.toBe(firstClaim.chatId);
     expect(repo.chats.get(secondClaim.chatId)?.expires_at).toBe(secondExpectedExpiry);
     expect(repo.chats.get(firstClaim.chatId)?.expires_at).toBe(firstExpectedExpiry);
-    expect(repo.notes.get(multi.id)?.expires_at).toBe(secondExpectedExpiry);
+    expect(repo.notes.has(multi.id)).toBe(false);
+
+    const reDropped = await service.create(
+      { message: "Re-dropped right after claimLimit=2", claimLimit: 1, doodleHex },
+      owner,
+    );
+    expect(reDropped.short_id).not.toBe(multi.short_id);
+  });
+
+  it("matches newly captured DropCodes over legacy exhausted rows and deletes QR on concurrent multi-claim race", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, service } = setupNotes(nowMs);
+    const owner = makeActor({
+      deviceId: "dev-owner",
+      userId: "user-owner",
+      anonToken: "anon_owner_1234567890",
+    });
+    const scanner1 = makeActor({
+      deviceId: "dev-s1",
+      userId: "user-s1",
+      anonToken: "anon_s1_1234567890",
+    });
+    const scanner2 = makeActor({
+      deviceId: "dev-s2",
+      userId: "user-s2",
+      anonToken: "anon_s2_1234567890",
+    });
+
+    // 1. Legacy exhausted row + re-captured open row with identical doodleHex
+    const doodleHex = makePatternHex(4);
+    const legacy = await service.create(
+      { message: "Legacy claimed", claimLimit: 1, doodleHex },
+      owner,
+    );
+    repo.notes.get(legacy.id)!.claims_used = 1;
+
+    const onlyExhausted = await service.match({ queryHex: doodleHex }, scanner1);
+    expect(onlyExhausted.matched).toBe(true);
+    expect(onlyExhausted.status).toBe("already_claimed");
+
+    const fresh = await service.create(
+      { message: "Fresh open note", claimLimit: 1, doodleHex },
+      owner,
+    );
+    const matchedFresh = await service.match({ queryHex: doodleHex }, scanner1);
+    expect(matchedFresh.matched).toBe(true);
+    expect(matchedFresh.status).toBe("unlocked");
+    if (matchedFresh.matched && matchedFresh.status === "unlocked") {
+      expect(matchedFresh.shortId).toBe(fresh.short_id);
+    }
+
+    // 2. Concurrent claimLimit=2 race: scanner2 loses bindPendingChatParticipant while claims_used is still 0
+    const raceMulti = await service.create(
+      { message: "Concurrent multi", claimLimit: 2 },
+      owner,
+    );
+    const joinedExpIso = new Date(nowMs + NOTE_JOINED_CHAT_TTL_MS).toISOString();
+    const nowIso = new Date(nowMs).toISOString();
+    const origBind = repo.bindPendingChatParticipant.bind(repo);
+    repo.bindPendingChatParticipant = async () => {
+      await origBind({
+        chatId: raceMulti.chatId!,
+        anonToken: scanner1.anonToken,
+        deviceId: scanner1.deviceId,
+        userId: scanner1.userId,
+        boundAtIso: nowIso,
+        expiresAtIso: joinedExpIso,
+        lastActivityAtIso: nowIso,
+      });
+      return false;
+    };
+
+    const secondClaim = await service.claim({ shortId: raceMulti.short_id }, scanner2);
+    expect(secondClaim.chatId).not.toBe(raceMulti.chatId);
+    expect(repo.notes.has(raceMulti.id)).toBe(false);
   });
 });

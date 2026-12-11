@@ -113,7 +113,7 @@ export class NoteService {
         500,
       );
       const existingStored = activeDoodles
-        .filter((r) => Boolean(r.doodle_hex))
+        .filter((r) => Boolean(r.doodle_hex) && (r.claims_used ?? 0) < (r.claim_limit ?? 1))
         .map((r) => noteRowToStoredDrawCode(r));
 
       const dup = checkDuplicateWithLocation(
@@ -231,17 +231,44 @@ export class NoteService {
       return { matched: false, status: "no_match" };
     }
 
-    const candidates = doodleRows.map((r) => noteRowToStoredDrawCode(r, true));
+    const openDoodleRows = doodleRows.filter(
+      (r) => (r.claims_used ?? 0) < (r.claim_limit ?? 1),
+    );
+    const exhaustedDoodleRows = doodleRows.filter(
+      (r) => (r.claims_used ?? 0) >= (r.claim_limit ?? 1),
+    );
     const queryBitmap = unpackBitmap(hexToBytes(input.queryHex), 64);
-    const result = findBestMatch(queryBitmap, candidates, Boolean(input.orientationUncertain));
-    if (!result.matched || !result.bestMatch) {
+
+    let matchedPool = openDoodleRows;
+    let result =
+      openDoodleRows.length > 0
+        ? findBestMatch(
+            queryBitmap,
+            openDoodleRows.map((r) => noteRowToStoredDrawCode(r, true)),
+            Boolean(input.orientationUncertain),
+          )
+        : null;
+
+    if (
+      (!result || (!result.matched && result.status !== "ambiguous")) &&
+      exhaustedDoodleRows.length > 0
+    ) {
+      matchedPool = exhaustedDoodleRows;
+      result = findBestMatch(
+        queryBitmap,
+        exhaustedDoodleRows.map((r) => noteRowToStoredDrawCode(r, true)),
+        Boolean(input.orientationUncertain),
+      );
+    }
+
+    if (!result?.matched || !result.bestMatch) {
       return {
         matched: false,
-        status: result.status === "ambiguous" ? "ambiguous" : "no_match",
+        status: result?.status === "ambiguous" ? "ambiguous" : "no_match",
       };
     }
 
-    const row = doodleRows.find((r) => r.short_id === result.bestMatch!.codeId);
+    const row = matchedPool.find((r) => r.short_id === result.bestMatch!.codeId);
     if (!row) {
       return { matched: false, status: "no_match" };
     }
@@ -426,6 +453,9 @@ export class NoteService {
     const joinedExpiresAtIso = new Date(joinedExpiresAtMs).toISOString();
     const shouldExtendNoteExpiry =
       !qr.expires_at || Date.parse(qr.expires_at) < joinedExpiresAtMs;
+    const nextClaimsUsed = (qr.claims_used ?? 0) + 1;
+    const reachedClaimLimit = nextClaimsUsed >= (qr.claim_limit ?? 1);
+    let joinedChatsBeforeCreate = activeExisting.filter((c) => !isChatPendingUnjoined(c)).length;
 
     if (pending && !owner) {
       const bothSignedIn = Boolean(pending.participant_a_id && actor.userId);
@@ -440,9 +470,13 @@ export class NoteService {
       });
 
       if (bound) {
-        await this.repo.incrementClaimsUsed(qr.id, (qr.claims_used ?? 0) + 1);
-        if (shouldExtendNoteExpiry) {
-          await this.repo.extendNoteExpiry(qr.id, joinedExpiresAtIso);
+        if (reachedClaimLimit) {
+          await this.repo.deleteNote(qr.id);
+        } else {
+          await this.repo.incrementClaimsUsed(qr.id, nextClaimsUsed);
+          if (shouldExtendNoteExpiry) {
+            await this.repo.extendNoteExpiry(qr.id, joinedExpiresAtIso);
+          }
         }
 
         await this.notifications
@@ -464,6 +498,7 @@ export class NoteService {
       // Lost race for slot B: re-check current chats & claim_limit before proceeding
       const refreshedChats = await this.repo.findChatsForNote(qr.id);
       const refreshedActive = refreshedChats.filter((c) => !isChatRecordExpired(c, nowMs));
+      joinedChatsBeforeCreate = refreshedActive.filter((c) => !isChatPendingUnjoined(c)).length;
       const refreshedMine = refreshedActive.find((c) => {
         const slot = resolveChatSlot(c, actor);
         return slot !== null && !hasSlotLeft(c, slot);
@@ -505,9 +540,15 @@ export class NoteService {
     }
 
     if (!owner) {
-      await this.repo.incrementClaimsUsed(qr.id, (qr.claims_used ?? 0) + 1);
-      if (shouldExtendNoteExpiry) {
-        await this.repo.extendNoteExpiry(qr.id, joinedExpiresAtIso);
+      const effectiveClaimsUsed = Math.max(nextClaimsUsed, joinedChatsBeforeCreate + 1);
+      const effectiveLimitReached = effectiveClaimsUsed >= (qr.claim_limit ?? 1);
+      if (effectiveLimitReached) {
+        await this.repo.deleteNote(qr.id);
+      } else {
+        await this.repo.incrementClaimsUsed(qr.id, effectiveClaimsUsed);
+        if (shouldExtendNoteExpiry) {
+          await this.repo.extendNoteExpiry(qr.id, joinedExpiresAtIso);
+        }
       }
 
       await this.notifications

@@ -29,6 +29,7 @@ export interface SupabaseContactRepositoryDeps {
     qrCodeId: string | null;
     wasPendingUnjoined: boolean;
     pruneExpiredDevices?: boolean;
+    forceDeleteQr?: boolean;
   }) => Promise<void>;
   pruneDmNotesForDeletedRequests: (
     rows: Array<{ id?: string | null; from_device?: string | null }>,
@@ -352,7 +353,7 @@ export class SupabaseContactRepository implements ContactRepository {
     const { data } = await this.deps.supabase
       .from("chats")
       .select(
-        "id, kind, qr_code_id, keep_a, keep_b, expires_at, last_activity_at, left_a_at, left_b_at, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id",
+        "id, kind, qr_code_id, keep_a, keep_b, expires_at, last_activity_at, left_a_at, left_b_at, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id, qr_codes(expires_at, claim_limit, claims_used)",
       )
       .eq("id", chatId)
       .maybeSingle();
@@ -431,11 +432,20 @@ export class SupabaseContactRepository implements ContactRepository {
     }
   }
 
+  async deleteNoteQr(qrCodeId: string): Promise<void> {
+    await this.deps.supabase
+      .from("qr_codes")
+      .delete()
+      .eq("id", qrCodeId)
+      .eq("kind", "note");
+  }
+
   async cleanupChat(args: {
     chatId: string;
     qrCodeId: string | null;
     wasPendingUnjoined: boolean;
     pruneExpiredDevices?: boolean;
+    forceDeleteQr?: boolean;
   }): Promise<void> {
     await this.deps.cleanupChat(args);
   }

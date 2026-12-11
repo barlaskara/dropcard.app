@@ -49,6 +49,11 @@ export interface ContactChatRecord {
   participant_b_id: string | null;
   left_a_at?: string | null;
   left_b_at?: string | null;
+  qr_codes?: {
+    expires_at?: string | null;
+    claim_limit?: number | null;
+    claims_used?: number | null;
+  } | null;
 }
 
 export interface ContactProfileSummary {
@@ -134,10 +139,12 @@ export interface ContactRepository {
     },
   ): Promise<{ keep_a: boolean; keep_b: boolean; kind: "note" | "contact" }>;
   markChatSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void>;
+  deleteNoteQr(qrCodeId: string): Promise<void>;
   cleanupChat(args: {
     chatId: string;
     qrCodeId: string | null;
     wasPendingUnjoined: boolean;
     pruneExpiredDevices?: boolean;
+    forceDeleteQr?: boolean;
   }): Promise<void>;
 }

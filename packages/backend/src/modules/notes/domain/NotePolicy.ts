@@ -6,6 +6,7 @@ export {
   isChatPendingUnjoined,
   isChatRecordExpired,
   resolveChatSlot,
+  shouldDeleteNoteQrOnLeave,
 } from "../../chats/domain/ChatPolicy";
 
 export const GPS_UNLOCK_TOLERANCE_M = 50;

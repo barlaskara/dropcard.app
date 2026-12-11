@@ -1,6 +1,6 @@
 # Supabase Database Migrations
 
-Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **16 ordered, idempotent SQL migrations** under `supabase/migrations/`:
+Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **17 ordered, idempotent SQL migrations** under `supabase/migrations/`:
 
 1. **`20261115000001_01_identity_profiles_storage.sql`**
    - Shared helpers (`touch_updated_at()`, `haversine_m()`).
@@ -55,6 +55,8 @@ Schema definitions, security lockdown policies, indexes, and atomic RPCs live ac
 16. **`20261208000016_16_note_join_48h_timer.sql`**
     - Changes `public.qr_codes.expires_at` default to `now() + INTERVAL '7 days'` and `public.chats.expires_at` default to `NULL` so pending unjoined chats do not start their 48h countdown until another participant scans/joins.
     - Adds partial index `chats_pending_unjoined_note_idx` and updates `public.purge_expired_data()` so expired 7-day unjoined pending chats are cleaned up cleanly while live joined chats keep their linked QR metadata.
+17. **`20261211000017_17_immediate_dropcode_qr_cleanup.sql`**
+    - Updates `cleanup_after_chat_delete()` and `purge_expired_data()` to immediately delete `qr_codes` (`kind = 'note'`) once claimed/exhausted, locked, expired, frozen, or left by the creator (or either party on a 1-to-1 chat), enabling immediate reuse of hand-drawn DropCodes.
 
 ## Applying Migrations on Your Supabase Project
 

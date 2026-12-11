@@ -97,7 +97,7 @@ export class SafetyService {
       });
       blocked = true;
       if (resolved.sourceChatId) {
-        await this.repo.freezeChat(resolved.sourceChatId, "blocked_and_reported");
+        await this.repo.freezeChat(resolved.sourceChatId, "blocked_and_reported", actor);
       }
     }
 
@@ -166,7 +166,7 @@ export class SafetyService {
     });
 
     if (resolved.sourceChatId) {
-      await this.repo.freezeChat(resolved.sourceChatId, "blocked");
+      await this.repo.freezeChat(resolved.sourceChatId, "blocked", actor);
     }
 
     return {

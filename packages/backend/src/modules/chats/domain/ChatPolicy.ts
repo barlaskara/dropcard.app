@@ -133,6 +133,24 @@ export function shouldHardDeleteOnLeave(
   return isChatPendingUnjoined(chat) || hasPeerLeft(chat, slot);
 }
 
+/**
+ * Note invite tokens (`qr_codes` with `kind = 'note'`) should be removed
+ * immediately once the creator leaves, a 1-to-1 chat is left by either party,
+ * a pending unjoined note is cancelled, or all claim slots are already used.
+ * Multi-claim notes with open slots remaining stay alive if a receiver leaves.
+ */
+export function shouldDeleteNoteQrOnLeave(input: {
+  slot: "a" | "b";
+  claimLimit?: number | null;
+  claimsUsed?: number | null;
+  isPendingUnjoined: boolean;
+}): boolean {
+  if (input.isPendingUnjoined || input.slot === "a") return true;
+  const limit = input.claimLimit ?? 1;
+  const used = input.claimsUsed ?? 0;
+  return limit <= 1 || used >= limit;
+}
+
 export function countAnonReceiverReplies(
   messages: ReadonlyArray<Pick<ChatMessageRecord, "sender_slot">>,
 ): number {

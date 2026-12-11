@@ -17,6 +17,7 @@ export class InMemoryContactRepository implements ContactRepository {
   devices = new Map<string, { user_id: string | null; last_seen_at: string; presence: ContactDevicePresenceSummary }>();
   cleanedUpNotes: string[] = [];
   cleanedUpChats: string[] = [];
+  deletedQrCodeIds: string[] = [];
   acceptedCounter = 0;
 
   async findContactQrByUser(userId: string): Promise<{ id: string; short_id: string } | null> {
@@ -293,7 +294,22 @@ export class InMemoryContactRepository implements ContactRepository {
 
   async findChatById(chatId: string): Promise<ContactChatRecord | null> {
     const match = this.chats.find((c) => c.id === chatId);
-    return match ? { ...match } : null;
+    if (!match) return null;
+    const qr = match.qr_code_id
+      ? this.qrCodes.find((q) => q.id === match.qr_code_id)
+      : undefined;
+    return {
+      ...match,
+      ...(qr && !match.qr_codes
+        ? {
+            qr_codes: {
+              expires_at: qr.expires_at ?? null,
+              claim_limit: qr.claim_limit,
+              claims_used: qr.claims_used,
+            },
+          }
+        : {}),
+    };
   }
 
   async updateChatKeep(
@@ -334,13 +350,27 @@ export class InMemoryContactRepository implements ContactRepository {
     else match.left_b_at = nowIso;
   }
 
+  async deleteNoteQr(qrCodeId: string): Promise<void> {
+    this.deletedQrCodeIds.push(qrCodeId);
+    this.qrCodes = this.qrCodes.filter((q) => !(q.id === qrCodeId && (q.kind ?? "note") === "note"));
+    for (const c of this.chats) {
+      if (c.qr_code_id === qrCodeId) {
+        c.qr_code_id = null;
+      }
+    }
+  }
+
   async cleanupChat(args: {
     chatId: string;
     qrCodeId: string | null;
     wasPendingUnjoined: boolean;
     pruneExpiredDevices?: boolean;
+    forceDeleteQr?: boolean;
   }): Promise<void> {
     this.cleanedUpChats.push(args.chatId);
     this.chats = this.chats.filter((c) => c.id !== args.chatId);
+    if (args.forceDeleteQr && args.qrCodeId) {
+      await this.deleteNoteQr(args.qrCodeId);
+    }
   }
 }

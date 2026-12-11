@@ -96,12 +96,15 @@ export function getBackendServices(): BackendServices {
       chatId: string;
       qrCodeId: string | null;
       wasPendingUnjoined: boolean;
+      pruneExpiredDevices?: boolean;
+      forceDeleteQr?: boolean;
     }) => {
       await cleanupChatArtifacts({
         chatId: args.chatId,
         qrCodeId: args.qrCodeId,
         wasPendingUnjoined: args.wasPendingUnjoined,
-        pruneExpiredDevices: true,
+        pruneExpiredDevices: args.pruneExpiredDevices ?? true,
+        forceDeleteQr: args.forceDeleteQr,
       });
     };
 

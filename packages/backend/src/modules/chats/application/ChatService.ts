@@ -36,6 +36,7 @@ import {
   isSafeFilterValue,
   normalizeOpeningMessage,
   resolveChatSlot,
+  shouldDeleteNoteQrOnLeave,
   shouldHardDeleteOnLeave,
   type ChatRowRecord,
 } from "../domain/ChatPolicy";
@@ -440,9 +441,21 @@ export class ChatService {
     const selfUserId = role === "a" ? chat.participant_a_id : chat.participant_b_id;
     const peerDeviceId = role === "a" ? chat.device_b : chat.device_a;
     const peerUserId = role === "a" ? chat.participant_b_id : chat.participant_a_id;
+    const shouldRemoveQr = Boolean(
+      chat.qr_code_id &&
+        shouldDeleteNoteQrOnLeave({
+          slot: role,
+          claimLimit: chat.qr_codes?.claim_limit,
+          claimsUsed: chat.qr_codes?.claims_used,
+          isPendingUnjoined: isChatPendingUnjoined(chat),
+        }),
+    );
 
     if (shouldHardDeleteOnLeave(chat, role)) {
-      await this.repo.cleanupExpiredChat(chat);
+      await this.repo.cleanupExpiredChat({
+        ...chat,
+        forceDeleteQr: shouldRemoveQr,
+      });
       await this.notifications
         .notifyChatRemoved({
           chatId: chat.id,
@@ -456,6 +469,9 @@ export class ChatService {
     }
 
     await this.repo.markSlotLeft(chat.id, role, new Date(this.now()).toISOString());
+    if (shouldRemoveQr && chat.qr_code_id) {
+      await this.repo.deleteNoteQr(chat.qr_code_id).catch(() => {});
+    }
 
     await Promise.allSettled([
       this.notifications.notifyChatRemoved({

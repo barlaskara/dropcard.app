@@ -931,12 +931,10 @@ const activePool = computed(() =>
 );
 
 function isSecretNoteMessage(m: Msg, idx: number) {
-  return (
-    idx === 0 &&
-    Boolean(state.value?.chat.opener_message) &&
-    m.sender_slot === "a" &&
-    m.body.trim() === state.value?.chat.opener_message?.trim()
-  );
+  if (idx !== 0 || m.sender_slot !== "a") return false;
+  const opener = state.value?.chat.opener_message?.trim();
+  if (opener) return m.body.trim() === opener;
+  return state.value?.chat.kind === "note";
 }
 </script>
 

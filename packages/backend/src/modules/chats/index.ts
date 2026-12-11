@@ -18,6 +18,7 @@ export {
   isSafeFilterValue,
   normalizeOpeningMessage,
   resolveChatSlot,
+  shouldDeleteNoteQrOnLeave,
   shouldHardDeleteOnLeave,
   type ChatMessageRecord,
   type ChatQrMeta,

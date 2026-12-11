@@ -27,6 +27,7 @@ import {
   isChatPendingUnjoined,
   isChatRecordExpired,
   resolveChatSlot,
+  shouldDeleteNoteQrOnLeave,
   shouldHardDeleteOnLeave,
 } from "../../chats";
 import type { NotificationService } from "../../notifications";
@@ -548,12 +549,22 @@ export class ContactService {
     const selfUserId = slot === "a" ? chat.participant_a_id : chat.participant_b_id;
     const peerDeviceId = slot === "a" ? chat.device_b : chat.device_a;
     const peerUserId = slot === "a" ? chat.participant_b_id : chat.participant_a_id;
+    const shouldRemoveQr = Boolean(
+      chat.qr_code_id &&
+        shouldDeleteNoteQrOnLeave({
+          slot,
+          claimLimit: chat.qr_codes?.claim_limit,
+          claimsUsed: chat.qr_codes?.claims_used,
+          isPendingUnjoined: isChatPendingUnjoined(chat),
+        }),
+    );
 
     if (shouldHardDeleteOnLeave(chat, slot)) {
       await this.repo.cleanupChat({
         chatId: chat.id,
         qrCodeId: chat.qr_code_id,
         wasPendingUnjoined: isChatPendingUnjoined(chat),
+        forceDeleteQr: shouldRemoveQr,
       });
 
       await this.notifications
@@ -570,6 +581,9 @@ export class ContactService {
     }
 
     await this.repo.markChatSlotLeft(chat.id, slot, new Date(this.now()).toISOString());
+    if (shouldRemoveQr && chat.qr_code_id) {
+      await this.repo.deleteNoteQr(chat.qr_code_id).catch(() => {});
+    }
 
     await Promise.allSettled([
       this.notifications.notifyChatRemoved({

@@ -11,6 +11,7 @@ export class InMemoryChatRepository implements ChatRepository {
   readonly messages: Array<ChatMessageRecord & { chat_id: string }> = [];
   readonly profiles = new Map<string, string | null>();
   readonly cleanedUpChatIds: string[] = [];
+  readonly deletedQrCodeIds: string[] = [];
   private msgSeq = 1;
 
   seedProfile(userId: string, firstName: string | null): void {
@@ -164,13 +165,25 @@ export class InMemoryChatRepository implements ChatRepository {
     else chat.title_b = title;
   }
 
+  async deleteNoteQr(qrCodeId: string): Promise<void> {
+    this.deletedQrCodeIds.push(qrCodeId);
+    for (const c of this.chats.values()) {
+      if (c.qr_code_id === qrCodeId) {
+        c.qr_code_id = null;
+      }
+    }
+  }
+
   async cleanupExpiredChat(
     chat: Pick<
       ChatRowRecord,
       "id" | "qr_code_id" | "anon_token_b" | "device_b" | "participant_b_id"
-    >,
+    > & { forceDeleteQr?: boolean },
   ): Promise<void> {
     this.cleanedUpChatIds.push(chat.id);
     this.chats.delete(chat.id);
+    if (chat.forceDeleteQr && chat.qr_code_id) {
+      await this.deleteNoteQr(chat.qr_code_id);
+    }
   }
 }
