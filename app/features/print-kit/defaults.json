@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "defaultWebsiteUrl": "https://dropnote.ch",
+  "locales": {
+    "en": {
+      "label": "English",
+      "card": {
+        "frontHeadline": "Draw. Drop. Connect...",
+        "frontSubline": "Drawn? You got a Note. Blank square in center? Drop one! Flip for guide",
+        "venueTag": "",
+        "frontQrCaption": "Open site",
+        "backNotice": "Read this entire guide and safety info first!",
+        "receiverHeading": "1. Drawn inside? You got a Note!",
+        "receiverBody": "Open {host} & tap Scan.\nAim camera at the drawing to read the Note & reply (if you want).",
+        "senderHeading": "2. Blank card? Drop a Note",
+        "senderBody": "Draw a shape or your art piece in the middle of the 4 markers with a dark pen.\nCapture it on {host} & write your secret Note.\nLeave or hand the card to someone so they can scan and reply.",
+        "ageHeading": "Age 18 & Above",
+        "ageBody": "You must be 18 years old or above to use {host}.",
+        "safetyHeading": "Your Safety First",
+        "safetyBody": "Taking part is always optional. If you feel uncomfortable, don't engage. Discard the card or leave/report the chat.",
+        "footerNote": "More info & Help: {host}/about"
+      },
+      "flyer": {
+        "headline": "Leave a real-world Note. Spark a 48-hour chat.",
+        "subline": "An analog-first social icebreaker for cafés, events, campuses, and gatherings. No app download, no public profile, no endless feed — just real people in the same room.",
+        "venueLine": "",
+        "qrCaption": "Scan to open",
+        "howItWorksLabel": "How it works · Open {host} · Zero app install",
+        "step1Title": "01 · Blank or Drawn?",
+        "step1Body": "If the box is blank, draw a shape or art in the middle of the 4 markers with a dark pen. Already drawn? Someone left you a Note!",
+        "step2Title": "02 · Drop or Scan",
+        "step2Body": "Open {host} in your browser (no app needed) to capture a new DropCode Note or scan one you received.",
+        "step3Title": "03 · 48-Hour Chat",
+        "step3Body": "Hand the card to someone nearby. Scanning opens a private 48h text chat — learn more anytime at {host}/about.",
+        "safetyLine": "You must be 18 years old and above to use {host}. No obligation to scan or reply — if you don't trust who gave you a card or don't feel safe, throw it away or leave the chat anytime.",
+        "starterCardLabel": "Starter Mini Tarot Card · 90 × 75 mm (Folds to 45 × 75 mm)",
+        "starterCardHint": "Left = Front DropCode · Right = Back Guide",
+        "footerTagline": "Text-only 48h ephemeral chats · Built for real-world spaces"
+      },
+      "sheet": {
+        "foldableTitle": "Foldable Mini Tarot DropCodes (90 × 75 mm · {count} cards{pageSuffix})",
+        "foldableMeta": "Actual Size 100% · Fold center spine · {host}",
+        "frontTitle": "Front · Mini Tarot DropCodes (45 × 75 mm · {count} cards{pageSuffix})",
+        "backTitle": "Back · Mini Tarot Guide (Mirrored 1:1 Duplex{pageSuffix})",
+        "duplexMeta": "Print 100% Actual Size · Long-edge duplex flip · {host}",
+        "pageSuffix": " · Page {page}/{total}"
+      }
+    },
+    "de": {
+      "label": "Deutsch",
+      "card": {
+        "frontHeadline": "Zeichnen. Ablegen. Verbinden...",
+        "frontSubline": "Bemalt? Du hast eine Notiz. Leer? Eigene zeichnen! Anleitung rückseitig",
+        "venueTag": "",
+        "frontQrCaption": "Zur Seite",
+        "backNotice": "Lies zuerst diese Anleitung und die Sicherheitshinweise!",
+        "receiverHeading": "1. Etwas gezeichnet? Deine Notiz!",
+        "receiverBody": "{host} öffnen & auf Scannen tippen.\nKamera auf das Bild halten, Notiz lesen & optional antworten.",
+        "senderHeading": "2. Leere Karte? Notiz ablegen",
+        "senderBody": "Mit dunklem Stift ein Motiv in die Mitte der 4 Marker zeichnen.\nAuf {host} erfassen & geheime Notiz schreiben.\nKarte weitergeben oder ablegen, damit jemand sie scannt.",
+        "ageHeading": "Ab 18 Jahren",
+        "ageBody": "Du musst mindestens 18 Jahre alt sein, um {host} zu nutzen.",
+        "safetyHeading": "Deine Sicherheit zuerst",
+        "safetyBody": "Teilnahme ist freiwillig. Wenn du dich unwohl fühlst, nicht mitmachen. Karte entsorgen oder Chat verlassen/melden.",
+        "footerNote": "Infos & Hilfe: {host}/about"
+      },
+      "flyer": {
+        "headline": "Echte Notiz hinterlassen. 48-Stunden-Chat starten.",
+        "subline": "Ein analoger Eisbrecher für Cafés, Events, Campus und Treffen. Keine App-Installation, kein öffentliches Profil, kein endloser Feed — nur echte Menschen im selben Raum.",
+        "venueLine": "",
+        "qrCaption": "Zum Öffnen scannen",
+        "howItWorksLabel": "So funktioniert's · {host} öffnen · Ohne App-Installation",
+        "step1Title": "01 · Leer oder bemalt?",
+        "step1Body": "Ist das Feld leer, zeichne mit dunklem Stift ein Motiv in die Mitte der 4 Marker. Schon bemalt? Jemand hat dir eine Notiz hinterlassen!",
+        "step2Title": "02 · Ablegen oder scannen",
+        "step2Body": "Öffne {host} im Browser (keine App nötig), um einen neuen DropCode zu erfassen oder eine erhaltene Karte zu scannen.",
+        "step3Title": "03 · 48-Stunden-Chat",
+        "step3Body": "Gib die Karte jemandem in der Nähe. Beim Scannen startet ein privater 48h-Textchat — mehr Infos unter {host}/about.",
+        "safetyLine": "Du musst mindestens 18 Jahre alt sein, um {host} zu nutzen. Keine Pflicht zum Scannen oder Antworten — wenn du dich nicht sicher fühlst, wirf die Karte weg oder verlasse den Chat jederzeit.",
+        "starterCardLabel": "Starter Mini-Tarotkarte · 90 × 75 mm (gefaltet 45 × 75 mm)",
+        "starterCardHint": "Links = Vorderseite DropCode · Rechts = Rückseite Anleitung",
+        "footerTagline": "Reine 48h-Textchats · Gemacht für echte Begegnungen"
+      },
+      "sheet": {
+        "foldableTitle": "Faltbare Mini-Tarot DropCodes (90 × 75 mm · {count} Karten{pageSuffix})",
+        "foldableMeta": "Originalgrösse 100% · Mittig falten · {host}",
+        "frontTitle": "Vorderseite · Mini-Tarot DropCodes (45 × 75 mm · {count} Karten{pageSuffix})",
+        "backTitle": "Rückseite · Mini-Tarot Anleitung (1:1 gespiegelt{pageSuffix})",
+        "duplexMeta": "100% Originalgrösse drucken · Duplexdruck lange Kante · {host}",
+        "pageSuffix": " · Seite {page}/{total}"
+      }
+    }
+  }
+}

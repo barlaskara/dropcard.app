@@ -1,17 +1,31 @@
 import { describe, expect, it } from "vitest";
 import {
+  FRONT_QR_DEFAULT_MM,
+  FRONT_QR_MAX_MM,
+  FRONT_QR_MIN_MM,
   PRINT_GEOMETRY,
   chunkArray,
+  clampFrontQrSizeMm,
   createDefaultCardCopy,
   createDefaultFlyerCopy,
+  createDefaultSheetCopy,
+  formatTemplate,
   getDuplexCardRects,
   getDuplexCutLines,
   getFoldableCutLines,
   getFoldableStripRects,
+  isValidWebsiteUrl,
   mirrorRowsForDuplex,
   normalizeHostLabel,
+  normalizeWebsiteUrl,
   parseStepLines,
 } from "../types";
+import {
+  applyDefaultsPreservingCustom,
+  createDefaultPrintKitConfig,
+  parsePrintKitConfig,
+  serializePrintKitConfig,
+} from "../config";
 
 describe("print-kit geometry and layout helpers", () => {
   it("keeps Mini Tarot proportions and quiet buffer exact", () => {
@@ -117,42 +131,127 @@ describe("print-kit geometry and layout helpers", () => {
     ).toEqual(["First step", "Second step", "Third step"]);
   });
 
-  it("normalizes host labels cleanly", () => {
+  it("normalizes host labels and custom website URLs safely", () => {
     expect(normalizeHostLabel("https://dropnote.ch/")).toBe("dropnote.ch");
     expect(normalizeHostLabel("http://localhost:3000/")).toBe("localhost:3000");
     expect(normalizeHostLabel("")).toBe("dropnote.ch");
+
+    expect(normalizeWebsiteUrl("dropnote.ch")).toBe("https://dropnote.ch");
+    expect(normalizeWebsiteUrl("https://cafe.ch/drop")).toBe("https://cafe.ch/drop");
+    expect(normalizeWebsiteUrl("javascript:alert(1)")).toBe("https://dropnote.ch");
+    expect(normalizeWebsiteUrl("   ")).toBe("https://dropnote.ch");
+
+    expect(isValidWebsiteUrl("dropnote.ch")).toBe(true);
+    expect(isValidWebsiteUrl("http://localhost:3000")).toBe(true);
+    expect(isValidWebsiteUrl("javascript:alert(1)")).toBe(false);
+    expect(isValidWebsiteUrl("")).toBe(false);
   });
 
-  it("produces step-based card copy, separate Age/Safety boxes, and /about footer link", () => {
-    const card = createDefaultCardCopy("dropnote.ch", "Patio Coffee");
-    expect(card.frontHeadline).toBe("Draw. Drop. Connect...");
-    expect(card.frontSubline).toContain("You got a Note");
-    expect(card.frontSubline).toContain("Blank square in center?");
-    expect(card.backNotice).toBe("Read this entire guide and safety info first!");
-    expect(card.receiverHeading).toContain("You got a Note");
-    expect(card.senderHeading).toContain("Blank card?");
-    expect(parseStepLines(card.receiverBody).length).toBeGreaterThanOrEqual(2);
-    expect(parseStepLines(card.senderBody).length).toBeGreaterThanOrEqual(3);
-    expect(card.senderBody).toContain("middle of the 4 markers");
-    expect(card.ageHeading).toBe("Age 18 & Above");
-    expect(card.ageBody).toContain("18 years old");
-    expect(card.safetyHeading).toBe("Your Safety First");
-    expect(card.safetyBody).toContain("Discard the card or leave/report the chat");
-    expect(card.footerNote).toContain("dropnote.ch/about");
-    expect(card.venueTag).toBe("Patio Coffee");
+  it("clamps and rounds front QR size to 0.5 mm increments", () => {
+    expect(clampFrontQrSizeMm(4)).toBe(FRONT_QR_MIN_MM);
+    expect(clampFrontQrSizeMm(25)).toBe(FRONT_QR_MAX_MM);
+    expect(clampFrontQrSizeMm(11.3)).toBe(11.5);
+    expect(clampFrontQrSizeMm(Number.NaN)).toBe(FRONT_QR_DEFAULT_MM);
+  });
 
-    const allCardText = Object.values(card).join(" ");
-    expect(allCardText).not.toMatch(/18\+|\+18/);
+  it("loads English and German JSON defaults without 18+ shorthand and interpolates host", () => {
+    const cardEn = createDefaultCardCopy("dropnote.ch", "Patio Coffee", "en");
+    expect(cardEn.frontHeadline).toBe("Draw. Drop. Connect...");
+    expect(cardEn.frontSubline).toContain("You got a Note");
+    expect(cardEn.frontSubline).toContain("Blank square in center?");
+    expect(cardEn.frontQrCaption).toBe("Open site");
+    expect(cardEn.backNotice).toBe("Read this entire guide and safety info first!");
+    expect(cardEn.receiverHeading).toContain("You got a Note");
+    expect(cardEn.senderHeading).toContain("Blank card?");
+    expect(parseStepLines(cardEn.receiverBody).length).toBeGreaterThanOrEqual(2);
+    expect(parseStepLines(cardEn.senderBody).length).toBeGreaterThanOrEqual(3);
+    expect(cardEn.senderBody).toContain("middle of the 4 markers");
+    expect(cardEn.ageHeading).toBe("Age 18 & Above");
+    expect(cardEn.ageBody).toContain("18 years old");
+    expect(cardEn.safetyHeading).toBe("Your Safety First");
+    expect(cardEn.safetyBody).toContain("Discard the card or leave/report the chat");
+    expect(cardEn.footerNote).toContain("dropnote.ch/about");
+    expect(cardEn.venueTag).toBe("Patio Coffee");
 
-    const flyer = createDefaultFlyerCopy("dropnote.ch", "Campus Fest");
-    const allFlyerText = Object.values(flyer).join(" ");
-    expect(allFlyerText).not.toMatch(/18\+|\+18/);
-    expect(flyer.venueLine).toBe("Campus Fest");
-    expect(flyer.step1Body).toContain("middle of the 4 markers");
-    expect(flyer.step3Body).toContain("dropnote.ch/about");
-    expect(flyer.safetyLine).toContain("18 years old");
-    expect(flyer.safetyLine.toLowerCase()).toContain(
+    const allCardEn = Object.values(cardEn).join(" ");
+    expect(allCardEn).not.toMatch(/18\+|\+18/);
+
+    const flyerEn = createDefaultFlyerCopy("dropnote.ch", "Campus Fest", "en");
+    const allFlyerEn = Object.values(flyerEn).join(" ");
+    expect(allFlyerEn).not.toMatch(/18\+|\+18/);
+    expect(flyerEn.venueLine).toBe("Campus Fest");
+    expect(flyerEn.step1Body).toContain("middle of the 4 markers");
+    expect(flyerEn.step3Body).toContain("dropnote.ch/about");
+    expect(flyerEn.safetyLine).toContain("18 years old");
+    expect(flyerEn.safetyLine.toLowerCase()).toContain(
       "throw it away or leave the chat",
     );
+
+    const cardDe = createDefaultCardCopy("mein-cafe.ch", "Kaffeebar", "de");
+    expect(cardDe.frontHeadline).toBe("Zeichnen. Ablegen. Verbinden...");
+    expect(cardDe.frontQrCaption).toBe("Zur Seite");
+    expect(cardDe.receiverBody).toContain("mein-cafe.ch");
+    expect(cardDe.ageBody).toContain("mindestens 18 Jahre alt");
+    expect(cardDe.footerNote).toContain("mein-cafe.ch/about");
+    expect(Object.values(cardDe).join(" ")).not.toMatch(/18\+|\+18/);
+
+    const flyerDe = createDefaultFlyerCopy("mein-cafe.ch", "Kaffeebar", "de");
+    expect(flyerDe.howItWorksLabel).toContain("mein-cafe.ch");
+    expect(flyerDe.safetyLine).toContain("mindestens 18 Jahre alt");
+    expect(Object.values(flyerDe).join(" ")).not.toMatch(/18\+|\+18/);
+
+    const sheetDe = createDefaultSheetCopy("de");
+    expect(
+      formatTemplate(sheetDe.foldableTitle, { count: 6, pageSuffix: "" }),
+    ).toContain("Karten");
+  });
+
+  it("serializes, parses, and merges Print Kit JSON configs safely", () => {
+    const base = createDefaultPrintKitConfig({ locale: "de" });
+    base.originMode = "custom";
+    base.customWebsiteUrl = "https://cafe.dropnote.ch/welcome";
+    base.frontQrSizeMm = 13.5;
+    base.textScale = "large";
+    base.cardVisibility.cropMarks = false;
+    base.cardVisibility.frontQr = true;
+    base.cardCopy.frontHeadline = "Eigener Titel";
+
+    const json = serializePrintKitConfig(base);
+    const parsed = parsePrintKitConfig(json);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.config.locale).toBe("de");
+      expect(parsed.config.originMode).toBe("custom");
+      expect(parsed.config.customWebsiteUrl).toBe("https://cafe.dropnote.ch/welcome");
+      expect(parsed.config.frontQrSizeMm).toBe(13.5);
+      expect(parsed.config.textScale).toBe("large");
+      expect(parsed.config.cardVisibility.cropMarks).toBe(false);
+      expect(parsed.config.cardCopy.frontHeadline).toBe("Eigener Titel");
+    }
+
+    const partial = parsePrintKitConfig({ locale: "de", frontQrSizeMm: 99, cardCount: 99 });
+    expect(partial.ok).toBe(true);
+    if (partial.ok) {
+      expect(partial.config.frontQrSizeMm).toBe(FRONT_QR_MAX_MM);
+      expect(partial.config.cardCount).toBe(48);
+      expect(partial.config.cardVisibility.frontQr).toBe(true);
+    }
+
+    const bad = parsePrintKitConfig("{not valid json");
+    expect(bad.ok).toBe(false);
+  });
+
+  it("preserves custom field edits when switching print language or host URL", () => {
+    const enDefaults = createDefaultCardCopy("dropnote.ch", "", "en");
+    const deDefaults = createDefaultCardCopy("dropnote.ch", "", "de");
+    const edited = {
+      ...enDefaults,
+      frontHeadline: "Custom Cafe Drop",
+    };
+
+    const merged = applyDefaultsPreservingCustom(edited, enDefaults, deDefaults);
+    expect(merged.next.frontHeadline).toBe("Custom Cafe Drop");
+    expect(merged.next.backNotice).toBe(deDefaults.backNotice);
+    expect(merged.preservedKeys).toEqual(["frontHeadline"]);
   });
 });

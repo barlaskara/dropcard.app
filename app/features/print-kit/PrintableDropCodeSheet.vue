@@ -3,8 +3,12 @@ import { computed } from "vue";
 import MiniTarotCardBack from "./MiniTarotCardBack.vue";
 import MiniTarotCardFront from "./MiniTarotCardFront.vue";
 import {
+  FRONT_QR_DEFAULT_MM,
   PRINT_GEOMETRY,
   chunkArray,
+  createDefaultCardVisibility,
+  createDefaultSheetCopy,
+  formatTemplate,
   getDuplexCardRects,
   getDuplexCutLines,
   getFoldableCutLines,
@@ -13,7 +17,11 @@ import {
   type CardColorMode,
   type CardRectMm,
   type CardSideMode,
+  type CardVisibility,
   type DropCodeCardCopy,
+  type PrintLocale,
+  type SheetCopy,
+  type TextScale,
 } from "./types";
 
 const props = withDefaults(
@@ -24,9 +32,21 @@ const props = withDefaults(
     showCenterHint?: boolean;
     hostLabel: string;
     copy: DropCodeCardCopy;
+    locale?: PrintLocale;
+    sheetCopy?: SheetCopy;
+    visibility?: CardVisibility;
+    textScale?: TextScale;
+    frontQrSizeMm?: number;
+    qrDataUrl?: string | null;
   }>(),
   {
     showCenterHint: true,
+    locale: "en",
+    sheetCopy: () => createDefaultSheetCopy("en"),
+    visibility: () => createDefaultCardVisibility(),
+    textScale: "standard",
+    frontQrSizeMm: FRONT_QR_DEFAULT_MM,
+    qrDataUrl: null,
   },
 );
 
@@ -70,6 +90,42 @@ const showBack = computed(
 
 const cropOff = PRINT_GEOMETRY.CROP_OFFSET_MM;
 const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
+
+function formatPageSuffix(pageIdx: number, total: number): string {
+  if (total <= 1) return "";
+  return formatTemplate(props.sheetCopy.pageSuffix, {
+    page: pageIdx + 1,
+    total,
+  });
+}
+
+function formatFoldableHeader(count: number, pageIdx: number, total: number): string {
+  return formatTemplate(props.sheetCopy.foldableTitle, {
+    count,
+    pageSuffix: formatPageSuffix(pageIdx, total),
+  });
+}
+
+function formatFoldableMeta(): string {
+  return formatTemplate(props.sheetCopy.foldableMeta, { host: props.hostLabel });
+}
+
+function formatFrontHeader(count: number, pageIdx: number, total: number): string {
+  return formatTemplate(props.sheetCopy.frontTitle, {
+    count,
+    pageSuffix: formatPageSuffix(pageIdx, total),
+  });
+}
+
+function formatBackHeader(pageIdx: number, total: number): string {
+  return formatTemplate(props.sheetCopy.backTitle, {
+    pageSuffix: formatPageSuffix(pageIdx, total),
+  });
+}
+
+function formatDuplexMeta(): string {
+  return formatTemplate(props.sheetCopy.duplexMeta, { host: props.hostLabel });
+}
 </script>
 
 <template>
@@ -89,16 +145,13 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
         >
           <!-- Fixed header strictly inside top 28 mm margin (never pushes cards) -->
           <div
+            v-if="visibility.sheetHeader"
             class="absolute top-[9.5mm] right-[11mm] left-[11mm] flex items-center justify-between gap-2 border-b border-zinc-200 pb-[1.5mm] text-[7pt] leading-none text-zinc-500 whitespace-nowrap"
           >
             <span class="font-display font-bold uppercase tracking-wider text-zinc-800">
-              Foldable Mini Tarot DropCodes (90 × 75 mm · {{ pageEntries.length }} cards{{
-                foldablePages.length > 1
-                  ? ` · Page ${pageIdx + 1}/${foldablePages.length}`
-                  : ""
-              }})
+              {{ formatFoldableHeader(pageEntries.length, pageIdx, foldablePages.length) }}
             </span>
-            <span>Actual Size 100% · Fold center spine · {{ hostLabel }}</span>
+            <span>{{ formatFoldableMeta() }}</span>
           </div>
 
           <!-- Exact card slots positioned at canonical mm coordinates -->
@@ -118,12 +171,18 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
               :color-mode="colorMode"
               :show-center-hint="showCenterHint"
               :copy="copy"
+              :visibility="visibility"
+              :text-scale="textScale"
+              :front-qr-size-mm="frontQrSizeMm"
+              :qr-data-url="qrDataUrl"
             />
             <MiniTarotCardBack
               :card-number="entry.cardIndex + 1"
               :host-label="hostLabel"
               :color-mode="colorMode"
               :copy="copy"
+              :visibility="visibility"
+              :text-scale="textScale"
             />
           </div>
 
@@ -133,7 +192,7 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
             viewBox="0 0 210 297"
             class="pointer-events-none absolute inset-0 size-full"
           >
-            <g stroke="#a1a1aa" stroke-width="0.2">
+            <g v-if="visibility.edgeTrimTicks" stroke="#a1a1aa" stroke-width="0.2">
               <template v-for="vx in foldableCutLines.verticalCuts" :key="`fv-${vx}`">
                 <line :x1="vx" y1="18.5" :x2="vx" y2="24" />
                 <line :x1="vx" y1="273" :x2="vx" y2="278.5" />
@@ -147,6 +206,7 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
             <g v-for="entry in pageEntries" :key="`fold-marks-${entry.cardIndex}`">
               <!-- Outer dashed cut border & center fold line -->
               <rect
+                v-if="visibility.cutBorder"
                 :x="entry.rect.x"
                 :y="entry.rect.y"
                 :width="entry.rect.w"
@@ -166,7 +226,7 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
                 stroke-dasharray="1.2 1.2"
               />
               <!-- Corner crop marks -->
-              <g stroke="#71717a" stroke-width="0.22">
+              <g v-if="visibility.cropMarks" stroke="#71717a" stroke-width="0.22">
                 <line
                   :x1="entry.rect.x - cropOff - cropLen"
                   :y1="entry.rect.y"
@@ -237,16 +297,13 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
             class="print-sheet-exact relative mx-auto h-[297mm] w-[210mm] shrink-0 overflow-hidden rounded-2xl border border-border bg-white text-zinc-950 shadow-soft"
           >
             <div
+              v-if="visibility.sheetHeader"
               class="absolute top-[9.5mm] right-[9mm] left-[9mm] flex items-center justify-between gap-2 border-b border-zinc-200 pb-[1.5mm] text-[7pt] leading-none text-zinc-500 whitespace-nowrap"
             >
               <span class="font-display font-bold uppercase tracking-wider text-zinc-800">
-                Front · Mini Tarot DropCodes (45 × 75 mm · {{ page.front.length }} cards{{
-                  duplexPages.length > 1
-                    ? ` · Page ${pageIdx + 1}/${duplexPages.length}`
-                    : ""
-                }})
+                {{ formatFrontHeader(page.front.length, pageIdx, duplexPages.length) }}
               </span>
-              <span>Print 100% Actual Size · Long-edge duplex flip · {{ hostLabel }}</span>
+              <span>{{ formatDuplexMeta() }}</span>
             </div>
 
             <div
@@ -265,6 +322,10 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
                 :color-mode="colorMode"
                 :show-center-hint="showCenterHint"
                 :copy="copy"
+                :visibility="visibility"
+                :text-scale="textScale"
+                :front-qr-size-mm="frontQrSizeMm"
+                :qr-data-url="qrDataUrl"
               />
             </div>
 
@@ -274,7 +335,7 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
               class="pointer-events-none absolute inset-0 size-full"
             >
               <!-- Outer A4 margin trim ticks inside 9 mm X and 28 mm Y margins -->
-              <g stroke="#a1a1aa" stroke-width="0.2">
+              <g v-if="visibility.edgeTrimTicks" stroke="#a1a1aa" stroke-width="0.2">
                 <template v-for="vx in duplexCutLines.verticalCuts" :key="`dfv-${vx}`">
                   <line :x1="vx" y1="18.5" :x2="vx" y2="24" />
                   <line :x1="vx" y1="273" :x2="vx" y2="278.5" />
@@ -287,6 +348,7 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
 
               <g v-for="entry in page.front" :key="`front-marks-${entry.cardIndex}`">
                 <rect
+                  v-if="visibility.cutBorder"
                   :x="entry.rect.x"
                   :y="entry.rect.y"
                   :width="entry.rect.w"
@@ -296,7 +358,7 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
                   stroke-width="0.24"
                   stroke-dasharray="1.4 1.3"
                 />
-                <g stroke="#71717a" stroke-width="0.22">
+                <g v-if="visibility.cropMarks" stroke="#71717a" stroke-width="0.22">
                   <line
                     :x1="entry.rect.x - cropOff - cropLen"
                     :y1="entry.rect.y"
@@ -363,16 +425,13 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
             class="print-sheet-exact relative mx-auto h-[297mm] w-[210mm] shrink-0 overflow-hidden rounded-2xl border border-border bg-white text-zinc-950 shadow-soft"
           >
             <div
+              v-if="visibility.sheetHeader"
               class="absolute top-[9.5mm] right-[9mm] left-[9mm] flex items-center justify-between gap-2 border-b border-zinc-200 pb-[1.5mm] text-[7pt] leading-none text-zinc-500 whitespace-nowrap"
             >
               <span class="font-display font-bold uppercase tracking-wider text-zinc-800">
-                Back · Mini Tarot Guide (Mirrored 1:1 Duplex{{
-                  duplexPages.length > 1
-                    ? ` · Page ${pageIdx + 1}/${duplexPages.length}`
-                    : ""
-                }})
+                {{ formatBackHeader(pageIdx, duplexPages.length) }}
               </span>
-              <span>Print 100% Actual Size · Long-edge duplex flip · {{ hostLabel }}</span>
+              <span>{{ formatDuplexMeta() }}</span>
             </div>
 
             <div
@@ -391,6 +450,8 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
                 :host-label="hostLabel"
                 :color-mode="colorMode"
                 :copy="copy"
+                :visibility="visibility"
+                :text-scale="textScale"
               />
             </div>
 
@@ -399,7 +460,7 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
               viewBox="0 0 210 297"
               class="pointer-events-none absolute inset-0 size-full"
             >
-              <g stroke="#a1a1aa" stroke-width="0.2">
+              <g v-if="visibility.edgeTrimTicks" stroke="#a1a1aa" stroke-width="0.2">
                 <template v-for="vx in duplexCutLines.verticalCuts" :key="`dbv-${vx}`">
                   <line :x1="vx" y1="18.5" :x2="vx" y2="24" />
                   <line :x1="vx" y1="273" :x2="vx" y2="278.5" />
@@ -412,6 +473,7 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
 
               <g v-for="entry in page.back" :key="`back-marks-${entry.cardIndex}`">
                 <rect
+                  v-if="visibility.cutBorder"
                   :x="entry.rect.x"
                   :y="entry.rect.y"
                   :width="entry.rect.w"
@@ -421,7 +483,7 @@ const cropLen = PRINT_GEOMETRY.CROP_LENGTH_MM;
                   stroke-width="0.24"
                   stroke-dasharray="1.4 1.3"
                 />
-                <g stroke="#71717a" stroke-width="0.22">
+                <g v-if="visibility.cropMarks" stroke="#71717a" stroke-width="0.22">
                   <line
                     :x1="entry.rect.x - cropOff - cropLen"
                     :y1="entry.rect.y"

@@ -2,8 +2,15 @@ import type { jsPDF as JsPDFConstructor } from "jspdf";
 import QRCode from "qrcode";
 import {
   BRAND_PASTEL_ACCENTS,
+  FRONT_QR_DEFAULT_MM,
   PRINT_GEOMETRY,
+  TEXT_SCALE_FACTORS,
   chunkArray,
+  clampFrontQrSizeMm,
+  createDefaultCardVisibility,
+  createDefaultFlyerVisibility,
+  createDefaultSheetCopy,
+  formatTemplate,
   getDuplexCardRects,
   getDuplexCutLines,
   getFoldableCutLines,
@@ -13,8 +20,13 @@ import {
   parseStepLines,
   type CardColorMode,
   type CardSideMode,
+  type CardVisibility,
   type DropCodeCardCopy,
   type FlyerCopy,
+  type FlyerVisibility,
+  type PrintLocale,
+  type SheetCopy,
+  type TextScale,
 } from "./types";
 
 type JsPDFDoc = InstanceType<typeof JsPDFConstructor>;
@@ -33,6 +45,8 @@ function sanitizePdfText(text: string): string {
     .replaceAll("\u2019", "'")
     .replaceAll("\u201c", '"')
     .replaceAll("\u201d", '"')
+    .replaceAll("\u201e", '"')
+    .replaceAll("\u2022", "*")
     .replace(/[^\x20-\xFF]/g, "");
 }
 
@@ -126,7 +140,7 @@ function drawSheetEdgeTrimTicks(
   doc.setDrawColor(161, 161, 170);
   doc.setLineWidth(0.2);
 
-  // Top & Bottom exterior ticks inside outer 28 mm vertical margins (y: 18.5..24.0 & 273..278.5)
+  // Top & Bottom exterior ticks inside outer 28 mm vertical margins
   const topTickStart = Math.max(17.5, topMarginMm - 9.5);
   const topTickEnd = topMarginMm - 4.0;
   const botTickStart = PRINT_GEOMETRY.A4_HEIGHT_MM - topMarginMm + 4.0;
@@ -143,8 +157,7 @@ function drawSheetEdgeTrimTicks(
   // Left & Right exterior ticks inside outer horizontal margins
   const leftTickStart = 2.5;
   const leftTickEnd = Math.max(leftTickStart + 2, sideMarginMm - 2.2);
-  const rightTickStart =
-    PRINT_GEOMETRY.A4_WIDTH_MM - sideMarginMm + 2.2;
+  const rightTickStart = PRINT_GEOMETRY.A4_WIDTH_MM - sideMarginMm + 2.2;
   const rightTickEnd = PRINT_GEOMETRY.A4_WIDTH_MM - 2.5;
 
   for (const hy of horizontalCuts) {
@@ -287,12 +300,20 @@ function drawMiniTarotFront(
     colorMode,
     showCenterHint,
     copy,
+    visibility,
+    textScale,
+    frontQrSizeMm,
+    qrDataUrl,
     withCutBorder = true,
   }: {
     hostLabel: string;
     colorMode: CardColorMode;
     showCenterHint: boolean;
     copy: DropCodeCardCopy;
+    visibility: CardVisibility;
+    textScale: TextScale;
+    frontQrSizeMm: number;
+    qrDataUrl: string | null;
     withCutBorder?: boolean;
   },
 ) {
@@ -307,13 +328,19 @@ function drawMiniTarotFront(
     DRAW_BOX_INSET_RATIO,
   } = PRINT_GEOMETRY;
 
+  const scale = TEXT_SCALE_FACTORS[textScale];
+
   // Pure white card substrate (ink-saver & max OpenCV contrast)
   doc.setFillColor(255, 255, 255);
   doc.rect(x, y, CARD_W_MM, CARD_H_MM, "F");
 
   if (withCutBorder) {
-    drawDashedRect(doc, x, y, CARD_W_MM, CARD_H_MM, [156, 156, 164], 0.24);
-    drawCardCropMarks(doc, x, y, CARD_W_MM, CARD_H_MM);
+    if (visibility.cutBorder) {
+      drawDashedRect(doc, x, y, CARD_W_MM, CARD_H_MM, [156, 156, 164], 0.24);
+    }
+    if (visibility.cropMarks) {
+      drawCardCropMarks(doc, x, y, CARD_W_MM, CARD_H_MM);
+    }
   }
 
   // Top 45 × 45 mm DropCode marker geometry
@@ -337,7 +364,7 @@ function drawMiniTarotFront(
     }
   }
 
-  if (showCenterHint) {
+  if (visibility.centerHint && showCenterHint) {
     const inset = MARKER_ZONE_MM * DRAW_BOX_INSET_RATIO; // 10.125 mm
     const boxSize = MARKER_ZONE_MM - inset * 2; // 24.75 mm
     drawDashedRect(doc, x + inset, y + inset, boxSize, boxSize, [228, 228, 231], 0.22);
@@ -346,30 +373,52 @@ function drawMiniTarotFront(
   // y + 45 mm .. y + 50.5 mm stays pure untouched white (QUIET_BUFFER_MM = 5.5 mm)
 
   const barY = y + FRONT_FOOTER_Y_MM;
-  drawPastelAccentBar(doc, x, barY, CARD_W_MM, colorMode === "ink-saver" ? 0.9 : 0.4, colorMode);
+  if (visibility.accentBar) {
+    drawPastelAccentBar(
+      doc,
+      x,
+      barY,
+      CARD_W_MM,
+      colorMode === "ink-saver" ? 0.9 : 0.4,
+      colorMode,
+    );
+  }
 
   const padX = 2.3;
   const innerW = CARD_W_MM - padX * 2;
-  let cursorY = barY + 3.4;
+  const hasFrontQr = visibility.frontQr && Boolean(qrDataUrl);
+  const qrMm = hasFrontQr ? clampFrontQrSizeMm(frontQrSizeMm) : 0;
+  const leftW = hasFrontQr ? innerW - qrMm - 1.8 : innerW;
 
-  drawMiniBrandIcon(doc, x + padX, cursorY - 2.3, 2.9, colorMode);
+  let cursorY = barY + (visibility.accentBar ? 3.3 : 2.6);
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(6.6);
-  doc.setTextColor(9, 9, 11);
-  doc.text(sanitizePdfText(copy.frontHeadline), x + padX + 3.8, cursorY, {
-    maxWidth: innerW - 3.8,
-  });
+  if (visibility.frontHeadline && (copy.frontHeadline.trim() || visibility.brandIcon)) {
+    const iconSize = hasFrontQr ? 2.7 : 2.9;
+    if (visibility.brandIcon) {
+      drawMiniBrandIcon(doc, x + padX, cursorY - 2.15, iconSize, colorMode);
+    }
+    if (copy.frontHeadline.trim()) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize((hasFrontQr ? 6.1 : 6.6) * scale);
+      doc.setTextColor(9, 9, 11);
+      const headOffset = visibility.brandIcon ? iconSize + 0.9 : 0;
+      doc.text(sanitizePdfText(copy.frontHeadline), x + padX + headOffset, cursorY, {
+        maxWidth: Math.max(8, leftW - headOffset),
+      });
+    }
+    cursorY += 3.4;
+  }
 
-  cursorY += 3.6;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.8);
-  doc.setTextColor(9, 9, 11);
-  doc.text(sanitizePdfText(hostLabel), x + padX, cursorY, { maxWidth: innerW });
-
-  const hasVenueTag = Boolean(copy.venueTag.trim());
-  if (hasVenueTag) {
+  if (visibility.hostUrl) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize((hasFrontQr ? 8.1 : 8.8) * scale);
+    doc.setTextColor(9, 9, 11);
+    doc.text(sanitizePdfText(hostLabel), x + padX, cursorY, { maxWidth: leftW });
     cursorY += 1.4;
+  }
+
+  const hasVenueTag = visibility.venueTag && Boolean(copy.venueTag.trim());
+  if (hasVenueTag) {
     const tagText = sanitizePdfText(copy.venueTag.trim());
     if (colorMode === "ink-saver") {
       doc.setFillColor(255, 241, 242);
@@ -379,28 +428,63 @@ function drawMiniTarotFront(
       doc.setDrawColor(212, 212, 216);
     }
     doc.setLineWidth(0.2);
-    doc.roundedRect(x + padX, cursorY, innerW, 2.9, 0.7, 0.7, "FD");
+    doc.roundedRect(x + padX, cursorY, leftW, 2.8, 0.7, 0.7, "FD");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(4.8);
+    doc.setFontSize((hasFrontQr ? 4.5 : 4.8) * scale);
     doc.setTextColor(39, 39, 42);
-    doc.text(tagText, x + padX + 1.0, cursorY + 2.05, { maxWidth: innerW - 2.0 });
+    doc.text(tagText, x + padX + 0.9, cursorY + 1.95, { maxWidth: leftW - 1.8 });
   }
 
-  // ~1.5x larger front guidance text cleanly wrapped beside flip arrow
-  const maxSubLines = hasVenueTag ? 3 : 4;
-  const subLines: string[] = doc
-    .splitTextToSize(sanitizePdfText(copy.frontSubline), innerW - 4.8)
-    .slice(0, maxSubLines);
-  const subLineHeight = 2.65;
-  const subStartY = y + CARD_H_MM - 1.5 - (subLines.length - 1) * subLineHeight;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.2);
-  doc.setTextColor(39, 39, 42);
-  subLines.forEach((line, idx) => {
-    doc.text(line, x + padX, subStartY + idx * subLineHeight);
-  });
+  if (hasFrontQr && qrDataUrl) {
+    const qrX = x + CARD_W_MM - padX - qrMm;
+    const qrY = barY + (visibility.accentBar ? 1.8 : 1.0);
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(228, 228, 231);
+    doc.setLineWidth(0.18);
+    doc.roundedRect(qrX, qrY, qrMm, qrMm, 0.7, 0.7, "FD");
+    doc.addImage(qrDataUrl, "PNG", qrX + 0.3, qrY + 0.3, qrMm - 0.6, qrMm - 0.6);
 
-  drawFlipArrow(doc, x + CARD_W_MM - padX - 3.9, y + CARD_H_MM - 4.3, 3.7, 2.6);
+    if (visibility.frontQrCaption && copy.frontQrCaption.trim()) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(4.1 * scale);
+      doc.setTextColor(63, 63, 70);
+      doc.text(
+        sanitizePdfText(copy.frontQrCaption.trim()),
+        qrX + qrMm / 2,
+        qrY + qrMm + 1.65,
+        {
+          align: "center",
+          maxWidth: qrMm + 1.5,
+        },
+      );
+    }
+  }
+
+  if (visibility.frontSubline && copy.frontSubline.trim()) {
+    const maxSubLines = hasVenueTag ? 3 : 4;
+    const subWrapW = hasFrontQr ? leftW : innerW - (visibility.flipArrow ? 4.8 : 0);
+    const subLines: string[] = doc
+      .splitTextToSize(sanitizePdfText(copy.frontSubline), Math.max(10, subWrapW))
+      .slice(0, maxSubLines);
+    const subLineHeight = (hasFrontQr ? 2.35 : 2.65) * scale;
+    const subStartY = y + CARD_H_MM - 1.5 - (subLines.length - 1) * subLineHeight;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize((hasFrontQr ? 6.2 : 7.2) * scale);
+    doc.setTextColor(39, 39, 42);
+    subLines.forEach((line, idx) => {
+      doc.text(line, x + padX, subStartY + idx * subLineHeight);
+    });
+  }
+
+  if (visibility.flipArrow) {
+    drawFlipArrow(
+      doc,
+      x + CARD_W_MM - padX - (hasFrontQr ? 3.5 : 3.9),
+      y + CARD_H_MM - (hasFrontQr ? 4.0 : 4.3),
+      hasFrontQr ? 3.3 : 3.7,
+      hasFrontQr ? 2.4 : 2.6,
+    );
+  }
 }
 
 const PDF_BULLET_RGB: readonly [number, number, number][] = [
@@ -419,12 +503,13 @@ function drawStepList(
   maxY: number,
   colorMode: CardColorMode,
   colorOffset: number,
+  scale: number,
 ): number {
   let cursorY = startY;
   const textIndent = 2.2;
-  const stepLineHeight = 1.9;
+  const stepLineHeight = 1.9 * scale;
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(4.95);
+  doc.setFontSize(4.95 * scale);
 
   steps.forEach((step, idx) => {
     const wrapped: string[] = doc.splitTextToSize(
@@ -461,51 +546,77 @@ function drawMiniTarotBack(
     hostLabel,
     colorMode,
     copy,
+    visibility,
+    textScale,
     withCutBorder = true,
   }: {
     hostLabel: string;
     colorMode: CardColorMode;
     copy: DropCodeCardCopy;
+    visibility: CardVisibility;
+    textScale: TextScale;
     withCutBorder?: boolean;
   },
 ) {
   const { CARD_W_MM, CARD_H_MM } = PRINT_GEOMETRY;
+  const scale = TEXT_SCALE_FACTORS[textScale];
 
   doc.setFillColor(255, 255, 255);
   doc.rect(x, y, CARD_W_MM, CARD_H_MM, "F");
 
   if (withCutBorder) {
-    drawDashedRect(doc, x, y, CARD_W_MM, CARD_H_MM, [156, 156, 164], 0.24);
-    drawCardCropMarks(doc, x, y, CARD_W_MM, CARD_H_MM);
+    if (visibility.cutBorder) {
+      drawDashedRect(doc, x, y, CARD_W_MM, CARD_H_MM, [156, 156, 164], 0.24);
+    }
+    if (visibility.cropMarks) {
+      drawCardCropMarks(doc, x, y, CARD_W_MM, CARD_H_MM);
+    }
   }
 
-  drawPastelAccentBar(doc, x, y, CARD_W_MM, colorMode === "ink-saver" ? 1.0 : 0.65, colorMode);
+  if (visibility.accentBar) {
+    drawPastelAccentBar(
+      doc,
+      x,
+      y,
+      CARD_W_MM,
+      colorMode === "ink-saver" ? 1.0 : 0.65,
+      colorMode,
+    );
+  }
 
   const padX = 2.3;
   const innerW = CARD_W_MM - padX * 2;
-  let cursorY = y + 3.0;
+  let cursorY = y + (visibility.accentBar ? 3.0 : 2.3);
 
-  drawMiniBrandIcon(doc, x + padX, cursorY - 0.3, 3.4, colorMode);
+  const showHeader = visibility.brandIcon || visibility.hostUrl || visibility.cardNumbers;
+  if (showHeader) {
+    if (visibility.brandIcon) {
+      drawMiniBrandIcon(doc, x + padX, cursorY - 0.3, 3.4, colorMode);
+    }
+    if (visibility.hostUrl) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8.8 * scale);
+      doc.setTextColor(9, 9, 11);
+      const hostOffset = visibility.brandIcon ? 4.4 : 0;
+      doc.text(sanitizePdfText(hostLabel), x + padX + hostOffset, cursorY + 2.3, {
+        maxWidth: innerW - hostOffset - (visibility.cardNumbers ? 5.2 : 0),
+      });
+    }
+    if (visibility.cardNumbers) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(5.0 * scale);
+      doc.setTextColor(113, 113, 122);
+      doc.text(`#${cardNumber}`, x + CARD_W_MM - padX, cursorY + 2.2, { align: "right" });
+    }
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.8);
-  doc.setTextColor(9, 9, 11);
-  doc.text(sanitizePdfText(hostLabel), x + padX + 4.4, cursorY + 2.3, {
-    maxWidth: innerW - 9.5,
-  });
+    cursorY += 3.8;
+    doc.setDrawColor(228, 228, 231);
+    doc.setLineWidth(0.2);
+    doc.line(x + padX, cursorY, x + CARD_W_MM - padX, cursorY);
+    cursorY += 2.0;
+  }
 
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(5.0);
-  doc.setTextColor(113, 113, 122);
-  doc.text(`#${cardNumber}`, x + CARD_W_MM - padX, cursorY + 2.2, { align: "right" });
-
-  cursorY += 3.8;
-  doc.setDrawColor(228, 228, 231);
-  doc.setLineWidth(0.2);
-  doc.line(x + padX, cursorY, x + CARD_W_MM - padX, cursorY);
-  cursorY += 2.0;
-
-  if (copy.venueTag.trim()) {
+  if (visibility.venueTag && copy.venueTag.trim()) {
     if (colorMode === "ink-saver") {
       doc.setFillColor(240, 249, 255);
       doc.setDrawColor(186, 230, 253);
@@ -516,7 +627,7 @@ function drawMiniTarotBack(
     doc.setLineWidth(0.2);
     doc.roundedRect(x + padX, cursorY - 1.3, innerW, 3.3, 0.8, 0.8, "FD");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(5.1);
+    doc.setFontSize(5.1 * scale);
     doc.setTextColor(24, 24, 27);
     doc.text(sanitizePdfText(copy.venueTag.trim()), x + padX + 1.0, cursorY + 1.0, {
       maxWidth: innerW - 2.0,
@@ -524,11 +635,11 @@ function drawMiniTarotBack(
     cursorY += 3.6;
   }
 
-  if (copy.backNotice.trim()) {
+  if (visibility.backNotice && copy.backNotice.trim()) {
     const noticeLines: string[] = doc
       .splitTextToSize(sanitizePdfText(copy.backNotice.trim()), innerW - 2.2)
       .slice(0, 2);
-    const noticeLineH = 1.85;
+    const noticeLineH = 1.85 * scale;
     const noticeH = 1.6 + noticeLines.length * noticeLineH;
     if (colorMode === "ink-saver") {
       doc.setFillColor(255, 251, 235);
@@ -540,7 +651,7 @@ function drawMiniTarotBack(
     doc.setLineWidth(0.2);
     doc.roundedRect(x + padX, cursorY - 1.3, innerW, noticeH, 0.8, 0.8, "FD");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(4.8);
+    doc.setFontSize(4.8 * scale);
     doc.setTextColor(24, 24, 27);
     noticeLines.forEach((line, idx) => {
       doc.text(line, x + CARD_W_MM / 2, cursorY + 0.65 + idx * noticeLineH, {
@@ -550,57 +661,83 @@ function drawMiniTarotBack(
     cursorY += noticeH + 0.9;
   }
 
-  // Reserve bottom region for Footer link + Two Separate Safety Boxes (lifted above footer)
+  // Dynamically reserve bottom region ONLY for visible footer / safety / age boxes
+  const showFooter = visibility.footerNote && Boolean(copy.footerNote.trim());
   const footerTextY = y + CARD_H_MM - 1.8;
   const footerRuleY = footerTextY - 2.6;
+  let bottomTopY = showFooter ? footerRuleY - 1.2 : y + CARD_H_MM - 1.8;
 
-  const safetyLineH = 1.85;
-  const safetyLines: string[] = doc
-    .splitTextToSize(sanitizePdfText(copy.safetyBody), innerW - 2.8)
-    .slice(0, 3);
-  const safetyBoxH = 3.6 + safetyLines.length * safetyLineH;
-  const safetyBoxY = footerRuleY - 1.8 - safetyBoxH;
+  const safetyLineH = 1.85 * scale;
+  let safetyBoxY = bottomTopY;
+  let safetyBoxH = 0;
+  let safetyLines: string[] = [];
+  if (visibility.safetyBox) {
+    safetyLines = doc
+      .splitTextToSize(sanitizePdfText(copy.safetyBody), innerW - 2.8)
+      .slice(0, 3);
+    safetyBoxH = 3.6 + safetyLines.length * safetyLineH;
+    safetyBoxY = bottomTopY - safetyBoxH;
+    bottomTopY = safetyBoxY - 1.0;
+  }
 
-  const ageLines: string[] = doc
-    .splitTextToSize(sanitizePdfText(copy.ageBody), innerW - 2.8)
-    .slice(0, 2);
-  const ageBoxH = 3.6 + ageLines.length * safetyLineH;
-  const ageBoxY = safetyBoxY - 1.0 - ageBoxH;
+  let ageBoxY = bottomTopY;
+  let ageBoxH = 0;
+  let ageLines: string[] = [];
+  if (visibility.ageBox) {
+    ageLines = doc
+      .splitTextToSize(sanitizePdfText(copy.ageBody), innerW - 2.8)
+      .slice(0, 2);
+    ageBoxH = 3.6 + ageLines.length * safetyLineH;
+    ageBoxY = bottomTopY - ageBoxH;
+    bottomTopY = ageBoxY - 1.0;
+  }
+
+  const contentMaxY = bottomTopY;
 
   // 1. Drawn inside? You got a Note!
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(5.5);
-  doc.setTextColor(9, 9, 11);
-  doc.text(sanitizePdfText(copy.receiverHeading).toUpperCase(), x + padX, cursorY, {
-    maxWidth: innerW,
-  });
-  cursorY += 2.2;
+  if (visibility.receiverSection) {
+    if (copy.receiverHeading.trim()) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(5.5 * scale);
+      doc.setTextColor(9, 9, 11);
+      doc.text(sanitizePdfText(copy.receiverHeading).toUpperCase(), x + padX, cursorY, {
+        maxWidth: innerW,
+      });
+      cursorY += 2.2 * scale;
+    }
 
-  cursorY = drawStepList(
-    doc,
-    x + padX,
-    cursorY,
-    innerW,
-    parseStepLines(copy.receiverBody),
-    ageBoxY - 8.5,
-    colorMode,
-    0,
-  );
+    const receiverMaxY = visibility.senderSection ? contentMaxY - 8.0 : contentMaxY;
+    cursorY = drawStepList(
+      doc,
+      x + padX,
+      cursorY,
+      innerW,
+      parseStepLines(copy.receiverBody),
+      receiverMaxY,
+      colorMode,
+      0,
+      scale,
+    );
 
-  cursorY += 0.4;
-  doc.setDrawColor(228, 228, 231);
-  doc.line(x + padX, cursorY, x + CARD_W_MM - padX, cursorY);
-  cursorY += 2.1;
+    if (visibility.senderSection) {
+      cursorY += 0.4;
+      doc.setDrawColor(228, 228, 231);
+      doc.line(x + padX, cursorY, x + CARD_W_MM - padX, cursorY);
+      cursorY += 2.1;
+    }
+  }
 
   // 2. Blank card? Drop a Note
-  if (cursorY < ageBoxY - 4.0) {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(5.5);
-    doc.setTextColor(9, 9, 11);
-    doc.text(sanitizePdfText(copy.senderHeading).toUpperCase(), x + padX, cursorY, {
-      maxWidth: innerW,
-    });
-    cursorY += 2.2;
+  if (visibility.senderSection && cursorY < contentMaxY - 2.5) {
+    if (copy.senderHeading.trim()) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(5.5 * scale);
+      doc.setTextColor(9, 9, 11);
+      doc.text(sanitizePdfText(copy.senderHeading).toUpperCase(), x + padX, cursorY, {
+        maxWidth: innerW,
+      });
+      cursorY += 2.2 * scale;
+    }
 
     drawStepList(
       doc,
@@ -608,95 +745,119 @@ function drawMiniTarotBack(
       cursorY,
       innerW,
       parseStepLines(copy.senderBody),
-      ageBoxY - 1.2,
+      contentMaxY,
       colorMode,
       1,
+      scale,
     );
   }
 
   // Box 1: Age Requirement
-  if (colorMode === "ink-saver") {
-    doc.setFillColor(240, 249, 255);
-    doc.setDrawColor(125, 211, 252);
-  } else {
-    doc.setFillColor(250, 250, 250);
-    doc.setDrawColor(161, 161, 170);
+  if (visibility.ageBox) {
+    if (colorMode === "ink-saver") {
+      doc.setFillColor(240, 249, 255);
+      doc.setDrawColor(125, 211, 252);
+    } else {
+      doc.setFillColor(250, 250, 250);
+      doc.setDrawColor(161, 161, 170);
+    }
+    doc.setLineWidth(0.22);
+    doc.roundedRect(x + padX, ageBoxY, innerW, ageBoxH, 1.0, 1.0, "FD");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(5.0 * scale);
+    doc.setTextColor(9, 9, 11);
+    doc.text(sanitizePdfText(copy.ageHeading).toUpperCase(), x + padX + 1.3, ageBoxY + 2.3, {
+      maxWidth: innerW - 2.6,
+    });
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(4.75 * scale);
+    doc.setTextColor(63, 63, 70);
+    ageLines.forEach((line, idx) => {
+      doc.text(line, x + padX + 1.3, ageBoxY + 4.3 + idx * safetyLineH);
+    });
   }
-  doc.setLineWidth(0.22);
-  doc.roundedRect(x + padX, ageBoxY, innerW, ageBoxH, 1.0, 1.0, "FD");
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(5.0);
-  doc.setTextColor(9, 9, 11);
-  doc.text(sanitizePdfText(copy.ageHeading).toUpperCase(), x + padX + 1.3, ageBoxY + 2.3, {
-    maxWidth: innerW - 2.6,
-  });
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(4.75);
-  doc.setTextColor(63, 63, 70);
-  ageLines.forEach((line, idx) => {
-    doc.text(line, x + padX + 1.3, ageBoxY + 4.3 + idx * safetyLineH);
-  });
 
   // Box 2: Your Safety First
-  if (colorMode === "ink-saver") {
-    doc.setFillColor(255, 241, 242);
-    doc.setDrawColor(253, 164, 175);
-  } else {
-    doc.setFillColor(250, 250, 250);
-    doc.setDrawColor(161, 161, 170);
+  if (visibility.safetyBox) {
+    if (colorMode === "ink-saver") {
+      doc.setFillColor(255, 241, 242);
+      doc.setDrawColor(253, 164, 175);
+    } else {
+      doc.setFillColor(250, 250, 250);
+      doc.setDrawColor(161, 161, 170);
+    }
+    doc.setLineWidth(0.22);
+    doc.roundedRect(x + padX, safetyBoxY, innerW, safetyBoxH, 1.0, 1.0, "FD");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(5.0 * scale);
+    doc.setTextColor(9, 9, 11);
+    doc.text(sanitizePdfText(copy.safetyHeading).toUpperCase(), x + padX + 1.3, safetyBoxY + 2.3, {
+      maxWidth: innerW - 2.6,
+    });
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(4.75 * scale);
+    doc.setTextColor(63, 63, 70);
+    safetyLines.forEach((line, idx) => {
+      doc.text(line, x + padX + 1.3, safetyBoxY + 4.3 + idx * safetyLineH);
+    });
   }
-  doc.setLineWidth(0.22);
-  doc.roundedRect(x + padX, safetyBoxY, innerW, safetyBoxH, 1.0, 1.0, "FD");
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(5.0);
-  doc.setTextColor(9, 9, 11);
-  doc.text(sanitizePdfText(copy.safetyHeading).toUpperCase(), x + padX + 1.3, safetyBoxY + 2.3, {
-    maxWidth: innerW - 2.6,
-  });
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(4.75);
-  doc.setTextColor(63, 63, 70);
-  safetyLines.forEach((line, idx) => {
-    doc.text(line, x + padX + 1.3, safetyBoxY + 4.3 + idx * safetyLineH);
-  });
 
   // Bottom link (fully visible, dark bold)
-  doc.setDrawColor(228, 228, 231);
-  doc.setLineWidth(0.2);
-  doc.line(x + padX, footerRuleY, x + CARD_W_MM - padX, footerRuleY);
+  if (showFooter) {
+    doc.setDrawColor(228, 228, 231);
+    doc.setLineWidth(0.2);
+    doc.line(x + padX, footerRuleY, x + CARD_W_MM - padX, footerRuleY);
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(5.2);
-  doc.setTextColor(24, 24, 27);
-  doc.text(sanitizePdfText(copy.footerNote), x + CARD_W_MM / 2, footerTextY, {
-    align: "center",
-    maxWidth: innerW,
-  });
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(5.2 * scale);
+    doc.setTextColor(24, 24, 27);
+    doc.text(sanitizePdfText(copy.footerNote), x + CARD_W_MM / 2, footerTextY, {
+      align: "center",
+      maxWidth: innerW,
+    });
+  }
 }
 
 export async function exportDropCodeCardsPdf({
   count,
   sideMode,
   colorMode,
-  showCenterHint,
-  appOrigin,
+  showCenterHint = true,
+  websiteUrl,
   copy,
+  locale = "en",
+  sheetCopy = createDefaultSheetCopy(locale),
+  visibility = createDefaultCardVisibility(),
+  textScale = "standard",
+  frontQrSizeMm = FRONT_QR_DEFAULT_MM,
 }: {
   count: number;
   sideMode: CardSideMode;
   colorMode: CardColorMode;
-  showCenterHint: boolean;
-  appOrigin: string;
+  showCenterHint?: boolean;
+  websiteUrl: string;
   copy: DropCodeCardCopy;
+  locale?: PrintLocale;
+  sheetCopy?: SheetCopy;
+  visibility?: CardVisibility;
+  textScale?: TextScale;
+  frontQrSizeMm?: number;
 }) {
   const { jsPDF } = await import("jspdf");
-  const hostLabel = normalizeHostLabel(appOrigin);
+  const cleanOrigin = websiteUrl.replace(/\/+$/, "");
+  const hostLabel = normalizeHostLabel(cleanOrigin);
+  const qrDataUrl = visibility.frontQr ? await makeQrDataUrl(cleanOrigin) : null;
   const indices = Array.from({ length: count }, (_, i) => i);
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+
+  const formatPageSuffix = (pageIdx: number, total: number) =>
+    total > 1
+      ? formatTemplate(sheetCopy.pageSuffix, { page: pageIdx + 1, total })
+      : "";
 
   if (sideMode === "foldable") {
     const pages = chunkArray(indices, PRINT_GEOMETRY.FOLD_PER_PAGE);
@@ -704,20 +865,26 @@ export async function exportDropCodeCardsPdf({
 
     pages.forEach((pageIndices, pageIdx) => {
       if (pageIdx > 0) doc.addPage();
-      const suffix = pages.length > 1 ? ` · Page ${pageIdx + 1}/${pages.length}` : "";
-      drawA4SheetHeader(
-        doc,
-        `FOLDABLE MINI TAROT DROPCODES (90 x 75 MM · ${pageIndices.length} CARDS${suffix})`,
-        `Actual Size 100% · Fold center spine · ${hostLabel}`,
-        PRINT_GEOMETRY.FOLD_LEFT_MM,
-      );
-      drawSheetEdgeTrimTicks(
-        doc,
-        verticalCuts,
-        horizontalCuts,
-        PRINT_GEOMETRY.FOLD_LEFT_MM,
-        PRINT_GEOMETRY.FOLD_TOP_MM,
-      );
+      if (visibility.sheetHeader) {
+        drawA4SheetHeader(
+          doc,
+          formatTemplate(sheetCopy.foldableTitle, {
+            count: pageIndices.length,
+            pageSuffix: formatPageSuffix(pageIdx, pages.length),
+          }).toUpperCase(),
+          formatTemplate(sheetCopy.foldableMeta, { host: hostLabel }),
+          PRINT_GEOMETRY.FOLD_LEFT_MM,
+        );
+      }
+      if (visibility.edgeTrimTicks) {
+        drawSheetEdgeTrimTicks(
+          doc,
+          verticalCuts,
+          horizontalCuts,
+          PRINT_GEOMETRY.FOLD_LEFT_MM,
+          PRINT_GEOMETRY.FOLD_TOP_MM,
+        );
+      }
 
       const rects = getFoldableStripRects(pageIndices.length);
       pageIndices.forEach((cardIdx, pos) => {
@@ -727,17 +894,27 @@ export async function exportDropCodeCardsPdf({
           colorMode,
           showCenterHint,
           copy,
+          visibility,
+          textScale,
+          frontQrSizeMm,
+          qrDataUrl,
           withCutBorder: false,
         });
         drawMiniTarotBack(doc, rect.x + PRINT_GEOMETRY.CARD_W_MM, rect.y, cardIdx + 1, {
           hostLabel,
           colorMode,
           copy,
+          visibility,
+          textScale,
           withCutBorder: false,
         });
 
-        drawDashedRect(doc, rect.x, rect.y, rect.w, rect.h, [130, 130, 140], 0.25);
-        drawCardCropMarks(doc, rect.x, rect.y, rect.w, rect.h);
+        if (visibility.cutBorder) {
+          drawDashedRect(doc, rect.x, rect.y, rect.w, rect.h, [130, 130, 140], 0.25);
+        }
+        if (visibility.cropMarks) {
+          drawCardCropMarks(doc, rect.x, rect.y, rect.w, rect.h);
+        }
 
         doc.setDrawColor(161, 161, 170);
         doc.setLineWidth(0.24);
@@ -753,7 +930,7 @@ export async function exportDropCodeCardsPdf({
     });
 
     const blob = doc.output("blob");
-    triggerBlobDownload(blob, "dropnote-dropcode-cards-foldable-a4.pdf");
+    triggerBlobDownload(blob, `dropnote-dropcode-cards-foldable-a4-${locale}.pdf`);
     return;
   }
 
@@ -765,25 +942,32 @@ export async function exportDropCodeCardsPdf({
   let isFirstPage = true;
 
   pages.forEach((pageIndices, pageIdx) => {
-    const suffix = pages.length > 1 ? ` · Page ${pageIdx + 1}/${pages.length}` : "";
+    const pageSuffix = formatPageSuffix(pageIdx, pages.length);
 
     if (showFront) {
       if (!isFirstPage) doc.addPage();
       isFirstPage = false;
 
-      drawA4SheetHeader(
-        doc,
-        `FRONT · MINI TAROT DROPCODES (45 x 75 MM · ${pageIndices.length} CARDS${suffix})`,
-        `Print 100% Actual Size · Long-edge duplex flip · ${hostLabel}`,
-        PRINT_GEOMETRY.DUPLEX_LEFT_MM,
-      );
-      drawSheetEdgeTrimTicks(
-        doc,
-        verticalCuts,
-        horizontalCuts,
-        PRINT_GEOMETRY.DUPLEX_LEFT_MM,
-        PRINT_GEOMETRY.DUPLEX_TOP_MM,
-      );
+      if (visibility.sheetHeader) {
+        drawA4SheetHeader(
+          doc,
+          formatTemplate(sheetCopy.frontTitle, {
+            count: pageIndices.length,
+            pageSuffix,
+          }).toUpperCase(),
+          formatTemplate(sheetCopy.duplexMeta, { host: hostLabel }),
+          PRINT_GEOMETRY.DUPLEX_LEFT_MM,
+        );
+      }
+      if (visibility.edgeTrimTicks) {
+        drawSheetEdgeTrimTicks(
+          doc,
+          verticalCuts,
+          horizontalCuts,
+          PRINT_GEOMETRY.DUPLEX_LEFT_MM,
+          PRINT_GEOMETRY.DUPLEX_TOP_MM,
+        );
+      }
 
       pageIndices.forEach((_, pos) => {
         const rect = fullGridRects[pos]!;
@@ -792,6 +976,10 @@ export async function exportDropCodeCardsPdf({
           colorMode,
           showCenterHint,
           copy,
+          visibility,
+          textScale,
+          frontQrSizeMm,
+          qrDataUrl,
           withCutBorder: true,
         });
       });
@@ -801,19 +989,23 @@ export async function exportDropCodeCardsPdf({
       if (!isFirstPage) doc.addPage();
       isFirstPage = false;
 
-      drawA4SheetHeader(
-        doc,
-        `BACK · MINI TAROT GUIDE (MIRRORED 1:1 DUPLEX${suffix})`,
-        `Print 100% Actual Size · Long-edge duplex flip · ${hostLabel}`,
-        PRINT_GEOMETRY.DUPLEX_LEFT_MM,
-      );
-      drawSheetEdgeTrimTicks(
-        doc,
-        verticalCuts,
-        horizontalCuts,
-        PRINT_GEOMETRY.DUPLEX_LEFT_MM,
-        PRINT_GEOMETRY.DUPLEX_TOP_MM,
-      );
+      if (visibility.sheetHeader) {
+        drawA4SheetHeader(
+          doc,
+          formatTemplate(sheetCopy.backTitle, { pageSuffix }).toUpperCase(),
+          formatTemplate(sheetCopy.duplexMeta, { host: hostLabel }),
+          PRINT_GEOMETRY.DUPLEX_LEFT_MM,
+        );
+      }
+      if (visibility.edgeTrimTicks) {
+        drawSheetEdgeTrimTicks(
+          doc,
+          verticalCuts,
+          horizontalCuts,
+          PRINT_GEOMETRY.DUPLEX_LEFT_MM,
+          PRINT_GEOMETRY.DUPLEX_TOP_MM,
+        );
+      }
 
       const mirrored = mirrorRowsForDuplex(pageIndices, PRINT_GEOMETRY.DUPLEX_COLS);
       mirrored.forEach((cardIdx, pos) => {
@@ -823,6 +1015,8 @@ export async function exportDropCodeCardsPdf({
             hostLabel,
             colorMode,
             copy,
+            visibility,
+            textScale,
             withCutBorder: true,
           });
         }
@@ -831,74 +1025,98 @@ export async function exportDropCodeCardsPdf({
   });
 
   const blob = doc.output("blob");
-  triggerBlobDownload(blob, "dropnote-dropcode-cards-tarot-a4.pdf");
+  triggerBlobDownload(blob, `dropnote-dropcode-cards-tarot-a4-${locale}.pdf`);
 }
 
 export async function exportFlyerPdf({
-  appOrigin,
+  websiteUrl,
   colorMode,
-  includeQr,
-  includeStarterCard,
-  showCenterHint,
   flyerCopy,
   cardCopy,
+  locale = "en",
+  flyerVisibility = createDefaultFlyerVisibility(),
+  cardVisibility = createDefaultCardVisibility(),
+  textScale = "standard",
+  frontQrSizeMm = FRONT_QR_DEFAULT_MM,
 }: {
-  appOrigin: string;
+  websiteUrl: string;
   colorMode: CardColorMode;
-  includeQr: boolean;
-  includeStarterCard: boolean;
-  showCenterHint: boolean;
   flyerCopy: FlyerCopy;
   cardCopy: DropCodeCardCopy;
+  locale?: PrintLocale;
+  flyerVisibility?: FlyerVisibility;
+  cardVisibility?: CardVisibility;
+  textScale?: TextScale;
+  frontQrSizeMm?: number;
 }) {
   const { jsPDF } = await import("jspdf");
-  const cleanOrigin = appOrigin.replace(/\/+$/, "");
+  const cleanOrigin = websiteUrl.replace(/\/+$/, "");
   const hostLabel = normalizeHostLabel(cleanOrigin);
-  const qrDataUrl = includeQr ? await makeQrDataUrl(cleanOrigin) : null;
+  const needsQr =
+    flyerVisibility.qr || (flyerVisibility.starterCard && cardVisibility.frontQr);
+  const qrDataUrl = needsQr ? await makeQrDataUrl(cleanOrigin) : null;
+  const scale = TEXT_SCALE_FACTORS[textScale];
 
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const marginX = 16;
   const contentW = PRINT_GEOMETRY.A4_WIDTH_MM - marginX * 2;
 
-  drawPastelAccentBar(doc, 0, 0, PRINT_GEOMETRY.A4_WIDTH_MM, 3.2, colorMode);
+  if (flyerVisibility.accentBar) {
+    drawPastelAccentBar(doc, 0, 0, PRINT_GEOMETRY.A4_WIDTH_MM, 3.2, colorMode);
+  }
 
-  drawMiniBrandIcon(doc, marginX, 14, 10, colorMode);
+  let headerTextX = marginX;
+  if (flyerVisibility.brandIcon) {
+    drawMiniBrandIcon(doc, marginX, 14, 10, colorMode);
+    headerTextX = marginX + 13.5;
+  }
+
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(12);
+  doc.setFontSize(12 * scale);
   doc.setTextColor(9, 9, 11);
-  const headerLine = flyerCopy.venueLine.trim()
-    ? `DROPNOTE  ·  ${hostLabel}  ·  ${flyerCopy.venueLine.trim().toUpperCase()}`
-    : `DROPNOTE  ·  ${hostLabel}`;
-  doc.text(sanitizePdfText(headerLine), marginX + 13.5, 20.4, {
-    maxWidth: includeQr ? contentW - 60 : contentW - 14,
+  const headerLine =
+    flyerVisibility.venueLine && flyerCopy.venueLine.trim()
+      ? `DROPNOTE  ·  ${hostLabel}  ·  ${flyerCopy.venueLine.trim().toUpperCase()}`
+      : `DROPNOTE  ·  ${hostLabel}`;
+  doc.text(sanitizePdfText(headerLine), headerTextX, 20.4, {
+    maxWidth: flyerVisibility.qr ? contentW - 58 : contentW - (flyerVisibility.brandIcon ? 14 : 0),
   });
 
   const qrBoxSize = 42;
-  if (qrDataUrl) {
+  if (flyerVisibility.qr && qrDataUrl) {
     const qrBoxX = PRINT_GEOMETRY.A4_WIDTH_MM - marginX - qrBoxSize;
     const qrBoxY = 14;
+    const hasCaption = flyerVisibility.qrCaption && Boolean(flyerCopy.qrCaption.trim());
     doc.setFillColor(250, 250, 250);
     doc.setDrawColor(212, 212, 216);
     doc.setLineWidth(0.35);
-    doc.roundedRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize + 10, 2.5, 2.5, "FD");
+    doc.roundedRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize + (hasCaption ? 10 : 6), 2.5, 2.5, "FD");
     doc.addImage(qrDataUrl, "PNG", qrBoxX + 3.5, qrBoxY + 3, qrBoxSize - 7, qrBoxSize - 7);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.5);
-    doc.setTextColor(24, 24, 27);
-    doc.text("SCAN TO OPEN", qrBoxX + qrBoxSize / 2, qrBoxY + qrBoxSize + 1.2, {
-      align: "center",
-    });
+    if (hasCaption) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.setTextColor(24, 24, 27);
+      doc.text(
+        sanitizePdfText(flyerCopy.qrCaption.trim().toUpperCase()),
+        qrBoxX + qrBoxSize / 2,
+        qrBoxY + qrBoxSize + 1.2,
+        { align: "center", maxWidth: qrBoxSize - 4 },
+      );
+    }
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7.5);
     doc.setTextColor(9, 9, 11);
-    doc.text(sanitizePdfText(hostLabel), qrBoxX + qrBoxSize / 2, qrBoxY + qrBoxSize + 6.2, {
-      align: "center",
-    });
+    doc.text(
+      sanitizePdfText(hostLabel),
+      qrBoxX + qrBoxSize / 2,
+      qrBoxY + qrBoxSize + (hasCaption ? 6.2 : 2.8),
+      { align: "center", maxWidth: qrBoxSize - 4 },
+    );
   }
 
-  const leftTextW = includeQr ? contentW - qrBoxSize - 10 : contentW;
+  const leftTextW = flyerVisibility.qr ? contentW - qrBoxSize - 10 : contentW;
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(21);
+  doc.setFontSize(21 * scale);
   doc.setTextColor(9, 9, 11);
   const headlineLines: string[] = doc.splitTextToSize(
     sanitizePdfText(flyerCopy.headline),
@@ -906,88 +1124,101 @@ export async function exportFlyerPdf({
   );
   doc.text(headlineLines, marginX, 34);
 
-  const afterHeadlineY = 34 + headlineLines.length * 8.2 + 3;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10);
-  doc.setTextColor(63, 63, 70);
-  const subLines: string[] = doc.splitTextToSize(sanitizePdfText(flyerCopy.subline), leftTextW);
-  doc.text(subLines, marginX, afterHeadlineY);
+  const afterHeadlineY = 34 + headlineLines.length * (8.2 * scale) + 3;
+  let subLines: string[] = [];
+  if (flyerVisibility.subline && flyerCopy.subline.trim()) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10 * scale);
+    doc.setTextColor(63, 63, 70);
+    subLines = doc.splitTextToSize(sanitizePdfText(flyerCopy.subline), leftTextW);
+    doc.text(subLines, marginX, afterHeadlineY);
+  }
 
   const mastheadBottomY = Math.max(
-    includeQr ? 14 + qrBoxSize + 15 : 0,
-    afterHeadlineY + subLines.length * 4.7 + 7,
+    flyerVisibility.qr ? 14 + qrBoxSize + 15 : 0,
+    afterHeadlineY + subLines.length * (4.7 * scale) + 7,
   );
   doc.setDrawColor(9, 9, 11);
   doc.setLineWidth(0.65);
   doc.line(marginX, mastheadBottomY, PRINT_GEOMETRY.A4_WIDTH_MM - marginX, mastheadBottomY);
 
   let cursorY = mastheadBottomY + 8.5;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.2);
-  doc.setTextColor(113, 113, 122);
-  doc.text(
-    sanitizePdfText(`HOW IT WORKS  ·  OPEN ${hostLabel.toUpperCase()}  ·  ZERO APP INSTALL`),
-    marginX,
-    cursorY,
-  );
-
-  cursorY += 4.5;
-  const colGap = 5;
-  const colW = (contentW - colGap * 2) / 3;
-  const boxH = 40;
-  const steps = [
-    { title: flyerCopy.step1Title, body: flyerCopy.step1Body, accent: BRAND_PASTEL_ACCENTS[0] },
-    { title: flyerCopy.step2Title, body: flyerCopy.step2Body, accent: BRAND_PASTEL_ACCENTS[1] },
-    { title: flyerCopy.step3Title, body: flyerCopy.step3Body, accent: BRAND_PASTEL_ACCENTS[3] },
-  ];
-
-  steps.forEach((step, idx) => {
-    const bx = marginX + idx * (colW + colGap);
-    doc.setDrawColor(212, 212, 216);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(bx, cursorY, colW, boxH, 2.2, 2.2, "S");
-
-    if (colorMode === "ink-saver") {
-      const [r, g, b] = hexToRgb(step.accent);
-      doc.setFillColor(r, g, b);
-      doc.rect(bx + 1, cursorY, colW - 2, 1.3, "F");
-    }
-
+  if (flyerVisibility.howItWorksLabel && flyerCopy.howItWorksLabel.trim()) {
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(11.5);
-    doc.setTextColor(9, 9, 11);
-    doc.text(sanitizePdfText(step.title), bx + 4, cursorY + 8.5, { maxWidth: colW - 8 });
-
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8.4);
-    doc.setTextColor(63, 63, 70);
-    const lines: string[] = doc.splitTextToSize(sanitizePdfText(step.body), colW - 8);
-    doc.text(lines, bx + 4, cursorY + 15.5);
-  });
-
-  cursorY += boxH + 7;
-  const safetyLines: string[] = doc.splitTextToSize(
-    sanitizePdfText(flyerCopy.safetyLine),
-    contentW - 8,
-  );
-  const safetyH = 5.5 + safetyLines.length * 4.1;
-  if (colorMode === "ink-saver") {
-    doc.setFillColor(255, 241, 242);
-    doc.setDrawColor(253, 164, 175);
-  } else {
-    doc.setFillColor(250, 250, 250);
-    doc.setDrawColor(161, 161, 170);
+    doc.setFontSize(8.2 * scale);
+    doc.setTextColor(113, 113, 122);
+    doc.text(
+      sanitizePdfText(flyerCopy.howItWorksLabel.toUpperCase()),
+      marginX,
+      cursorY,
+    );
+    cursorY += 4.5;
   }
-  doc.setLineWidth(0.3);
-  doc.roundedRect(marginX, cursorY, contentW, safetyH, 2.2, 2.2, "FD");
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.4);
-  doc.setTextColor(39, 39, 42);
-  doc.text(safetyLines, marginX + 4, cursorY + 5.2);
 
-  cursorY += safetyH + 8;
+  if (flyerVisibility.steps) {
+    const colGap = 5;
+    const colW = (contentW - colGap * 2) / 3;
+    const boxH = 40;
+    const steps = [
+      { title: flyerCopy.step1Title, body: flyerCopy.step1Body, accent: BRAND_PASTEL_ACCENTS[0] },
+      { title: flyerCopy.step2Title, body: flyerCopy.step2Body, accent: BRAND_PASTEL_ACCENTS[1] },
+      { title: flyerCopy.step3Title, body: flyerCopy.step3Body, accent: BRAND_PASTEL_ACCENTS[3] },
+    ];
 
-  if (includeStarterCard && cursorY + PRINT_GEOMETRY.FOLD_H_MM + 12 <= PRINT_GEOMETRY.A4_HEIGHT_MM) {
+    steps.forEach((step, idx) => {
+      const bx = marginX + idx * (colW + colGap);
+      doc.setDrawColor(212, 212, 216);
+      doc.setLineWidth(0.35);
+      doc.roundedRect(bx, cursorY, colW, boxH, 2.2, 2.2, "S");
+
+      if (colorMode === "ink-saver") {
+        const [r, g, b] = hexToRgb(step.accent);
+        doc.setFillColor(r, g, b);
+        doc.rect(bx + 1, cursorY, colW - 2, 1.3, "F");
+      }
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11.5 * scale);
+      doc.setTextColor(9, 9, 11);
+      doc.text(sanitizePdfText(step.title), bx + 4, cursorY + 8.5, { maxWidth: colW - 8 });
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.4 * scale);
+      doc.setTextColor(63, 63, 70);
+      const lines: string[] = doc.splitTextToSize(sanitizePdfText(step.body), colW - 8);
+      doc.text(lines, bx + 4, cursorY + 15.5);
+    });
+
+    cursorY += boxH + 7;
+  }
+
+  if (flyerVisibility.safetyLine && flyerCopy.safetyLine.trim()) {
+    const safetyLines: string[] = doc.splitTextToSize(
+      sanitizePdfText(flyerCopy.safetyLine),
+      contentW - 8,
+    );
+    const safetyH = 5.5 + safetyLines.length * (4.1 * scale);
+    if (colorMode === "ink-saver") {
+      doc.setFillColor(255, 241, 242);
+      doc.setDrawColor(253, 164, 175);
+    } else {
+      doc.setFillColor(250, 250, 250);
+      doc.setDrawColor(161, 161, 170);
+    }
+    doc.setLineWidth(0.3);
+    doc.roundedRect(marginX, cursorY, contentW, safetyH, 2.2, 2.2, "FD");
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.4 * scale);
+    doc.setTextColor(39, 39, 42);
+    doc.text(safetyLines, marginX + 4, cursorY + 5.2);
+
+    cursorY += safetyH + 8;
+  }
+
+  if (
+    flyerVisibility.starterCard &&
+    cursorY + PRINT_GEOMETRY.FOLD_H_MM + 12 <= PRINT_GEOMETRY.A4_HEIGHT_MM
+  ) {
     doc.setDrawColor(228, 228, 231);
     doc.setLineWidth(0.3);
     doc.line(marginX, cursorY, PRINT_GEOMETRY.A4_WIDTH_MM - marginX, cursorY);
@@ -996,13 +1227,17 @@ export async function exportFlyerPdf({
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.2);
     doc.setTextColor(24, 24, 27);
-    doc.text("STARTER MINI TAROT CARD · 90 x 75 MM (FOLDS TO 45 x 75 MM)", marginX, slipLabelY);
+    doc.text(
+      sanitizePdfText(flyerCopy.starterCardLabel.toUpperCase()),
+      marginX,
+      slipLabelY,
+    );
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.2);
     doc.setTextColor(113, 113, 122);
     doc.text(
-      "Left = Front DropCode · Right = Back Guide",
+      sanitizePdfText(flyerCopy.starterCardHint),
       PRINT_GEOMETRY.A4_WIDTH_MM - marginX,
       slipLabelY,
       { align: "right" },
@@ -1014,26 +1249,36 @@ export async function exportFlyerPdf({
     drawMiniTarotFront(doc, stripX, stripY, {
       hostLabel,
       colorMode,
-      showCenterHint,
+      showCenterHint: cardVisibility.centerHint,
       copy: cardCopy,
+      visibility: cardVisibility,
+      textScale,
+      frontQrSizeMm,
+      qrDataUrl,
       withCutBorder: false,
     });
     drawMiniTarotBack(doc, stripX + PRINT_GEOMETRY.CARD_W_MM, stripY, 1, {
       hostLabel,
       colorMode,
       copy: cardCopy,
+      visibility: cardVisibility,
+      textScale,
       withCutBorder: false,
     });
-    drawDashedRect(
-      doc,
-      stripX,
-      stripY,
-      PRINT_GEOMETRY.FOLD_W_MM,
-      PRINT_GEOMETRY.FOLD_H_MM,
-      [113, 113, 122],
-      0.3,
-    );
-    drawCardCropMarks(doc, stripX, stripY, PRINT_GEOMETRY.FOLD_W_MM, PRINT_GEOMETRY.FOLD_H_MM);
+    if (cardVisibility.cutBorder) {
+      drawDashedRect(
+        doc,
+        stripX,
+        stripY,
+        PRINT_GEOMETRY.FOLD_W_MM,
+        PRINT_GEOMETRY.FOLD_H_MM,
+        [113, 113, 122],
+        0.3,
+      );
+    }
+    if (cardVisibility.cropMarks) {
+      drawCardCropMarks(doc, stripX, stripY, PRINT_GEOMETRY.FOLD_W_MM, PRINT_GEOMETRY.FOLD_H_MM);
+    }
 
     doc.setDrawColor(161, 161, 170);
     doc.setLineWidth(0.24);
@@ -1049,12 +1294,12 @@ export async function exportFlyerPdf({
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8.5);
     doc.setTextColor(113, 113, 122);
-    doc.text("Text-only 48h ephemeral chats · Built for real-world spaces", marginX, cursorY + 4);
+    doc.text(sanitizePdfText(flyerCopy.footerTagline), marginX, cursorY + 4);
     doc.text(sanitizePdfText(hostLabel), PRINT_GEOMETRY.A4_WIDTH_MM - marginX, cursorY + 4, {
       align: "right",
     });
   }
 
   const blob = doc.output("blob");
-  triggerBlobDownload(blob, "dropnote-flyer-a4.pdf");
+  triggerBlobDownload(blob, `dropnote-flyer-a4-${locale}.pdf`);
 }

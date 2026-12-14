@@ -1,4 +1,27 @@
+import printKitDefaults from "./defaults.json";
+
 export type PrintTab = "cards" | "flyer";
+
+export type PrintLocale = "en" | "de";
+
+export const PRINT_LOCALES: readonly {
+  id: PrintLocale;
+  label: string;
+  nativeLabel: string;
+}[] = [
+  { id: "en", label: "English", nativeLabel: "English" },
+  { id: "de", label: "German", nativeLabel: "Deutsch" },
+];
+
+export type TextScale = "compact" | "standard" | "large";
+
+export const TEXT_SCALE_FACTORS: Record<TextScale, number> = {
+  compact: 0.88,
+  standard: 1,
+  large: 1.12,
+};
+
+export type OriginMode = "domain" | "preview" | "custom";
 
 export type CardSideMode = "both" | "foldable" | "front" | "back";
 
@@ -9,10 +32,15 @@ export type CardSideMode = "both" | "foldable" | "front" | "back";
  */
 export type CardColorMode = "ink-saver" | "monochrome";
 
+export const FRONT_QR_MIN_MM = 8;
+export const FRONT_QR_MAX_MM = 15;
+export const FRONT_QR_DEFAULT_MM = 11.5;
+
 export interface DropCodeCardCopy {
   frontHeadline: string;
   frontSubline: string;
   venueTag: string;
+  frontQrCaption: string;
   backNotice: string;
   receiverHeading: string;
   receiverBody: string;
@@ -29,6 +57,8 @@ export interface FlyerCopy {
   headline: string;
   subline: string;
   venueLine: string;
+  qrCaption: string;
+  howItWorksLabel: string;
   step1Title: string;
   step1Body: string;
   step2Title: string;
@@ -36,6 +66,55 @@ export interface FlyerCopy {
   step3Title: string;
   step3Body: string;
   safetyLine: string;
+  starterCardLabel: string;
+  starterCardHint: string;
+  footerTagline: string;
+}
+
+export interface SheetCopy {
+  foldableTitle: string;
+  foldableMeta: string;
+  frontTitle: string;
+  backTitle: string;
+  duplexMeta: string;
+  pageSuffix: string;
+}
+
+export interface CardVisibility {
+  brandIcon: boolean;
+  accentBar: boolean;
+  centerHint: boolean;
+  cardNumbers: boolean;
+  cutBorder: boolean;
+  cropMarks: boolean;
+  sheetHeader: boolean;
+  edgeTrimTicks: boolean;
+  frontQr: boolean;
+  frontQrCaption: boolean;
+  frontHeadline: boolean;
+  hostUrl: boolean;
+  venueTag: boolean;
+  frontSubline: boolean;
+  flipArrow: boolean;
+  backNotice: boolean;
+  receiverSection: boolean;
+  senderSection: boolean;
+  ageBox: boolean;
+  safetyBox: boolean;
+  footerNote: boolean;
+}
+
+export interface FlyerVisibility {
+  accentBar: boolean;
+  brandIcon: boolean;
+  venueLine: boolean;
+  subline: boolean;
+  qr: boolean;
+  qrCaption: boolean;
+  howItWorksLabel: boolean;
+  steps: boolean;
+  safetyLine: boolean;
+  starterCard: boolean;
 }
 
 export interface CardRectMm {
@@ -108,11 +187,69 @@ export const PRINT_GEOMETRY = {
   CROP_LENGTH_MM: 1.3,
 } as const;
 
-export const DEFAULT_DROPNOTE_ORIGIN = "https://dropnote.ch";
+export const DEFAULT_DROPNOTE_ORIGIN =
+  printKitDefaults.defaultWebsiteUrl || "https://dropnote.ch";
+
+export function clampFrontQrSizeMm(sizeMm: number): number {
+  if (!Number.isFinite(sizeMm)) return FRONT_QR_DEFAULT_MM;
+  const clamped = Math.min(FRONT_QR_MAX_MM, Math.max(FRONT_QR_MIN_MM, sizeMm));
+  return Math.round(clamped * 2) / 2;
+}
+
+export function normalizeWebsiteUrl(
+  raw: string,
+  fallback = DEFAULT_DROPNOTE_ORIGIN,
+): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return fallback;
+    }
+    if (!parsed.hostname) return fallback;
+    const serialized = parsed.toString();
+    return parsed.pathname === "/" && !parsed.search && !parsed.hash
+      ? serialized.replace(/\/+$/, "")
+      : serialized;
+  } catch {
+    return fallback;
+  }
+}
+
+export function isValidWebsiteUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false;
+    }
+    const host = parsed.hostname;
+    return Boolean(host) && (host === "localhost" || host.includes("."));
+  } catch {
+    return false;
+  }
+}
 
 export function normalizeHostLabel(origin: string): string {
   const trimmed = origin.trim().replace(/\/+$/, "");
   return trimmed.replace(/^https?:\/\//i, "") || "dropnote.ch";
+}
+
+export function formatTemplate(
+  template: string,
+  vars: Record<string, string | number>,
+): string {
+  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key: string) =>
+    Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : match,
+  );
 }
 
 export function parseStepLines(text: string): string[] {
@@ -122,53 +259,102 @@ export function parseStepLines(text: string): string[] {
     .filter(Boolean);
 }
 
+export function createDefaultCardVisibility(): CardVisibility {
+  return {
+    brandIcon: true,
+    accentBar: true,
+    centerHint: true,
+    cardNumbers: true,
+    cutBorder: true,
+    cropMarks: true,
+    sheetHeader: true,
+    edgeTrimTicks: true,
+    frontQr: true,
+    frontQrCaption: true,
+    frontHeadline: true,
+    hostUrl: true,
+    venueTag: true,
+    frontSubline: true,
+    flipArrow: true,
+    backNotice: true,
+    receiverSection: true,
+    senderSection: true,
+    ageBox: true,
+    safetyBox: true,
+    footerNote: true,
+  };
+}
+
+export function createDefaultFlyerVisibility(): FlyerVisibility {
+  return {
+    accentBar: true,
+    brandIcon: true,
+    venueLine: true,
+    subline: true,
+    qr: true,
+    qrCaption: true,
+    howItWorksLabel: true,
+    steps: true,
+    safetyLine: true,
+    starterCard: true,
+  };
+}
+
+export function createDefaultSheetCopy(locale: PrintLocale = "en"): SheetCopy {
+  const loc = printKitDefaults.locales[locale] ?? printKitDefaults.locales.en;
+  return { ...loc.sheet };
+}
+
 export function createDefaultCardCopy(
   hostLabel = "dropnote.ch",
   venueTag = "",
+  locale: PrintLocale = "en",
 ): DropCodeCardCopy {
+  const loc = printKitDefaults.locales[locale] ?? printKitDefaults.locales.en;
+  const tpl = loc.card;
+  const vars = { host: hostLabel };
   return {
-    frontHeadline: "Draw. Drop. Connect...",
-    frontSubline:
-      "Drawn? You got a Note. Blank square in center? Drop one! Flip for guide",
-    venueTag,
-    backNotice: "Read this entire guide and safety info first!",
-    receiverHeading: "1. Drawn inside? You got a Note!",
-    receiverBody: [
-      `Open ${hostLabel} & tap Scan.`,
-      "Aim camera at the drawing to read the Note & reply (if you want).",
-    ].join("\n"),
-    senderHeading: "2. Blank card? Drop a Note",
-    senderBody: [
-      "Draw a shape or your art piece in the middle of the 4 markers with a dark pen.",
-      `Capture it on ${hostLabel} & write your secret Note.`,
-      "Leave or hand the card to someone so they can scan and reply.",
-    ].join("\n"),
-    ageHeading: "Age 18 & Above",
-    ageBody: `You must be 18 years old or above to use ${hostLabel}.`,
-    safetyHeading: "Your Safety First",
-    safetyBody:
-      "Taking part is always optional. If you feel uncomfortable, don't engage. Discard the card or leave/report the chat.",
-    footerNote: `More info & Help: ${hostLabel}/about`,
+    frontHeadline: formatTemplate(tpl.frontHeadline, vars),
+    frontSubline: formatTemplate(tpl.frontSubline, vars),
+    venueTag: venueTag || tpl.venueTag,
+    frontQrCaption: formatTemplate(tpl.frontQrCaption, vars),
+    backNotice: formatTemplate(tpl.backNotice, vars),
+    receiverHeading: formatTemplate(tpl.receiverHeading, vars),
+    receiverBody: formatTemplate(tpl.receiverBody, vars),
+    senderHeading: formatTemplate(tpl.senderHeading, vars),
+    senderBody: formatTemplate(tpl.senderBody, vars),
+    ageHeading: formatTemplate(tpl.ageHeading, vars),
+    ageBody: formatTemplate(tpl.ageBody, vars),
+    safetyHeading: formatTemplate(tpl.safetyHeading, vars),
+    safetyBody: formatTemplate(tpl.safetyBody, vars),
+    footerNote: formatTemplate(tpl.footerNote, vars),
   };
 }
 
 export function createDefaultFlyerCopy(
   hostLabel = "dropnote.ch",
   venueLine = "",
+  locale: PrintLocale = "en",
 ): FlyerCopy {
+  const loc = printKitDefaults.locales[locale] ?? printKitDefaults.locales.en;
+  const tpl = loc.flyer;
+  const vars = { host: hostLabel };
   return {
-    headline: "Leave a real-world Note. Spark a 48-hour chat.",
-    subline:
-      "An analog-first social icebreaker for cafés, events, campuses, and gatherings. No app download, no public profile, no endless feed — just real people in the same room.",
-    venueLine,
-    step1Title: "01 · Blank or Drawn?",
-    step1Body:
-      "If the box is blank, draw a shape or art in the middle of the 4 markers with a dark pen. Already drawn? Someone left you a Note!",
-    step2Title: "02 · Drop or Scan",
-    step2Body: `Open ${hostLabel} in your browser (no app needed) to capture a new DropCode Note or scan one you received.`,
-    step3Title: "03 · 48-Hour Chat",
-    step3Body: `Hand the card to someone nearby. Scanning opens a private 48h text chat — learn more anytime at ${hostLabel}/about.`,
-    safetyLine: `You must be 18 years old and above to use ${hostLabel}. No obligation to scan or reply — if you don't trust who gave you a card or don't feel safe, throw it away or leave the chat anytime.`,
+    headline: formatTemplate(tpl.headline, vars),
+    subline: formatTemplate(tpl.subline, vars),
+    venueLine: venueLine || tpl.venueLine,
+    qrCaption: formatTemplate(tpl.qrCaption, vars),
+    howItWorksLabel: formatTemplate(tpl.howItWorksLabel, vars),
+    step1Title: formatTemplate(tpl.step1Title, vars),
+    step1Body: formatTemplate(tpl.step1Body, vars),
+    step2Title: formatTemplate(tpl.step2Title, vars),
+    step2Body: formatTemplate(tpl.step2Body, vars),
+    step3Title: formatTemplate(tpl.step3Title, vars),
+    step3Body: formatTemplate(tpl.step3Body, vars),
+    safetyLine: formatTemplate(tpl.safetyLine, vars),
+    starterCardLabel: formatTemplate(tpl.starterCardLabel, vars),
+    starterCardHint: formatTemplate(tpl.starterCardHint, vars),
+    footerTagline: formatTemplate(tpl.footerTagline, vars),
   };
 }
 
@@ -203,8 +389,8 @@ export function mirrorRowsForDuplex<T>(
 }
 
 /**
- * Canonical 1:1 millimeter rectangles for a full 3x3 Mini Tarot duplex A4 page
- * (`DUPLEX_LEFT_MM = 27.5`, `DUPLEX_TOP_MM = 28`, symmetric on all 4 A4 edges).
+ * Canonical 1:1 millimeter rectangles for a full 4x3 Mini Tarot duplex A4 page
+ * (`DUPLEX_LEFT_MM = 9`, `DUPLEX_TOP_MM = 28`, symmetric on all 4 A4 edges).
  */
 export function getDuplexCardRects(
   count: number = PRINT_GEOMETRY.DUPLEX_PER_PAGE,
