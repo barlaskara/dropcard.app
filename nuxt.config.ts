@@ -13,7 +13,11 @@ export default defineNuxtConfig({
   compatibilityDate: "2025-07-15",
   telemetry: false,
   devtools: { enabled: false },
-  css: ["~/assets/css/main.css"],
+  css: [
+    "@fontsource-variable/public-sans",
+    "@fontsource-variable/space-grotesk",
+    "~/assets/css/main.css",
+  ],
 
   alias: {
     "@dropnote/contracts": fileURLToPath(
@@ -159,12 +163,6 @@ export default defineNuxtConfig({
         { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
         { rel: "manifest", href: "/manifest.webmanifest" },
         { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png" },
-        { rel: "preconnect", href: "https://fonts.googleapis.com" },
-        { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" },
-        {
-          rel: "stylesheet",
-          href: "https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap",
-        },
       ],
       script: [
         {
@@ -197,6 +195,75 @@ export default defineNuxtConfig({
     "/api/**": {
       headers: {
         "Cache-Control": "no-store",
+      },
+    },
+    "/auth": {
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    },
+    "/portal/**": {
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    },
+    "/console/**": {
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    },
+    "/": {
+      headers: {
+        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        Vary: "Host",
+      },
+    },
+    "/chats": {
+      headers: {
+        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        Vary: "Host",
+      },
+    },
+    "/scan": {
+      headers: {
+        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        Vary: "Host",
+      },
+    },
+    "/radar": {
+      headers: {
+        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        Vary: "Host",
+      },
+    },
+    "/profile": {
+      headers: {
+        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        Vary: "Host",
+      },
+    },
+    "/settings": {
+      headers: {
+        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        Vary: "Host",
+      },
+    },
+    "/about": {
+      headers: {
+        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        Vary: "Host",
+      },
+    },
+    "/offline": {
+      headers: {
+        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        Vary: "Host",
+      },
+    },
+    "/drop/**": {
+      headers: {
+        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        Vary: "Host",
       },
     },
     "/sw-push.js": {

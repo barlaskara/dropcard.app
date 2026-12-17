@@ -1,13 +1,15 @@
 /* DropNote Service Worker — Offline App Shell Caching + Push & Notifications */
 
-const CACHE_VERSION = "v5";
+const CACHE_VERSION = "v6";
 const SHELL_CACHE = `dropnote-shell-${CACHE_VERSION}`;
 const PAGES_CACHE = `dropnote-pages-${CACHE_VERSION}`;
 const ASSETS_CACHE = `dropnote-assets-${CACHE_VERSION}`;
 const OPENCV_CACHE = "dropnote-opencv-v1";
 const CURRENT_CACHES = new Set([SHELL_CACHE, PAGES_CACHE, ASSETS_CACHE, OPENCV_CACHE]);
-const MAX_ASSET_ENTRIES = 80;
+const MAX_ASSET_ENTRIES = 350;
 const NAV_TIMEOUT_MS = 3_000;
+const CHAT_SHELL_KEY = "/_shell/chat";
+const CHAT_ROUTE_RE = /^\/chat\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const APP_SHELL_ASSETS = [
   "/manifest.webmanifest",
@@ -21,19 +23,27 @@ const APP_SHELL_ASSETS = [
 ];
 
 const OPENCV_ASSETS = ["/opencv/opencv.js", "/opencv/opencv.wasm"];
-const PWA_CORE_ROUTES = ["/", "/chats", "/scan", "/offline"];
+const PWA_CORE_ROUTES = ["/", "/chats", "/scan", "/radar", "/offline"];
 
 const CACHEABLE_PAGE_ROUTES = new Set([
   "/",
   "/chats",
   "/scan",
+  "/radar",
   "/drop/dropcode",
   "/drop/qr",
+  "/drop/airnote",
   "/settings",
   "/profile",
   "/offline",
   "/about",
 ]);
+
+function resolvePageCacheKey(pathname) {
+  if (CACHEABLE_PAGE_ROUTES.has(pathname)) return pathname;
+  if (CHAT_ROUTE_RE.test(pathname)) return CHAT_SHELL_KEY;
+  return null;
+}
 
 let lastEntryScriptUrl = null;
 
@@ -121,6 +131,15 @@ function extractBundledAssetUrls(htmlText, origin) {
 }
 
 function extractEntryScriptUrl(htmlText, origin) {
+  const moduleScriptRe =
+    /<script\b(?=[^>]*\btype=["']module["'])[^>]*\bsrc=["'](\/_nuxt\/[^"'\s<>)]+\.(?:js|mjs))["']/i;
+  const direct = moduleScriptRe.exec(htmlText);
+  if (direct && direct[1]) {
+    const fullUrl = new URL(direct[1], origin);
+    if (!isViteDevUrl(fullUrl)) {
+      return fullUrl.toString();
+    }
+  }
   const urls = extractBundledAssetUrls(htmlText, origin);
   for (const assetUrl of urls) {
     const pathname = new URL(assetUrl).pathname;
@@ -139,41 +158,6 @@ async function trimCache(cache, maxEntries) {
     await Promise.all(excess.map((req) => cache.delete(req)));
   } catch {
     // ignore trim errors
-  }
-}
-
-async function hasCachedNuxtScripts(assetsCache) {
-  try {
-    const keys = await assetsCache.keys();
-    return keys.some((req) => {
-      try {
-        const pathname = new URL(req.url).pathname;
-        return pathname.startsWith("/_nuxt/") && /\.(?:js|mjs)$/i.test(pathname);
-      } catch {
-        return false;
-      }
-    });
-  } catch {
-    return false;
-  }
-}
-
-async function purgeStaleNuxtAssets(assetsCache) {
-  try {
-    const keys = await assetsCache.keys();
-    await Promise.all(
-      keys
-        .filter((req) => {
-          try {
-            return new URL(req.url).pathname.startsWith("/_nuxt/");
-          } catch {
-            return false;
-          }
-        })
-        .map((req) => assetsCache.delete(req)),
-    );
-  } catch {
-    // ignore purge errors
   }
 }
 
@@ -263,6 +247,13 @@ async function warmInstalledPwaAssets() {
             cache: "no-cache",
           });
           if (res && res.ok) {
+            if (res.url) {
+              try {
+                if (new URL(res.url).pathname !== routePath) return;
+              } catch {
+                // ignore URL parse error
+              }
+            }
             const cc = (res.headers.get("cache-control") || "").toLowerCase();
             const html = await res.clone().text();
             if (!isViteDevHtml(html)) {
@@ -349,59 +340,168 @@ async function handleApiGetOfflineSafe(request) {
   }
 }
 
-async function handleNavigateRequest(request, url) {
-  const pagesCache = await caches.open(PAGES_CACHE);
-  const assetsCache = await caches.open(ASSETS_CACHE);
-  const isCacheableRoute = CACHEABLE_PAGE_ROUTES.has(url.pathname);
-  const hasCachedFallback = isCacheableRoute
-    ? Boolean(await pagesCache.match(url.pathname))
-    : false;
-
+async function notifyAppUpdateAvailable(buildId) {
   try {
-    const res = hasCachedFallback
-      ? await fetchWithTimeout(request, NAV_TIMEOUT_MS)
-      : await fetch(request);
-    if (res && res.ok) {
-      const cloneForCache = res.clone();
-      const html = await res.clone().text();
+    const clients = await self.clients.matchAll({
+      type: "window",
+      includeUncontrolled: false,
+    });
+    for (const client of clients) {
+      client.postMessage({ kind: "app-update-available", buildId });
+    }
+  } catch {
+    // ignore client postMessage errors
+  }
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      const bc = new BroadcastChannel("dropnote-notifications");
+      bc.postMessage({ kind: "app-update-available", buildId });
+      bc.close();
+    }
+  } catch {
+    // ignore BroadcastChannel errors
+  }
+}
 
-      if (!isViteDevHtml(html)) {
-        const entryScriptUrl = extractEntryScriptUrl(html, url.origin);
-        if (entryScriptUrl && entryScriptUrl !== lastEntryScriptUrl) {
-          const shouldPurge =
-            lastEntryScriptUrl !== null ||
-            (!(await assetsCache.match(entryScriptUrl)) &&
-              (await hasCachedNuxtScripts(assetsCache)));
-          if (shouldPurge) {
-            await purgeStaleNuxtAssets(assetsCache);
+async function invalidateStalePageRoutes(pagesCache, keepKey) {
+  try {
+    const keys = await pagesCache.keys();
+    await Promise.all(
+      keys
+        .filter((req) => {
+          try {
+            const pathname = new URL(req.url).pathname;
+            return pathname !== keepKey && pathname !== "/offline";
+          } catch {
+            return false;
           }
-          lastEntryScriptUrl = entryScriptUrl;
-        }
+        })
+        .map((req) => pagesCache.delete(req)),
+    );
+  } catch {
+    // ignore stale page cleanup errors
+  }
+}
 
-        const cacheControl = (res.headers.get("cache-control") || "").toLowerCase();
-        if (CACHEABLE_PAGE_ROUTES.has(url.pathname) && !cacheControl.includes("no-store")) {
-          await pagesCache.put(url.pathname, cloneForCache);
-        }
-
-        // Opportunistically cache newly referenced Nuxt production assets for this build
-        const urls = extractBundledAssetUrls(html, url.origin);
-        Promise.allSettled(
-          urls.map(async (assetUrl) => {
-            const existing = await assetsCache.match(assetUrl);
-            if (!existing) {
-              await cacheAssetUrl(assetsCache, assetUrl);
-            }
-          }),
-        )
-          .then(() => trimCache(assetsCache, MAX_ASSET_ENTRIES))
-          .catch(() => {});
+async function cacheNavigationResponse(resForCache, url, cacheKey, previousHtml) {
+  try {
+    if (!resForCache || !resForCache.ok) return;
+    // Never cache redirected cross-plane responses under a different route's key
+    if (resForCache.url) {
+      try {
+        const finalPathname = new URL(resForCache.url).pathname;
+        if (finalPathname !== url.pathname) return;
+      } catch {
+        // ignore URL parse error
       }
+    }
+
+    const pagesCache = await caches.open(PAGES_CACHE);
+    const assetsCache = await caches.open(ASSETS_CACHE);
+    const cloneForPut = resForCache.clone();
+    const html = await resForCache.text();
+    if (isViteDevHtml(html)) return;
+
+    const newEntryScriptUrl = extractEntryScriptUrl(html, url.origin);
+    const servedCachedEntryScriptUrl =
+      previousHtml != null ? extractEntryScriptUrl(previousHtml, url.origin) : null;
+    const knownPreviousEntryScriptUrl = servedCachedEntryScriptUrl || lastEntryScriptUrl;
+    const buildChanged =
+      Boolean(newEntryScriptUrl) &&
+      Boolean(knownPreviousEntryScriptUrl) &&
+      knownPreviousEntryScriptUrl !== newEntryScriptUrl;
+    const servedStaleBuild =
+      Boolean(newEntryScriptUrl) &&
+      Boolean(servedCachedEntryScriptUrl) &&
+      servedCachedEntryScriptUrl !== newEntryScriptUrl;
+
+    // Pre-cache all assets referenced by the new HTML BEFORE updating PAGES_CACHE
+    // or notifying clients, and keep the previous build's chunks via LRU cap so
+    // an already-open tab never 404s a lazy chunk mid-session.
+    const urls = extractBundledAssetUrls(html, url.origin);
+    if (urls.length > 0) {
+      await Promise.allSettled(
+        urls.map(async (assetUrl) => {
+          const existing = await assetsCache.match(assetUrl);
+          if (!existing) {
+            await cacheAssetUrl(assetsCache, assetUrl);
+          }
+        }),
+      );
+      await trimCache(assetsCache, MAX_ASSET_ENTRIES);
+    }
+
+    const cacheControl = (cloneForPut.headers.get("cache-control") || "").toLowerCase();
+    if (cacheKey && !cacheControl.includes("no-store")) {
+      await pagesCache.put(cacheKey, cloneForPut);
+    }
+
+    if (newEntryScriptUrl) {
+      lastEntryScriptUrl = newEntryScriptUrl;
+    }
+
+    if (buildChanged) {
+      await invalidateStalePageRoutes(pagesCache, cacheKey);
+      void warmAppShellAndPages();
+    }
+
+    if (servedStaleBuild && newEntryScriptUrl) {
+      await notifyAppUpdateAvailable(newEntryScriptUrl);
+    }
+  } catch {
+    // Best-effort background revalidation; never throw unhandled rejections
+  }
+}
+
+async function revalidateNavigationInBackground(url, cacheKey, cachedResponse) {
+  try {
+    const previousHtml = cachedResponse ? await cachedResponse.clone().text().catch(() => null) : null;
+    const freshRes = await fetch(url.href, {
+      headers: { Accept: "text/html" },
+      credentials: "same-origin",
+      cache: "no-cache",
+    });
+    if (freshRes && freshRes.ok) {
+      await cacheNavigationResponse(freshRes, url, cacheKey, previousHtml);
+    }
+  } catch {
+    // Offline or flaky network — cached shell already served cleanly
+  }
+}
+
+async function handleNavigateRequest(event, request, url) {
+  const pagesCache = await caches.open(PAGES_CACHE);
+  const cacheKey = resolvePageCacheKey(url.pathname);
+
+  // 1. Stale-While-Revalidate for static consumer app-shell routes and /chat/<uuid>:
+  //    Return cached HTML immediately (~5 ms) and refresh HTML + new build chunks in background.
+  if (cacheKey) {
+    const cachedExact =
+      (await pagesCache.match(cacheKey)) ||
+      (cacheKey === url.pathname ? await pagesCache.match(request) : null);
+    if (cachedExact) {
+      event.waitUntil(revalidateNavigationInBackground(url, cacheKey, cachedExact.clone()));
+      return cachedExact;
+    }
+  }
+
+  // 2. Cache miss (first visit) or Network-First routes (/portal/*, /console/*, /auth, /n/*, /join/*):
+  //    Stream the network response immediately and perform cache writes asynchronously.
+  const hasOfflineFallback = Boolean(await pagesCache.match("/offline"));
+  try {
+    const res =
+      cacheKey && hasOfflineFallback
+        ? await fetchWithTimeout(request, NAV_TIMEOUT_MS)
+        : await fetch(request);
+    if (res && res.ok) {
+      event.waitUntil(cacheNavigationResponse(res.clone(), url, cacheKey, null));
     }
     return res;
   } catch {
-    if (CACHEABLE_PAGE_ROUTES.has(url.pathname)) {
+    if (cacheKey) {
       const cachedExact =
-        (await pagesCache.match(url.pathname)) || (await pagesCache.match(request));
+        (await pagesCache.match(cacheKey)) ||
+        (cacheKey === url.pathname ? await pagesCache.match(request) : null);
       if (cachedExact) return cachedExact;
     }
 
@@ -439,7 +539,7 @@ async function handleStaticAsset(request, url) {
   const cached = responseMatchesDestination(request, rawCached) ? rawCached : null;
 
   const isHashedBundle =
-    isNuxtAsset && /\.[a-zA-Z0-9_-]{6,}\.(?:js|mjs|css)$/i.test(url.pathname);
+    isNuxtAsset && /(?:\/|\.)[a-zA-Z0-9_-]{6,}\.(?:js|mjs|css|woff2?)$/i.test(url.pathname);
 
   // Cache-First for immutable public icons, OpenCV wasm/script, fonts, and content-hashed Vite bundles
   if (
@@ -505,7 +605,7 @@ self.addEventListener("fetch", (event) => {
       request.mode === "navigate" ||
       (request.headers.get("accept") || "").includes("text/html")
     ) {
-      event.respondWith(handleNavigateRequest(request, url));
+      event.respondWith(handleNavigateRequest(event, request, url));
       return;
     }
     if (isStaticAssetPath(url.pathname)) {

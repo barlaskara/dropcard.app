@@ -1,6 +1,6 @@
 ---
 name: dropnote-pwa-notifications
-description: Architecture, operational rules, Android/iOS Home Screen PWA mechanics, VAPID Web Push delivery, Service Worker (v5) caching, notification state management refactor blueprint, and future roadmap for DropNote (dropnote.ch).
+description: Architecture, operational rules, Android/iOS Home Screen PWA mechanics, VAPID Web Push delivery, Service Worker (v6 SWR) caching, hybrid update UX, self-hosted fonts, notification state management refactor blueprint, and future roadmap for DropNote (dropnote.ch).
 ---
 
 # DropNote Notification, Web Push & Android/iOS PWA Guide
@@ -30,7 +30,9 @@ NotificationService (packages/backend/src/modules/notifications/)
            └──► iOS 16.4+ / iPadOS PWA     ──► web.push.apple.com (APNs)
                    │
                    ▼
-           public/sw-push.js (CACHE_VERSION = "v5")
+           public/sw-push.js (CACHE_VERSION = "v6")
+             • fetch (SWR)     → serves cached app-shell HTML immediately (~5 ms) and revalidates in background
+                               → pre-caches new build chunks before notifying clients `{ kind: "app-update-available" }`
              • push            → always shows visible notification (iOS 3-strike safe)
                                → updates App Badge (self.navigator.setAppBadge)
                                → posts { kind: "push-received" } via BroadcastChannel
@@ -75,16 +77,19 @@ DropNote separates **OS permission** (`Notification.permission`), **in-app pause
 
 ---
 
-## 4. Installed-PWA Service Worker Strategy (`public/sw-push.js` `v5`)
+## 4. Installed-PWA Service Worker Strategy (`public/sw-push.js` `v6`)
 
 - **4-Tier Cache Split:**
-  - `dropnote-shell-v5`: Manifest, icons, notification badge.
-  - `dropnote-pages-v5`: Caches `CACHEABLE_PAGE_ROUTES` (`["/", "/chats", "/scan", "/drop/dropcode", "/drop/qr", "/settings", "/profile", "/offline", "/about"]`), intentionally excluding `/portal/*` and `/console/*` plane routes so business/admin dashboards always serve fresh state.
-  - `dropnote-assets-v5`: Production Nuxt JS/CSS/fonts (capped at `MAX_ASSET_ENTRIES = 80`).
+  - `dropnote-shell-v6`: Manifest, icons, notification badge.
+  - `dropnote-pages-v6`: Stale-While-Revalidate (SWR) cache for `CACHEABLE_PAGE_ROUTES` (`["/", "/chats", "/scan", "/radar", "/drop/dropcode", "/drop/qr", "/drop/airnote", "/settings", "/profile", "/offline", "/about"]`) plus normalized `/_shell/chat` for `/chat/<uuid>` push-notification opens; intentionally excludes `/portal/*`, `/console/*`, `/auth`, `/n/*`, `/join/*`, and `/api/*`.
+  - `dropnote-assets-v6`: Production Nuxt JS/CSS/self-hosted WOFF2 variable fonts (`@fontsource-variable/public-sans`, `@fontsource-variable/space-grotesk`) served Cache-First (capped at `MAX_ASSET_ENTRIES = 350` so two full build generations coexist safely without mid-session chunk 404s).
   - `dropnote-opencv-v1` (`OPENCV_CACHE`): `/opencv/opencv.js` & `.wasm`, intentionally versioned independently so routine app updates do **not** re-download multi-MB CV binaries.
-- **Installed-PWA Idle Warming (`bootstrap.client.ts`):** `WARM_CACHE` warms app shell; `WARM_PWA_HEAVY` (OpenCV + core PWA routes) triggers via `requestIdleCallback` **only** inside installed standalone PWAs and skips when `navigator.connection.saveData` is true.
-- **Navigation Timeout & Restart-Safe Chunk Purge:** `NAV_TIMEOUT_MS = 3_000` only aborts slow navigations into cache when `pagesCache.match(url.pathname)` has an exact cached fallback (preventing premature `/offline` screens on uncached routes). `hasCachedNuxtScripts()` ensures stale `/_nuxt/*` bundles purge even after a Service Worker cold restart.
-- **HTTP Headers (`nuxt.config.ts`):** `/sw-push.js` sends `Cache-Control: no-cache, no-store, must-revalidate` + `Service-Worker-Allowed: /`; `/api/**` sends `no-store`; `/_nuxt/**` sends `max-age=31536000, immutable`.
+- **SWR Fast Launch & Hybrid Update UX (`app/composables/useAppUpdate.ts`):**
+  - Cached consumer shell routes return immediately (~5 ms) from `PAGES_CACHE` while `event.waitUntil(...)` fetches fresh HTML, pre-caches new `/_nuxt/*` assets first, updates `PAGES_CACHE`, and broadcasts `{ kind: "app-update-available", buildId }` when `entryScriptUrl` changes.
+  - Cache-miss and Network-First navigations stream the network response immediately and perform cache writes asynchronously inside `event.waitUntil(...)`.
+  - **Hybrid Apply:** While the app is open, `useAppUpdate.ts` shows a single optional `"Update ready · Refresh"` toast (`vue-sonner`); on the next cross-page route change (excluding `/auth`, `/portal/*`, `/console/*`) or next cold open, the new cached build applies silently with a 30s reload-loop guard.
+- **Installed-PWA Idle Warming (`bootstrap.client.ts`):** `WARM_CACHE` (`dn_sw_warmed_v6`) warms app shell; `WARM_PWA_HEAVY` (`dn_sw_pwa_warmed_v6`, OpenCV + `PWA_CORE_ROUTES` including `/radar`) triggers via `requestIdleCallback` **only** inside installed standalone PWAs and skips when `navigator.connection.saveData` is true.
+- **HTTP & CDN Headers (`nuxt.config.ts`):** `/sw-push.js` sends `Cache-Control: no-cache, no-store, must-revalidate` + `Service-Worker-Allowed: /`; `/api/**`, `/auth`, `/portal/**`, `/console/**` send `no-store`; static consumer app-shell routes send `public, max-age=0, s-maxage=300, stale-while-revalidate=86400` + `Vary: Host`; `/_nuxt/**` sends `max-age=31536000, immutable`.
 
 ---
 

@@ -16,8 +16,8 @@
   --color-ink-muted: #64748b;
   --color-ink-dim: #94a3b8;
   --color-hairline: rgba(244, 63, 94, 0.12);
-  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk Variable", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Public Sans Variable", "Public Sans", ui-sans-serif, system-ui, sans-serif;
 }
 
 @theme inline {
@@ -321,6 +321,7 @@
     background-color: var(--color-night);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-size-adjust: from-font;
     -webkit-font-smoothing: antialiased;
   }
 

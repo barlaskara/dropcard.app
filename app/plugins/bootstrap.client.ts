@@ -12,6 +12,7 @@ import {
   useDeviceIdentity,
 } from "~/composables/useDeviceIdentity";
 import { initAuthed, useAuthed } from "~/composables/useAuthed";
+import { initAppUpdateWatcher } from "~/composables/useAppUpdate";
 import { initPWAInstall } from "~/composables/usePWAInstall";
 import { useNotifications } from "~/composables/useNotifications";
 import {
@@ -47,7 +48,7 @@ function scheduleInstalledPwaWarm(forceCheckStandalone = true): void {
   if (forceCheckStandalone && !isStandalonePwa()) return;
 
   try {
-    if (window.sessionStorage.getItem("dn_sw_pwa_warmed_v5")) return;
+    if (window.sessionStorage.getItem("dn_sw_pwa_warmed_v6")) return;
   } catch {
     // proceed if sessionStorage is unavailable
   }
@@ -58,7 +59,7 @@ function scheduleInstalledPwaWarm(forceCheckStandalone = true): void {
       .then((reg) => {
         if (!reg.active) return;
         try {
-          window.sessionStorage.setItem("dn_sw_pwa_warmed_v5", "1");
+          window.sessionStorage.setItem("dn_sw_pwa_warmed_v6", "1");
         } catch {
           // ignore storage errors
         }
@@ -89,14 +90,15 @@ export default defineNuxtPlugin((nuxtApp) => {
     registerActiveNuxtApp(nuxtApp);
     nuxtApp.runWithContext(() => {
       // 1. Register Service Worker once & warm offline shell/page caches once per session
+      initAppUpdateWatcher(useRouter());
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker
           .register("/sw-push.js", { scope: "/", updateViaCache: "none" })
           .then((reg) => {
             if (import.meta.dev || !navigator.onLine || !reg.active) return;
             try {
-              if (!window.sessionStorage.getItem("dn_sw_warmed_v5")) {
-                window.sessionStorage.setItem("dn_sw_warmed_v5", "1");
+              if (!window.sessionStorage.getItem("dn_sw_warmed_v6")) {
+                window.sessionStorage.setItem("dn_sw_warmed_v6", "1");
                 reg.active.postMessage({ type: "WARM_CACHE" });
               }
             } catch {
