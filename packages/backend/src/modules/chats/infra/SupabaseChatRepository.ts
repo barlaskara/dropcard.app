@@ -55,7 +55,7 @@ export class SupabaseChatRepository implements ChatRepository {
     if (chatIds.length === 0) return [];
     const { data } = await this.deps.supabase
       .from("messages")
-      .select("chat_id, body, created_at, sender_slot")
+      .select("chat_id, body, created_at, sender_slot, deleted_at")
       .in("chat_id", chatIds)
       .order("created_at", { ascending: false });
     return (data ?? []) as Array<ChatMessageRecord & { chat_id: string }>;
@@ -101,7 +101,7 @@ export class SupabaseChatRepository implements ChatRepository {
         entry = {
           chat_id: m.chat_id,
           message_count: 0,
-          last_body: m.body,
+          last_body: m.deleted_at ? "This message was deleted" : m.body,
           last_at: m.created_at,
           last_sender_slot: m.sender_slot,
           slot_a_ats: [],
@@ -109,6 +109,7 @@ export class SupabaseChatRepository implements ChatRepository {
         };
         out.set(m.chat_id, entry);
       }
+      if (m.deleted_at) continue;
       entry.message_count += 1;
       if (m.sender_slot === "a" && entry.slot_a_ats.length < 20) {
         entry.slot_a_ats.push(m.created_at);
@@ -148,7 +149,7 @@ export class SupabaseChatRepository implements ChatRepository {
   async findMessagesForChat(chatId: string): Promise<ChatMessageRecord[]> {
     const { data } = await this.deps.supabase
       .from("messages")
-      .select("id, sender_slot, body, created_at")
+      .select("id, sender_slot, body, created_at, edited_at, deleted_at, updated_at")
       .eq("chat_id", chatId)
       .order("created_at", { ascending: true });
     return (data ?? []) as ChatMessageRecord[];
@@ -157,11 +158,21 @@ export class SupabaseChatRepository implements ChatRepository {
   async findMessagesAfter(chatId: string, sinceIso: string): Promise<ChatMessageRecord[]> {
     const { data } = await this.deps.supabase
       .from("messages")
-      .select("id, sender_slot, body, created_at")
+      .select("id, sender_slot, body, created_at, edited_at, deleted_at, updated_at")
       .eq("chat_id", chatId)
-      .gt("created_at", sinceIso)
+      .gt("updated_at", sinceIso)
       .order("created_at", { ascending: true });
     return (data ?? []) as ChatMessageRecord[];
+  }
+
+  async findMessageById(chatId: string, messageId: string): Promise<ChatMessageRecord | null> {
+    const { data } = await this.deps.supabase
+      .from("messages")
+      .select("id, sender_slot, body, created_at, edited_at, deleted_at, updated_at")
+      .eq("chat_id", chatId)
+      .eq("id", messageId)
+      .maybeSingle();
+    return (data ?? null) as ChatMessageRecord | null;
   }
 
   async insertMessage(
@@ -172,13 +183,53 @@ export class SupabaseChatRepository implements ChatRepository {
     const { data: inserted, error } = await this.deps.supabase
       .from("messages")
       .insert({ chat_id: chatId, sender_slot: senderSlot, body })
-      .select("id, sender_slot, body, created_at")
+      .select("id, sender_slot, body, created_at, edited_at, deleted_at, updated_at")
       .single();
 
     if (error || !inserted) {
       throw new InternalError("Could not send message.");
     }
     return inserted as ChatMessageRecord;
+  }
+
+  async updateMessageBody(
+    chatId: string,
+    messageId: string,
+    body: string,
+    editedAtIso: string,
+  ): Promise<ChatMessageRecord> {
+    const { data: updated, error } = await this.deps.supabase
+      .from("messages")
+      .update({ body, edited_at: editedAtIso, updated_at: editedAtIso })
+      .eq("chat_id", chatId)
+      .eq("id", messageId)
+      .is("deleted_at", null)
+      .select("id, sender_slot, body, created_at, edited_at, deleted_at, updated_at")
+      .single();
+
+    if (error || !updated) {
+      throw new InternalError("Could not update message.");
+    }
+    return updated as ChatMessageRecord;
+  }
+
+  async softDeleteMessage(
+    chatId: string,
+    messageId: string,
+    deletedAtIso: string,
+  ): Promise<ChatMessageRecord> {
+    const { data: deleted, error } = await this.deps.supabase
+      .from("messages")
+      .update({ body: "", deleted_at: deletedAtIso, updated_at: deletedAtIso })
+      .eq("chat_id", chatId)
+      .eq("id", messageId)
+      .select("id, sender_slot, body, created_at, edited_at, deleted_at, updated_at")
+      .single();
+
+    if (error || !deleted) {
+      throw new InternalError("Could not delete message.");
+    }
+    return deleted as ChatMessageRecord;
   }
 
   async touchChatActivity(chatId: string, nowIso: string): Promise<void> {

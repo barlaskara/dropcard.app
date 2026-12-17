@@ -1,6 +1,6 @@
 # Supabase Database Migrations
 
-Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **17 ordered, idempotent SQL migrations** under `supabase/migrations/`:
+Schema definitions, security lockdown policies, indexes, and atomic RPCs live across **18 ordered, idempotent SQL migrations** under `supabase/migrations/`:
 
 1. **`20261115000001_01_identity_profiles_storage.sql`**
    - Shared helpers (`touch_updated_at()`, `haversine_m()`).
@@ -57,6 +57,8 @@ Schema definitions, security lockdown policies, indexes, and atomic RPCs live ac
     - Adds partial index `chats_pending_unjoined_note_idx` and updates `public.purge_expired_data()` so expired 7-day unjoined pending chats are cleaned up cleanly while live joined chats keep their linked QR metadata.
 17. **`20261211000017_17_immediate_dropcode_qr_cleanup.sql`**
     - Updates `cleanup_after_chat_delete()` and `purge_expired_data()` to immediately delete `qr_codes` (`kind = 'note'`) once claimed/exhausted, locked, expired, frozen, or left by the creator (or either party on a 1-to-1 chat), enabling immediate reuse of hand-drawn DropCodes.
+18. **`20261217000018_18_chat_message_edit_delete.sql`**
+    - Adds `edited_at`, `deleted_at`, and `updated_at` (with `(chat_id, updated_at)` index) to `public.messages` for individual message editing and wipe-body soft-deletion synced via incremental polling, and updates `list_chat_summaries()` to exclude deleted messages from unread counts and show `"This message was deleted"` as latest preview.
 
 ## Applying Migrations on Your Supabase Project
 

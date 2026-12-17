@@ -2,6 +2,10 @@ import {
   LINK_NOT_ALLOWED_CODE,
   normalizeNoteLabel,
   validateTextNoLinks,
+  type ChatDeleteMessageInput,
+  type ChatDeleteMessageOutput,
+  type ChatEditMessageInput,
+  type ChatEditMessageOutput,
   type ChatGetInput,
   type ChatGetOutput,
   type ChatLeaveInput,
@@ -326,6 +330,9 @@ export class ChatService {
       sender_slot: inserted.sender_slot,
       body: inserted.body,
       created_at: inserted.created_at,
+      edited_at: inserted.edited_at ?? null,
+      deleted_at: inserted.deleted_at ?? null,
+      updated_at: inserted.updated_at ?? inserted.created_at,
     };
 
     const targetDeviceId = role === "a" ? chat.device_b : chat.device_a;
@@ -422,6 +429,146 @@ export class ChatService {
     return {
       ok: true,
       custom_title: normalized,
+    };
+  }
+
+  async editMessage(
+    input: ChatEditMessageInput,
+    actor: ActorIdentity,
+  ): Promise<ChatEditMessageOutput> {
+    const { chat, role } = await this.getAccessibleActiveChat(
+      input.chatId,
+      actor,
+      "Chat not found.",
+    );
+
+    if (isChatFrozen(chat)) {
+      throw new ForbiddenError("This conversation is no longer active.", {
+        code: "CHAT_FROZEN",
+      });
+    }
+
+    if (hasPeerLeft(chat, role)) {
+      throw new ForbiddenError("The other person has left this conversation.", {
+        code: "PEER_LEFT",
+      });
+    }
+
+    const peerUserId = role === "a" ? chat.participant_b_id : chat.participant_a_id;
+    const peerDeviceId = role === "a" ? chat.device_b : chat.device_a;
+    if (
+      this.safety &&
+      (await this.safety.isBlockedBetween({ actor, peerUserId, peerDeviceId }))
+    ) {
+      throw new ForbiddenError("You can no longer message this conversation.", {
+        code: "BLOCKED",
+      });
+    }
+
+    const linkCheck = validateTextNoLinks(input.body);
+    if (!linkCheck.ok) {
+      throw new ValidationError(linkCheck.message, { code: LINK_NOT_ALLOWED_CODE });
+    }
+
+    const existing = await this.repo.findMessageById(chat.id, input.messageId);
+    if (!existing) {
+      throw new NotFoundError("Message not found.");
+    }
+    if (existing.sender_slot !== role) {
+      throw new ForbiddenError("You can only edit your own messages.");
+    }
+    if (existing.deleted_at) {
+      throw new ValidationError("Deleted messages cannot be edited.");
+    }
+
+    const editedAtIso = new Date(this.now()).toISOString();
+    const updated = await this.repo.updateMessageBody(
+      chat.id,
+      existing.id,
+      input.body,
+      editedAtIso,
+    );
+
+    const messageDto = {
+      id: updated.id,
+      sender_slot: updated.sender_slot,
+      body: updated.body,
+      created_at: updated.created_at,
+      edited_at: updated.edited_at ?? editedAtIso,
+      deleted_at: updated.deleted_at ?? null,
+      updated_at: updated.updated_at ?? editedAtIso,
+    };
+
+    await this.notifications.broadcastChatMessage(chat.id, messageDto).catch(() => {});
+
+    return {
+      ok: true,
+      message: messageDto,
+    };
+  }
+
+  async deleteMessage(
+    input: ChatDeleteMessageInput,
+    actor: ActorIdentity,
+  ): Promise<ChatDeleteMessageOutput> {
+    const { chat, role } = await this.getAccessibleActiveChat(
+      input.chatId,
+      actor,
+      "Chat not found.",
+    );
+
+    if (isChatFrozen(chat)) {
+      throw new ForbiddenError("This conversation is no longer active.", {
+        code: "CHAT_FROZEN",
+      });
+    }
+
+    if (hasPeerLeft(chat, role)) {
+      throw new ForbiddenError("The other person has left this conversation.", {
+        code: "PEER_LEFT",
+      });
+    }
+
+    const existing = await this.repo.findMessageById(chat.id, input.messageId);
+    if (!existing) {
+      throw new NotFoundError("Message not found.");
+    }
+    if (existing.sender_slot !== role) {
+      throw new ForbiddenError("You can only delete your own messages.");
+    }
+    if (existing.deleted_at) {
+      return {
+        ok: true,
+        message: {
+          id: existing.id,
+          sender_slot: existing.sender_slot,
+          body: "",
+          created_at: existing.created_at,
+          edited_at: existing.edited_at ?? null,
+          deleted_at: existing.deleted_at,
+          updated_at: existing.updated_at ?? existing.deleted_at,
+        },
+      };
+    }
+
+    const deletedAtIso = new Date(this.now()).toISOString();
+    const deleted = await this.repo.softDeleteMessage(chat.id, existing.id, deletedAtIso);
+
+    const messageDto = {
+      id: deleted.id,
+      sender_slot: deleted.sender_slot,
+      body: "",
+      created_at: deleted.created_at,
+      edited_at: deleted.edited_at ?? null,
+      deleted_at: deleted.deleted_at ?? deletedAtIso,
+      updated_at: deleted.updated_at ?? deletedAtIso,
+    };
+
+    await this.notifications.broadcastChatMessage(chat.id, messageDto).catch(() => {});
+
+    return {
+      ok: true,
+      message: messageDto,
     };
   }
 

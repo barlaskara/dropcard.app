@@ -221,10 +221,12 @@ export class SupabaseNoteRepository implements NoteRepository {
         .limit(1)
         .maybeSingle();
       if (firstMsg) {
+        const editedIso = new Date(nowMs).toISOString();
         await this.deps.supabase
           .from("messages")
-          .update({ body: message })
-          .eq("id", firstMsg.id);
+          .update({ body: message, edited_at: editedIso, updated_at: editedIso })
+          .eq("id", firstMsg.id)
+          .is("deleted_at", null);
       }
     }
   }

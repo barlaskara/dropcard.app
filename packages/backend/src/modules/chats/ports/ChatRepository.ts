@@ -21,10 +21,22 @@ export interface ChatRepository {
   findChatById(chatId: string): Promise<ChatRowRecord | null>;
   findMessagesForChat(chatId: string): Promise<ChatMessageRecord[]>;
   findMessagesAfter(chatId: string, sinceIso: string): Promise<ChatMessageRecord[]>;
+  findMessageById(chatId: string, messageId: string): Promise<ChatMessageRecord | null>;
   insertMessage(
     chatId: string,
     senderSlot: "a" | "b",
     body: string,
+  ): Promise<ChatMessageRecord>;
+  updateMessageBody(
+    chatId: string,
+    messageId: string,
+    body: string,
+    editedAtIso: string,
+  ): Promise<ChatMessageRecord>;
+  softDeleteMessage(
+    chatId: string,
+    messageId: string,
+    deletedAtIso: string,
   ): Promise<ChatMessageRecord>;
   touchChatActivity(chatId: string, nowIso: string): Promise<void>;
   markSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void>;

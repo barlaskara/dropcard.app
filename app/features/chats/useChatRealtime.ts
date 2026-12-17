@@ -70,14 +70,19 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
             if (res.messages.length > 0) {
               hadChanges = true;
               for (const msg of res.messages) {
-                if (!latestCursorIso || msg.created_at > latestCursorIso) {
-                  latestCursorIso = msg.created_at;
+                const cursorIso =
+                  msg.updated_at || msg.deleted_at || msg.edited_at || msg.created_at;
+                if (!latestCursorIso || cursorIso > latestCursorIso) {
+                  latestCursorIso = cursorIso;
                 }
                 options.onIncomingMessage({
                   id: msg.id,
                   sender_slot: msg.sender_slot,
                   body: msg.body,
                   created_at: msg.created_at,
+                  edited_at: msg.edited_at ?? null,
+                  deleted_at: msg.deleted_at ?? null,
+                  updated_at: msg.updated_at,
                 });
               }
             }

@@ -47,6 +47,10 @@ import {
   authSessionOutputSchema,
 } from "../auth/schemas";
 import {
+  chatDeleteMessageInputSchema,
+  chatDeleteMessageOutputSchema,
+  chatEditMessageInputSchema,
+  chatEditMessageOutputSchema,
   chatGetInputSchema,
   chatGetOutputSchema,
   chatListInputSchema,
@@ -360,6 +364,24 @@ export const API_ENDPOINTS: OpenApiEndpointDef[] = [
     auth: "device",
     bodySchema: chatRenameInputSchema,
     responseSchema: chatRenameOutputSchema,
+  },
+  {
+    method: "post",
+    path: "/api/chats/message-edit",
+    tag: "Chats",
+    summary: "Edit one of your own chat messages",
+    auth: "device",
+    bodySchema: chatEditMessageInputSchema,
+    responseSchema: chatEditMessageOutputSchema,
+  },
+  {
+    method: "post",
+    path: "/api/chats/message-delete",
+    tag: "Chats",
+    summary: "Soft-delete one of your own chat messages (erases body text)",
+    auth: "device",
+    bodySchema: chatDeleteMessageInputSchema,
+    responseSchema: chatDeleteMessageOutputSchema,
   },
   {
     method: "post",

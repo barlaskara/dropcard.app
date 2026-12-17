@@ -24,6 +24,10 @@ import type {
   AirNotesNearbyOutput,
   AuthConfigOutput,
   AuthSessionOutput,
+  ChatDeleteMessageInput,
+  ChatDeleteMessageOutput,
+  ChatEditMessageInput,
+  ChatEditMessageOutput,
   ChatGetInput,
   ChatGetOutput,
   ChatLeaveInput,
@@ -284,6 +288,18 @@ export function createApiClient(options: ApiClientOptions) {
       rename(input: ChatRenameInput): Promise<ChatRenameOutput> {
         return transport.post<ChatRenameOutput>(
           joinUrl(baseUrl, "/api/chats/rename"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      editMessage(input: ChatEditMessageInput): Promise<ChatEditMessageOutput> {
+        return transport.post<ChatEditMessageOutput>(
+          joinUrl(baseUrl, "/api/chats/message-edit"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      deleteMessage(input: ChatDeleteMessageInput): Promise<ChatDeleteMessageOutput> {
+        return transport.post<ChatDeleteMessageOutput>(
+          joinUrl(baseUrl, "/api/chats/message-delete"),
           input as unknown as Record<string, unknown>,
         );
       },

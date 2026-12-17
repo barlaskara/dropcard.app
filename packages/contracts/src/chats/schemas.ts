@@ -6,6 +6,9 @@ export const chatMessageSchema = z.object({
   sender_slot: z.string(),
   body: z.string(),
   created_at: z.string(),
+  edited_at: z.string().nullable().optional(),
+  deleted_at: z.string().nullable().optional(),
+  updated_at: z.string().optional(),
 });
 
 export const chatSummarySchema = z.object({
@@ -133,6 +136,29 @@ export const chatRenameOutputSchema = z.object({
   custom_title: z.string().nullable(),
 });
 
+export const chatEditMessageInputSchema = z.object({
+  chatId: z.string().uuid(),
+  messageId: z.string().uuid(),
+  body: z.string().trim().min(1).max(500),
+  anonToken: safeAnonTokenSchema.optional(),
+});
+
+export const chatEditMessageOutputSchema = z.object({
+  ok: z.literal(true),
+  message: chatMessageSchema,
+});
+
+export const chatDeleteMessageInputSchema = z.object({
+  chatId: z.string().uuid(),
+  messageId: z.string().uuid(),
+  anonToken: safeAnonTokenSchema.optional(),
+});
+
+export const chatDeleteMessageOutputSchema = z.object({
+  ok: z.literal(true),
+  message: chatMessageSchema,
+});
+
 export type ChatMessageDto = z.infer<typeof chatMessageSchema>;
 export type ChatSummaryDto = z.infer<typeof chatSummarySchema>;
 export type ChatListInput = z.infer<typeof chatListInputSchema>;
@@ -147,3 +173,7 @@ export type ChatPollStateDto = z.infer<typeof chatPollStateSchema>;
 export type ChatPollOutput = z.infer<typeof chatPollOutputSchema>;
 export type ChatRenameInput = z.infer<typeof chatRenameInputSchema>;
 export type ChatRenameOutput = z.infer<typeof chatRenameOutputSchema>;
+export type ChatEditMessageInput = z.infer<typeof chatEditMessageInputSchema>;
+export type ChatEditMessageOutput = z.infer<typeof chatEditMessageOutputSchema>;
+export type ChatDeleteMessageInput = z.infer<typeof chatDeleteMessageInputSchema>;
+export type ChatDeleteMessageOutput = z.infer<typeof chatDeleteMessageOutputSchema>;

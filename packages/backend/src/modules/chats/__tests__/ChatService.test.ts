@@ -507,4 +507,104 @@ describe("ChatService & ChatPolicy", () => {
     expect(repo.deletedQrCodeIds).toContain("qr-multi");
     expect(repo.cleanedUpChatIds).toContain("chat-multi");
   });
+
+  it("supports editing and soft-deleting individual messages with ownership, link blocking, and anon quota preservation", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, realtime, service } = setupChats(nowMs);
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const anonBob = makeActor({ deviceId: "dev-b", userId: null, anonToken: "tok-b" });
+
+    repo.seedChat({
+      id: "chat-msg-ops",
+      kind: "note",
+      qr_code_id: null,
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: "usr-a",
+      participant_b_id: null,
+      bound_at: null,
+      expires_at: new Date(nowMs + 3600_000).toISOString(),
+      last_activity_at: new Date(nowMs).toISOString(),
+      created_at: new Date(nowMs).toISOString(),
+    });
+
+    const sentA = await service.send(
+      { chatId: "chat-msg-ops", body: "Line 1\nLine 2" },
+      alice,
+    );
+    const sentB = await service.send(
+      { chatId: "chat-msg-ops", body: "Bob reply 1" },
+      anonBob,
+    );
+
+    // Peer cannot edit or delete Alice's message
+    await expect(
+      service.editMessage(
+        { chatId: "chat-msg-ops", messageId: sentA.message.id, body: "Hijacked" },
+        anonBob,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(
+      service.deleteMessage(
+        { chatId: "chat-msg-ops", messageId: sentA.message.id },
+        anonBob,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    // Link blocking enforced on edit
+    await expect(
+      service.editMessage(
+        { chatId: "chat-msg-ops", messageId: sentA.message.id, body: "Check https://evil.test" },
+        alice,
+      ),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    // Alice edits her own message (multiline preserved)
+    const edited = await service.editMessage(
+      { chatId: "chat-msg-ops", messageId: sentA.message.id, body: "Updated line 1\nLine 2" },
+      alice,
+    );
+    expect(edited.ok).toBe(true);
+    expect(edited.message.body).toBe("Updated line 1\nLine 2");
+    expect(edited.message.edited_at).toBe(new Date(nowMs).toISOString());
+    expect(realtime.chatMessages.at(-1)?.message.body).toBe("Updated line 1\nLine 2");
+
+    // Bob soft-deletes his own message -> body wiped, deleted_at set, idempotent re-delete
+    const deleted = await service.deleteMessage(
+      { chatId: "chat-msg-ops", messageId: sentB.message.id },
+      anonBob,
+    );
+    expect(deleted.ok).toBe(true);
+    expect(deleted.message.body).toBe("");
+    expect(deleted.message.deleted_at).toBe(new Date(nowMs).toISOString());
+
+    const deletedAgain = await service.deleteMessage(
+      { chatId: "chat-msg-ops", messageId: sentB.message.id },
+      anonBob,
+    );
+    expect(deletedAgain.message.deleted_at).toBe(new Date(nowMs).toISOString());
+
+    // Deleted message cannot be edited
+    await expect(
+      service.editMessage(
+        { chatId: "chat-msg-ops", messageId: sentB.message.id, body: "Revive" },
+        anonBob,
+      ),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    // Unknown message id -> NotFoundError
+    await expect(
+      service.deleteMessage(
+        { chatId: "chat-msg-ops", messageId: "00000000-0000-4000-8000-000000000099" },
+        alice,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundError);
+
+    // Deleting a reply does NOT reset the 4-reply anonymous quota (still counts as 1 used)
+    const bobView = await service.get({ chatId: "chat-msg-ops" }, anonBob);
+    expect(bobView.chat.anon_replies_used).toBe(1);
+    expect(bobView.chat.anon_replies_limit).toBe(4);
+  });
 });

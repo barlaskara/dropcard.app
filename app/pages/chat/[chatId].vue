@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from "vue";
+import { ref, computed, watch, nextTick, onUnmounted } from "vue";
 import {
   ArrowUp,
+  Ban,
+  Check,
   Clock,
   Lock,
   LogOut,
@@ -10,6 +12,7 @@ import {
   PenTool,
   QrCode,
   RotateCw,
+  Trash2,
   WifiOff,
   X,
 } from "lucide-vue-next";
@@ -186,6 +189,11 @@ const savingNote = ref(false);
 const isRenamingChat = ref(false);
 const renameChatDraft = ref("");
 const savingRename = ref(false);
+const editingMessage = ref<Msg | null>(null);
+const preEditDraft = ref("");
+const savingMessageEdit = ref(false);
+const confirmDeleteMessage = ref<Msg | null>(null);
+const deletingMessage = ref(false);
 
 function openRenameChatModal() {
   renameChatDraft.value = state.value?.chat.custom_title ?? "";
@@ -291,6 +299,36 @@ const {
 } = useChatScroll({
   messageCount: computed(() => (state.value?.messages.length ?? 0) + outbox.value.length),
 });
+
+function syncComposerHeight() {
+  if (typeof window === "undefined") return;
+  const el = inputRef.value;
+  if (!el || !(el instanceof HTMLTextAreaElement)) return;
+  if (
+    typeof CSS !== "undefined" &&
+    typeof CSS.supports === "function" &&
+    CSS.supports("field-sizing", "content")
+  ) {
+    return;
+  }
+  el.style.height = "auto";
+  const cs = window.getComputedStyle(el);
+  const lineHeight = Number.parseFloat(cs.lineHeight) || 22;
+  const padY =
+    (Number.parseFloat(cs.paddingTop) || 0) + (Number.parseFloat(cs.paddingBottom) || 0);
+  const maxHeight = Math.round(lineHeight * 8.5 + padY);
+  const nextHeight = Math.min(el.scrollHeight, maxHeight);
+  el.style.height = `${nextHeight}px`;
+  el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
+}
+
+watch(
+  [draft, inputRef],
+  () => {
+    void nextTick(() => syncComposerHeight());
+  },
+  { immediate: true },
+);
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let clockTimer: ReturnType<typeof setInterval> | null = null;
@@ -520,6 +558,9 @@ watch(
     queuedRealtimeMsgs = [];
     outbox.value = [];
     stepUpRequired.value = false;
+    editingMessage.value = null;
+    preEditDraft.value = "";
+    confirmDeleteMessage.value = null;
     dismissedSync.value = isSyncDismissedForChat(id);
     if (!draft.value) {
       const savedDraft = readSessionDraft(id);
@@ -561,7 +602,13 @@ const { realtimeActive, nudgeRealtime } = useChatRealtime({
       chat: { ...state.value.chat, waiting_for_join: joinedNow },
       messages: merged,
     };
-    if (typeof document === "undefined" || document.visibilityState === "visible") {
+    if (normalized.deleted_at && editingMessage.value?.id === normalized.id) {
+      cancelEditMessage();
+    }
+    if (
+      !normalized.deleted_at &&
+      (typeof document === "undefined" || document.visibilityState === "visible")
+    ) {
       markChatRead(id, normalized.created_at);
     }
   },
@@ -786,6 +833,134 @@ function handleSend() {
   void deliverOutboxItem(targetChatId, item.clientId);
 }
 
+function canMutateMessage(m: Msg): boolean {
+  if (!state.value) return false;
+  if (m.sender_slot !== state.value.role) return false;
+  if (m.deleted_at) return false;
+  if (m.id.startsWith("opener-")) return false;
+  if (state.value.chat.frozen || state.value.chat.peer_left || isChatExpiredNow.value) {
+    return false;
+  }
+  return true;
+}
+
+function startEditMessage(m: Msg) {
+  if (!canMutateMessage(m)) return;
+  if (!editingMessage.value) {
+    preEditDraft.value = draft.value;
+  }
+  editingMessage.value = m;
+  draft.value = m.body;
+  void nextTick(() => {
+    syncComposerHeight();
+    inputRef.value?.focus();
+  });
+}
+
+function cancelEditMessage() {
+  editingMessage.value = null;
+  draft.value = preEditDraft.value;
+  preEditDraft.value = "";
+  void nextTick(() => syncComposerHeight());
+}
+
+async function handleSaveMessageEdit() {
+  const target = editingMessage.value;
+  if (!target || !state.value || savingMessageEdit.value) return;
+  const body = draft.value.trim();
+  if (!body) return;
+  if (body === target.body.trim()) {
+    cancelEditMessage();
+    return;
+  }
+  const linkCheck = validateTextNoLinks(body);
+  if (!linkCheck.ok) {
+    toast.error(linkCheck.message);
+    return;
+  }
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Reconnect to edit messages.");
+    return;
+  }
+
+  savingMessageEdit.value = true;
+  const targetChatId = chatId.value;
+  try {
+    const res = await apiClient.chats.editMessage({
+      chatId: targetChatId,
+      messageId: target.id,
+      body,
+      anonToken: anonToken.value || undefined,
+    });
+    if (!alive || chatId.value !== targetChatId) return;
+    if (res?.message && state.value) {
+      const merged = mergeAndCacheMessages(
+        targetChatId,
+        [res.message],
+        state.value.chat.expires_at,
+        { ...state.value.chat, role: state.value.role },
+      );
+      state.value = { ...state.value, messages: merged };
+    }
+    cancelEditMessage();
+    nudgeRealtime();
+    void syncChats();
+    toast.success("Message updated");
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not edit message right now."));
+  } finally {
+    savingMessageEdit.value = false;
+  }
+}
+
+function handleComposerSubmit() {
+  if (editingMessage.value) {
+    void handleSaveMessageEdit();
+    return;
+  }
+  handleSend();
+}
+
+async function handleConfirmDeleteMessage() {
+  const target = confirmDeleteMessage.value;
+  if (!target || !state.value || deletingMessage.value) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Reconnect to delete messages.");
+    return;
+  }
+
+  deletingMessage.value = true;
+  const targetChatId = chatId.value;
+  try {
+    const res = await apiClient.chats.deleteMessage({
+      chatId: targetChatId,
+      messageId: target.id,
+      anonToken: anonToken.value || undefined,
+    });
+    if (!alive || chatId.value !== targetChatId) return;
+    if (res?.message && state.value) {
+      const merged = mergeAndCacheMessages(
+        targetChatId,
+        [res.message],
+        state.value.chat.expires_at,
+        { ...state.value.chat, role: state.value.role },
+      );
+      state.value = { ...state.value, messages: merged };
+    }
+    if (editingMessage.value?.id === target.id) {
+      cancelEditMessage();
+    }
+    confirmDeleteMessage.value = null;
+    nudgeRealtime();
+    void syncChats();
+    toast.success("Message deleted");
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not delete message right now."));
+  } finally {
+    deletingMessage.value = false;
+  }
+}
+
 function retryOutboxItem(clientId: string) {
   if (!isOnline.value) {
     toast.error("Still offline — reconnect to retry sending.");
@@ -931,7 +1106,7 @@ const activePool = computed(() =>
 );
 
 function isSecretNoteMessage(m: Msg, idx: number) {
-  if (idx !== 0 || m.sender_slot !== "a") return false;
+  if (idx !== 0 || m.sender_slot !== "a" || m.deleted_at) return false;
   const opener = state.value?.chat.opener_message?.trim();
   if (opener) return m.body.trim() === opener;
   return state.value?.chat.kind === "note";
@@ -1161,46 +1336,95 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             :class="
               cn(
                 'max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm',
-                m.sender_slot === state.role
-                  ? 'ml-auto rounded-br-md bg-primary font-medium text-primary-foreground'
-                  : 'rounded-bl-md border border-border bg-card text-card-foreground',
+                m.deleted_at
+                  ? cn(
+                      'border border-border/70 bg-muted/50 text-muted-foreground',
+                      m.sender_slot === state.role ? 'ml-auto rounded-br-md' : 'rounded-bl-md',
+                    )
+                  : m.sender_slot === state.role
+                    ? 'ml-auto rounded-br-md bg-primary font-medium text-primary-foreground'
+                    : 'rounded-bl-md border border-border bg-card text-card-foreground',
+                editingMessage?.id === m.id &&
+                  'ring-2 ring-primary/50 ring-offset-2 ring-offset-background',
               )
             "
           >
-            <span
-              v-if="isSecretNoteMessage(m, idx)"
-              :class="
-                cn(
-                  'mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider',
-                  m.sender_slot === state.role ? 'text-primary-foreground/80' : 'text-primary',
-                )
-              "
-            >
-              <span class="inline-flex items-center gap-1">
-                <Lock class="size-2.5" aria-hidden="true" />
-                <span>Secret note</span>
+            <template v-if="m.deleted_at">
+              <p class="flex items-center gap-1.5 text-xs italic text-muted-foreground">
+                <Ban class="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                <span>This message was deleted</span>
+              </p>
+              <span class="mt-1 block text-[10px] tabular-nums text-muted-foreground/80">
+                {{ clockTime(new Date(m.created_at).getTime()) }}
               </span>
-              <button
-                v-if="state.role === 'a'"
-                type="button"
-                class="ml-2 opacity-80 hover:opacity-100"
-                title="Edit secret note"
-                @click="openEditNoteModal"
+            </template>
+            <template v-else>
+              <span
+                v-if="isSecretNoteMessage(m, idx)"
+                :class="
+                  cn(
+                    'mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider',
+                    m.sender_slot === state.role ? 'text-primary-foreground/80' : 'text-primary',
+                  )
+                "
               >
-                <Pencil class="size-3" aria-hidden="true" />
-              </button>
-            </span>
-            <p class="text-pretty leading-relaxed">{{ m.body }}</p>
-            <span
-              :class="
-                cn(
-                  'mt-1 block text-[10px] tabular-nums',
-                  m.sender_slot === state.role ? 'text-primary-foreground/70' : 'text-muted-foreground',
-                )
-              "
-            >
-              {{ clockTime(new Date(m.created_at).getTime()) }}
-            </span>
+                <span class="inline-flex items-center gap-1">
+                  <Lock class="size-2.5" aria-hidden="true" />
+                  <span>Secret note</span>
+                </span>
+                <button
+                  v-if="state.role === 'a' && state.chat.short_id"
+                  type="button"
+                  class="ml-2 opacity-80 hover:opacity-100"
+                  title="Edit secret note"
+                  aria-label="Edit secret note"
+                  @click="openEditNoteModal"
+                >
+                  <Pencil class="size-3" aria-hidden="true" />
+                </button>
+              </span>
+              <p class="whitespace-pre-wrap break-words text-pretty leading-relaxed">
+                {{ m.body }}
+              </p>
+              <div class="mt-1 flex items-center justify-between gap-2">
+                <span
+                  :class="
+                    cn(
+                      'text-[10px] tabular-nums',
+                      m.sender_slot === state.role
+                        ? 'text-primary-foreground/70'
+                        : 'text-muted-foreground',
+                    )
+                  "
+                >
+                  {{ clockTime(new Date(m.created_at).getTime()) }}
+                  <span v-if="m.edited_at" class="ml-1 opacity-90">· Edited</span>
+                </span>
+                <div
+                  v-if="canMutateMessage(m)"
+                  class="flex items-center gap-0.5 print:hidden"
+                >
+                  <button
+                    type="button"
+                    class="grid size-6 place-items-center rounded-md text-primary-foreground/75 transition-colors hover:bg-primary-foreground/15 hover:text-primary-foreground"
+                    title="Edit message"
+                    aria-label="Edit message"
+                    @click="startEditMessage(m)"
+                  >
+                    <Pencil class="size-3" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    class="grid size-6 place-items-center rounded-md text-primary-foreground/75 transition-colors hover:bg-primary-foreground/15 hover:text-primary-foreground"
+                    title="Delete message"
+                    aria-label="Delete message"
+                    @click="confirmDeleteMessage = m"
+                  >
+                    <Trash2 class="size-3" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </template>
           </div>
           <div
             v-for="m in outbox"
@@ -1214,7 +1438,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
               )
             "
           >
-            <p class="text-pretty leading-relaxed">{{ m.body }}</p>
+            <p class="whitespace-pre-wrap break-words text-pretty leading-relaxed">{{ m.body }}</p>
             <div class="mt-1 flex items-center justify-end gap-2 text-[10px]">
               <span
                 :class="m.status === 'failed' ? 'text-destructive' : 'text-primary-foreground/80'"
@@ -1289,7 +1513,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             : 'pb-[calc(max(0.65rem,env(safe-area-inset-bottom))+4.5rem)] md:pb-24',
         )
       "
-      @submit.prevent="handleSend"
+      @submit.prevent="handleComposerSubmit"
     >
       <div
         v-if="state.chat.frozen"
@@ -1323,7 +1547,12 @@ function isSecretNoteMessage(m: Msg, idx: number) {
         </button>
       </div>
       <div
-        v-else-if="stepUpRequired && anonRepliesLimit !== null && anonRepliesRemaining === 0"
+        v-else-if="
+          stepUpRequired &&
+          anonRepliesLimit !== null &&
+          anonRepliesRemaining === 0 &&
+          !editingMessage
+        "
         class="surface-card mx-auto flex max-w-md flex-col items-center gap-2.5 border-primary/35 bg-card/95 p-3.5 text-center shadow-soft"
       >
         <p class="text-xs leading-relaxed text-muted-foreground">
@@ -1366,27 +1595,63 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             Verify for unlimited
           </NuxtLink>
         </div>
-        <div class="surface-card flex items-center gap-2 bg-card/95 p-1.5 shadow-soft">
-          <input
+        <div
+          v-if="editingMessage"
+          class="flex items-center justify-between gap-2 rounded-xl border border-primary/30 border-l-2 border-l-primary bg-secondary/80 px-3 py-2 text-xs"
+        >
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 text-[11px] font-semibold text-primary">
+              <Pencil class="size-3 shrink-0" aria-hidden="true" />
+              <span>Editing message</span>
+            </div>
+            <p class="truncate text-[11px] text-muted-foreground">
+              {{ editingMessage.body }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-background/70 hover:text-foreground"
+            title="Cancel editing"
+            aria-label="Cancel editing"
+            @click="cancelEditMessage"
+          >
+            <X class="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+        <div class="surface-card flex items-end gap-2 bg-card/95 p-1.5 shadow-soft">
+          <textarea
             ref="inputRef"
             v-model="draft"
-            type="text"
+            rows="1"
             maxlength="500"
-            enterkeyhint="send"
-            :disabled="!isOnline || isChatExpiredNow"
-            :placeholder="isOnline ? 'Write a message…' : 'Offline — reconnect to reply'"
-            class="min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-60 sm:text-sm"
+            enterkeyhint="enter"
+            :disabled="!isOnline || isChatExpiredNow || savingMessageEdit"
+            :placeholder="
+              editingMessage
+                ? 'Edit your message…'
+                : isOnline
+                  ? 'Write a message…'
+                  : 'Offline — reconnect to reply'
+            "
+            class="chat-composer-input min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-base leading-snug text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-60 sm:text-sm"
             @focus="handleInputFocus"
             @blur="handleInputBlur"
           />
           <button
             type="submit"
-            :disabled="!isOnline || isChatExpiredNow || !draft.trim()"
+            :disabled="
+              !isOnline ||
+              isChatExpiredNow ||
+              savingMessageEdit ||
+              !draft.trim() ||
+              Boolean(editingMessage && draft.trim() === editingMessage.body.trim())
+            "
             class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
-            aria-label="Send"
+            :aria-label="editingMessage ? 'Save edited message' : 'Send'"
             @mousedown.prevent
           >
-            <ArrowUp class="size-4" :stroke-width="3" />
+            <Check v-if="editingMessage" class="size-4" :stroke-width="3" />
+            <ArrowUp v-else class="size-4" :stroke-width="3" />
           </button>
         </div>
       </div>
@@ -1544,5 +1809,49 @@ function isSecretNoteMessage(m: Msg, idx: number) {
         </button>
       </div>
     </BaseModal>
+
+    <BaseModal
+      :open="Boolean(confirmDeleteMessage)"
+      label="Delete message"
+      variant="dialog"
+      panel-class="max-w-sm p-5 space-y-4"
+      @close="confirmDeleteMessage = null"
+    >
+      <div class="space-y-1.5">
+        <h3 class="font-display text-base font-bold text-foreground">Delete this message?</h3>
+        <p class="text-xs leading-relaxed text-muted-foreground">
+          The message text will be permanently erased for both people and replaced with a deleted notice.
+        </p>
+      </div>
+      <div class="flex justify-end gap-2 border-t border-border pt-3">
+        <button
+          type="button"
+          class="rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+          @click="confirmDeleteMessage = null"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          :disabled="deletingMessage"
+          class="rounded-xl bg-destructive px-4 py-2 text-xs font-bold text-destructive-foreground hover:opacity-90 disabled:opacity-50"
+          @click="handleConfirmDeleteMessage"
+        >
+          {{ deletingMessage ? "Deleting…" : "Delete" }}
+        </button>
+      </div>
+    </BaseModal>
   </div>
 </template>
+
+<style scoped>
+.chat-composer-input {
+  field-sizing: content;
+  height: auto;
+  width: 100%;
+  min-block-size: 2.5rem;
+  max-block-size: calc(8.5lh + 1rem);
+  overflow-y: auto;
+  resize: none;
+}
+</style>

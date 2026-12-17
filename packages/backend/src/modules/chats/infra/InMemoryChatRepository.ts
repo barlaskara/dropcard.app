@@ -64,7 +64,7 @@ export class InMemoryChatRepository implements ChatRepository {
         entry = {
           chat_id: m.chat_id,
           message_count: 0,
-          last_body: m.body,
+          last_body: m.deleted_at ? "This message was deleted" : m.body,
           last_at: m.created_at,
           last_sender_slot: m.sender_slot,
           slot_a_ats: [],
@@ -72,6 +72,7 @@ export class InMemoryChatRepository implements ChatRepository {
         };
         out.set(m.chat_id, entry);
       }
+      if (m.deleted_at) continue;
       entry.message_count += 1;
       if (m.sender_slot === "a" && entry.slot_a_ats.length < 20) {
         entry.slot_a_ats.push(m.created_at);
@@ -100,25 +101,49 @@ export class InMemoryChatRepository implements ChatRepository {
     return this.messages
       .filter((m) => m.chat_id === chatId)
       .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
-      .map(({ id, sender_slot, body, created_at }) => ({
+      .map(({ id, sender_slot, body, created_at, edited_at, deleted_at, updated_at }) => ({
         id,
         sender_slot,
         body,
         created_at,
+        edited_at: edited_at ?? null,
+        deleted_at: deleted_at ?? null,
+        updated_at: updated_at ?? deleted_at ?? edited_at ?? created_at,
       }));
   }
 
   async findMessagesAfter(chatId: string, sinceIso: string): Promise<ChatMessageRecord[]> {
     const sinceMs = Date.parse(sinceIso);
     return this.messages
-      .filter((m) => m.chat_id === chatId && Date.parse(m.created_at) > sinceMs)
+      .filter(
+        (m) =>
+          m.chat_id === chatId &&
+          Date.parse(m.updated_at ?? m.deleted_at ?? m.edited_at ?? m.created_at) > sinceMs,
+      )
       .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
-      .map(({ id, sender_slot, body, created_at }) => ({
+      .map(({ id, sender_slot, body, created_at, edited_at, deleted_at, updated_at }) => ({
         id,
         sender_slot,
         body,
         created_at,
+        edited_at: edited_at ?? null,
+        deleted_at: deleted_at ?? null,
+        updated_at: updated_at ?? deleted_at ?? edited_at ?? created_at,
       }));
+  }
+
+  async findMessageById(chatId: string, messageId: string): Promise<ChatMessageRecord | null> {
+    const match = this.messages.find((m) => m.chat_id === chatId && m.id === messageId);
+    if (!match) return null;
+    return {
+      id: match.id,
+      sender_slot: match.sender_slot,
+      body: match.body,
+      created_at: match.created_at,
+      edited_at: match.edited_at ?? null,
+      deleted_at: match.deleted_at ?? null,
+      updated_at: match.updated_at ?? match.deleted_at ?? match.edited_at ?? match.created_at,
+    };
   }
 
   async insertMessage(
@@ -126,12 +151,16 @@ export class InMemoryChatRepository implements ChatRepository {
     senderSlot: "a" | "b",
     body: string,
   ): Promise<ChatMessageRecord> {
+    const nowIso = new Date().toISOString();
     const msg: ChatMessageRecord & { chat_id: string } = {
       id: `msg-${this.msgSeq++}`,
       chat_id: chatId,
       sender_slot: senderSlot,
       body,
-      created_at: new Date().toISOString(),
+      created_at: nowIso,
+      edited_at: null,
+      deleted_at: null,
+      updated_at: nowIso,
     };
     this.messages.push(msg);
     return {
@@ -139,6 +168,54 @@ export class InMemoryChatRepository implements ChatRepository {
       sender_slot: msg.sender_slot,
       body: msg.body,
       created_at: msg.created_at,
+      edited_at: null,
+      deleted_at: null,
+      updated_at: nowIso,
+    };
+  }
+
+  async updateMessageBody(
+    chatId: string,
+    messageId: string,
+    body: string,
+    editedAtIso: string,
+  ): Promise<ChatMessageRecord> {
+    const match = this.messages.find(
+      (m) => m.chat_id === chatId && m.id === messageId && !m.deleted_at,
+    );
+    if (!match) throw new Error("Message not found.");
+    match.body = body;
+    match.edited_at = editedAtIso;
+    match.updated_at = editedAtIso;
+    return {
+      id: match.id,
+      sender_slot: match.sender_slot,
+      body: match.body,
+      created_at: match.created_at,
+      edited_at: match.edited_at,
+      deleted_at: match.deleted_at ?? null,
+      updated_at: match.updated_at,
+    };
+  }
+
+  async softDeleteMessage(
+    chatId: string,
+    messageId: string,
+    deletedAtIso: string,
+  ): Promise<ChatMessageRecord> {
+    const match = this.messages.find((m) => m.chat_id === chatId && m.id === messageId);
+    if (!match) throw new Error("Message not found.");
+    match.body = "";
+    match.deleted_at = deletedAtIso;
+    match.updated_at = deletedAtIso;
+    return {
+      id: match.id,
+      sender_slot: match.sender_slot,
+      body: match.body,
+      created_at: match.created_at,
+      edited_at: match.edited_at ?? null,
+      deleted_at: match.deleted_at,
+      updated_at: match.updated_at,
     };
   }
 

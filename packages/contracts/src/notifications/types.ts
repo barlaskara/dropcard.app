@@ -24,6 +24,9 @@ export interface ChatRealtimeMessage {
   sender_slot: string;
   body: string;
   created_at: string;
+  edited_at?: string | null;
+  deleted_at?: string | null;
+  updated_at?: string;
 }
 
 export interface ChatKeepEventPayload {

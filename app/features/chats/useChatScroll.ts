@@ -10,7 +10,7 @@ export function useChatScroll(options: { messageCount: Ref<number> }) {
     useMobileKeyboard();
 
   const messagesContainerRef = ref<HTMLDivElement | null>(null);
-  const inputRef = ref<HTMLInputElement | null>(null);
+  const inputRef = ref<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const isInputFocused = ref(false);
   const shouldStickToBottom = ref(true);
 
