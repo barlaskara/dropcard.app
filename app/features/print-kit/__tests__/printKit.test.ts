@@ -188,7 +188,7 @@ describe("print-kit geometry and layout helpers", () => {
     );
 
     const cardDe = createDefaultCardCopy("mein-cafe.ch", "Kaffeebar", "de");
-    expect(cardDe.frontHeadline).toBe("Zeichnen. Ablegen. Verbinden...");
+    expect(cardDe.frontHeadline).toBe("Draw. Drop. Connect...");
     expect(cardDe.frontQrCaption).toBe("Zur Seite");
     expect(cardDe.receiverBody).toContain("mein-cafe.ch");
     expect(cardDe.ageBody).toContain("mindestens 18 Jahre alt");
