@@ -138,6 +138,7 @@ const activeCardFieldsCount = computed(() => {
   const v = cardVisibility.value;
   return [
     v.frontHeadline,
+    v.frontChatIdBox,
     v.hostUrl,
     v.frontSubline,
     v.frontQr,
@@ -976,7 +977,7 @@ function handlePrint() {
                   @click="showCardEditor = !showCardEditor"
                 >
                   <span>
-                    {{ showCardEditor ? "Hide Text & Field Manager" : `Manage Card Text & Fields (${activeCardFieldsCount}/11)` }}
+                    {{ showCardEditor ? "Hide Text & Field Manager" : `Manage Card Text & Fields (${activeCardFieldsCount}/12)` }}
                   </span>
                   <ChevronUp v-if="showCardEditor" class="size-3.5" aria-hidden="true" />
                   <ChevronDown v-else class="size-3.5" aria-hidden="true" />
@@ -993,6 +994,7 @@ function handlePrint() {
                 v-for="toggle in (
                   [
                     { key: 'centerHint', label: 'Center guide' },
+                    { key: 'frontChatIdBox', label: '6-digit Chat ID' },
                     { key: 'cropMarks', label: 'Crop marks' },
                     { key: 'cutBorder', label: 'Cut borders' },
                     { key: 'sheetHeader', label: 'Sheet header' },

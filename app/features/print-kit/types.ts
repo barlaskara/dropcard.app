@@ -35,11 +35,14 @@ export type CardColorMode = "ink-saver" | "monochrome";
 export const FRONT_QR_MIN_MM = 8;
 export const FRONT_QR_MAX_MM = 15;
 export const FRONT_QR_DEFAULT_MM = 11.5;
+export const CHAT_ID_LENGTH = 6;
 
 export interface DropCodeCardCopy {
   frontHeadline: string;
   frontSubline: string;
   venueTag: string;
+  frontChatIdLabel: string;
+  frontChatIdValue: string;
   frontQrCaption: string;
   backNotice: string;
   receiverHeading: string;
@@ -89,6 +92,7 @@ export interface CardVisibility {
   cropMarks: boolean;
   sheetHeader: boolean;
   edgeTrimTicks: boolean;
+  frontChatIdBox: boolean;
   frontQr: boolean;
   frontQrCaption: boolean;
   frontHeadline: boolean;
@@ -259,6 +263,11 @@ export function parseStepLines(text: string): string[] {
     .filter(Boolean);
 }
 
+export function parseChatIdCells(value: string): string[] {
+  const chars = value.trim().replace(/\s+/g, "").toUpperCase().slice(0, CHAT_ID_LENGTH).split("");
+  return Array.from({ length: CHAT_ID_LENGTH }, (_, idx) => chars[idx] ?? "");
+}
+
 export function createDefaultCardVisibility(): CardVisibility {
   return {
     brandIcon: true,
@@ -269,6 +278,7 @@ export function createDefaultCardVisibility(): CardVisibility {
     cropMarks: true,
     sheetHeader: true,
     edgeTrimTicks: true,
+    frontChatIdBox: true,
     frontQr: true,
     frontQrCaption: true,
     frontHeadline: true,
@@ -317,6 +327,8 @@ export function createDefaultCardCopy(
     frontHeadline: formatTemplate(tpl.frontHeadline, vars),
     frontSubline: formatTemplate(tpl.frontSubline, vars),
     venueTag: venueTag || tpl.venueTag,
+    frontChatIdLabel: formatTemplate(tpl.frontChatIdLabel, vars),
+    frontChatIdValue: tpl.frontChatIdValue,
     frontQrCaption: formatTemplate(tpl.frontQrCaption, vars),
     backNotice: formatTemplate(tpl.backNotice, vars),
     receiverHeading: formatTemplate(tpl.receiverHeading, vars),

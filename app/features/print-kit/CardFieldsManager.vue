@@ -165,6 +165,69 @@ function counterClass(length: number, max: number): string {
             class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-ring disabled:cursor-not-allowed"
           />
         </div>
+
+        <!-- 6-Digit Chat ID Placeholder (above colorful line) -->
+        <div class="sm:col-span-2 rounded-lg border border-border/70 bg-secondary/30 p-2.5" :class="{ 'opacity-55': !visibility.frontChatIdBox }">
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <div>
+              <p class="text-[11px] font-semibold text-foreground">
+                6-Digit Chat ID Placeholder (above accent line)
+              </p>
+              <p class="text-[10px] text-muted-foreground">
+                Prints 6 write-in boxes so droppers can note the 6-digit fallback code if a doodle doesn't scan.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-semibold text-muted-foreground hover:text-foreground"
+              @click="visibility.frontChatIdBox = !visibility.frontChatIdBox"
+            >
+              <Eye v-if="visibility.frontChatIdBox" class="size-3 text-primary" aria-hidden="true" />
+              <EyeOff v-else class="size-3" aria-hidden="true" />
+              <span>{{ visibility.frontChatIdBox ? "Shown" : "Hidden" }}</span>
+            </button>
+          </div>
+          <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div>
+              <div class="mb-1 flex items-center justify-between gap-2">
+                <label for="ed-chat-id-lbl" class="text-[10px] font-semibold text-foreground">
+                  Placeholder Label
+                </label>
+                <span class="font-mono text-[10px]" :class="counterClass(copy.frontChatIdLabel.length, 24)">
+                  {{ copy.frontChatIdLabel.length }}/24
+                </span>
+              </div>
+              <input
+                id="ed-chat-id-lbl"
+                v-model="copy.frontChatIdLabel"
+                :disabled="!visibility.frontChatIdBox"
+                type="text"
+                maxlength="24"
+                placeholder="e.g. Chat ID"
+                class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-ring disabled:cursor-not-allowed"
+              />
+            </div>
+            <div>
+              <div class="mb-1 flex items-center justify-between gap-2">
+                <label for="ed-chat-id-val" class="text-[10px] font-semibold text-foreground">
+                  Optional Pre-fill (6 digits)
+                </label>
+                <span class="font-mono text-[10px]" :class="counterClass(copy.frontChatIdValue.length, 6)">
+                  {{ copy.frontChatIdValue.length }}/6
+                </span>
+              </div>
+              <input
+                id="ed-chat-id-val"
+                v-model="copy.frontChatIdValue"
+                :disabled="!visibility.frontChatIdBox"
+                type="text"
+                maxlength="6"
+                placeholder="Blank for write-in boxes"
+                class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs uppercase tracking-widest outline-none focus:border-ring disabled:cursor-not-allowed"
+              />
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 

@@ -5,6 +5,7 @@ import {
   TEXT_SCALE_FACTORS,
   clampFrontQrSizeMm,
   createDefaultCardVisibility,
+  parseChatIdCells,
   type CardColorMode,
   type CardVisibility,
   type DropCodeCardCopy,
@@ -36,6 +37,7 @@ const effectiveCenterHint = computed(
 );
 const scale = computed(() => TEXT_SCALE_FACTORS[props.textScale]);
 const clampedQrMm = computed(() => clampFrontQrSizeMm(props.frontQrSizeMm));
+const chatIdCells = computed(() => parseChatIdCells(props.copy.frontChatIdValue));
 
 function pt(base: number): string {
   return `${(base * scale.value).toFixed(2)}pt`;
@@ -83,8 +85,34 @@ function pt(base: number): string {
       />
     </div>
 
-    <!-- 5.5mm Pure White Quiet Buffer below markers so front text never confuses detection -->
-    <div class="h-[5.5mm] w-full shrink-0 bg-white" aria-hidden="true" />
+    <!-- 5.5mm Quiet Buffer below markers (with optional 6-digit Chat ID boxes just above colorful line) -->
+    <div
+      class="flex h-[5.5mm] w-full shrink-0 flex-col justify-end bg-white px-[2.3mm] pb-[0.55mm]"
+    >
+      <div
+        v-if="visibility.frontChatIdBox"
+        class="flex items-center gap-[1.2mm]"
+        :class="copy.frontChatIdLabel.trim() ? 'justify-between' : 'justify-center'"
+      >
+        <span
+          v-if="copy.frontChatIdLabel.trim()"
+          class="min-w-0 truncate leading-none font-bold uppercase tracking-[0.04em] text-zinc-500"
+          :style="{ fontSize: pt(4.4) }"
+        >
+          {{ copy.frontChatIdLabel.trim() }}
+        </span>
+        <div class="flex shrink-0 items-center gap-[0.65mm]" aria-label="6-digit Chat ID">
+          <span
+            v-for="(ch, idx) in chatIdCells"
+            :key="`cid-${idx}`"
+            class="flex size-[3.3mm] items-center justify-center rounded-[0.55mm] border-[0.2mm] border-zinc-300 bg-white font-mono leading-none font-bold text-zinc-900"
+            :style="{ fontSize: pt(5.6) }"
+          >
+            {{ ch }}
+          </span>
+        </div>
+      </div>
+    </div>
 
     <!-- Bottom 24.5mm Caption, Website QR & Flip Cue Zone (outside marker square) -->
     <div class="flex min-h-0 flex-1 flex-col bg-white">

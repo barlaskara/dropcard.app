@@ -17,6 +17,7 @@ import {
   getFoldableStripRects,
   mirrorRowsForDuplex,
   normalizeHostLabel,
+  parseChatIdCells,
   parseStepLines,
   type CardColorMode,
   type CardSideMode,
@@ -370,9 +371,47 @@ function drawMiniTarotFront(
     drawDashedRect(doc, x + inset, y + inset, boxSize, boxSize, [228, 228, 231], 0.22);
   }
 
-  // y + 45 mm .. y + 50.5 mm stays pure untouched white (QUIET_BUFFER_MM = 5.5 mm)
-
+  const padX = 2.3;
+  const innerW = CARD_W_MM - padX * 2;
   const barY = y + FRONT_FOOTER_Y_MM;
+
+  // Optional 6-digit Chat ID boxes sitting cleanly in the lower buffer just above the accent line
+  if (visibility.frontChatIdBox) {
+    const cellSize = 3.3;
+    const cellGap = 0.65;
+    const rowW = cellSize * 6 + cellGap * 5; // 23.05 mm
+    const boxY = barY - 0.55 - cellSize; // leaves 1.65 mm untouched white below 45 mm marker zone
+    const labelText = sanitizePdfText(copy.frontChatIdLabel.trim());
+    const hasLabel = Boolean(labelText);
+    const startX = hasLabel ? x + CARD_W_MM - padX - rowW : x + (CARD_W_MM - rowW) / 2;
+
+    if (hasLabel) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(4.4 * scale);
+      doc.setTextColor(113, 113, 122);
+      doc.text(labelText.toUpperCase(), x + padX, boxY + cellSize * 0.68, {
+        maxWidth: Math.max(6, innerW - rowW - 1.2),
+      });
+    }
+
+    const cells = parseChatIdCells(copy.frontChatIdValue);
+    cells.forEach((ch, idx) => {
+      const bx = startX + idx * (cellSize + cellGap);
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(212, 212, 216);
+      doc.setLineWidth(0.2);
+      doc.roundedRect(bx, boxY, cellSize, cellSize, 0.55, 0.55, "FD");
+      if (ch) {
+        doc.setFont("courier", "bold");
+        doc.setFontSize(5.6 * scale);
+        doc.setTextColor(24, 24, 27);
+        doc.text(sanitizePdfText(ch), bx + cellSize / 2, boxY + cellSize * 0.72, {
+          align: "center",
+        });
+      }
+    });
+  }
+
   if (visibility.accentBar) {
     drawPastelAccentBar(
       doc,
@@ -384,8 +423,6 @@ function drawMiniTarotFront(
     );
   }
 
-  const padX = 2.3;
-  const innerW = CARD_W_MM - padX * 2;
   const hasFrontQr = visibility.frontQr && Boolean(qrDataUrl);
   const qrMm = hasFrontQr ? clampFrontQrSizeMm(frontQrSizeMm) : 0;
   const leftW = hasFrontQr ? innerW - qrMm - 1.8 : innerW;

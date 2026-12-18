@@ -18,6 +18,7 @@ import {
   mirrorRowsForDuplex,
   normalizeHostLabel,
   normalizeWebsiteUrl,
+  parseChatIdCells,
   parseStepLines,
 } from "../types";
 import {
@@ -160,6 +161,8 @@ describe("print-kit geometry and layout helpers", () => {
     expect(cardEn.frontSubline).toContain("You got a Note");
     expect(cardEn.frontSubline).toContain("Blank square in center?");
     expect(cardEn.frontQrCaption).toBe("Open site");
+    expect(cardEn.frontChatIdLabel).toBe("Chat ID");
+    expect(cardEn.frontChatIdValue).toBe("");
     expect(cardEn.backNotice).toBe("Read this entire guide and safety info first!");
     expect(cardEn.receiverHeading).toContain("You got a Note");
     expect(cardEn.senderHeading).toContain("Blank card?");
@@ -190,6 +193,8 @@ describe("print-kit geometry and layout helpers", () => {
     const cardDe = createDefaultCardCopy("mein-cafe.ch", "Kaffeebar", "de");
     expect(cardDe.frontHeadline).toBe("Draw. Drop. Connect...");
     expect(cardDe.frontQrCaption).toBe("Zur Seite");
+    expect(cardDe.frontChatIdLabel).toBe("Chat-ID");
+    expect(cardDe.frontChatIdValue).toBe("");
     expect(cardDe.receiverBody).toContain("mein-cafe.ch");
     expect(cardDe.ageBody).toContain("mindestens 18 Jahre alt");
     expect(cardDe.footerNote).toContain("mein-cafe.ch/about");
@@ -253,5 +258,24 @@ describe("print-kit geometry and layout helpers", () => {
     expect(merged.next.frontHeadline).toBe("Custom Cafe Drop");
     expect(merged.next.backNotice).toBe(deDefaults.backNotice);
     expect(merged.preservedKeys).toEqual(["frontHeadline"]);
+  });
+
+  it("splits optional 6-digit Chat ID values into fixed 6-cell arrays", () => {
+    expect(parseChatIdCells("")).toEqual(["", "", "", "", "", ""]);
+    expect(parseChatIdCells(" 74 92a99 ")).toEqual(["7", "4", "9", "2", "A", "9"]);
+    expect(parseChatIdCells("123456")).toEqual(["1", "2", "3", "4", "5", "6"]);
+
+    const cfg = createDefaultPrintKitConfig({ locale: "en" });
+    expect(cfg.cardVisibility.frontChatIdBox).toBe(true);
+    const parsed = parsePrintKitConfig({
+      cardVisibility: { frontChatIdBox: false },
+      cardCopy: { frontChatIdLabel: "Code", frontChatIdValue: "839201" },
+    });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.config.cardVisibility.frontChatIdBox).toBe(false);
+      expect(parsed.config.cardCopy.frontChatIdLabel).toBe("Code");
+      expect(parsed.config.cardCopy.frontChatIdValue).toBe("839201");
+    }
   });
 });
