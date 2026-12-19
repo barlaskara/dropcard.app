@@ -35,6 +35,7 @@ import { useChatRealtime } from "~/features/chats/useChatRealtime";
 import { useChatScroll } from "~/features/chats/useChatScroll";
 import {
   mergeAndCacheMessages,
+  mergeMessages,
   readCachedChat,
   readCachedChatAsync,
   readCachedChatsSnapshot,
@@ -168,6 +169,8 @@ const error = ref<string | null>(
   UUID_RE.test(chatId.value) ? null : "This chat link is no longer valid.",
 );
 const loadingChat = ref(false);
+const hydratingFromIdb = ref(false);
+const serverLoadedForChat = ref(false);
 const hasMoreMessages = ref(false);
 const loadingOlder = ref(false);
 const draft = ref("");
@@ -468,13 +471,27 @@ function applyCachedChatRecord(
 }
 
 function hydrateCachedChat(id: string): boolean {
-  return applyCachedChatRecord(id, readCachedChat(id));
+  const cached = readCachedChat(id);
+  applyCachedChatRecord(id, cached);
+  return Boolean(cached.meta || cached.messages.length > 0);
 }
 
 async function hydrateCachedChatAsync(id: string): Promise<void> {
-  const cached = await readCachedChatAsync(id).catch(() => null);
-  if (!alive || !cached || chatId.value !== id || state.value) return;
-  applyCachedChatRecord(id, cached);
+  hydratingFromIdb.value = true;
+  try {
+    const cached = await readCachedChatAsync(id).catch(() => null);
+    if (!alive || !cached || chatId.value !== id || serverLoadedForChat.value) return;
+    if (cached.meta || cached.messages.length > 0) {
+      const existingMessages = state.value?.messages ?? [];
+      const mergedMessages =
+        existingMessages.length > 0
+          ? mergeMessages(cached.messages, existingMessages)
+          : cached.messages;
+      applyCachedChatRecord(id, { ...cached, messages: mergedMessages });
+    }
+  } finally {
+    if (chatId.value === id) hydratingFromIdb.value = false;
+  }
 }
 
 function computeLatestCursorIso(messages: Msg[]): string | null {
@@ -517,6 +534,7 @@ async function loadChat(): Promise<string | null> {
         { hasMore: res.hasMore },
       );
       state.value = { ...res, messages: mergedMessages };
+      serverLoadedForChat.value = true;
       hasMoreMessages.value = res.hasMore;
       if (res.chat.anon_replies_limit !== null) {
         stepUpRequired.value = res.chat.anon_replies_used >= res.chat.anon_replies_limit;
@@ -564,6 +582,9 @@ async function loadChat(): Promise<string | null> {
           expiredMessage: "This conversation has expired or been removed.",
         });
       } else if (isOffline) {
+        if (!state.value || state.value.messages.length === 0) {
+          await hydrateCachedChatAsync(id);
+        }
         if (state.value || hydrateCachedChat(id)) {
           error.value = null;
           errorKind.value = null;
@@ -634,6 +655,8 @@ watch(
     queuedRealtimeMsgs = [];
     outbox.value = [];
     state.value = null;
+    hydratingFromIdb.value = false;
+    serverLoadedForChat.value = false;
     hasMoreMessages.value = false;
     loadingOlder.value = false;
     stepUpRequired.value = false;
@@ -647,7 +670,8 @@ watch(
     }
     if (UUID_RE.test(id)) {
       setActiveChat(id);
-      if (!hydrateCachedChat(id)) {
+      const hasHotRecord = hydrateCachedChat(id);
+      if (!hasHotRecord) {
         void hydrateCachedChatAsync(id);
       }
     } else {
@@ -1432,7 +1456,22 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             </button>
           </div>
           <p
-            v-if="state.messages.length === 0 && outbox.length === 0"
+            v-if="
+              state.messages.length === 0 &&
+              outbox.length === 0 &&
+              (hydratingFromIdb || (loadingChat && !serverLoadedForChat))
+            "
+            class="py-10 text-center text-xs text-muted-foreground"
+          >
+            Loading messages…
+          </p>
+          <p
+            v-else-if="
+              state.messages.length === 0 &&
+              outbox.length === 0 &&
+              !hydratingFromIdb &&
+              (!loadingChat || serverLoadedForChat)
+            "
             class="py-10 text-center text-xs text-muted-foreground"
           >
             {{
