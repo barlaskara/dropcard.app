@@ -1,11 +1,17 @@
 import { computed, nextTick, onUnmounted, ref, watch, type Ref } from "vue";
 import { useMobileKeyboard } from "~/composables/useMobileKeyboard";
+import { resolveAutoScrollAction } from "./chatScrollPolicy";
 
 /**
  * Manages the mobile-keyboard-aware fixed chat flex shell, ResizeObserver
  * stick-to-bottom behavior, and input focus scroll alignment.
  */
-export function useChatScroll(options: { messageCount: Ref<number> }) {
+export function useChatScroll(options: {
+  chatId: Ref<string>;
+  messageCount: Ref<number>;
+  latestMessageKey: Ref<string | null>;
+  isPrepending?: Ref<boolean>;
+}) {
   const { isKeyboardOpen, viewportHeight, viewportOffsetTop, syncViewport } =
     useMobileKeyboard();
 
@@ -34,6 +40,7 @@ export function useChatScroll(options: { messageCount: Ref<number> }) {
   function scrollToBottom(behavior: ScrollBehavior = "auto") {
     void nextTick(() => {
       const run = () => {
+        if (options.isPrepending?.value) return;
         const el = messagesContainerRef.value;
         if (!el) return;
         if (behavior === "smooth") {
@@ -110,15 +117,37 @@ export function useChatScroll(options: { messageCount: Ref<number> }) {
     }
   });
 
-  watch(options.messageCount, (len, prev) => {
-    if (!len) return;
-    if (!prev) {
-      shouldStickToBottom.value = true;
-      scrollToBottom("auto");
-    } else if (shouldStickToBottom.value || isInputFocused.value) {
-      scrollToBottom("smooth");
-    }
-  });
+  let prevChatId = options.chatId.value;
+  let prevCount = options.messageCount.value;
+  let prevLatestKey = options.latestMessageKey.value;
+
+  watch(
+    [options.chatId, options.messageCount, options.latestMessageKey],
+    ([chatId, count, latestKey]) => {
+      const action = resolveAutoScrollAction({
+        chatId,
+        prevChatId,
+        count,
+        prevCount,
+        latestKey,
+        prevLatestKey,
+        isPrepending: Boolean(options.isPrepending?.value),
+        shouldStickToBottom: shouldStickToBottom.value,
+        isInputFocused: isInputFocused.value,
+      });
+
+      prevChatId = chatId;
+      prevCount = count;
+      prevLatestKey = latestKey;
+
+      if (action === "auto") {
+        shouldStickToBottom.value = true;
+        scrollToBottom("auto");
+      } else if (action === "smooth") {
+        scrollToBottom("smooth");
+      }
+    },
+  );
 
   onUnmounted(() => {
     alive = false;

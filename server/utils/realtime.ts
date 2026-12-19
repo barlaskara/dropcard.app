@@ -16,6 +16,12 @@ interface RealtimeBroadcastMessage {
 }
 
 function getRealtimeRestConfig(): { url: string; key: string } | null {
+  // DropNote uses Nitro adaptive polling + VAPID Web Push on Vercel; no browser clients
+  // subscribe to Supabase Realtime unless explicitly re-enabled via env flag.
+  if (process.env.ENABLE_SUPABASE_REALTIME_BROADCAST !== "true") {
+    return null;
+  }
+
   const supabaseUrl =
     process.env.SUPABASE_URL ||
     process.env.NUXT_PUBLIC_SUPABASE_URL ||

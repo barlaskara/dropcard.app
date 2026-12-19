@@ -4,17 +4,13 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
-  Bell,
   Check,
   CheckCheck,
   ChevronRight,
-  Clock,
   Flame,
   Info,
   Loader2,
-  MapPin,
   MessagesSquare,
-  MoreVertical,
   Pencil,
   PenTool,
   QrCode,
@@ -22,7 +18,6 @@ import {
   Trash2,
   Users,
   WifiOff,
-  X,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
@@ -33,7 +28,7 @@ import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
 import PushNotificationsCard from "~/components/matchbox/PushNotificationsCard.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
-import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
+import ChatListRow from "~/components/chat/ChatListRow.vue";
 import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
 import { apiClient } from "~/adapters/web/apiClient";
 import { removeCachedChat, writeCachedChatsSnapshot } from "~/utils/chat-cache";
@@ -112,12 +107,9 @@ const {
   chatsError: loadError,
   unreadByChat,
   unreadMessagesCount,
-  unreadEvents,
   pendingRequestsCount,
   syncChats,
-  markEventRead,
-  dismissEvent,
-  markAllChatsAndEventsRead,
+  markAllChatsRead,
 } = useNotifications();
 
 const loading = computed(() => !chatsLoaded.value && chats.value.length === 0);
@@ -489,10 +481,7 @@ const waitingWaves = computed(() =>
 );
 
 const hasUnreadSummary = computed(
-  () =>
-    unreadMessagesCount.value > 0 ||
-    unreadEvents.value.length > 0 ||
-    pendingRequestsCount.value > 0,
+  () => unreadMessagesCount.value > 0 || pendingRequestsCount.value > 0,
 );
 
 const hasRadarContent = computed(
@@ -505,7 +494,7 @@ const hasRadarContent = computed(
 );
 
 const hasAnyContent = computed(
-  () => chats.value.length > 0 || unreadEvents.value.length > 0 || hasRadarContent.value,
+  () => chats.value.length > 0 || hasRadarContent.value,
 );
 
 const activeChatSections = computed(() => [
@@ -528,8 +517,8 @@ const activeChatSections = computed(() => [
       <button
         type="button"
         class="theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-secondary px-2.5 text-xs font-semibold text-foreground hover:bg-secondary/80"
-        title="Mark all chats & notifications as read"
-        @click="markAllChatsAndEventsRead()"
+        title="Mark all chats as read"
+        @click="markAllChatsRead()"
       >
         <CheckCheck class="size-3.5 text-primary" aria-hidden="true" />
         <span class="hidden sm:inline">Mark read</span>
@@ -605,50 +594,6 @@ const activeChatSections = computed(() => [
           </span>
         </button>
       </div>
-
-      <!-- Updates banner -->
-      <section v-if="!showingArchive && unreadEvents.length > 0" class="space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <p class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary">
-            <Bell class="size-3.5" aria-hidden="true" />
-            <span>Updates ({{ unreadEvents.length }})</span>
-          </p>
-          <button
-            type="button"
-            class="text-[11px] font-semibold text-muted-foreground hover:text-foreground"
-            @click="markAllChatsAndEventsRead()"
-          >
-            Clear alerts
-          </button>
-        </div>
-        <ul class="space-y-2">
-          <li
-            v-for="ev in unreadEvents"
-            :key="ev.id"
-            class="surface-card flex items-start justify-between gap-3 border-primary/30 p-3"
-          >
-            <NuxtLink
-              :to="ev.url"
-              class="min-w-0 flex-1 space-y-0.5"
-              @click="markEventRead(ev.id)"
-            >
-              <p class="flex items-center gap-2 text-xs font-bold text-foreground">
-                <span class="inline-block size-2 shrink-0 rounded-full bg-rose-600" aria-hidden="true" />
-                <span class="truncate">{{ ev.title }}</span>
-              </p>
-              <p class="line-clamp-2 text-xs text-muted-foreground">{{ ev.body }}</p>
-            </NuxtLink>
-            <button
-              type="button"
-              aria-label="Dismiss notification"
-              class="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
-              @click="dismissEvent(ev.id)"
-            >
-              <X class="size-3.5" aria-hidden="true" />
-            </button>
-          </li>
-        </ul>
-      </section>
 
       <!-- Pending contact requests alert shortcut when viewing Chats tab -->
       <button
@@ -816,189 +761,21 @@ const activeChatSections = computed(() => [
         </div>
 
         <ul v-else class="divide-y divide-border/80 overflow-hidden rounded-2xl border border-border bg-card">
-          <li
+          <ChatListRow
             v-for="c in archivedChats"
             :key="c.id"
-            class="theme-motion flex items-center gap-2.5 px-3 py-2.5 hover:bg-secondary/35"
-          >
-            <button
-              v-if="selectMode"
-              type="button"
-              class="flex min-w-0 flex-1 items-center gap-3 text-left"
-              @click="toggleArchiveSelection(c.id)"
-            >
-              <span
-                :class="[
-                  'grid size-5 shrink-0 place-items-center rounded-md border',
-                  selectedArchiveIds.includes(c.id)
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-background',
-                ]"
-              >
-                <Check
-                  v-if="selectedArchiveIds.includes(c.id)"
-                  class="size-3.5"
-                  :stroke-width="3"
-                />
-              </span>
-              <div class="relative shrink-0">
-                <div
-                  v-if="c.doodle_hex && decodeDoodleThumb(c.doodle_hex)"
-                  class="size-10 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5"
-                >
-                  <BitmapCanvas
-                    :bitmap="decodeDoodleThumb(c.doodle_hex)!"
-                    :grid-size="64"
-                    pixel-color="#e5e0d5"
-                    bg-color="#171615"
-                    :show-border="false"
-                    fluid
-                    class="h-full w-full"
-                  />
-                </div>
-                <span
-                  v-else
-                  class="grid size-10 place-items-center rounded-xl border border-border bg-secondary text-muted-foreground"
-                >
-                  <Clock v-if="c.waiting_for_join" class="size-4" aria-hidden="true" />
-                  <Archive v-else class="size-4" aria-hidden="true" />
-                </span>
-              </div>
-              <div class="min-w-0 flex-1 space-y-0.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="truncate font-display text-sm font-bold text-foreground">
-                    {{ chatTitle(c) }}
-                  </span>
-                  <span class="shrink-0 text-[10px] text-muted-foreground tabular-nums">
-                    {{ timeAgo(Date.parse(c.last_at)) }}
-                  </span>
-                </div>
-                <p class="line-clamp-1 text-xs text-muted-foreground">
-                  <span v-if="c.last_body">
-                    <span v-if="c.last_from_me" class="font-medium text-foreground/75">You: </span>
-                    {{ c.last_body }}
-                  </span>
-                  <span v-else class="italic">{{ c.opener ? `“${c.opener}”` : "No messages yet." }}</span>
-                </p>
-                <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
-                  <span
-                    v-if="c.kind === 'contact' || c.my_keep"
-                    class="rounded-full bg-primary/10 px-2 py-0.5 font-semibold text-primary"
-                  >
-                    Kept
-                  </span>
-                  <span
-                    v-else-if="autoDeleteLabel(c)"
-                    class="rounded-full bg-amber-500/12 px-2 py-0.5 font-semibold text-amber-600 dark:text-amber-400"
-                  >
-                    {{ autoDeleteLabel(c) }}
-                  </span>
-                  <span
-                    v-if="c.waiting_for_join"
-                    class="rounded-full bg-secondary px-2 py-0.5 font-medium text-muted-foreground"
-                  >
-                    Pending
-                  </span>
-                  <span
-                    v-if="c.peer_left"
-                    class="rounded-full bg-amber-500/12 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400"
-                  >
-                    Left chat
-                  </span>
-                </div>
-              </div>
-            </button>
-
-            <template v-else>
-              <NuxtLink :to="`/chat/${c.id}`" class="flex min-w-0 flex-1 items-center gap-3">
-                <div class="relative shrink-0">
-                  <div
-                    v-if="c.doodle_hex && decodeDoodleThumb(c.doodle_hex)"
-                    class="size-10 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5"
-                  >
-                    <BitmapCanvas
-                      :bitmap="decodeDoodleThumb(c.doodle_hex)!"
-                      :grid-size="64"
-                      pixel-color="#e5e0d5"
-                      bg-color="#171615"
-                      :show-border="false"
-                      fluid
-                      class="h-full w-full"
-                    />
-                  </div>
-                  <span
-                    v-else
-                    class="grid size-10 place-items-center rounded-xl border border-border bg-secondary text-muted-foreground"
-                  >
-                    <Clock v-if="c.waiting_for_join" class="size-4" aria-hidden="true" />
-                    <Archive v-else class="size-4" aria-hidden="true" />
-                  </span>
-                </div>
-                <div class="min-w-0 flex-1 space-y-0.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="truncate font-display text-sm font-bold text-foreground">
-                      {{ chatTitle(c) }}
-                    </span>
-                    <span class="shrink-0 text-[10px] text-muted-foreground tabular-nums">
-                      {{ timeAgo(Date.parse(c.last_at)) }}
-                    </span>
-                  </div>
-                  <p class="line-clamp-1 text-xs text-muted-foreground">
-                    <span v-if="c.last_body">
-                      <span v-if="c.last_from_me" class="font-medium text-foreground/75">You: </span>
-                      {{ c.last_body }}
-                    </span>
-                    <span v-else class="italic">{{ c.opener ? `“${c.opener}”` : "No messages yet." }}</span>
-                  </p>
-                  <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
-                    <span
-                      v-if="c.kind === 'contact' || c.my_keep"
-                      class="rounded-full bg-primary/10 px-2 py-0.5 font-semibold text-primary"
-                    >
-                      Kept
-                    </span>
-                    <span
-                      v-else-if="autoDeleteLabel(c)"
-                      class="rounded-full bg-amber-500/12 px-2 py-0.5 font-semibold text-amber-600 dark:text-amber-400"
-                    >
-                      {{ autoDeleteLabel(c) }}
-                    </span>
-                    <span
-                      v-if="c.waiting_for_join"
-                      class="rounded-full bg-secondary px-2 py-0.5 font-medium text-muted-foreground"
-                    >
-                      Pending
-                    </span>
-                    <span
-                      v-if="c.peer_left"
-                      class="rounded-full bg-amber-500/12 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400"
-                    >
-                      Left chat
-                    </span>
-                  </div>
-                </div>
-              </NuxtLink>
-              <button
-                type="button"
-                :disabled="archivingId === c.id"
-                class="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-primary disabled:opacity-40"
-                title="Restore chat"
-                aria-label="Restore chat"
-                @click="handleToggleArchive(c, false)"
-              >
-                <Loader2 v-if="archivingId === c.id" class="size-4 animate-spin" aria-hidden="true" />
-                <ArchiveRestore v-else class="size-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                class="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
-                aria-label="Chat actions"
-                @click="openMenu(c)"
-              >
-                <MoreVertical class="size-4" aria-hidden="true" />
-              </button>
-            </template>
-          </li>
+            :chat="c"
+            :title="chatTitle(c)"
+            :doodle-bitmap="c.doodle_hex ? decodeDoodleThumb(c.doodle_hex) : null"
+            variant="archived"
+            :auto-delete-label="autoDeleteLabel(c)"
+            :select-mode="selectMode"
+            :selected="selectedArchiveIds.includes(c.id)"
+            :archiving="archivingId === c.id"
+            @toggle-select="toggleArchiveSelection"
+            @restore="(chat) => handleToggleArchive(chat, false)"
+            @open-menu="openMenu"
+          />
         </ul>
       </section>
 
@@ -1024,83 +801,16 @@ const activeChatSections = computed(() => [
           v-else
           class="divide-y divide-border/80 overflow-hidden rounded-2xl border border-border bg-card"
         >
-          <li
+          <ChatListRow
             v-for="c in contacts"
             :key="c.id"
-            class="theme-motion flex items-center gap-2.5 px-3 py-2.5 hover:bg-secondary/35"
-          >
-            <NuxtLink :to="`/chat/${c.id}`" class="flex min-w-0 flex-1 items-center gap-3">
-              <div class="relative shrink-0">
-                <div
-                  v-if="c.doodle_hex && decodeDoodleThumb(c.doodle_hex)"
-                  class="size-10 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5"
-                >
-                  <BitmapCanvas
-                    :bitmap="decodeDoodleThumb(c.doodle_hex)!"
-                    :grid-size="64"
-                    pixel-color="#e5e0d5"
-                    bg-color="#171615"
-                    :show-border="false"
-                    fluid
-                    class="h-full w-full"
-                  />
-                </div>
-                <span
-                  v-else
-                  class="grid size-10 place-items-center rounded-xl border border-border bg-secondary text-primary"
-                >
-                  <Users class="size-4" aria-hidden="true" />
-                </span>
-                <span
-                  v-if="unreadCountFor(c.id) > 0"
-                  class="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-rose-600 ring-2 ring-background"
-                  aria-hidden="true"
-                />
-              </div>
-
-              <div class="min-w-0 flex-1 space-y-0.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="truncate font-display text-sm font-bold text-foreground">
-                    {{ chatTitle(c) }}
-                  </span>
-                  <div class="flex shrink-0 items-center gap-1.5">
-                    <span
-                      v-if="unreadCountFor(c.id) > 0"
-                      class="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
-                    >
-                      {{ unreadCountFor(c.id) > 99 ? "99+" : unreadCountFor(c.id) }}
-                    </span>
-                    <span class="text-[10px] text-muted-foreground tabular-nums">
-                      {{ timeAgo(Date.parse(c.last_at)) }}
-                    </span>
-                  </div>
-                </div>
-                <p
-                  :class="[
-                    'line-clamp-1 text-xs',
-                    unreadCountFor(c.id) > 0 ? 'font-medium text-foreground' : 'text-muted-foreground',
-                  ]"
-                >
-                  <template v-if="c.last_body">
-                    <span v-if="c.last_from_me" class="font-medium text-foreground/75">You: </span>
-                    {{ c.last_body }}
-                  </template>
-                  <span v-else class="italic">No messages yet.</span>
-                </p>
-                <div v-if="c.peer_left" class="text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                  Left chat · read-only history
-                </div>
-              </div>
-            </NuxtLink>
-            <button
-              type="button"
-              class="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
-              aria-label="Contact actions"
-              @click="openMenu(c)"
-            >
-              <MoreVertical class="size-4" aria-hidden="true" />
-            </button>
-          </li>
+            :chat="c"
+            :title="chatTitle(c)"
+            :doodle-bitmap="c.doodle_hex ? decodeDoodleThumb(c.doodle_hex) : null"
+            variant="contact"
+            :unread-count="unreadCountFor(c.id)"
+            @open-menu="openMenu"
+          />
         </ul>
       </div>
 
@@ -1181,124 +891,16 @@ const activeChatSections = computed(() => [
               {{ sec.title }}
             </h2>
             <ul class="divide-y divide-border/80 overflow-hidden rounded-2xl border border-border bg-card">
-              <li
+              <ChatListRow
                 v-for="c in sec.rows"
                 :key="c.id"
-                :class="[
-                  'theme-motion flex items-center gap-2.5 px-3 py-2.5 hover:bg-secondary/35',
-                  unreadCountFor(c.id) > 0 ? 'bg-primary/5' : '',
-                ]"
-              >
-                <NuxtLink :to="`/chat/${c.id}`" class="flex min-w-0 flex-1 items-center gap-3">
-                  <div class="relative shrink-0">
-                    <div
-                      v-if="c.doodle_hex && decodeDoodleThumb(c.doodle_hex)"
-                      class="size-10 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5"
-                    >
-                      <BitmapCanvas
-                        :bitmap="decodeDoodleThumb(c.doodle_hex)!"
-                        :grid-size="64"
-                        pixel-color="#e5e0d5"
-                        bg-color="#171615"
-                        :show-border="false"
-                        fluid
-                        class="h-full w-full"
-                      />
-                    </div>
-                    <span
-                      v-else
-                      class="grid size-10 place-items-center rounded-xl border border-border bg-secondary text-primary"
-                    >
-                      <Clock v-if="c.waiting_for_join" class="size-4" aria-hidden="true" />
-                      <MessagesSquare v-else class="size-4" aria-hidden="true" />
-                    </span>
-                    <span
-                      v-if="unreadCountFor(c.id) > 0"
-                      class="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-rose-600 ring-2 ring-background"
-                      aria-hidden="true"
-                    />
-                  </div>
-
-                  <div class="min-w-0 flex-1 space-y-0.5">
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="truncate font-display text-sm font-bold text-foreground">
-                        {{ chatTitle(c) }}
-                      </span>
-                      <div class="flex shrink-0 items-center gap-1.5">
-                        <span
-                          v-if="unreadCountFor(c.id) > 0"
-                          class="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
-                        >
-                          {{ unreadCountFor(c.id) > 99 ? "99+" : unreadCountFor(c.id) }}
-                        </span>
-                        <span class="text-[10px] text-muted-foreground tabular-nums">
-                          {{ timeAgo(Date.parse(c.last_at)) }}
-                        </span>
-                      </div>
-                    </div>
-
-                    <p
-                      :class="[
-                        'line-clamp-1 text-xs',
-                        unreadCountFor(c.id) > 0 ? 'font-medium text-foreground' : 'text-muted-foreground',
-                      ]"
-                    >
-                      <template v-if="c.last_body">
-                        <span v-if="c.last_from_me" class="font-medium text-foreground/75">You: </span>
-                        {{ c.last_body }}
-                      </template>
-                      <span v-else class="italic">
-                        {{ c.opener ? `“${c.opener}”` : "No messages yet." }}
-                      </span>
-                    </p>
-
-                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
-                      <span
-                        v-if="c.peer_left"
-                        class="font-medium text-amber-600 dark:text-amber-400"
-                      >
-                        Left chat · read-only
-                      </span>
-                      <span
-                        v-else-if="c.waiting_for_join"
-                        class="font-medium text-amber-600 dark:text-amber-400"
-                      >
-                        Pending
-                      </span>
-                      <span
-                        v-else-if="c.their_keep && !c.my_keep"
-                        class="font-semibold text-primary"
-                      >
-                        Keep requested
-                      </span>
-                      <span
-                        v-else-if="c.my_keep"
-                        class="font-medium text-primary/80"
-                      >
-                        Kept ✓
-                      </span>
-                      <span
-                        v-if="c.radius_m"
-                        class="inline-flex items-center gap-0.5 text-muted-foreground"
-                      >
-                        <MapPin class="size-2.5 text-primary" aria-hidden="true" />
-                        <span>
-                          {{ c.radius_m >= 1000 ? `${c.radius_m / 1000} km` : `${c.radius_m} m` }}
-                        </span>
-                      </span>
-                    </div>
-                  </div>
-                </NuxtLink>
-
-                <button
-                  type="button"
-                  class="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
-                  aria-label="Chat actions"
-                  @click="openMenu(c)"
-                >
-                  <MoreVertical class="size-4" aria-hidden="true" />
-                </button>
-              </li>
+                :chat="c"
+                :title="chatTitle(c)"
+                :doodle-bitmap="c.doodle_hex ? decodeDoodleThumb(c.doodle_hex) : null"
+                variant="chat"
+                :unread-count="unreadCountFor(c.id)"
+                @open-menu="openMenu"
+              />
             </ul>
           </section>
         </template>

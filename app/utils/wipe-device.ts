@@ -1,4 +1,5 @@
 import { clearAllChatCaches, deleteChatCacheDatabase } from "./chat-cache";
+import { postNotificationsBroadcast } from "./broadcast-channel";
 import { clearAnonToken } from "./anon";
 import { clearStoredUserLocation } from "~/features/location/useUserLocation";
 import { clearDeviceIdentityStorage } from "./device-identity";
@@ -13,28 +14,26 @@ import { useNotifications } from "~/composables/useNotifications";
 import { usePendingRequestCount } from "~/composables/usePendingRequestCount";
 import { detachBrowserPushSubscription } from "~/composables/usePushNotifications";
 
-const LOCAL_KEYS_TO_REMOVE = [
-  "matchbox.state.v2",
-  "matchbox.state.v1",
+const USER_CACHE_KEYS = [
   "matchbox.chat_messages.v1",
   "matchbox.anon_token",
   "matchbox.device_id",
   "matchbox_crypto_identity_v2",
-  "matchbox.drop.guide.hidden",
   "matchbox.sync_dismissed_chats.v1",
   "dropnote.notifications.v1",
   "dropnote.chats_snapshot.v1",
-];
+] as const;
+
+const DEVICE_WIPE_EXTRA_KEYS = [
+  "matchbox.state.v2",
+  "matchbox.state.v1",
+  "matchbox.drop.guide.hidden",
+] as const;
+
+const LOCAL_KEYS_TO_REMOVE = [...DEVICE_WIPE_EXTRA_KEYS, ...USER_CACHE_KEYS];
 
 function broadcastCloseChatDb(): void {
-  if (typeof BroadcastChannel === "undefined") return;
-  try {
-    const bc = new BroadcastChannel("dropnote-notifications");
-    bc.postMessage({ kind: "close-chat-db" });
-    bc.close();
-  } catch {
-    // ignore BroadcastChannel errors
-  }
+  postNotificationsBroadcast({ kind: "close-chat-db" });
 }
 
 async function clearAndDeleteIdentityIndexedDb(): Promise<void> {
@@ -67,16 +66,7 @@ export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean
   clearStoredUserLocation();
 
   try {
-    const keysToRemove = [
-      "matchbox.chat_messages.v1",
-      "matchbox.anon_token",
-      "matchbox.device_id",
-      "matchbox_crypto_identity_v2",
-      "matchbox.sync_dismissed_chats.v1",
-      "dropnote.notifications.v1",
-      "dropnote.chats_snapshot.v1",
-    ];
-    for (const key of keysToRemove) {
+    for (const key of USER_CACHE_KEYS) {
       window.localStorage.removeItem(key);
     }
   } catch {

@@ -542,6 +542,11 @@ export function createAsyncChatCacheStore(
     };
     hotChats.set(chatId, record);
 
+    if (initialized) {
+      void port.putChat(record).catch(() => {});
+      return merged;
+    }
+
     void port
       .isAvailable()
       .then((ok) => {
@@ -616,6 +621,11 @@ export function createAsyncChatCacheStore(
 
     if (useLegacyFallback && legacyStore) {
       legacyStore.writeCachedChatsSnapshot(clean);
+      return;
+    }
+
+    if (initialized) {
+      void port.putAllChatSummaries(clean).catch(() => {});
       return;
     }
 

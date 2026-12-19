@@ -1,6 +1,7 @@
 import { ref } from "vue";
 import { toast } from "vue-sonner";
 import type { Router } from "vue-router";
+import { subscribeNotificationsBroadcast } from "../utils/broadcast-channel";
 
 const APPLIED_AT_KEY = "dn_app_update_applied_at";
 const APPLIED_BUILD_KEY = "dn_app_update_build_id";
@@ -140,19 +141,12 @@ export function initAppUpdateWatcher(router: Router): void {
     });
   }
 
-  if (typeof BroadcastChannel !== "undefined") {
-    try {
-      const bc = new BroadcastChannel("dropnote-notifications");
-      bc.addEventListener("message", (ev: MessageEvent) => {
-        const data = ev.data as { kind?: string; buildId?: string } | null;
-        if (data?.kind === "app-update-available") {
-          markAppUpdateAvailable(data.buildId);
-        }
-      });
-    } catch {
-      // ignore BroadcastChannel errors
+  subscribeNotificationsBroadcast((data) => {
+    const msg = data as { kind?: string; buildId?: string } | null;
+    if (msg?.kind === "app-update-available") {
+      markAppUpdateAvailable(msg.buildId);
     }
-  }
+  });
 
   router.beforeEach((to, from) => {
     const lastAppliedAt = Number(readSessionValue(APPLIED_AT_KEY) || "0");

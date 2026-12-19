@@ -312,4 +312,27 @@ describe("@dropnote/app-core createAsyncChatCacheStore", () => {
         .map((c) => c.id),
     ).toEqual(["chat-priv"]);
   });
+
+  it("skips redundant port.isAvailable() probes on writes after init() succeeds", async () => {
+    const { port } = createMemoryAsyncPort({ available: true });
+    let probeCount = 0;
+    const origIsAvailable = port.isAvailable.bind(port);
+    port.isAvailable = async () => {
+      probeCount += 1;
+      return origIsAvailable();
+    };
+
+    const store = createAsyncChatCacheStore(port);
+    await store.init();
+    const probesAfterInit = probeCount;
+    expect(probesAfterInit).toBeGreaterThanOrEqual(1);
+
+    store.mergeAndCacheMessages("chat-1", [
+      { id: "m1", sender_slot: "a", body: "hi", created_at: "2026-01-01T00:00:00.000Z" },
+    ]);
+    store.writeCachedChatsSnapshot([{ id: "chat-1", expires_at: null }]);
+    await Promise.resolve();
+
+    expect(probeCount).toBe(probesAfterInit);
+  });
 });

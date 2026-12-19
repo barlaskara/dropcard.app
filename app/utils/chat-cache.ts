@@ -10,6 +10,7 @@ import {
   deleteChatCacheDatabase,
   indexedDbChatCachePort,
 } from "~/adapters/web/indexedDbChatCache";
+import { postNotificationsBroadcast } from "./broadcast-channel";
 
 export {
   closeChatCacheDatabase,
@@ -47,14 +48,7 @@ const browserStorage: SyncStoragePort = {
 };
 
 function notifySiblingTabs(chatId?: string): void {
-  if (typeof BroadcastChannel === "undefined") return;
-  try {
-    const bc = new BroadcastChannel("dropnote-notifications");
-    bc.postMessage({ kind: "chat-cache-updated", chatId });
-    bc.close();
-  } catch {
-    // ignore BroadcastChannel errors
-  }
+  postNotificationsBroadcast({ kind: "chat-cache-updated", chatId });
 }
 
 const store = createAsyncChatCacheStore(indexedDbChatCachePort, {

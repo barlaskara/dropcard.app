@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onUnmounted } from "vue";
 import {
-  Archive,
-  ArchiveRestore,
   ArrowUp,
-  Ban,
   Check,
   Clock,
   Lock,
@@ -14,22 +11,19 @@ import {
   Pencil,
   PenTool,
   QrCode,
-  RotateCw,
-  ShieldAlert,
-  Trash2,
   WifiOff,
   X,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { validateTextNoLinks, type ChatGetOutput } from "@dropnote/contracts";
-import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import BackButton from "~/components/matchbox/BackButton.vue";
 import MatchOfferBanner from "~/components/matchbox/MatchOfferBanner.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
-import SafetySheet from "~/components/matchbox/SafetySheet.vue";
+import ChatMessageBubble from "~/components/chat/ChatMessageBubble.vue";
+import ChatOutboxBubble from "~/components/chat/ChatOutboxBubble.vue";
+import ChatRoomModals from "~/components/chat/ChatRoomModals.vue";
 import DrawCodeSlipFrame from "~/components/drawcode/DrawCodeSlipFrame.vue";
-import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
 import { apiClient } from "~/adapters/web/apiClient";
 import { useChatRealtime } from "~/features/chats/useChatRealtime";
 import { useChatScroll } from "~/features/chats/useChatScroll";
@@ -59,7 +53,6 @@ import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifica
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { hexToBytes } from "@dropnote/vision-core";
 import { normalizeNoteLabel } from "@dropnote/contracts";
-import { clockTime } from "~~/shared/matchbox/time";
 import { cn } from "~~/shared/utils";
 
 useSeoMeta({
@@ -289,6 +282,15 @@ async function handleSaveEditedNote() {
   }
 }
 
+const latestMessageKey = computed<string | null>(() => {
+  const lastOutbox = outbox.value[outbox.value.length - 1];
+  if (lastOutbox) return `outbox:${lastOutbox.clientId}`;
+  const msgs = state.value?.messages;
+  const lastMsg = msgs?.[msgs.length - 1];
+  if (lastMsg) return `msg:${lastMsg.id}`;
+  return null;
+});
+
 const {
   isKeyboardOpen,
   messagesContainerRef,
@@ -298,7 +300,10 @@ const {
   handleInputFocus,
   handleInputBlur,
 } = useChatScroll({
+  chatId,
   messageCount: computed(() => (state.value?.messages.length ?? 0) + outbox.value.length),
+  latestMessageKey,
+  isPrepending: loadingOlder,
 });
 
 function syncComposerHeight() {
@@ -641,6 +646,7 @@ async function loadOlderMessages() {
     await nextTick();
     if (container) {
       container.scrollTop = container.scrollHeight - prevScrollHeight + prevScrollTop;
+      handleMessagesScroll();
     }
   } catch (e) {
     toast.error(sanitizeErrorMessage(e, "Could not load older messages."));
@@ -1480,150 +1486,28 @@ function isSecretNoteMessage(m: Msg, idx: number) {
                 : "No messages yet. Say hello."
             }}
           </p>
-          <div
+          <ChatMessageBubble
             v-for="(m, idx) in state.messages"
             :key="m.id"
-            :class="
-              cn(
-                'group max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm',
-                m.deleted_at
-                  ? cn(
-                      'border border-border/70 bg-muted/50 text-muted-foreground',
-                      m.sender_slot === state.role ? 'ml-auto rounded-br-md' : 'rounded-bl-md',
-                    )
-                  : m.sender_slot === state.role
-                    ? 'ml-auto rounded-br-md bg-primary font-medium text-primary-foreground'
-                    : 'rounded-bl-md border border-border bg-card text-card-foreground',
-                editingMessage?.id === m.id &&
-                  'ring-2 ring-primary/50 ring-offset-2 ring-offset-background',
-              )
-            "
-            @click="toggleMessageActions(m)"
-          >
-            <template v-if="m.deleted_at">
-              <p class="flex items-center gap-1.5 text-xs italic text-muted-foreground">
-                <Ban class="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
-                <span>This message was deleted</span>
-              </p>
-              <span class="mt-1 block text-[10px] tabular-nums text-muted-foreground/80">
-                {{ clockTime(new Date(m.created_at).getTime()) }}
-              </span>
-            </template>
-            <template v-else>
-              <span
-                v-if="isSecretNoteMessage(m, idx)"
-                :class="
-                  cn(
-                    'mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider',
-                    m.sender_slot === state.role ? 'text-primary-foreground/80' : 'text-primary',
-                  )
-                "
-              >
-                <span class="inline-flex items-center gap-1">
-                  <Lock class="size-2.5" aria-hidden="true" />
-                  <span>Secret note</span>
-                </span>
-                <button
-                  v-if="state.role === 'a' && state.chat.short_id"
-                  type="button"
-                  class="ml-2 opacity-80 hover:opacity-100"
-                  title="Edit secret note"
-                  aria-label="Edit secret note"
-                  @click="openEditNoteModal"
-                >
-                  <Pencil class="size-3" aria-hidden="true" />
-                </button>
-              </span>
-              <p class="whitespace-pre-wrap break-words text-pretty leading-relaxed">
-                {{ m.body }}
-              </p>
-              <div class="mt-1 flex items-center justify-between gap-2">
-                <span
-                  :class="
-                    cn(
-                      'text-[10px] tabular-nums',
-                      m.sender_slot === state.role
-                        ? 'text-primary-foreground/70'
-                        : 'text-muted-foreground',
-                    )
-                  "
-                >
-                  {{ clockTime(new Date(m.created_at).getTime()) }}
-                  <span v-if="m.edited_at" class="ml-1 opacity-90">· Edited</span>
-                </span>
-                <div
-                  v-if="canMutateMessage(m)"
-                  :class="
-                    cn(
-                      'flex items-center gap-0.5 transition-opacity print:hidden',
-                      selectedMessageId === m.id
-                        ? 'opacity-100'
-                        : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
-                    )
-                  "
-                  @click.stop
-                >
-                  <button
-                    type="button"
-                    class="grid size-6 place-items-center rounded-md text-primary-foreground/75 transition-colors hover:bg-primary-foreground/15 hover:text-primary-foreground"
-                    title="Edit message"
-                    aria-label="Edit message"
-                    @click="startEditMessage(m)"
-                  >
-                    <Pencil class="size-3" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    class="grid size-6 place-items-center rounded-md text-primary-foreground/75 transition-colors hover:bg-primary-foreground/15 hover:text-primary-foreground"
-                    title="Delete message"
-                    aria-label="Delete message"
-                    @click="confirmDeleteMessage = m"
-                  >
-                    <Trash2 class="size-3" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-            </template>
-          </div>
-          <div
+            :message="m"
+            :is-mine="m.sender_slot === state.role"
+            :is-secret-note="isSecretNoteMessage(m, idx)"
+            :can-edit-secret-note="state.role === 'a' && Boolean(state.chat.short_id)"
+            :can-mutate="canMutateMessage(m)"
+            :is-editing="editingMessage?.id === m.id"
+            :actions-visible="selectedMessageId === m.id"
+            @toggle-actions="toggleMessageActions"
+            @edit="startEditMessage"
+            @delete="(msg) => (confirmDeleteMessage = msg)"
+            @edit-secret-note="openEditNoteModal"
+          />
+          <ChatOutboxBubble
             v-for="m in outbox"
             :key="m.clientId"
-            :class="
-              cn(
-                'ml-auto max-w-[82%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm',
-                m.status === 'failed'
-                  ? 'border border-destructive/40 bg-destructive/12 text-foreground'
-                  : 'bg-primary/75 font-medium text-primary-foreground',
-              )
-            "
-          >
-            <p class="whitespace-pre-wrap break-words text-pretty leading-relaxed">{{ m.body }}</p>
-            <div class="mt-1 flex items-center justify-end gap-2 text-[10px]">
-              <span
-                :class="m.status === 'failed' ? 'text-destructive' : 'text-primary-foreground/80'"
-              >
-                {{ m.status === "failed" ? m.error || "Failed to send" : "Sending…" }}
-              </span>
-              <template v-if="m.status === 'failed'">
-                <button
-                  type="button"
-                  class="inline-flex items-center gap-1 rounded-md bg-background/80 px-2 py-0.5 font-semibold text-foreground hover:bg-background"
-                  @click="retryOutboxItem(m.clientId)"
-                >
-                  <RotateCw class="size-2.5" aria-hidden="true" />
-                  <span>Retry</span>
-                </button>
-                <button
-                  type="button"
-                  class="inline-flex items-center rounded-md p-0.5 text-muted-foreground hover:text-foreground"
-                  aria-label="Discard failed message"
-                  @click="discardOutboxItem(m.clientId)"
-                >
-                  <X class="size-3" aria-hidden="true" />
-                </button>
-              </template>
-            </div>
-          </div>
+            :item="m"
+            @retry="retryOutboxItem"
+            @discard="discardOutboxItem"
+          />
         </div>
 
         <div
@@ -1795,279 +1679,57 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       </div>
     </form>
 
-    <BaseModal
-      :open="optionsOpen"
-      label="Chat options"
-      variant="sheet"
-      backdrop-class="bg-black/60 backdrop-blur-sm"
-      panel-class="space-y-1 p-4"
-      @close="optionsOpen = false"
-    >
-      <p class="truncate px-2 pb-2 font-display text-sm font-bold text-foreground">
-        {{ peerLabel }}
-      </p>
-      <button
-        type="button"
-        class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary"
-        @click="
-          optionsOpen = false;
-          openRenameChatModal();
-        "
-      >
-        <Pencil class="size-4 text-primary" aria-hidden="true" />
-        <span>Rename privately</span>
-      </button>
-      <button
-        v-if="state.chat.kind === 'note' && state.role === 'a' && state.chat.short_id"
-        type="button"
-        class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary"
-        @click="
-          optionsOpen = false;
-          slipModalOpen = true;
-        "
-      >
-        <PenTool v-if="state.chat.doodle_hex" class="size-4 text-primary" aria-hidden="true" />
-        <QrCode v-else class="size-4 text-primary" aria-hidden="true" />
-        <span>{{ state.chat.doodle_hex ? "Show DropCode & QR" : "Show Note QR" }}</span>
-      </button>
-      <button
-        v-if="state.chat.kind === 'note' && state.role === 'a' && waitingForJoin"
-        type="button"
-        class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary"
-        @click="
-          optionsOpen = false;
-          openEditNoteModal();
-        "
-      >
-        <Pencil class="size-4 text-primary" aria-hidden="true" />
-        <span>Edit Secret Note</span>
-      </button>
-      <button
-        type="button"
-        :disabled="togglingArchive"
-        class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary disabled:opacity-50"
-        @click="handleToggleArchiveChat"
-      >
-        <ArchiveRestore v-if="state.chat.archived" class="size-4 text-primary" aria-hidden="true" />
-        <Archive v-else class="size-4 text-primary" aria-hidden="true" />
-        <span>{{ state.chat.archived ? "Restore from archive" : "Archive chat" }}</span>
-      </button>
-      <button
-        type="button"
-        class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary"
-        @click="
-          optionsOpen = false;
-          safetyOpen = true;
-        "
-      >
-        <ShieldAlert class="size-4 text-amber-500" aria-hidden="true" />
-        <span>Safety · Report or Block</span>
-      </button>
-      <button
-        type="button"
-        class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-destructive hover:bg-destructive/10"
-        @click="
-          optionsOpen = false;
-          leaveOpen = true;
-        "
-      >
-        <LogOut class="size-4" aria-hidden="true" />
-        <span>
-          {{
-            state.chat.kind === "contact"
-              ? "Remove contact"
-              : waitingForJoin
-                ? "Cancel note"
-                : "Leave / Delete chat"
-          }}
-        </span>
-      </button>
-    </BaseModal>
-
-    <SafetySheet
-      :open="safetyOpen"
-      :target-id="chatId"
-      target-kind="thread"
-      :target-label="peerLabel"
-      @close="safetyOpen = false"
+    <ChatRoomModals
+      v-model:options-open="optionsOpen"
+      v-model:safety-open="safetyOpen"
+      v-model:slip-modal-open="slipModalOpen"
+      v-model:is-editing-note="isEditingNote"
+      v-model:edit-note-draft="editNoteDraft"
+      v-model:leave-open="leaveOpen"
+      v-model:is-renaming-chat="isRenamingChat"
+      v-model:rename-chat-draft="renameChatDraft"
+      :chat-id="chatId"
+      :chat-state="state"
+      :peer-label="peerLabel"
+      :default-peer-label="defaultPeerLabel"
+      :waiting-for-join="waitingForJoin"
+      :toggling-archive="togglingArchive"
+      :saving-note="savingNote"
+      :leaving-chat="leavingChat"
+      :saving-rename="savingRename"
+      :confirm-delete-open="Boolean(confirmDeleteMessage)"
+      :deleting-message="deletingMessage"
+      @open-rename="
+        optionsOpen = false;
+        openRenameChatModal();
+      "
+      @open-slip="
+        optionsOpen = false;
+        slipModalOpen = true;
+      "
+      @open-edit-note="
+        optionsOpen = false;
+        openEditNoteModal();
+      "
+      @toggle-archive="handleToggleArchiveChat"
+      @open-safety="
+        optionsOpen = false;
+        safetyOpen = true;
+      "
+      @open-leave="
+        optionsOpen = false;
+        leaveOpen = true;
+      "
       @blocked="
         removeCachedChat(chatId);
         navigateTo('/chats');
       "
+      @save-note="handleSaveEditedNote"
+      @leave="handleLeaveChat"
+      @save-rename="handleSaveRenameChat"
+      @close-confirm-delete="confirmDeleteMessage = null"
+      @confirm-delete="handleConfirmDeleteMessage"
     />
-
-    <SparkCodeModal
-      v-if="state.chat.short_id"
-      :open="slipModalOpen"
-      :short-id="state.chat.short_id"
-      :doodle-hex="state.chat.doodle_hex"
-      :title="normalizeNoteLabel(state.chat.label)"
-      :message="state.chat.opener_message"
-      @close="slipModalOpen = false"
-    />
-
-    <BaseModal
-      :open="isEditingNote"
-      label="Edit Secret Note"
-      variant="dialog"
-      panel-class="max-w-md p-5 space-y-4"
-      @close="isEditingNote = false"
-    >
-      <div class="space-y-1">
-        <h3 class="font-display text-base font-bold text-foreground">Edit Secret Note</h3>
-        <p class="text-xs text-muted-foreground">
-          Update the secret note revealed when someone unlocks this Note.
-        </p>
-      </div>
-      <div class="space-y-1.5">
-        <textarea
-          v-model="editNoteDraft"
-          rows="4"
-          maxlength="280"
-          placeholder="Write your secret note…"
-          class="w-full resize-none rounded-xl border border-border bg-background p-3 text-base text-foreground outline-none focus:border-primary placeholder:text-muted-foreground/60 sm:text-sm"
-        />
-        <div class="flex justify-between text-[11px] text-muted-foreground tabular-nums">
-          <span>Max 280 characters</span>
-          <span>{{ editNoteDraft.length }}/280</span>
-        </div>
-      </div>
-      <div class="flex justify-end gap-2 pt-2 border-t border-border">
-        <button
-          type="button"
-          class="rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
-          @click="isEditingNote = false"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          :disabled="!editNoteDraft.trim() || savingNote"
-          class="rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
-          @click="handleSaveEditedNote"
-        >
-          {{ savingNote ? "Saving…" : "Save Note" }}
-        </button>
-      </div>
-    </BaseModal>
-
-    <BaseModal
-      :open="leaveOpen"
-      label="Leave conversation"
-      variant="dialog"
-      panel-class="max-w-sm p-5 space-y-4"
-      @close="leaveOpen = false"
-    >
-      <div class="space-y-1.5">
-        <h3 class="font-display text-base font-bold text-foreground">
-          {{ state.chat.kind === "contact" ? "Remove contact?" : "Leave this chat?" }}
-        </h3>
-        <p class="text-xs leading-relaxed text-muted-foreground">
-          {{
-            waitingForJoin
-              ? "This cancels the pending note and removes it permanently."
-              : state.chat.peer_left
-                ? "Since the other person already left, this deletes the conversation permanently."
-                : "This deletes only your copy of the conversation. The other person will see that you left until they delete theirs or inactivity expires."
-          }}
-        </p>
-      </div>
-      <div class="flex justify-end gap-2 border-t border-border pt-3">
-        <button
-          type="button"
-          class="rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
-          @click="leaveOpen = false"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          :disabled="leavingChat"
-          class="rounded-xl bg-destructive px-4 py-2 text-xs font-bold text-destructive-foreground hover:opacity-90 disabled:opacity-50"
-          @click="handleLeaveChat"
-        >
-          {{ leavingChat ? "Leaving…" : "Yes, leave" }}
-        </button>
-      </div>
-    </BaseModal>
-
-    <BaseModal
-      :open="isRenamingChat"
-      label="Rename conversation"
-      variant="dialog"
-      panel-class="max-w-md p-5 space-y-4"
-      @close="isRenamingChat = false"
-    >
-      <div class="space-y-1">
-        <h3 class="font-display text-base font-bold text-foreground">Rename privately</h3>
-        <p class="text-xs text-muted-foreground">
-          Only visible to you. Leave blank to restore the default title.
-        </p>
-      </div>
-      <div class="space-y-1.5">
-        <input
-          v-model="renameChatDraft"
-          type="text"
-          maxlength="60"
-          :placeholder="defaultPeerLabel"
-          class="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base text-foreground outline-none focus:border-primary placeholder:text-muted-foreground/60 sm:text-sm"
-          @keydown.enter.prevent="handleSaveRenameChat"
-        />
-        <div class="flex justify-between text-[11px] text-muted-foreground tabular-nums">
-          <span>Synced across your devices</span>
-          <span>{{ renameChatDraft.length }}/60</span>
-        </div>
-      </div>
-      <div class="flex justify-end gap-2 border-t border-border pt-2">
-        <button
-          type="button"
-          class="rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
-          @click="isRenamingChat = false"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          :disabled="savingRename"
-          class="rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
-          @click="handleSaveRenameChat"
-        >
-          {{ savingRename ? "Saving…" : renameChatDraft.trim() ? "Save title" : "Reset title" }}
-        </button>
-      </div>
-    </BaseModal>
-
-    <BaseModal
-      :open="Boolean(confirmDeleteMessage)"
-      label="Delete message"
-      variant="dialog"
-      panel-class="max-w-sm p-5 space-y-4"
-      @close="confirmDeleteMessage = null"
-    >
-      <div class="space-y-1.5">
-        <h3 class="font-display text-base font-bold text-foreground">Delete this message?</h3>
-        <p class="text-xs leading-relaxed text-muted-foreground">
-          The message text will be permanently erased for both people and replaced with a deleted notice.
-        </p>
-      </div>
-      <div class="flex justify-end gap-2 border-t border-border pt-3">
-        <button
-          type="button"
-          class="rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
-          @click="confirmDeleteMessage = null"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          :disabled="deletingMessage"
-          class="rounded-xl bg-destructive px-4 py-2 text-xs font-bold text-destructive-foreground hover:opacity-90 disabled:opacity-50"
-          @click="handleConfirmDeleteMessage"
-        >
-          {{ deletingMessage ? "Deleting…" : "Delete" }}
-        </button>
-      </div>
-    </BaseModal>
   </div>
 </template>
 

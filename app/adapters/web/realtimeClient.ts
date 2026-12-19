@@ -157,6 +157,7 @@ export function createAdaptivePollingRealtimeClient(): RealtimeClientPort {
     subscribeInbox({ isOnline, onSync, onConnectedChange }) {
       let disposed = false;
       let timer: ReturnType<typeof setInterval> | null = null;
+      let lastSyncTriggeredAt = 0;
 
       const clearInboxTimer = () => {
         if (timer) {
@@ -165,20 +166,23 @@ export function createAdaptivePollingRealtimeClient(): RealtimeClientPort {
         }
       };
 
-      const runSync = () => {
+      const runSync = (force = false) => {
         if (disposed || !isOnline.value || !isTabVisible()) return;
+        const now = Date.now();
+        if (!force && now - lastSyncTriggeredAt < 1_500) return;
+        lastSyncTriggeredAt = now;
         void onSync();
       };
 
       const startTimer = () => {
         clearInboxTimer();
         if (disposed || !isOnline.value || !isTabVisible()) return;
-        timer = setInterval(runSync, INBOX_FOREGROUND_POLL_MS);
+        timer = setInterval(() => runSync(true), INBOX_FOREGROUND_POLL_MS);
       };
 
       const onVisibilityChange = () => {
         if (isTabVisible()) {
-          runSync();
+          runSync(false);
           startTimer();
         } else {
           clearInboxTimer();
@@ -194,7 +198,7 @@ export function createAdaptivePollingRealtimeClient(): RealtimeClientPort {
         (online) => {
           onConnectedChange(online);
           if (online) {
-            runSync();
+            runSync(true);
             startTimer();
           } else {
             clearInboxTimer();
@@ -206,7 +210,7 @@ export function createAdaptivePollingRealtimeClient(): RealtimeClientPort {
       return {
         nudge() {
           if (disposed || !isOnline.value) return;
-          void onSync();
+          runSync(false);
         },
         dispose() {
           disposed = true;

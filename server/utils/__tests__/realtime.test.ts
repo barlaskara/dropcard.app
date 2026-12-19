@@ -8,6 +8,7 @@ import {
 describe("server/utils/realtime", () => {
   const originalUrl = process.env.SUPABASE_URL;
   const originalServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const originalBroadcastFlag = process.env.ENABLE_SUPABASE_REALTIME_BROADCAST;
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
@@ -17,11 +18,49 @@ describe("server/utils/realtime", () => {
     if (originalServiceKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     else process.env.SUPABASE_SERVICE_ROLE_KEY = originalServiceKey;
 
+    if (originalBroadcastFlag === undefined) {
+      delete process.env.ENABLE_SUPABASE_REALTIME_BROADCAST;
+    } else {
+      process.env.ENABLE_SUPABASE_REALTIME_BROADCAST = originalBroadcastFlag;
+    }
+
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
 
+  it("skips outbound HTTP broadcasts by default when ENABLE_SUPABASE_REALTIME_BROADCAST is unset", async () => {
+    delete process.env.ENABLE_SUPABASE_REALTIME_BROADCAST;
+    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-secret-key";
+
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await broadcastChatMessage("chat-123", {
+      id: "m1",
+      sender_slot: "a",
+      body: "hi",
+      created_at: "2026-11-28T00:00:00.000Z",
+    });
+    await broadcastChatState("chat-123", "keep_updated", { chatId: "chat-123" });
+    await broadcastInboxNotification({
+      deviceIds: ["dev-1"],
+      userIds: ["user-1"],
+      event: {
+        id: "ev-default",
+        type: "chat_message",
+        title: "New message",
+        body: "Hello",
+        url: "/chat/chat-1",
+        createdAt: "2026-11-28T00:00:00.000Z",
+      },
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("batches device (public) and user (private) inbox notifications in one HTTP broadcast", async () => {
+    process.env.ENABLE_SUPABASE_REALTIME_BROADCAST = "true";
     process.env.SUPABASE_URL = "https://example.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-secret-key";
 
@@ -68,6 +107,7 @@ describe("server/utils/realtime", () => {
   });
 
   it("broadcasts public chat messages and state updates and drops unsafe IDs", async () => {
+    process.env.ENABLE_SUPABASE_REALTIME_BROADCAST = "true";
     process.env.SUPABASE_URL = "https://example.supabase.co/";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-secret-key";
 
@@ -109,6 +149,7 @@ describe("server/utils/realtime", () => {
   });
 
   it("no-ops cleanly when Supabase env config is missing or placeholder", async () => {
+    process.env.ENABLE_SUPABASE_REALTIME_BROADCAST = "true";
     process.env.SUPABASE_URL = "https://placeholder.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "placeholder-key";
 
