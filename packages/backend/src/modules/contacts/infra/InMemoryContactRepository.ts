@@ -326,14 +326,18 @@ export class InMemoryContactRepository implements ContactRepository {
     }
     if (patch.slot === "a") {
       match.keep_a = patch.keep;
+      if (patch.keep) match.archived_a_at = null;
     } else {
       match.keep_b = patch.keep;
+      if (patch.keep) match.archived_b_at = null;
     }
     const keepA = Boolean(match.keep_a);
     const keepB = Boolean(match.keep_b);
     if (keepA && keepB) {
       match.kind = "contact";
       match.expires_at = null;
+      match.archived_a_at = null;
+      match.archived_b_at = null;
       match.last_activity_at = patch.nowIso;
     }
     return {

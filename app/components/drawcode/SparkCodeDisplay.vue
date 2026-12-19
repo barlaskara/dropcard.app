@@ -39,7 +39,7 @@ async function handleShare() {
   try {
     await navigator.share({
       title: "DropNote Note",
-      text: "Scan to join our 48h chat",
+      text: "Scan to join our chat",
       url: shareUrl.value,
     });
   } catch {
@@ -93,7 +93,7 @@ async function handleShare() {
       :short-id="shortId"
       :bitmap-hex="doodleHex"
       :title="title || 'DropCode Note'"
-      :message="message || 'Scan this DropCode to open our 48h chat.'"
+      :message="message || 'Scan this DropCode to open our chat.'"
     />
 
     <div v-else class="surface-card flex flex-col items-center gap-4 p-5 text-center">

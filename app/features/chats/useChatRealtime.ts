@@ -18,6 +18,12 @@ export interface UseChatRealtimeOptions {
   onKeepUpdated: (payload: ChatKeepEventPayload) => void;
   onPeerLeft?: () => void;
   onTitleUpdated?: (title: string | null) => void;
+  onArchiveUpdated?: (state: {
+    archived: boolean;
+    auto_archived: boolean;
+    archived_at: string | null;
+    auto_delete_at: string | null;
+  }) => void;
   onChatRemoved: () => void;
   onWindowFocusSync: () => void;
 }
@@ -39,12 +45,13 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
       let disposed = false;
       let latestCursorIso: string | undefined;
       let prevWaitingForJoin: boolean | null = null;
-      let prevExpiresAt: string | null | undefined = undefined;
       let prevMyKeep: boolean | null = null;
       let prevTheirKeep: boolean | null = null;
       let prevKind: "note" | "contact" | null = null;
       let prevPeerLeft = false;
       let prevCustomTitle: string | null | undefined = undefined;
+      let prevArchived: boolean | null = null;
+      let prevAutoArchived: boolean | null = null;
 
       void options.onSubscribedLoad();
 
@@ -87,12 +94,7 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
               }
             }
 
-            if (
-              (prevWaitingForJoin === true && res.chat.waiting_for_join === false) ||
-              (prevExpiresAt === null &&
-                res.chat.expires_at != null &&
-                res.chat.waiting_for_join === false)
-            ) {
+            if (prevWaitingForJoin === true && res.chat.waiting_for_join === false) {
               hadChanges = true;
               options.onNoteClaimed({
                 chatId: id,
@@ -101,7 +103,6 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
               });
             }
             prevWaitingForJoin = res.chat.waiting_for_join;
-            prevExpiresAt = res.chat.expires_at;
 
             const keepChanged =
               prevKind !== null &&
@@ -140,6 +141,21 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
               options.onTitleUpdated?.(res.chat.custom_title);
             }
             prevCustomTitle = res.chat.custom_title;
+
+            if (
+              prevArchived !== null &&
+              (prevArchived !== res.chat.archived || prevAutoArchived !== res.chat.auto_archived)
+            ) {
+              hadChanges = true;
+              options.onArchiveUpdated?.({
+                archived: res.chat.archived,
+                auto_archived: res.chat.auto_archived,
+                archived_at: res.chat.archived_at,
+                auto_delete_at: res.chat.auto_delete_at,
+              });
+            }
+            prevArchived = res.chat.archived;
+            prevAutoArchived = res.chat.auto_archived;
 
             return hadChanges;
           } catch (err) {

@@ -10,8 +10,7 @@ export {
 } from "../../chats/domain/ChatPolicy";
 
 export const GPS_UNLOCK_TOLERANCE_M = 50;
-export const NOTE_UNCLAIMED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-export const NOTE_JOINED_CHAT_TTL_MS = 48 * 60 * 60 * 1000;
+export const NOTE_UNCLAIMED_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface NoteRecord {
   id: string;
@@ -48,8 +47,14 @@ export interface NoteChatRecord {
   bound_at: string | null;
   expires_at: string | null;
   last_activity_at: string | null;
+  keep_a?: boolean | null;
+  keep_b?: boolean | null;
   left_a_at?: string | null;
   left_b_at?: string | null;
+  archived_a_at?: string | null;
+  archived_b_at?: string | null;
+  unarchived_a_at?: string | null;
+  unarchived_b_at?: string | null;
   created_at?: string;
 }
 

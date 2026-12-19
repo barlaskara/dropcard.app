@@ -221,14 +221,23 @@ export class InMemoryChatRepository implements ChatRepository {
 
   async touchChatActivity(chatId: string, nowIso: string): Promise<void> {
     const chat = this.chats.get(chatId);
-    if (chat) chat.last_activity_at = nowIso;
+    if (chat) {
+      chat.last_activity_at = nowIso;
+      chat.archived_a_at = null;
+      chat.archived_b_at = null;
+    }
   }
 
   async markSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void> {
     const chat = this.chats.get(chatId);
     if (!chat) return;
-    if (slot === "a") chat.left_a_at = nowIso;
-    else chat.left_b_at = nowIso;
+    if (slot === "a") {
+      chat.left_a_at = nowIso;
+      chat.archived_a_at = null;
+    } else {
+      chat.left_b_at = nowIso;
+      chat.archived_b_at = null;
+    }
   }
 
   async updateSlotTitle(
@@ -240,6 +249,34 @@ export class InMemoryChatRepository implements ChatRepository {
     if (!chat) return;
     if (slot === "a") chat.title_a = title;
     else chat.title_b = title;
+  }
+
+  async updateSlotArchiveState(
+    chatId: string,
+    slot: "a" | "b",
+    patch: { archivedAt: string | null; unarchivedAt?: string | null },
+  ): Promise<void> {
+    const chat = this.chats.get(chatId);
+    if (!chat) return;
+    if (slot === "a") {
+      chat.archived_a_at = patch.archivedAt;
+      if (patch.unarchivedAt !== undefined) chat.unarchived_a_at = patch.unarchivedAt;
+    } else {
+      chat.archived_b_at = patch.archivedAt;
+      if (patch.unarchivedAt !== undefined) chat.unarchived_b_at = patch.unarchivedAt;
+    }
+  }
+
+  async extendNoteQrExpiry(qrCodeId: string, minExpiresAtIso: string): Promise<void> {
+    const minMs = Date.parse(minExpiresAtIso);
+    for (const c of this.chats.values()) {
+      if (c.qr_code_id === qrCodeId && c.qr_codes) {
+        const curMs = c.qr_codes.expires_at ? Date.parse(c.qr_codes.expires_at) : 0;
+        if (!curMs || curMs < minMs) {
+          c.qr_codes = { ...c.qr_codes, expires_at: minExpiresAtIso };
+        }
+      }
+    }
   }
 
   async deleteNoteQr(qrCodeId: string): Promise<void> {

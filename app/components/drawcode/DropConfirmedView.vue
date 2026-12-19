@@ -40,7 +40,7 @@ async function handleShare() {
   try {
     await navigator.share({
       title: "DropNote Note",
-      text: "Scan to open our 48h chat",
+      text: "Scan to open our chat",
       url: shareUrl.value,
     });
   } catch {

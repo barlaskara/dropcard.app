@@ -31,7 +31,6 @@ import {
 import type { NotificationService } from "../../notifications";
 import type { SafetyService } from "../../safety";
 import {
-  NOTE_JOINED_CHAT_TTL_MS,
   NOTE_UNCLAIMED_TTL_MS,
   evaluateGeoGate,
   hasSlotLeft,
@@ -449,10 +448,6 @@ export class NoteService {
     }
 
     const nowIso = new Date(nowMs).toISOString();
-    const joinedExpiresAtMs = nowMs + NOTE_JOINED_CHAT_TTL_MS;
-    const joinedExpiresAtIso = new Date(joinedExpiresAtMs).toISOString();
-    const shouldExtendNoteExpiry =
-      !qr.expires_at || Date.parse(qr.expires_at) < joinedExpiresAtMs;
     const nextClaimsUsed = (qr.claims_used ?? 0) + 1;
     const reachedClaimLimit = nextClaimsUsed >= (qr.claim_limit ?? 1);
     let joinedChatsBeforeCreate = activeExisting.filter((c) => !isChatPendingUnjoined(c)).length;
@@ -465,7 +460,7 @@ export class NoteService {
         deviceId: actor.deviceId,
         userId: actor.userId,
         ...(bothSignedIn && !pending.bound_at ? { boundAtIso: nowIso } : {}),
-        expiresAtIso: joinedExpiresAtIso,
+        expiresAtIso: null,
         lastActivityAtIso: nowIso,
       });
 
@@ -474,9 +469,6 @@ export class NoteService {
           await this.repo.deleteNote(qr.id);
         } else {
           await this.repo.incrementClaimsUsed(qr.id, nextClaimsUsed);
-          if (shouldExtendNoteExpiry) {
-            await this.repo.extendNoteExpiry(qr.id, joinedExpiresAtIso);
-          }
         }
 
         await this.notifications
@@ -488,7 +480,7 @@ export class NoteService {
             actorDeviceId: actor.deviceId,
             actorUserId: actor.userId,
             notifyRoom: true,
-            expiresAt: joinedExpiresAtIso,
+            expiresAt: null,
           })
           .catch(() => {});
 
@@ -529,7 +521,7 @@ export class NoteService {
       participant_a_id: qr.owner_id ?? (owner ? actor.userId : null),
       participant_b_id: owner ? null : actor.userId,
       bound_at: bothSignedInMulti ? nowIso : null,
-      expires_at: owner ? null : joinedExpiresAtIso,
+      expires_at: null,
     });
     if (!chat) {
       throw new InternalError("Could not open chat.");
@@ -546,9 +538,6 @@ export class NoteService {
         await this.repo.deleteNote(qr.id);
       } else {
         await this.repo.incrementClaimsUsed(qr.id, effectiveClaimsUsed);
-        if (shouldExtendNoteExpiry) {
-          await this.repo.extendNoteExpiry(qr.id, joinedExpiresAtIso);
-        }
       }
 
       await this.notifications
@@ -560,7 +549,7 @@ export class NoteService {
           actorDeviceId: actor.deviceId,
           actorUserId: actor.userId,
           notifyRoom: false,
-          expiresAt: joinedExpiresAtIso,
+          expiresAt: null,
         })
         .catch(() => {});
     }

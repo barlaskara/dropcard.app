@@ -109,7 +109,7 @@ export class NotificationService {
         id: `note-claim-${input.chatId}-${nowMs}`,
         type: "note_claimed",
         title: "Someone joined your Note!",
-        body: `Your Note "${input.noteLabel}" just opened a 48h chat.`,
+        body: `Your Note "${input.noteLabel}" just opened a chat.`,
         url: `/chat/${input.chatId}`,
         createdAt: new Date(nowMs).toISOString(),
         chatId: input.chatId,
@@ -118,7 +118,7 @@ export class NotificationService {
       },
       pushPayload: {
         title: "Someone joined your Note!",
-        body: `Your Note "${input.noteLabel}" just opened a 48h chat.`,
+        body: `Your Note "${input.noteLabel}" just opened a chat.`,
         url: `/chat/${input.chatId}`,
         tag: `chat-${input.chatId}`,
       },
@@ -286,7 +286,7 @@ export class NotificationService {
       const title = input.promoted ? "Chat saved as Contact!" : "Keep request received";
       const body = input.promoted
         ? "Both of you tapped Keep — this conversation is now permanent."
-        : "They tapped Keep on your 48h chat. Tap Keep to save it permanently.";
+        : "They tapped Keep on your chat. Tap Keep to save it as a Contact.";
       const url = `/chat/${input.chatId}`;
 
       tasks.push(
@@ -404,7 +404,7 @@ export class NotificationService {
         id: `mutual-wave-${input.chatId}`,
         type: "mutual_wave",
         title: "It's a mutual Wave!",
-        body: "Someone nearby waved back — tap to open your 48h chat.",
+        body: "Someone nearby waved back — tap to open your chat.",
         url: `/chat/${input.chatId}`,
         createdAt: new Date(nowMs).toISOString(),
         chatId: input.chatId,
@@ -413,7 +413,7 @@ export class NotificationService {
       },
       pushPayload: {
         title: "It's a mutual Wave!",
-        body: "Someone nearby waved back — tap to open your 48h chat.",
+        body: "Someone nearby waved back — tap to open your chat.",
         url: `/chat/${input.chatId}`,
         tag: `chat-${input.chatId}`,
       },

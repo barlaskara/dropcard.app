@@ -24,6 +24,10 @@ import type {
   AirNotesNearbyOutput,
   AuthConfigOutput,
   AuthSessionOutput,
+  ChatArchiveInput,
+  ChatArchiveOutput,
+  ChatBatchLeaveInput,
+  ChatBatchLeaveOutput,
   ChatDeleteMessageInput,
   ChatDeleteMessageOutput,
   ChatEditMessageInput,
@@ -300,6 +304,18 @@ export function createApiClient(options: ApiClientOptions) {
       deleteMessage(input: ChatDeleteMessageInput): Promise<ChatDeleteMessageOutput> {
         return transport.post<ChatDeleteMessageOutput>(
           joinUrl(baseUrl, "/api/chats/message-delete"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      archive(input: ChatArchiveInput): Promise<ChatArchiveOutput> {
+        return transport.post<ChatArchiveOutput>(
+          joinUrl(baseUrl, "/api/chats/archive"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      batchLeave(input: ChatBatchLeaveInput): Promise<ChatBatchLeaveOutput> {
+        return transport.post<ChatBatchLeaveOutput>(
+          joinUrl(baseUrl, "/api/chats/batch-leave"),
           input as unknown as Record<string, unknown>,
         );
       },

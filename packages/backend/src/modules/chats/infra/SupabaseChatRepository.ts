@@ -40,7 +40,7 @@ export class SupabaseChatRepository implements ChatRepository {
     const { data: rows } = await this.deps.supabase
       .from("chats")
       .select(
-        "id, kind, qr_code_id, keep_a, keep_b, last_activity_at, expires_at, created_at, bound_at, frozen_at, frozen_reason, left_a_at, left_b_at, title_a, title_b, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id, qr_codes(message, short_id, label, claim_limit, claims_used, doodle_hex, lat, lng, radius_m, location_label, expires_at)",
+        "id, kind, qr_code_id, keep_a, keep_b, last_activity_at, expires_at, created_at, bound_at, frozen_at, frozen_reason, left_a_at, left_b_at, archived_a_at, archived_b_at, unarchived_a_at, unarchived_b_at, title_a, title_b, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id, qr_codes(message, short_id, label, claim_limit, claims_used, doodle_hex, lat, lng, radius_m, location_label, expires_at)",
       )
       .or(ors.join(","))
       .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
@@ -235,15 +235,22 @@ export class SupabaseChatRepository implements ChatRepository {
   async touchChatActivity(chatId: string, nowIso: string): Promise<void> {
     await this.deps.supabase
       .from("chats")
-      .update({ last_activity_at: nowIso })
+      .update({
+        last_activity_at: nowIso,
+        archived_a_at: null,
+        archived_b_at: null,
+      })
       .eq("id", chatId);
   }
 
   async markSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void> {
-    const col = slot === "a" ? "left_a_at" : "left_b_at";
+    const patch =
+      slot === "a"
+        ? { left_a_at: nowIso, archived_a_at: null }
+        : { left_b_at: nowIso, archived_b_at: null };
     const { error } = await this.deps.supabase
       .from("chats")
-      .update({ [col]: nowIso })
+      .update(patch)
       .eq("id", chatId);
     if (error) {
       throw new InternalError("Could not update chat leave status.");
@@ -263,6 +270,36 @@ export class SupabaseChatRepository implements ChatRepository {
     if (error) {
       throw new InternalError("Could not rename chat.");
     }
+  }
+
+  async updateSlotArchiveState(
+    chatId: string,
+    slot: "a" | "b",
+    patch: { archivedAt: string | null; unarchivedAt?: string | null },
+  ): Promise<void> {
+    const updatePayload: Record<string, string | null> =
+      slot === "a"
+        ? { archived_a_at: patch.archivedAt }
+        : { archived_b_at: patch.archivedAt };
+    if (patch.unarchivedAt !== undefined) {
+      updatePayload[slot === "a" ? "unarchived_a_at" : "unarchived_b_at"] = patch.unarchivedAt;
+    }
+    const { error } = await this.deps.supabase
+      .from("chats")
+      .update(updatePayload)
+      .eq("id", chatId);
+    if (error) {
+      throw new InternalError("Could not update chat archive status.");
+    }
+  }
+
+  async extendNoteQrExpiry(qrCodeId: string, minExpiresAtIso: string): Promise<void> {
+    await this.deps.supabase
+      .from("qr_codes")
+      .update({ expires_at: minExpiresAtIso })
+      .eq("id", qrCodeId)
+      .eq("kind", "note")
+      .lt("expires_at", minExpiresAtIso);
   }
 
   async deleteNoteQr(qrCodeId: string): Promise<void> {

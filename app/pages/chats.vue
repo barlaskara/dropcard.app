@@ -1,18 +1,26 @@
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
 import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
   Bell,
+  Check,
   CheckCheck,
+  ChevronRight,
   Clock,
   Flame,
+  Info,
   Loader2,
   MapPin,
   MessagesSquare,
+  MoreVertical,
   Pencil,
   PenTool,
   QrCode,
   ScanLine,
   Trash2,
+  Users,
   WifiOff,
   X,
 } from "lucide-vue-next";
@@ -25,7 +33,6 @@ import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
 import PushNotificationsCard from "~/components/matchbox/PushNotificationsCard.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
-import CountdownBadge from "~/components/CountdownBadge.vue";
 import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
 import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
 import { apiClient } from "~/adapters/web/apiClient";
@@ -47,12 +54,15 @@ useSeoMeta({
 });
 
 type ChatRow = ChatSummaryRow;
+type ActiveTab = "chats" | "contacts";
 
-function idleWarning(lastActivityAt: string): string | null {
-  const daysIdle = (Date.now() - new Date(lastActivityAt).getTime()) / 86_400_000;
-  const left = Math.ceil(30 - daysIdle);
-  if (left > 7) return null;
-  return left <= 1 ? "Drops today" : `Drops in ${left}d`;
+function autoDeleteLabel(c: ChatRow): string | null {
+  if (c.kind === "contact" || c.my_keep || !c.auto_delete_at) return null;
+  const diffMs = Date.parse(c.auto_delete_at) - Date.now();
+  if (!Number.isFinite(diffMs)) return null;
+  const daysLeft = Math.ceil(diffMs / 86_400_000);
+  if (daysLeft <= 1) return "Deletes today";
+  return `Deletes in ${daysLeft}d`;
 }
 
 function decodeDoodleThumb(hex: string): Uint8Array | null {
@@ -98,6 +108,14 @@ const {
 } = useNotifications();
 
 const loading = computed(() => !chatsLoaded.value && chats.value.length === 0);
+const activeTab = ref<ActiveTab>("chats");
+const showingArchive = ref(false);
+const selectMode = ref(false);
+const selectedArchiveIds = ref<string[]>([]);
+const batchBusy = ref(false);
+const confirmBatchDeleteOpen = ref(false);
+
+const menuChat = ref<ChatRow | null>(null);
 const confirmRemove = ref<ChatRow | null>(null);
 const viewingSlip = ref<ChatRow | null>(null);
 const editingNoteChat = ref<ChatRow | null>(null);
@@ -107,8 +125,14 @@ const renamingChat = ref<ChatRow | null>(null);
 const renameDraft = ref("");
 const savingRename = ref(false);
 const removing = ref(false);
+const archivingId = ref<string | null>(null);
+
+function openMenu(c: ChatRow) {
+  menuChat.value = c;
+}
 
 function openRenameChat(c: ChatRow) {
+  menuChat.value = null;
   renamingChat.value = c;
   renameDraft.value = c.custom_title ?? "";
 }
@@ -147,8 +171,19 @@ async function handleSaveRename() {
 }
 
 function openEditNote(c: ChatRow) {
+  menuChat.value = null;
   editingNoteChat.value = c;
   editNoteDraft.value = c.opener || "";
+}
+
+function openSlip(c: ChatRow) {
+  menuChat.value = null;
+  viewingSlip.value = c;
+}
+
+function openRemoveConfirm(c: ChatRow) {
+  menuChat.value = null;
+  confirmRemove.value = c;
 }
 
 async function handleSaveEditedNote() {
@@ -176,6 +211,160 @@ async function handleSaveEditedNote() {
     toast.error(sanitizeErrorMessage(err, "Failed to update note."));
   } finally {
     savingNote.value = false;
+  }
+}
+
+async function handleToggleArchive(c: ChatRow, archive: boolean) {
+  menuChat.value = null;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to update archive status.");
+    return;
+  }
+  archivingId.value = c.id;
+  try {
+    const res = await apiClient.chats.archive({
+      chatIds: [c.id],
+      archived: archive,
+      anonToken: anonToken.value || undefined,
+    });
+    if (res.updatedIds.includes(c.id)) {
+      const nowIso = new Date().toISOString();
+      c.archived = archive;
+      c.auto_archived = false;
+      c.archived_at = archive ? nowIso : null;
+      if (!archive && c.kind !== "contact" && !c.my_keep) {
+        c.auto_delete_at = new Date(Date.now() + 30 * 86_400_000).toISOString();
+      }
+      writeCachedChatsSnapshot(chats.value);
+      toast.success(
+        archive
+          ? "Chat archived"
+          : c.kind === "contact"
+            ? "Restored to Contacts"
+            : "Restored to Chats",
+      );
+      void syncChats();
+    }
+  } catch (err: unknown) {
+    toast.error(sanitizeErrorMessage(err, "Failed to update archive status."));
+  } finally {
+    archivingId.value = null;
+  }
+}
+
+function exitArchiveView() {
+  showingArchive.value = false;
+  selectMode.value = false;
+  selectedArchiveIds.value = [];
+}
+
+function toggleSelectMode() {
+  selectMode.value = !selectMode.value;
+  selectedArchiveIds.value = [];
+}
+
+function toggleArchiveSelection(chatId: string) {
+  if (selectedArchiveIds.value.includes(chatId)) {
+    selectedArchiveIds.value = selectedArchiveIds.value.filter((id) => id !== chatId);
+  } else {
+    selectedArchiveIds.value = [...selectedArchiveIds.value, chatId];
+  }
+}
+
+const allArchivedSelected = computed(
+  () =>
+    archivedChats.value.length > 0 &&
+    selectedArchiveIds.value.length === archivedChats.value.length,
+);
+
+function toggleSelectAllArchived() {
+  if (allArchivedSelected.value) {
+    selectedArchiveIds.value = [];
+  } else {
+    selectedArchiveIds.value = archivedChats.value.map((c) => c.id);
+  }
+}
+
+async function handleBatchRestore() {
+  const ids = [...selectedArchiveIds.value];
+  if (ids.length === 0 || batchBusy.value) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to restore chats.");
+    return;
+  }
+  batchBusy.value = true;
+  try {
+    const res = await apiClient.chats.archive({
+      chatIds: ids,
+      archived: false,
+      anonToken: anonToken.value || undefined,
+    });
+    const updatedSet = new Set(res.updatedIds);
+    const nowIso = new Date().toISOString();
+    const freshDeleteIso = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    for (const c of chats.value) {
+      if (!updatedSet.has(c.id)) continue;
+      c.archived = false;
+      c.auto_archived = false;
+      c.archived_at = null;
+      if (c.kind !== "contact" && !c.my_keep) {
+        c.auto_delete_at = freshDeleteIso;
+      }
+      void nowIso;
+    }
+    writeCachedChatsSnapshot(chats.value);
+    selectedArchiveIds.value = [];
+    selectMode.value = false;
+    toast.success(
+      res.updatedIds.length === 1
+        ? "1 chat restored"
+        : `${res.updatedIds.length} chats restored`,
+    );
+    void syncChats();
+    if (archivedChats.value.length === 0) {
+      showingArchive.value = false;
+    }
+  } catch (err: unknown) {
+    toast.error(sanitizeErrorMessage(err, "Couldn't restore selected chats."));
+  } finally {
+    batchBusy.value = false;
+  }
+}
+
+async function handleConfirmBatchDelete() {
+  const ids = [...selectedArchiveIds.value];
+  if (ids.length === 0 || batchBusy.value) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to delete chats.");
+    return;
+  }
+  batchBusy.value = true;
+  try {
+    const res = await apiClient.chats.batchLeave({
+      chatIds: ids,
+      anonToken: anonToken.value || undefined,
+    });
+    const removedSet = new Set(res.removedIds);
+    for (const id of removedSet) {
+      removeCachedChat(id);
+    }
+    chats.value = chats.value.filter((c) => !removedSet.has(c.id));
+    writeCachedChatsSnapshot(chats.value);
+    selectedArchiveIds.value = [];
+    selectMode.value = false;
+    confirmBatchDeleteOpen.value = false;
+    toast.success(
+      res.removedIds.length === 1
+        ? "1 chat deleted"
+        : `${res.removedIds.length} chats deleted`,
+    );
+    if (archivedChats.value.length === 0) {
+      showingArchive.value = false;
+    }
+  } catch (err: unknown) {
+    toast.error(sanitizeErrorMessage(err, "Couldn't delete selected chats."));
+  } finally {
+    batchBusy.value = false;
   }
 }
 
@@ -228,6 +417,10 @@ async function doRemove() {
     writeCachedChatsSnapshot(chats.value);
     confirmRemove.value = null;
     toast.success(target.kind === "contact" ? "Contact removed" : "Chat deleted");
+    if (showingArchive.value && archivedChats.value.length === 0) {
+      showingArchive.value = false;
+      selectMode.value = false;
+    }
   } catch (e) {
     toast.error(sanitizeErrorMessage(e, "Couldn't remove that chat."));
   } finally {
@@ -239,12 +432,40 @@ function unreadCountFor(chatId: string): number {
   return unreadByChat.value[chatId] ?? 0;
 }
 
-const contacts = computed(() => chats.value.filter((c) => c.kind === "contact"));
+const contacts = computed(() =>
+  chats.value.filter((c) => c.kind === "contact" && !c.archived),
+);
 const activeNotes = computed(() =>
-  chats.value.filter((c) => c.kind === "note" && !c.waiting_for_join),
+  chats.value.filter((c) => c.kind === "note" && !c.waiting_for_join && !c.archived),
 );
 const pendingNotes = computed(() =>
-  chats.value.filter((c) => c.kind === "note" && c.waiting_for_join),
+  chats.value.filter((c) => c.kind === "note" && c.waiting_for_join && !c.archived),
+);
+const archivedChats = computed(() => chats.value.filter((c) => c.archived));
+
+watch(archivedChats, (rows) => {
+  const validIds = new Set(rows.map((r) => r.id));
+  if (selectedArchiveIds.value.some((id) => !validIds.has(id))) {
+    selectedArchiveIds.value = selectedArchiveIds.value.filter((id) => validIds.has(id));
+  }
+});
+
+const activeChatsTabCount = computed(
+  () => activeNotes.value.length + pendingNotes.value.length,
+);
+
+const contactsUnreadCount = computed(() =>
+  contacts.value.reduce((sum, c) => sum + unreadCountFor(c.id), 0),
+);
+
+const chatsUnreadCount = computed(
+  () =>
+    activeNotes.value.reduce((sum, c) => sum + unreadCountFor(c.id), 0) +
+    pendingNotes.value.reduce((sum, c) => sum + unreadCountFor(c.id), 0),
+);
+
+const archivedUnreadCount = computed(() =>
+  archivedChats.value.reduce((sum, c) => sum + unreadCountFor(c.id), 0),
 );
 
 const requests = computed(() =>
@@ -255,44 +476,41 @@ const waitingWaves = computed(() =>
 );
 
 const hasUnreadSummary = computed(
-  () => unreadMessagesCount.value > 0 || unreadEvents.value.length > 0 || pendingRequestsCount.value > 0,
+  () =>
+    unreadMessagesCount.value > 0 ||
+    unreadEvents.value.length > 0 ||
+    pendingRequestsCount.value > 0,
+);
+
+const hasRadarContent = computed(
+  () =>
+    canAccessRadarSpaces.value &&
+    (activeMatches.value.length > 0 ||
+      pendingMatches.value.length > 0 ||
+      requests.value.length > 0 ||
+      waitingWaves.value.length > 0),
 );
 
 const hasAnyContent = computed(
-  () =>
-    chats.value.length > 0 ||
-    unreadEvents.value.length > 0 ||
-    (canAccessRadarSpaces.value &&
-      (activeMatches.value.length > 0 ||
-        pendingMatches.value.length > 0 ||
-        requests.value.length > 0 ||
-        waitingWaves.value.length > 0)),
+  () => chats.value.length > 0 || unreadEvents.value.length > 0 || hasRadarContent.value,
 );
 
-const chatSections = computed(() => [
-  {
-    key: "contacts",
-    title: `Contacts (${contacts.value.length})`,
-    desc: "No countdown — kept while you both keep talking.",
-    rows: contacts.value,
-  },
+const activeChatSections = computed(() => [
   {
     key: "active",
     title: `Active Chats (${activeNotes.value.length})`,
-    desc: "Live conversations — 48h Notes can be marked Keep if you both agree.",
     rows: activeNotes.value,
   },
   {
     key: "pending",
     title: `Pending Notes (${pendingNotes.value.length})`,
-    desc: "Created and waiting for the other person to scan your DropCode or QR to join.",
     rows: pendingNotes.value,
   },
 ]);
 </script>
 
 <template>
-  <AppShell title="Chats" subtitle="Notes, matches & kept conversations on this device">
+  <AppShell title="Chats" subtitle="Conversations, pending notes & kept contacts">
     <template v-if="hasUnreadSummary" #right>
       <button
         type="button"
@@ -305,10 +523,78 @@ const chatSections = computed(() => [
       </button>
     </template>
 
-    <div class="space-y-6">
-      <PushNotificationsCard variant="banner" />
+    <div class="space-y-4">
+      <PushNotificationsCard v-if="!showingArchive" variant="banner" />
 
-      <section v-if="unreadEvents.length > 0" class="space-y-2.5">
+      <!-- Top-level segmented tabs: Chats | Contacts -->
+      <div
+        v-if="!showingArchive"
+        role="tablist"
+        aria-label="Chat categories"
+        class="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-secondary/40 p-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'chats'"
+          :class="[
+            'theme-motion flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold',
+            activeTab === 'chats'
+              ? 'bg-background text-foreground shadow-soft'
+              : 'text-muted-foreground hover:text-foreground',
+          ]"
+          @click="activeTab = 'chats'"
+        >
+          <MessagesSquare class="size-3.5" aria-hidden="true" />
+          <span>Chats</span>
+          <span
+            v-if="chatsUnreadCount > 0"
+            class="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
+          >
+            {{ chatsUnreadCount > 99 ? "99+" : chatsUnreadCount }}
+          </span>
+          <span
+            v-else-if="activeChatsTabCount > 0"
+            class="text-[11px] font-medium text-muted-foreground tabular-nums"
+          >
+            {{ activeChatsTabCount }}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'contacts'"
+          :class="[
+            'theme-motion flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold',
+            activeTab === 'contacts'
+              ? 'bg-background text-foreground shadow-soft'
+              : 'text-muted-foreground hover:text-foreground',
+          ]"
+          @click="activeTab = 'contacts'"
+        >
+          <Users class="size-3.5" aria-hidden="true" />
+          <span>Contacts</span>
+          <span
+            v-if="pendingRequestsCount + contactsUnreadCount > 0"
+            class="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
+          >
+            {{
+              pendingRequestsCount + contactsUnreadCount > 99
+                ? "99+"
+                : pendingRequestsCount + contactsUnreadCount
+            }}
+          </span>
+          <span
+            v-else-if="contacts.length > 0"
+            class="text-[11px] font-medium text-muted-foreground tabular-nums"
+          >
+            {{ contacts.length }}
+          </span>
+        </button>
+      </div>
+
+      <!-- Updates banner -->
+      <section v-if="!showingArchive && unreadEvents.length > 0" class="space-y-2">
         <div class="flex items-center justify-between gap-2">
           <p class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary">
             <Bell class="size-3.5" aria-hidden="true" />
@@ -326,7 +612,7 @@ const chatSections = computed(() => [
           <li
             v-for="ev in unreadEvents"
             :key="ev.id"
-            class="surface-card flex items-start justify-between gap-3 border-primary/30 p-3.5"
+            class="surface-card flex items-start justify-between gap-3 border-primary/30 p-3"
           >
             <NuxtLink
               :to="ev.url"
@@ -351,11 +637,32 @@ const chatSections = computed(() => [
         </ul>
       </section>
 
-      <ContactRequests @change="loadChats()" />
+      <!-- Pending contact requests alert shortcut when viewing Chats tab -->
+      <button
+        v-if="!showingArchive && activeTab === 'chats' && pendingRequestsCount > 0"
+        type="button"
+        class="surface-card flex w-full items-center justify-between gap-3 border-primary/35 bg-primary/5 px-3.5 py-2.5 text-left hover:bg-primary/10"
+        @click="activeTab = 'contacts'"
+      >
+        <div class="flex items-center gap-2.5">
+          <span class="grid size-8 place-items-center rounded-xl bg-primary/15 text-primary">
+            <Users class="size-4" aria-hidden="true" />
+          </span>
+          <div class="text-xs">
+            <p class="font-semibold text-foreground">
+              {{ pendingRequestsCount }} pending contact
+              {{ pendingRequestsCount === 1 ? "request" : "requests" }}
+            </p>
+            <p class="text-[11px] text-muted-foreground">Tap to review in Contacts</p>
+          </div>
+        </div>
+        <ChevronRight class="size-4 text-muted-foreground" aria-hidden="true" />
+      </button>
 
+      <!-- Offline banner -->
       <div
         v-if="!isOnline && hasAnyContent"
-        class="surface-card flex items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-foreground"
+        class="surface-card flex items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 p-3 text-xs text-foreground"
       >
         <div class="flex items-start gap-2.5">
           <WifiOff class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
@@ -366,7 +673,7 @@ const chatSections = computed(() => [
         <button
           type="button"
           :disabled="syncingManual"
-          class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-xs font-semibold text-foreground disabled:opacity-60"
+          class="theme-motion inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground disabled:opacity-60"
           @click="loadChats(true)"
         >
           <Loader2 v-if="syncingManual" class="size-3.5 animate-spin" aria-hidden="true" />
@@ -374,6 +681,7 @@ const chatSections = computed(() => [
         </button>
       </div>
 
+      <!-- Loading / Offline / Error states -->
       <div
         v-if="loading && !hasAnyContent"
         class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
@@ -405,58 +713,474 @@ const chatSections = computed(() => [
         </button>
       </div>
 
-      <div v-else-if="!hasAnyContent" class="surface-card space-y-4 p-8 text-center">
-        <MessagesSquare class="mx-auto size-7 text-muted-foreground" aria-hidden="true" />
-        <div class="space-y-1">
-          <p class="font-display text-lg font-bold text-foreground">No chats yet</p>
-          <p class="mx-auto max-w-xs text-sm text-muted-foreground">
-            Every Note you drop opens a pending chat right here until someone scans it and joins.
+      <!-- In-place Archived Chats View -->
+      <section v-else-if="showingArchive" class="space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-foreground hover:bg-secondary/80"
+              @click="exitArchiveView"
+            >
+              <ArrowLeft class="size-3.5" aria-hidden="true" />
+              <span>Chats</span>
+            </button>
+            <h2 class="font-display text-base font-bold text-foreground">
+              Archived ({{ archivedChats.length }})
+            </h2>
+          </div>
+          <button
+            v-if="archivedChats.length > 0"
+            type="button"
+            class="min-h-9 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-foreground hover:bg-secondary/80"
+            @click="toggleSelectMode"
+          >
+            {{ selectMode ? "Done" : "Select" }}
+          </button>
+        </div>
+
+        <div class="surface-card flex items-start gap-2.5 border-amber-500/30 bg-amber-500/5 p-3 text-xs text-muted-foreground">
+          <Info class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
+          <p class="leading-relaxed">
+            Inactive chats and pending notes are automatically deleted after
+            <strong class="font-semibold text-foreground">30 days</strong> of inactivity.
+            Kept contacts stay until you delete them.
           </p>
         </div>
-        <div class="flex flex-wrap justify-center gap-2 pt-1">
-          <NuxtLink
-            to="/"
-            class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
+
+        <div
+          v-if="selectMode && archivedChats.length > 0"
+          class="surface-card flex flex-wrap items-center justify-between gap-2 p-2.5"
+        >
+          <button
+            type="button"
+            class="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-foreground hover:bg-secondary"
+            @click="toggleSelectAllArchived"
           >
-            <Flame class="size-3.5" aria-hidden="true" />
-            <span>Drop a Note</span>
-          </NuxtLink>
-          <NuxtLink
-            to="/scan"
-            class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
-          >
-            <ScanLine class="size-3.5" aria-hidden="true" />
-            <span>Scan a DropCode</span>
-          </NuxtLink>
+            <span
+              :class="[
+                'grid size-4 place-items-center rounded border',
+                allArchivedSelected
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border bg-background',
+              ]"
+            >
+              <Check v-if="allArchivedSelected" class="size-3" :stroke-width="3" />
+            </span>
+            <span>{{ allArchivedSelected ? "Deselect all" : "Select all" }}</span>
+          </button>
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              :disabled="selectedArchiveIds.length === 0 || batchBusy"
+              class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-foreground hover:bg-secondary/80 disabled:opacity-40"
+              @click="handleBatchRestore"
+            >
+              <ArchiveRestore class="size-3.5 text-primary" aria-hidden="true" />
+              <span>Restore ({{ selectedArchiveIds.length }})</span>
+            </button>
+            <button
+              type="button"
+              :disabled="selectedArchiveIds.length === 0 || batchBusy"
+              class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-destructive/35 bg-destructive/12 px-3 text-xs font-semibold text-destructive hover:bg-destructive/20 disabled:opacity-40"
+              @click="confirmBatchDeleteOpen = true"
+            >
+              <Trash2 class="size-3.5" aria-hidden="true" />
+              <span>Delete ({{ selectedArchiveIds.length }})</span>
+            </button>
+          </div>
         </div>
+
+        <div
+          v-if="archivedChats.length === 0"
+          class="surface-card space-y-2 p-8 text-center"
+        >
+          <Archive class="mx-auto size-6 text-muted-foreground" aria-hidden="true" />
+          <p class="text-sm font-semibold text-foreground">Archive is empty</p>
+          <p class="text-xs text-muted-foreground">
+            Chats inactive for 7 days or archived by you appear here.
+          </p>
+        </div>
+
+        <ul v-else class="divide-y divide-border/80 overflow-hidden rounded-2xl border border-border bg-card">
+          <li
+            v-for="c in archivedChats"
+            :key="c.id"
+            class="theme-motion flex items-center gap-2.5 px-3 py-2.5 hover:bg-secondary/35"
+          >
+            <button
+              v-if="selectMode"
+              type="button"
+              class="flex min-w-0 flex-1 items-center gap-3 text-left"
+              @click="toggleArchiveSelection(c.id)"
+            >
+              <span
+                :class="[
+                  'grid size-5 shrink-0 place-items-center rounded-md border',
+                  selectedArchiveIds.includes(c.id)
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border bg-background',
+                ]"
+              >
+                <Check
+                  v-if="selectedArchiveIds.includes(c.id)"
+                  class="size-3.5"
+                  :stroke-width="3"
+                />
+              </span>
+              <div class="relative shrink-0">
+                <div
+                  v-if="c.doodle_hex && decodeDoodleThumb(c.doodle_hex)"
+                  class="size-10 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5"
+                >
+                  <BitmapCanvas
+                    :bitmap="decodeDoodleThumb(c.doodle_hex)!"
+                    :grid-size="64"
+                    pixel-color="#e5e0d5"
+                    bg-color="#171615"
+                    :show-border="false"
+                    fluid
+                    class="h-full w-full"
+                  />
+                </div>
+                <span
+                  v-else
+                  class="grid size-10 place-items-center rounded-xl border border-border bg-secondary text-muted-foreground"
+                >
+                  <Clock v-if="c.waiting_for_join" class="size-4" aria-hidden="true" />
+                  <Archive v-else class="size-4" aria-hidden="true" />
+                </span>
+              </div>
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="truncate font-display text-sm font-bold text-foreground">
+                    {{ chatTitle(c) }}
+                  </span>
+                  <span class="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                    {{ timeAgo(Date.parse(c.last_at)) }}
+                  </span>
+                </div>
+                <p class="line-clamp-1 text-xs text-muted-foreground">
+                  <span v-if="c.last_body">
+                    <span v-if="c.last_from_me" class="font-medium text-foreground/75">You: </span>
+                    {{ c.last_body }}
+                  </span>
+                  <span v-else class="italic">{{ c.opener ? `“${c.opener}”` : "No messages yet." }}</span>
+                </p>
+                <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span
+                    v-if="c.kind === 'contact' || c.my_keep"
+                    class="rounded-full bg-primary/10 px-2 py-0.5 font-semibold text-primary"
+                  >
+                    Kept
+                  </span>
+                  <span
+                    v-else-if="autoDeleteLabel(c)"
+                    class="rounded-full bg-amber-500/12 px-2 py-0.5 font-semibold text-amber-600 dark:text-amber-400"
+                  >
+                    {{ autoDeleteLabel(c) }}
+                  </span>
+                  <span
+                    v-if="c.waiting_for_join"
+                    class="rounded-full bg-secondary px-2 py-0.5 font-medium text-muted-foreground"
+                  >
+                    Pending
+                  </span>
+                  <span
+                    v-if="c.peer_left"
+                    class="rounded-full bg-amber-500/12 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400"
+                  >
+                    Left chat
+                  </span>
+                </div>
+              </div>
+            </button>
+
+            <template v-else>
+              <NuxtLink :to="`/chat/${c.id}`" class="flex min-w-0 flex-1 items-center gap-3">
+                <div class="relative shrink-0">
+                  <div
+                    v-if="c.doodle_hex && decodeDoodleThumb(c.doodle_hex)"
+                    class="size-10 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5"
+                  >
+                    <BitmapCanvas
+                      :bitmap="decodeDoodleThumb(c.doodle_hex)!"
+                      :grid-size="64"
+                      pixel-color="#e5e0d5"
+                      bg-color="#171615"
+                      :show-border="false"
+                      fluid
+                      class="h-full w-full"
+                    />
+                  </div>
+                  <span
+                    v-else
+                    class="grid size-10 place-items-center rounded-xl border border-border bg-secondary text-muted-foreground"
+                  >
+                    <Clock v-if="c.waiting_for_join" class="size-4" aria-hidden="true" />
+                    <Archive v-else class="size-4" aria-hidden="true" />
+                  </span>
+                </div>
+                <div class="min-w-0 flex-1 space-y-0.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="truncate font-display text-sm font-bold text-foreground">
+                      {{ chatTitle(c) }}
+                    </span>
+                    <span class="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                      {{ timeAgo(Date.parse(c.last_at)) }}
+                    </span>
+                  </div>
+                  <p class="line-clamp-1 text-xs text-muted-foreground">
+                    <span v-if="c.last_body">
+                      <span v-if="c.last_from_me" class="font-medium text-foreground/75">You: </span>
+                      {{ c.last_body }}
+                    </span>
+                    <span v-else class="italic">{{ c.opener ? `“${c.opener}”` : "No messages yet." }}</span>
+                  </p>
+                  <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span
+                      v-if="c.kind === 'contact' || c.my_keep"
+                      class="rounded-full bg-primary/10 px-2 py-0.5 font-semibold text-primary"
+                    >
+                      Kept
+                    </span>
+                    <span
+                      v-else-if="autoDeleteLabel(c)"
+                      class="rounded-full bg-amber-500/12 px-2 py-0.5 font-semibold text-amber-600 dark:text-amber-400"
+                    >
+                      {{ autoDeleteLabel(c) }}
+                    </span>
+                    <span
+                      v-if="c.waiting_for_join"
+                      class="rounded-full bg-secondary px-2 py-0.5 font-medium text-muted-foreground"
+                    >
+                      Pending
+                    </span>
+                    <span
+                      v-if="c.peer_left"
+                      class="rounded-full bg-amber-500/12 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400"
+                    >
+                      Left chat
+                    </span>
+                  </div>
+                </div>
+              </NuxtLink>
+              <button
+                type="button"
+                :disabled="archivingId === c.id"
+                class="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-primary disabled:opacity-40"
+                title="Restore chat"
+                aria-label="Restore chat"
+                @click="handleToggleArchive(c, false)"
+              >
+                <Loader2 v-if="archivingId === c.id" class="size-4 animate-spin" aria-hidden="true" />
+                <ArchiveRestore v-else class="size-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                class="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+                aria-label="Chat actions"
+                @click="openMenu(c)"
+              >
+                <MoreVertical class="size-4" aria-hidden="true" />
+              </button>
+            </template>
+          </li>
+        </ul>
+      </section>
+
+      <!-- Contacts Tab -->
+      <div v-else-if="activeTab === 'contacts'" class="space-y-5">
+        <ContactRequests @change="loadChats()" />
+
+        <div
+          v-if="contacts.length === 0"
+          class="surface-card space-y-3 p-8 text-center"
+        >
+          <Users class="mx-auto size-7 text-muted-foreground" aria-hidden="true" />
+          <div class="space-y-1">
+            <p class="font-display text-base font-bold text-foreground">No kept contacts yet</p>
+            <p class="mx-auto max-w-xs text-xs text-muted-foreground">
+              Tap <strong>Keep</strong> inside any chat. When both of you agree, it moves here and
+              is exempt from auto-archive and auto-delete.
+            </p>
+          </div>
+        </div>
+
+        <ul
+          v-else
+          class="divide-y divide-border/80 overflow-hidden rounded-2xl border border-border bg-card"
+        >
+          <li
+            v-for="c in contacts"
+            :key="c.id"
+            class="theme-motion flex items-center gap-2.5 px-3 py-2.5 hover:bg-secondary/35"
+          >
+            <NuxtLink :to="`/chat/${c.id}`" class="flex min-w-0 flex-1 items-center gap-3">
+              <div class="relative shrink-0">
+                <div
+                  v-if="c.doodle_hex && decodeDoodleThumb(c.doodle_hex)"
+                  class="size-10 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5"
+                >
+                  <BitmapCanvas
+                    :bitmap="decodeDoodleThumb(c.doodle_hex)!"
+                    :grid-size="64"
+                    pixel-color="#e5e0d5"
+                    bg-color="#171615"
+                    :show-border="false"
+                    fluid
+                    class="h-full w-full"
+                  />
+                </div>
+                <span
+                  v-else
+                  class="grid size-10 place-items-center rounded-xl border border-border bg-secondary text-primary"
+                >
+                  <Users class="size-4" aria-hidden="true" />
+                </span>
+                <span
+                  v-if="unreadCountFor(c.id) > 0"
+                  class="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-rose-600 ring-2 ring-background"
+                  aria-hidden="true"
+                />
+              </div>
+
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="truncate font-display text-sm font-bold text-foreground">
+                    {{ chatTitle(c) }}
+                  </span>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <span
+                      v-if="unreadCountFor(c.id) > 0"
+                      class="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
+                    >
+                      {{ unreadCountFor(c.id) > 99 ? "99+" : unreadCountFor(c.id) }}
+                    </span>
+                    <span class="text-[10px] text-muted-foreground tabular-nums">
+                      {{ timeAgo(Date.parse(c.last_at)) }}
+                    </span>
+                  </div>
+                </div>
+                <p
+                  :class="[
+                    'line-clamp-1 text-xs',
+                    unreadCountFor(c.id) > 0 ? 'font-medium text-foreground' : 'text-muted-foreground',
+                  ]"
+                >
+                  <template v-if="c.last_body">
+                    <span v-if="c.last_from_me" class="font-medium text-foreground/75">You: </span>
+                    {{ c.last_body }}
+                  </template>
+                  <span v-else class="italic">No messages yet.</span>
+                </p>
+                <div v-if="c.peer_left" class="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                  Left chat · read-only history
+                </div>
+              </div>
+            </NuxtLink>
+            <button
+              type="button"
+              class="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+              aria-label="Contact actions"
+              @click="openMenu(c)"
+            >
+              <MoreVertical class="size-4" aria-hidden="true" />
+            </button>
+          </li>
+        </ul>
       </div>
 
-      <div v-else class="space-y-7">
-        <template v-for="sec in chatSections" :key="sec.key">
-          <section v-if="sec.rows.length > 0" class="space-y-2.5">
-            <div>
-              <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {{ sec.title }}
-              </h2>
-              <p class="text-xs text-muted-foreground">{{ sec.desc }}</p>
+      <!-- Chats Tab (Default) -->
+      <div v-else class="space-y-5">
+        <!-- WhatsApp-style Archived row at top of Chats tab -->
+        <button
+          v-if="archivedChats.length > 0"
+          type="button"
+          class="surface-card theme-motion flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left hover:bg-secondary/40"
+          @click="showingArchive = true"
+        >
+          <div class="flex min-w-0 items-center gap-3">
+            <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-muted-foreground">
+              <Archive class="size-4" aria-hidden="true" />
+            </span>
+            <div class="min-w-0">
+              <p class="flex items-center gap-2 text-sm font-bold text-foreground">
+                <span>Archived</span>
+                <span class="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums">
+                  {{ archivedChats.length }}
+                </span>
+              </p>
+              <p class="truncate text-[11px] text-muted-foreground">
+                Auto-deletes inactive chats after 30 days
+              </p>
             </div>
-            <ul class="space-y-3">
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <span
+              v-if="archivedUnreadCount > 0"
+              class="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-secondary px-1 text-[10px] font-bold text-muted-foreground tabular-nums"
+            >
+              {{ archivedUnreadCount > 99 ? "99+" : archivedUnreadCount }}
+            </span>
+            <ChevronRight class="size-4 text-muted-foreground" aria-hidden="true" />
+          </div>
+        </button>
+
+        <div
+          v-if="activeNotes.length === 0 && pendingNotes.length === 0 && !hasRadarContent"
+          class="surface-card space-y-4 p-8 text-center"
+        >
+          <MessagesSquare class="mx-auto size-7 text-muted-foreground" aria-hidden="true" />
+          <div class="space-y-1">
+            <p class="font-display text-lg font-bold text-foreground">
+              {{ archivedChats.length > 0 ? "No active chats" : "No chats yet" }}
+            </p>
+            <p class="mx-auto max-w-xs text-sm text-muted-foreground">
+              {{
+                archivedChats.length > 0
+                  ? "All your conversations are in Archived. Restore one or drop a new Note."
+                  : "Every Note you drop opens a pending chat here until someone scans it and joins."
+              }}
+            </p>
+          </div>
+          <div class="flex flex-wrap justify-center gap-2 pt-1">
+            <NuxtLink
+              to="/"
+              class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
+            >
+              <Flame class="size-3.5" aria-hidden="true" />
+              <span>Drop a Note</span>
+            </NuxtLink>
+            <NuxtLink
+              to="/scan"
+              class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+            >
+              <ScanLine class="size-3.5" aria-hidden="true" />
+              <span>Scan a DropCode</span>
+            </NuxtLink>
+          </div>
+        </div>
+
+        <template v-for="sec in activeChatSections" :key="sec.key">
+          <section v-if="sec.rows.length > 0" class="space-y-2">
+            <h2 class="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {{ sec.title }}
+            </h2>
+            <ul class="divide-y divide-border/80 overflow-hidden rounded-2xl border border-border bg-card">
               <li
                 v-for="c in sec.rows"
                 :key="c.id"
                 :class="[
-                  'surface-card overflow-hidden',
-                  unreadCountFor(c.id) > 0 ? 'border-primary/45' : '',
+                  'theme-motion flex items-center gap-2.5 px-3 py-2.5 hover:bg-secondary/35',
+                  unreadCountFor(c.id) > 0 ? 'bg-primary/5' : '',
                 ]"
               >
-                <NuxtLink
-                  :to="`/chat/${c.id}`"
-                  class="theme-motion flex items-start gap-3 p-4 hover:bg-secondary/40"
-                >
+                <NuxtLink :to="`/chat/${c.id}`" class="flex min-w-0 flex-1 items-center gap-3">
                   <div class="relative shrink-0">
                     <div
                       v-if="c.doodle_hex && decodeDoodleThumb(c.doodle_hex)"
-                      class="size-11 overflow-hidden rounded-xl border border-border bg-zinc-900 p-1"
+                      class="size-10 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5"
                     >
                       <BitmapCanvas
                         :bitmap="decodeDoodleThumb(c.doodle_hex)!"
@@ -470,19 +1194,19 @@ const chatSections = computed(() => [
                     </div>
                     <span
                       v-else
-                      class="grid size-11 place-items-center rounded-xl border border-border bg-secondary text-primary"
+                      class="grid size-10 place-items-center rounded-xl border border-border bg-secondary text-primary"
                     >
-                      <Clock v-if="c.waiting_for_join" class="size-5" aria-hidden="true" />
-                      <MessagesSquare v-else class="size-5" aria-hidden="true" />
+                      <Clock v-if="c.waiting_for_join" class="size-4" aria-hidden="true" />
+                      <MessagesSquare v-else class="size-4" aria-hidden="true" />
                     </span>
                     <span
                       v-if="unreadCountFor(c.id) > 0"
-                      class="absolute -top-1 -right-1 size-3 rounded-full bg-rose-600 ring-2 ring-background"
+                      class="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-rose-600 ring-2 ring-background"
                       aria-hidden="true"
                     />
                   </div>
 
-                  <div class="min-w-0 flex-1 space-y-1">
+                  <div class="min-w-0 flex-1 space-y-0.5">
                     <div class="flex items-center justify-between gap-2">
                       <span class="truncate font-display text-sm font-bold text-foreground">
                         {{ chatTitle(c) }}
@@ -490,140 +1214,77 @@ const chatSections = computed(() => [
                       <div class="flex shrink-0 items-center gap-1.5">
                         <span
                           v-if="unreadCountFor(c.id) > 0"
-                          class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-none text-white tabular-nums"
+                          class="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
                         >
                           {{ unreadCountFor(c.id) > 99 ? "99+" : unreadCountFor(c.id) }}
                         </span>
-                        <span
-                          v-if="c.peer_left"
-                          class="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400"
-                        >
-                          Left chat
-                        </span>
-                        <template v-else-if="c.kind === 'contact'">
-                          <span
-                            v-if="idleWarning(c.last_activity_at)"
-                            class="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-destructive"
-                          >
-                            {{ idleWarning(c.last_activity_at) }}
-                          </span>
-                          <span
-                            v-else
-                            class="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
-                          >
-                            Kept
-                          </span>
-                        </template>
-                        <CountdownBadge v-else-if="c.expires_at" :expires-at="c.expires_at" />
-                        <span
-                          v-else-if="c.kind === 'note' && c.waiting_for_join"
-                          class="shrink-0 rounded-full bg-pulse/10 px-2.5 py-0.5 text-[10px] font-semibold text-pulse ring-1 ring-pulse/20"
-                        >
-                          48h on join
+                        <span class="text-[10px] text-muted-foreground tabular-nums">
+                          {{ timeAgo(Date.parse(c.last_at)) }}
                         </span>
                       </div>
                     </div>
 
                     <p
-                      v-if="c.last_body"
                       :class="[
-                        'line-clamp-1 text-sm',
+                        'line-clamp-1 text-xs',
                         unreadCountFor(c.id) > 0 ? 'font-medium text-foreground' : 'text-muted-foreground',
                       ]"
                     >
-                      <span v-if="c.last_from_me" class="font-medium text-foreground/75">You: </span>
-                      {{ c.last_body }}
-                    </p>
-                    <p v-else class="line-clamp-1 text-sm italic text-muted-foreground">
-                      {{ c.opener ? `“${c.opener}”` : "No messages yet." }}
+                      <template v-if="c.last_body">
+                        <span v-if="c.last_from_me" class="font-medium text-foreground/75">You: </span>
+                        {{ c.last_body }}
+                      </template>
+                      <span v-else class="italic">
+                        {{ c.opener ? `“${c.opener}”` : "No messages yet." }}
+                      </span>
                     </p>
 
-                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px]">
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
                       <span
                         v-if="c.peer_left"
                         class="font-medium text-amber-600 dark:text-amber-400"
                       >
-                        Other person left · read-only history
+                        Left chat · read-only
                       </span>
                       <span
-                        v-else-if="c.kind === 'note'"
-                        :class="
-                          c.waiting_for_join
-                            ? 'font-semibold text-amber-500 dark:text-amber-400'
-                            : 'font-semibold text-primary'
-                        "
+                        v-else-if="c.waiting_for_join"
+                        class="font-medium text-amber-600 dark:text-amber-400"
                       >
-                        {{
-                          c.waiting_for_join
-                            ? "Pending · waiting for someone to scan & join"
-                            : "Connected"
-                        }}
+                        Pending
+                      </span>
+                      <span
+                        v-else-if="c.their_keep && !c.my_keep"
+                        class="font-semibold text-primary"
+                      >
+                        Keep requested
+                      </span>
+                      <span
+                        v-else-if="c.my_keep"
+                        class="font-medium text-primary/80"
+                      >
+                        Kept ✓
                       </span>
                       <span
                         v-if="c.radius_m"
-                        class="inline-flex items-center gap-1 text-muted-foreground"
+                        class="inline-flex items-center gap-0.5 text-muted-foreground"
                       >
-                        <MapPin class="size-3 text-primary" aria-hidden="true" />
+                        <MapPin class="size-2.5 text-primary" aria-hidden="true" />
                         <span>
-                          {{ c.location_label ? `${c.location_label} · ` : "" }}
                           {{ c.radius_m >= 1000 ? `${c.radius_m / 1000} km` : `${c.radius_m} m` }}
-                          lock
                         </span>
                       </span>
                     </div>
                   </div>
                 </NuxtLink>
 
-                <div class="flex items-center border-t border-border/80 bg-secondary/20">
-                  <button
-                    v-if="c.kind === 'note' && c.role === 'a' && !!c.short_id"
-                    type="button"
-                    class="flex items-center gap-1.5 px-4 py-2.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
-                    @click="viewingSlip = c"
-                  >
-                    <template v-if="c.doodle_hex">
-                      <PenTool class="size-3.5 text-primary" aria-hidden="true" />
-                      <span>Show DropCode</span>
-                    </template>
-                    <template v-else>
-                      <QrCode class="size-3.5 text-primary" aria-hidden="true" />
-                      <span>Show QR</span>
-                    </template>
-                  </button>
-                  <button
-                    v-if="c.kind === 'note' && c.role === 'a' && c.waiting_for_join"
-                    type="button"
-                    class="flex items-center gap-1.5 px-3 py-2.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
-                    @click="openEditNote(c)"
-                  >
-                    <Pencil class="size-3.5 text-primary" aria-hidden="true" />
-                    <span>Edit note</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="flex items-center gap-1.5 px-3 py-2.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
-                    @click="openRenameChat(c)"
-                  >
-                    <Pencil class="size-3.5 text-primary" aria-hidden="true" />
-                    <span>Rename</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="ml-auto flex items-center gap-1.5 px-4 py-2.5 text-[11px] font-semibold text-muted-foreground hover:text-destructive"
-                    @click="confirmRemove = c"
-                  >
-                    <Trash2 class="size-3.5" aria-hidden="true" />
-                    <span>
-                      {{
-                        c.kind === "contact"
-                          ? "Remove"
-                          : c.waiting_for_join
-                            ? "Cancel note"
-                            : "Delete"
-                      }}
-                    </span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  class="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  aria-label="Chat actions"
+                  @click="openMenu(c)"
+                >
+                  <MoreVertical class="size-4" aria-hidden="true" />
+                </button>
               </li>
             </ul>
           </section>
@@ -681,6 +1342,83 @@ const chatSections = computed(() => [
       </div>
     </div>
 
+    <!-- Row ⋯ Action Sheet -->
+    <BaseModal
+      :open="Boolean(menuChat)"
+      label="Chat actions"
+      variant="sheet"
+      backdrop-class="bg-black/60 backdrop-blur-sm"
+      panel-class="space-y-1 p-4"
+      @close="menuChat = null"
+    >
+      <template v-if="menuChat">
+        <p class="truncate px-2 pb-2 font-display text-sm font-bold text-foreground">
+          {{ chatTitle(menuChat) }}
+        </p>
+        <button
+          type="button"
+          class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary"
+          @click="handleToggleArchive(menuChat, !menuChat.archived)"
+        >
+          <ArchiveRestore v-if="menuChat.archived" class="size-4 text-primary" aria-hidden="true" />
+          <Archive v-else class="size-4 text-primary" aria-hidden="true" />
+          <span>
+            {{
+              menuChat.archived
+                ? menuChat.kind === "contact"
+                  ? "Restore to Contacts"
+                  : "Restore to Chats"
+                : "Archive chat"
+            }}
+          </span>
+        </button>
+        <button
+          v-if="menuChat.kind === 'note' && menuChat.role === 'a' && !!menuChat.short_id"
+          type="button"
+          class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary"
+          @click="openSlip(menuChat)"
+        >
+          <PenTool v-if="menuChat.doodle_hex" class="size-4 text-primary" aria-hidden="true" />
+          <QrCode v-else class="size-4 text-primary" aria-hidden="true" />
+          <span>{{ menuChat.doodle_hex ? "Show DropCode" : "Show QR" }}</span>
+        </button>
+        <button
+          v-if="menuChat.kind === 'note' && menuChat.role === 'a' && menuChat.waiting_for_join"
+          type="button"
+          class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary"
+          @click="openEditNote(menuChat)"
+        >
+          <Pencil class="size-4 text-primary" aria-hidden="true" />
+          <span>Edit Secret Note</span>
+        </button>
+        <button
+          type="button"
+          class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary"
+          @click="openRenameChat(menuChat)"
+        >
+          <Pencil class="size-4 text-primary" aria-hidden="true" />
+          <span>Rename privately</span>
+        </button>
+        <button
+          type="button"
+          class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-destructive hover:bg-destructive/10"
+          @click="openRemoveConfirm(menuChat)"
+        >
+          <Trash2 class="size-4" aria-hidden="true" />
+          <span>
+            {{
+              menuChat.kind === "contact"
+                ? "Remove contact"
+                : menuChat.waiting_for_join
+                  ? "Cancel note"
+                  : "Delete chat"
+            }}
+          </span>
+        </button>
+      </template>
+    </BaseModal>
+
+    <!-- Single delete confirmation -->
     <BaseModal
       :open="Boolean(confirmRemove)"
       label="Confirm remove conversation"
@@ -707,7 +1445,7 @@ const chatSections = computed(() => [
                 ? "This removes the pending chat and its Note permanently."
                 : confirmRemove.peer_left
                   ? "Since the other person already left, deleting this removes the conversation permanently."
-                  : "This deletes only your copy of the conversation. The other person will see that you left until they delete theirs or the timer expires."
+                  : "This deletes only your copy of the conversation. The other person will see that you left until they delete theirs or inactivity expires."
             }}
           </p>
         </div>
@@ -732,6 +1470,48 @@ const chatSections = computed(() => [
           </button>
         </div>
       </template>
+    </BaseModal>
+
+    <!-- Batch delete confirmation -->
+    <BaseModal
+      :open="confirmBatchDeleteOpen"
+      label="Confirm batch delete"
+      variant="sheet"
+      backdrop-class="bg-black/70 backdrop-blur-sm"
+      panel-class="space-y-4 p-5"
+      :close-on-backdrop="!batchBusy"
+      @close="!batchBusy && (confirmBatchDeleteOpen = false)"
+    >
+      <div class="space-y-1">
+        <h3 class="font-display text-lg font-bold text-foreground">
+          Delete {{ selectedArchiveIds.length }} archived
+          {{ selectedArchiveIds.length === 1 ? "chat" : "chats" }}?
+        </h3>
+        <p class="text-xs leading-relaxed text-muted-foreground">
+          This removes your copy of each selected conversation (and cancels any unjoined pending
+          notes permanently). Peers still in active threads see that you left.
+        </p>
+      </div>
+      <div class="space-y-2">
+        <button
+          type="button"
+          :disabled="batchBusy"
+          class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-destructive/30 bg-destructive/15 px-4 text-sm font-semibold text-destructive disabled:opacity-50"
+          @click="handleConfirmBatchDelete"
+        >
+          <Loader2 v-if="batchBusy" class="size-4 animate-spin" aria-hidden="true" />
+          <Trash2 v-else class="size-4" aria-hidden="true" />
+          <span>Yes, delete selected</span>
+        </button>
+        <button
+          type="button"
+          :disabled="batchBusy"
+          class="min-h-10 w-full rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground"
+          @click="confirmBatchDeleteOpen = false"
+        >
+          Cancel
+        </button>
+      </div>
     </BaseModal>
 
     <SparkCodeModal
@@ -770,7 +1550,7 @@ const chatSections = computed(() => [
           <span>{{ editNoteDraft.length }}/280</span>
         </div>
       </div>
-      <div class="flex justify-end gap-2 pt-2 border-t border-border">
+      <div class="flex justify-end gap-2 border-t border-border pt-2">
         <button
           type="button"
           class="rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"

@@ -71,7 +71,7 @@ function handlePrint() {
     </DrawCodeSlipFrame>
 
     <div class="flex items-center justify-between pt-3 border-t border-zinc-200 text-[11px] text-zinc-500">
-      <span class="font-mono text-[10px]">Burns out in 48h · Code: #{{ shortId }}</span>
+      <span class="font-mono text-[10px]">Valid 30d unclaimed · Code: #{{ shortId }}</span>
       <button
         type="button"
         class="flex items-center gap-1.5 font-bold text-zinc-900 bg-amber-400 hover:bg-amber-300 px-3 py-1.5 rounded-lg text-xs transition-all shadow-xs active:scale-95"

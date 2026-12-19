@@ -122,7 +122,7 @@ export class SupabaseNoteRepository implements NoteRepository {
     const { data } = await this.deps.supabase
       .from("chats")
       .select(
-        "id, kind, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, bound_at, expires_at, last_activity_at, left_a_at, left_b_at",
+        "id, kind, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, bound_at, expires_at, last_activity_at, keep_a, keep_b, left_a_at, left_b_at, archived_a_at, archived_b_at, unarchived_a_at, unarchived_b_at, created_at",
       )
       .eq("qr_code_id", noteId)
       .order("created_at", { ascending: true });
@@ -135,7 +135,7 @@ export class SupabaseNoteRepository implements NoteRepository {
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
-    expiresAtIso: string;
+    expiresAtIso: string | null;
     lastActivityAtIso: string;
   }): Promise<boolean> {
     const { data, error } = await this.deps.supabase
@@ -146,6 +146,8 @@ export class SupabaseNoteRepository implements NoteRepository {
         participant_b_id: input.userId,
         expires_at: input.expiresAtIso,
         last_activity_at: input.lastActivityAtIso,
+        archived_a_at: null,
+        archived_b_at: null,
         ...(input.boundAtIso ? { bound_at: input.boundAtIso } : {}),
       })
       .eq("id", input.chatId)
@@ -204,13 +206,12 @@ export class SupabaseNoteRepository implements NoteRepository {
   async updateActiveChatOpeners(noteId: string, message: string, nowMs: number): Promise<void> {
     const { data: chats } = await this.deps.supabase
       .from("chats")
-      .select("id, kind, expires_at, last_activity_at")
+      .select(
+        "id, kind, expires_at, last_activity_at, keep_a, keep_b, left_a_at, left_b_at, unarchived_a_at, unarchived_b_at, anon_token_b, device_b, participant_b_id, created_at",
+      )
       .eq("qr_code_id", noteId);
 
-    for (const c of (chats ?? []) as Pick<
-      NoteChatRecord,
-      "id" | "kind" | "expires_at" | "last_activity_at"
-    >[]) {
+    for (const c of (chats ?? []) as NoteChatRecord[]) {
       if (isChatRecordExpired(c, nowMs)) continue;
       const { data: firstMsg } = await this.deps.supabase
         .from("messages")

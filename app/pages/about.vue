@@ -15,10 +15,10 @@ import AppShell from "~/components/matchbox/AppShell.vue";
 useSeoMeta({
   title: "About & How It Works — DropNote",
   description:
-    "How DropNote and hand-drawn DropCodes work, what to do if you received or found a blank card, 48-hour privacy, and safety guidance.",
+    "How DropNote and hand-drawn DropCodes work, what to do if you received or found a blank card, privacy, and safety guidance.",
   ogTitle: "About DropNote — How DropNote & DropCodes Work",
   ogDescription:
-    "Learn how DropNote turns hand-drawn DropCodes and venue Spaces into private 48-hour conversations.",
+    "Learn how DropNote turns hand-drawn DropCodes and venue Spaces into private conversations.",
 });
 </script>
 
@@ -125,7 +125,7 @@ useSeoMeta({
         <MarkerGuide :default-expanded="true" />
       </section>
 
-      <!-- Privacy, 48h Ephemerality & Spaces -->
+      <!-- Privacy, Auto-Archive & Spaces -->
       <section class="space-y-3">
         <h2 class="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Privacy, Timing &amp; Spaces
@@ -135,11 +135,12 @@ useSeoMeta({
           <div class="surface-card space-y-1.5 p-4">
             <div class="flex items-center gap-1.5 text-xs font-bold text-foreground">
               <Clock class="size-4 text-primary" aria-hidden="true" />
-              <span>48-Hour Chats</span>
+              <span>Private Ephemeral Chats</span>
             </div>
             <p class="text-xs leading-relaxed text-muted-foreground">
-              Notes and ephemeral chats stay active for 48 hours and expire automatically unless both
-              people choose to Keep the connection.
+              Chats stay open while you're talking. Inactive unkept chats move to Archive after 7
+              days and delete after 30 days — tap <strong>Keep</strong> together to move a chat to
+              Contacts where it stays until deleted. Unclaimed DropCodes stay valid for 30 days.
             </p>
           </div>
 

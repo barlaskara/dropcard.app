@@ -151,6 +151,8 @@ export type Database = {
         Row: {
           anon_token_a: string
           anon_token_b: string | null
+          archived_a_at: string | null
+          archived_b_at: string | null
           bound_at: string | null
           created_at: string
           device_a: string | null
@@ -170,10 +172,14 @@ export type Database = {
           qr_code_id: string | null
           title_a: string | null
           title_b: string | null
+          unarchived_a_at: string | null
+          unarchived_b_at: string | null
         }
         Insert: {
           anon_token_a: string
           anon_token_b?: string | null
+          archived_a_at?: string | null
+          archived_b_at?: string | null
           bound_at?: string | null
           created_at?: string
           device_a?: string | null
@@ -193,10 +199,14 @@ export type Database = {
           qr_code_id?: string | null
           title_a?: string | null
           title_b?: string | null
+          unarchived_a_at?: string | null
+          unarchived_b_at?: string | null
         }
         Update: {
           anon_token_a?: string
           anon_token_b?: string | null
+          archived_a_at?: string | null
+          archived_b_at?: string | null
           bound_at?: string | null
           created_at?: string
           device_a?: string | null
@@ -216,6 +226,8 @@ export type Database = {
           qr_code_id?: string | null
           title_a?: string | null
           title_b?: string | null
+          unarchived_a_at?: string | null
+          unarchived_b_at?: string | null
         }
         Relationships: [
           {

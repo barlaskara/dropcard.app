@@ -53,8 +53,8 @@ const emit = defineEmits<{
       <span class="font-mono text-[11px] text-muted-foreground tabular-nums">
         {{
           candidate.scanSource === "qr"
-            ? "QR · 48h ephemeral"
-            : `Angle ${candidate.rotation}° · 48h ephemeral`
+            ? "QR · Private chat"
+            : `Angle ${candidate.rotation}° · Private chat`
         }}
       </span>
     </div>
@@ -160,7 +160,7 @@ const emit = defineEmits<{
         </template>
         <template v-else>
           <MessageCircle class="size-4" aria-hidden="true" />
-          <span>Open Chat to Reply (48h)</span>
+          <span>Open Chat to Reply</span>
           <ArrowRight class="size-4" aria-hidden="true" />
         </template>
       </button>

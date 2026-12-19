@@ -49,6 +49,11 @@ export interface ContactChatRecord {
   participant_b_id: string | null;
   left_a_at?: string | null;
   left_b_at?: string | null;
+  archived_a_at?: string | null;
+  archived_b_at?: string | null;
+  unarchived_a_at?: string | null;
+  unarchived_b_at?: string | null;
+  created_at?: string | null;
   qr_codes?: {
     expires_at?: string | null;
     claim_limit?: number | null;

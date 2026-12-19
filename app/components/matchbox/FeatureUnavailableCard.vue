@@ -12,7 +12,7 @@ const props = withDefaults(
   {
     title: "Radar & Spaces aren't in this release",
     description:
-      "DropCodes, Quick QRs, 48-hour Chats, and proximity-locked AirNotes are active now. Radar and Venue Spaces will open in an upcoming release.",
+      "DropCodes, Quick QRs, private Chats, and proximity-locked AirNotes are active now. Radar and Venue Spaces will open in an upcoming release.",
     nextPath: undefined,
   },
 );

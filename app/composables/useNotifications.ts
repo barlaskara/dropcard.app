@@ -160,17 +160,23 @@ export function useNotifications() {
 
   const unreadByChat = computed(() => store.value.unreadByChat);
 
+  const archivedChatIds = computed(
+    () => new Set(chatsSnapshot.value.filter((c) => c.archived).map((c) => c.id)),
+  );
+
   const unreadMessagesCount = computed(() =>
-    Object.values(store.value.unreadByChat).reduce(
-      (sum, count) => sum + (typeof count === "number" && count > 0 ? count : 0),
-      0,
-    ),
+    Object.entries(store.value.unreadByChat).reduce((sum, [id, count]) => {
+      if (archivedChatIds.value.has(id)) return sum;
+      return sum + (typeof count === "number" && count > 0 ? count : 0);
+    }, 0),
   );
 
   const unreadChatsCount = computed(
     () =>
-      Object.values(store.value.unreadByChat).filter((count) => typeof count === "number" && count > 0)
-        .length,
+      Object.entries(store.value.unreadByChat).filter(
+        ([id, count]) =>
+          !archivedChatIds.value.has(id) && typeof count === "number" && count > 0,
+      ).length,
   );
 
   const unreadEvents = computed(() => store.value.events.filter((e) => !e.read));

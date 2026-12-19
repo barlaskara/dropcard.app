@@ -101,7 +101,7 @@ describe("ChatService & ChatPolicy", () => {
     });
 
     repo.seedChat({
-      id: "chat-expired-contact",
+      id: "chat-kept-contact",
       kind: "contact",
       qr_code_id: null,
       device_a: "dev-a",
@@ -111,6 +111,24 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: null,
       participant_b_id: null,
       bound_at: new Date(nowMs - 40 * 86_400_000).toISOString(),
+      expires_at: null,
+      last_activity_at: new Date(nowMs - 31 * 86_400_000).toISOString(),
+      created_at: new Date(nowMs - 40 * 86_400_000).toISOString(),
+    });
+
+    repo.seedChat({
+      id: "chat-expired-unkept",
+      kind: "note",
+      qr_code_id: null,
+      keep_a: false,
+      keep_b: false,
+      device_a: "dev-a",
+      device_b: "dev-d",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-d",
+      participant_a_id: null,
+      participant_b_id: null,
+      bound_at: null,
       expires_at: null,
       last_activity_at: new Date(nowMs - 31 * 86_400_000).toISOString(),
       created_at: new Date(nowMs - 40 * 86_400_000).toISOString(),
@@ -132,12 +150,12 @@ describe("ChatService & ChatPolicy", () => {
     });
 
     const out = await service.list(actor);
-    expect(out.chats).toHaveLength(1);
-    expect(out.chats[0]!.id).toBe("chat-live");
+    expect(out.chats.map((c) => c.id)).toEqual(["chat-live", "chat-kept-contact"]);
     expect(out.chats[0]!.label).toBe("Note #123456");
     expect(out.chats[0]!.incoming_ats).toHaveLength(1);
     expect(out.chats[0]!.last_from_me).toBe(false);
-    expect(repo.cleanedUpChatIds).toContain("chat-expired-contact");
+    expect(repo.cleanedUpChatIds).toContain("chat-expired-unkept");
+    expect(repo.cleanedUpChatIds).not.toContain("chat-kept-contact");
   });
 
   it("handles get synthetic opener, expired/forbidden errors, and send notifications", async () => {
@@ -606,5 +624,169 @@ describe("ChatService & ChatPolicy", () => {
     const bobView = await service.get({ chatId: "chat-msg-ops" }, anonBob);
     expect(bobView.chat.anon_replies_used).toBe(1);
     expect(bobView.chat.anon_replies_limit).toBe(4);
+  });
+
+  it("handles 7d auto-archive, manual archive/restore (resetting 30d clock & QR expiry), auto-unarchive on send, one-sided keep 30d auto-leave, and batchLeave", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    let currentNow = 1_700_000_000_000;
+    const repo = new InMemoryChatRepository();
+    const realtime = new InMemoryRealtimeAdapter();
+    const push = new InMemoryPushChannelAdapter("webpush");
+    const notifications = new NotificationService({
+      realtime,
+      pushChannels: [push],
+      now: () => currentNow,
+    });
+    const service = new ChatService({
+      repo,
+      notifications,
+      now: () => currentNow,
+    });
+
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const bob = makeActor({ deviceId: "dev-b", userId: "usr-b", anonToken: "tok-b" });
+
+    // 1. Unkept joined note idle for 8 days -> auto-archived with auto_delete_at = +22d
+    repo.seedChat({
+      id: "chat-idle-8d",
+      kind: "note",
+      qr_code_id: null,
+      keep_a: false,
+      keep_b: false,
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-b",
+      bound_at: new Date(currentNow - 8 * DAY).toISOString(),
+      expires_at: null,
+      last_activity_at: new Date(currentNow - 8 * DAY).toISOString(),
+      created_at: new Date(currentNow - 8 * DAY).toISOString(),
+    });
+
+    // 2. Pending note idle for 8 days with 22d left on QR -> auto-archived; restore resets clock & extends QR to 30d
+    repo.seedChat({
+      id: "chat-pending-8d",
+      kind: "note",
+      qr_code_id: "qr-pending-8d",
+      keep_a: false,
+      keep_b: false,
+      device_a: "dev-a",
+      device_b: null,
+      anon_token_a: "tok-a",
+      anon_token_b: null,
+      participant_a_id: "usr-a",
+      participant_b_id: null,
+      bound_at: null,
+      expires_at: null,
+      last_activity_at: new Date(currentNow - 8 * DAY).toISOString(),
+      created_at: new Date(currentNow - 8 * DAY).toISOString(),
+      qr_codes: {
+        message: "Still waiting",
+        short_id: "888999",
+        claim_limit: 1,
+        claims_used: 0,
+        expires_at: new Date(currentNow + 22 * DAY).toISOString(),
+      },
+    });
+
+    // 3. One-sided keep (Alice kept, Bob did not) idle for 8 days
+    repo.seedChat({
+      id: "chat-one-keep",
+      kind: "note",
+      qr_code_id: null,
+      keep_a: true,
+      keep_b: false,
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-b",
+      bound_at: new Date(currentNow - 8 * DAY).toISOString(),
+      expires_at: null,
+      last_activity_at: new Date(currentNow - 8 * DAY).toISOString(),
+      created_at: new Date(currentNow - 8 * DAY).toISOString(),
+    });
+
+    const aliceList = await service.list(alice);
+    const idleA = aliceList.chats.find((c) => c.id === "chat-idle-8d")!;
+    const pendA = aliceList.chats.find((c) => c.id === "chat-pending-8d")!;
+    const oneKeepA = aliceList.chats.find((c) => c.id === "chat-one-keep")!;
+
+    expect(idleA.archived).toBe(true);
+    expect(idleA.auto_archived).toBe(true);
+    expect(idleA.auto_delete_at).toBe(new Date(currentNow + 22 * DAY).toISOString());
+    expect(pendA.archived).toBe(true);
+    expect(pendA.auto_archived).toBe(true);
+    expect(oneKeepA.archived).toBe(false);
+    expect(oneKeepA.auto_delete_at).toBeNull();
+
+    const bobList = await service.list(bob);
+    const oneKeepB = bobList.chats.find((c) => c.id === "chat-one-keep")!;
+    expect(oneKeepB.archived).toBe(true);
+    expect(oneKeepB.auto_archived).toBe(true);
+
+    // Manual restore of pending note resets 7d/30d clock & extends QR expiry to +30d
+    await service.archive({ chatIds: ["chat-pending-8d"], archived: false }, alice);
+    const pendAfterRestore = (await service.get({ chatId: "chat-pending-8d" }, alice)).chat;
+    expect(pendAfterRestore.archived).toBe(false);
+    expect(pendAfterRestore.auto_delete_at).toBe(new Date(currentNow + 30 * DAY).toISOString());
+    expect(repo.chats.get("chat-pending-8d")?.qr_codes?.expires_at).toBe(
+      new Date(currentNow + 30 * DAY).toISOString(),
+    );
+
+    // Manual archive + new message auto-unarchives both sides
+    await service.archive({ chatIds: ["chat-one-keep"], archived: true }, alice);
+    expect((await service.get({ chatId: "chat-one-keep" }, alice)).chat.archived).toBe(true);
+    await service.send({ chatId: "chat-one-keep", body: "Hey again!" }, bob);
+    expect((await service.get({ chatId: "chat-one-keep" }, alice)).chat.archived).toBe(false);
+    expect((await service.get({ chatId: "chat-one-keep" }, bob)).chat.archived).toBe(false);
+
+    // Advance 31 days: chat-idle-8d & chat-pending-8d hard-deleted; chat-one-keep auto-leaves Bob while Alice keeps peer_left=true
+    currentNow += 31 * DAY;
+    const aliceAfter31 = await service.list(alice);
+    expect(repo.cleanedUpChatIds).toContain("chat-idle-8d");
+    expect(repo.cleanedUpChatIds).toContain("chat-pending-8d");
+    const oneKeepAfter31 = aliceAfter31.chats.find((c) => c.id === "chat-one-keep")!;
+    expect(oneKeepAfter31).toBeTruthy();
+    expect(oneKeepAfter31.peer_left).toBe(true);
+    expect(repo.chats.get("chat-one-keep")?.left_b_at).toBeTruthy();
+    await expect(service.get({ chatId: "chat-one-keep" }, bob)).rejects.toBeInstanceOf(NotFoundError);
+
+    // Seed a fresh pending note with QR, then batchLeave removes both remaining chats and cleans up the note QR
+    repo.seedChat({
+      id: "chat-batch-pending",
+      kind: "note",
+      qr_code_id: "qr-batch-pending",
+      keep_a: false,
+      keep_b: false,
+      device_a: "dev-a",
+      device_b: null,
+      anon_token_a: "tok-a",
+      anon_token_b: null,
+      participant_a_id: "usr-a",
+      participant_b_id: null,
+      bound_at: null,
+      expires_at: null,
+      last_activity_at: new Date(currentNow).toISOString(),
+      created_at: new Date(currentNow).toISOString(),
+      qr_codes: {
+        message: "Batch delete me",
+        short_id: "999000",
+        claim_limit: 1,
+        claims_used: 0,
+        expires_at: new Date(currentNow + 30 * DAY).toISOString(),
+      },
+    });
+    const batch = await service.batchLeave(
+      { chatIds: ["chat-batch-pending", "chat-one-keep"] },
+      alice,
+    );
+    expect(batch.ok).toBe(true);
+    expect(batch.removedIds).toEqual(["chat-batch-pending", "chat-one-keep"]);
+    expect(repo.deletedQrCodeIds).toContain("qr-batch-pending");
+    expect((await service.list(alice)).chats).toHaveLength(0);
   });
 });

@@ -44,7 +44,7 @@ export interface NoteRepository {
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
-    expiresAtIso: string;
+    expiresAtIso: string | null;
     lastActivityAtIso: string;
   }): Promise<boolean>;
   extendNoteExpiry(noteId: string, minExpiresAtIso: string): Promise<void>;

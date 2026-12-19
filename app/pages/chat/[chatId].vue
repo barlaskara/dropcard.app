@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onUnmounted } from "vue";
 import {
+  Archive,
+  ArchiveRestore,
   ArrowUp,
   Ban,
   Check,
@@ -8,10 +10,12 @@ import {
   Lock,
   LogOut,
   MapPin,
+  MoreVertical,
   Pencil,
   PenTool,
   QrCode,
   RotateCw,
+  ShieldAlert,
   Trash2,
   WifiOff,
   X,
@@ -23,7 +27,6 @@ import AppShell from "~/components/matchbox/AppShell.vue";
 import BackButton from "~/components/matchbox/BackButton.vue";
 import MatchOfferBanner from "~/components/matchbox/MatchOfferBanner.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
-import SafetyButton from "~/components/matchbox/SafetyButton.vue";
 import SafetySheet from "~/components/matchbox/SafetySheet.vue";
 import DrawCodeSlipFrame from "~/components/drawcode/DrawCodeSlipFrame.vue";
 import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
@@ -73,16 +76,6 @@ type OutboxMessage = {
   status: "sending" | "failed";
   error?: string;
 };
-
-function formatCountdown(expiresAt: string, nowMs: number): string {
-  if (nowMs <= 0) return "";
-  const diff = Math.max(0, new Date(expiresAt).getTime() - nowMs);
-  if (diff <= 0) return "Expired";
-  const h = Math.floor(diff / 3_600_000);
-  const m = Math.floor((diff % 3_600_000) / 60_000);
-  const s = Math.floor((diff % 60_000) / 1000);
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
 
 const route = useRoute();
 const chatId = computed(() => String(route.params.chatId || ""));
@@ -177,12 +170,14 @@ const loadingChat = ref(false);
 const draft = ref("");
 const outbox = ref<OutboxMessage[]>([]);
 const dismissedSync = ref(false);
+const optionsOpen = ref(false);
+const togglingArchive = ref(false);
+const selectedMessageId = ref<string | null>(null);
 const safetyOpen = ref(false);
 const leaveOpen = ref(false);
 const leavingChat = ref(false);
 const stepUpRequired = ref(false);
 const slipModalOpen = ref(false);
-const nowMs = ref(0);
 const isEditingNote = ref(false);
 const editNoteDraft = ref("");
 const savingNote = ref(false);
@@ -331,7 +326,6 @@ watch(
 );
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
-let clockTimer: ReturnType<typeof setInterval> | null = null;
 let queuedRealtimeMsgs: Msg[] = [];
 let alive = true;
 
@@ -344,23 +338,6 @@ const doodleBitmap = computed(() => {
     return null;
   }
 });
-
-watch(
-  () => state.value?.chat.expires_at,
-  (exp) => {
-    if (!import.meta.client) return;
-    if (clockTimer) {
-      clearInterval(clockTimer);
-      clockTimer = null;
-    }
-    if (!exp) return;
-    nowMs.value = Date.now();
-    clockTimer = setInterval(() => {
-      nowMs.value = Date.now();
-    }, 1000);
-  },
-  { immediate: true },
-);
 
 function hydrateCachedChat(id: string): boolean {
   const cached = readCachedChat(id);
@@ -387,6 +364,10 @@ function hydrateCachedChat(id: string): boolean {
         frozen: cached.meta.frozen ?? false,
         peer_left: cached.meta.peer_left ?? false,
         custom_title: cached.meta.custom_title ?? null,
+        archived: cached.meta.archived ?? false,
+        auto_archived: cached.meta.auto_archived ?? false,
+        archived_at: cached.meta.archived_at ?? null,
+        auto_delete_at: cached.meta.auto_delete_at ?? null,
         anon_replies_used: 0,
         anon_replies_limit: null,
       },
@@ -419,6 +400,10 @@ function hydrateCachedChat(id: string): boolean {
         frozen: snapshotRow.frozen ?? false,
         peer_left: snapshotRow.peer_left ?? false,
         custom_title: snapshotRow.custom_title ?? null,
+        archived: snapshotRow.archived ?? false,
+        auto_archived: snapshotRow.auto_archived ?? false,
+        archived_at: snapshotRow.archived_at ?? null,
+        auto_delete_at: snapshotRow.auto_delete_at ?? null,
         anon_replies_used: 0,
         anon_replies_limit: null,
       },
@@ -449,6 +434,10 @@ function hydrateCachedChat(id: string): boolean {
         frozen: false,
         peer_left: false,
         custom_title: null,
+        archived: false,
+        auto_archived: false,
+        archived_at: null,
+        auto_delete_at: null,
         anon_replies_used: 0,
         anon_replies_limit: null,
       },
@@ -599,7 +588,13 @@ const { realtimeActive, nudgeRealtime } = useChatRealtime({
       normalized.sender_slot !== state.value.role ? false : state.value.chat.waiting_for_join;
     state.value = {
       ...state.value,
-      chat: { ...state.value.chat, waiting_for_join: joinedNow },
+      chat: {
+        ...state.value.chat,
+        waiting_for_join: joinedNow,
+        archived: false,
+        auto_archived: false,
+        archived_at: null,
+      },
       messages: merged,
     };
     if (normalized.deleted_at && editingMessage.value?.id === normalized.id) {
@@ -617,6 +612,9 @@ const { realtimeActive, nudgeRealtime } = useChatRealtime({
     const nextChat = {
       ...state.value.chat,
       waiting_for_join: Boolean(data.waiting_for_join),
+      archived: false,
+      auto_archived: false,
+      archived_at: null,
       ...(data.expires_at !== undefined ? { expires_at: data.expires_at } : {}),
     };
     state.value = {
@@ -641,13 +639,14 @@ const { realtimeActive, nudgeRealtime } = useChatRealtime({
         kind: data.kind,
         my_keep: nextMyKeep,
         their_keep: nextTheirKeep,
-        expires_at: data.kind === "contact" ? null : state.value.chat.expires_at,
+        expires_at: null,
+        ...(nextMyKeep ? { archived: false, auto_archived: false, archived_at: null, auto_delete_at: null } : {}),
       },
     };
     if (data.actorSlot !== role) {
       toast.info(
         data.kind === "contact"
-          ? "Chat saved permanently as Contact!"
+          ? "Saved as Contact — exempt from auto-archive & auto-delete!"
           : "They want to keep this chat — tap Keep to agree.",
       );
     }
@@ -666,6 +665,15 @@ const { realtimeActive, nudgeRealtime } = useChatRealtime({
   onTitleUpdated: (title) => {
     if (!state.value) return;
     const nextChat = { ...state.value.chat, custom_title: title };
+    state.value = { ...state.value, chat: nextChat };
+    mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+      ...nextChat,
+      role: state.value.role,
+    });
+  },
+  onArchiveUpdated: (archiveState) => {
+    if (!state.value) return;
+    const nextChat = { ...state.value.chat, ...archiveState };
     state.value = { ...state.value, chat: nextChat };
     mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
       ...nextChat,
@@ -728,7 +736,6 @@ onUnmounted(() => {
   alive = false;
   setActiveChat(null);
   if (pollTimer) clearInterval(pollTimer);
-  if (clockTimer) clearInterval(clockTimer);
 });
 
 async function deliverOutboxItem(targetChatId: string, clientId: string) {
@@ -764,6 +771,9 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
         ...state.value,
         chat: {
           ...state.value.chat,
+          archived: false,
+          auto_archived: false,
+          archived_at: null,
           anon_replies_used: nextUsed,
         },
         messages: merged,
@@ -799,7 +809,7 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
 }
 
 function handleSend() {
-  if (!state.value || isChatExpiredNow.value || state.value.chat.frozen || state.value.chat.peer_left) return;
+  if (!state.value || state.value.chat.frozen || state.value.chat.peer_left) return;
   const body = draft.value.trim();
   if (!body) return;
   const linkCheck = validateTextNoLinks(body);
@@ -838,10 +848,59 @@ function canMutateMessage(m: Msg): boolean {
   if (m.sender_slot !== state.value.role) return false;
   if (m.deleted_at) return false;
   if (m.id.startsWith("opener-")) return false;
-  if (state.value.chat.frozen || state.value.chat.peer_left || isChatExpiredNow.value) {
+  if (state.value.chat.frozen || state.value.chat.peer_left) {
     return false;
   }
   return true;
+}
+
+function toggleMessageActions(m: Msg) {
+  if (!canMutateMessage(m)) {
+    selectedMessageId.value = null;
+    return;
+  }
+  selectedMessageId.value = selectedMessageId.value === m.id ? null : m.id;
+}
+
+async function handleToggleArchiveChat() {
+  if (!state.value || togglingArchive.value) return;
+  optionsOpen.value = false;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to update archive status.");
+    return;
+  }
+  const nextArchive = !state.value.chat.archived;
+  togglingArchive.value = true;
+  try {
+    const res = await apiClient.chats.archive({
+      chatIds: [chatId.value],
+      archived: nextArchive,
+      anonToken: anonToken.value || undefined,
+    });
+    if (res.updatedIds.includes(chatId.value)) {
+      const nowIso = new Date().toISOString();
+      const nextChat = {
+        ...state.value.chat,
+        archived: nextArchive,
+        auto_archived: false,
+        archived_at: nextArchive ? nowIso : null,
+        ...(!nextArchive && state.value.chat.kind !== "contact" && !state.value.chat.my_keep
+          ? { auto_delete_at: new Date(Date.now() + 30 * 86_400_000).toISOString() }
+          : {}),
+      };
+      state.value = { ...state.value, chat: nextChat };
+      mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+        ...nextChat,
+        role: state.value.role,
+      });
+      void syncChats();
+      toast.success(nextArchive ? "Chat archived" : "Restored from archive");
+    }
+  } catch (err) {
+    toast.error(sanitizeErrorMessage(err, "Could not update archive status."));
+  } finally {
+    togglingArchive.value = false;
+  }
 }
 
 function startEditMessage(m: Msg) {
@@ -990,20 +1049,23 @@ async function handleKeepToggle() {
       kind: res.kind,
       my_keep: res.my_keep,
       their_keep: res.their_keep,
-      expires_at: res.kind === "contact" ? null : state.value.chat.expires_at,
+      expires_at: null,
+      ...(res.my_keep
+        ? { archived: false, auto_archived: false, archived_at: null, auto_delete_at: null }
+        : {}),
     };
     state.value = { ...state.value, chat: nextChat };
     mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
       ...nextChat,
       role: state.value.role,
     });
-  } catch (e) {
-    if (extractApiErrorCode(e) === "STEP_UP_VERIFICATION_REQUIRED") {
-      if (draft.value.trim()) saveSessionDraft(chatId.value, draft.value);
-      stepUpRequired.value = true;
-      toast.info("Sign in with your email or Passkey to keep conversations permanently.");
-      return;
+    void syncChats();
+    if (res.kind === "contact") {
+      toast.success("Saved to Contacts — exempt from auto-archive & auto-delete.");
+    } else if (res.my_keep) {
+      toast.success("Marked Keep — waiting for them to agree.");
     }
+  } catch (e) {
     toast.error(sanitizeErrorMessage(e, "Could not update Keep status right now."));
   }
 }
@@ -1070,33 +1132,21 @@ const peerLabel = computed(() => {
   return custom || defaultPeerLabel.value;
 });
 
-const isChatExpiredNow = computed(() =>
-  Boolean(
-    state.value?.chat.kind === "note" &&
-      state.value.chat.expires_at &&
-      nowMs.value > 0 &&
-      new Date(state.value.chat.expires_at).getTime() <= nowMs.value,
-  ),
-);
-
-const timerLabel = computed(() =>
-  state.value?.chat.kind === "note" && state.value.chat.expires_at
-    ? formatCountdown(state.value.chat.expires_at, nowMs.value)
-    : null,
-);
-
 const headerSubtitle = computed(() => {
   const c = state.value?.chat;
   if (!c) return "";
-  if (c.kind === "contact") return realtimeActive.value ? "Kept contact · Live" : "Kept contact";
-  if (timerLabel.value) {
-    if (timerLabel.value === "Expired") return "Expired";
-    if (waitingForJoin.value) return `Pending · expires in ${timerLabel.value}`;
-    return realtimeActive.value
-      ? `Expires in ${timerLabel.value} · Live`
-      : `Expires in ${timerLabel.value}`;
+  if (c.kind === "contact") {
+    if (c.archived) return "Kept contact · Archived";
+    return realtimeActive.value ? "Kept contact · Live" : "Kept contact";
   }
-  return waitingForJoin.value ? "Pending · 48h starts on join" : "Active chat";
+  if (c.peer_left) return "Peer left · read-only";
+  if (c.archived) {
+    return c.auto_archived ? "Archived · inactive" : "Archived";
+  }
+  if (waitingForJoin.value) return "Pending · waiting to join";
+  if (c.my_keep) return realtimeActive.value ? "Keep requested · Live" : "Keep requested";
+  if (c.their_keep) return "They want to Keep";
+  return realtimeActive.value ? "Live" : "Active chat";
 });
 
 const activePool = computed(() =>
@@ -1163,20 +1213,9 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       <div class="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 pt-3.5 pb-3">
         <BackButton to="/chats" label="Chats" />
         <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-1.5">
-            <h1 class="truncate font-display text-lg font-bold leading-tight text-foreground">
-              {{ peerLabel }}
-            </h1>
-            <button
-              type="button"
-              class="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
-              title="Rename privately"
-              aria-label="Rename chat privately"
-              @click="openRenameChatModal"
-            >
-              <Pencil class="size-3.5" aria-hidden="true" />
-            </button>
-          </div>
+          <h1 class="truncate font-display text-lg font-bold leading-tight text-foreground">
+            {{ peerLabel }}
+          </h1>
           <p v-if="headerSubtitle" class="truncate text-xs text-muted-foreground">
             {{ headerSubtitle }}
           </p>
@@ -1190,7 +1229,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
                 ? 'Waiting for them — tap to undo'
                 : state.chat.their_keep
                   ? 'They want to keep this chat — tap to agree'
-                  : 'Keep this chat permanently if both agree'
+                  : 'Keep this chat as a Contact if both agree'
             "
             :class="
               cn(
@@ -1208,26 +1247,13 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           </button>
 
           <button
-            v-if="state.chat.kind === 'note' && state.role === 'a' && state.chat.short_id"
             type="button"
             class="grid size-9 place-items-center rounded-xl border border-border bg-secondary text-muted-foreground hover:text-foreground"
-            :title="state.chat.doodle_hex ? 'Show DropCode & QR' : 'Show Note QR'"
-            :aria-label="state.chat.doodle_hex ? 'Show DropCode & QR' : 'Show Note QR'"
-            @click="slipModalOpen = true"
+            title="Chat options"
+            aria-label="Chat options"
+            @click="optionsOpen = true"
           >
-            <PenTool v-if="state.chat.doodle_hex" class="size-4" aria-hidden="true" />
-            <QrCode v-else class="size-4" aria-hidden="true" />
-          </button>
-
-          <SafetyButton compact @click="safetyOpen = true" />
-          <button
-            type="button"
-            class="grid size-9 place-items-center rounded-xl border border-border bg-secondary text-muted-foreground hover:text-foreground"
-            title="Leave chat"
-            aria-label="Leave chat"
-            @click="leaveOpen = true"
-          >
-            <LogOut class="size-4" aria-hidden="true" />
+            <MoreVertical class="size-4" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -1282,8 +1308,8 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           <p class="leading-relaxed text-muted-foreground">
             {{
               doodleBitmap
-                ? "Hand out your physical DropCode or show it below. Your 48h chat timer starts as soon as someone scans it and joins."
-                : "Show the QR code or share the link. Your 48h chat timer starts as soon as someone scans it and joins."
+                ? "Hand out your physical DropCode or show it below. Your chat opens as soon as someone scans it (valid for 30 days)."
+                : "Show the QR code or share the link. Your chat opens as soon as someone scans it (valid for 30 days)."
             }}
           </p>
           <div v-if="doodleBitmap" class="py-1">
@@ -1335,7 +1361,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             :key="m.id"
             :class="
               cn(
-                'max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm',
+                'group max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm',
                 m.deleted_at
                   ? cn(
                       'border border-border/70 bg-muted/50 text-muted-foreground',
@@ -1348,6 +1374,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
                   'ring-2 ring-primary/50 ring-offset-2 ring-offset-background',
               )
             "
+            @click="toggleMessageActions(m)"
           >
             <template v-if="m.deleted_at">
               <p class="flex items-center gap-1.5 text-xs italic text-muted-foreground">
@@ -1402,7 +1429,15 @@ function isSecretNoteMessage(m: Msg, idx: number) {
                 </span>
                 <div
                   v-if="canMutateMessage(m)"
-                  class="flex items-center gap-0.5 print:hidden"
+                  :class="
+                    cn(
+                      'flex items-center gap-0.5 transition-opacity print:hidden',
+                      selectedMessageId === m.id
+                        ? 'opacity-100'
+                        : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                    )
+                  "
+                  @click.stop
                 >
                   <button
                     type="button"
@@ -1523,13 +1558,6 @@ function isSecretNoteMessage(m: Msg, idx: number) {
         <span>This conversation is no longer active.</span>
       </div>
       <div
-        v-else-if="isChatExpiredNow"
-        class="surface-card mx-auto flex max-w-md items-center justify-center gap-2 border-amber-500/35 bg-card/95 px-4 py-3 text-xs font-medium text-muted-foreground shadow-soft"
-      >
-        <Clock class="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
-        <span>This 48h note has expired — replies are closed.</span>
-      </div>
-      <div
         v-else-if="state.chat.peer_left"
         class="surface-card mx-auto flex max-w-md flex-col items-center gap-2.5 border-amber-500/35 bg-card/95 p-3.5 text-center shadow-soft"
       >
@@ -1570,20 +1598,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       </div>
       <div v-else class="mx-auto max-w-md space-y-1.5">
         <div
-          v-if="stepUpRequired && (anonRepliesLimit === null || (anonRepliesRemaining ?? 1) > 0)"
-          class="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-[11px]"
-        >
-          <span class="text-foreground">Sign in to keep this conversation permanently.</span>
-          <NuxtLink
-            :to="{ path: '/auth', query: { next: authNextPath } }"
-            class="shrink-0 font-bold text-primary underline"
-            @click="saveSessionDraft(chatId, draft)"
-          >
-            Sign in
-          </NuxtLink>
-        </div>
-        <div
-          v-else-if="anonRepliesLimit !== null"
+          v-if="anonRepliesLimit !== null"
           class="flex items-center justify-between px-1 text-[11px] text-muted-foreground"
         >
           <span>{{ anonRepliesRemaining }} of {{ anonRepliesLimit }} free replies remaining</span>
@@ -1625,7 +1640,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             rows="1"
             maxlength="500"
             enterkeyhint="enter"
-            :disabled="!isOnline || isChatExpiredNow || savingMessageEdit"
+            :disabled="!isOnline || savingMessageEdit"
             :placeholder="
               editingMessage
                 ? 'Edit your message…'
@@ -1641,7 +1656,6 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             type="submit"
             :disabled="
               !isOnline ||
-              isChatExpiredNow ||
               savingMessageEdit ||
               !draft.trim() ||
               Boolean(editingMessage && draft.trim() === editingMessage.body.trim())
@@ -1656,6 +1670,95 @@ function isSecretNoteMessage(m: Msg, idx: number) {
         </div>
       </div>
     </form>
+
+    <BaseModal
+      :open="optionsOpen"
+      label="Chat options"
+      variant="sheet"
+      backdrop-class="bg-black/60 backdrop-blur-sm"
+      panel-class="space-y-1 p-4"
+      @close="optionsOpen = false"
+    >
+      <p class="truncate px-2 pb-2 font-display text-sm font-bold text-foreground">
+        {{ peerLabel }}
+      </p>
+      <button
+        type="button"
+        class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary"
+        @click="
+          optionsOpen = false;
+          openRenameChatModal();
+        "
+      >
+        <Pencil class="size-4 text-primary" aria-hidden="true" />
+        <span>Rename privately</span>
+      </button>
+      <button
+        v-if="state.chat.kind === 'note' && state.role === 'a' && state.chat.short_id"
+        type="button"
+        class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary"
+        @click="
+          optionsOpen = false;
+          slipModalOpen = true;
+        "
+      >
+        <PenTool v-if="state.chat.doodle_hex" class="size-4 text-primary" aria-hidden="true" />
+        <QrCode v-else class="size-4 text-primary" aria-hidden="true" />
+        <span>{{ state.chat.doodle_hex ? "Show DropCode & QR" : "Show Note QR" }}</span>
+      </button>
+      <button
+        v-if="state.chat.kind === 'note' && state.role === 'a' && waitingForJoin"
+        type="button"
+        class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary"
+        @click="
+          optionsOpen = false;
+          openEditNoteModal();
+        "
+      >
+        <Pencil class="size-4 text-primary" aria-hidden="true" />
+        <span>Edit Secret Note</span>
+      </button>
+      <button
+        type="button"
+        :disabled="togglingArchive"
+        class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary disabled:opacity-50"
+        @click="handleToggleArchiveChat"
+      >
+        <ArchiveRestore v-if="state.chat.archived" class="size-4 text-primary" aria-hidden="true" />
+        <Archive v-else class="size-4 text-primary" aria-hidden="true" />
+        <span>{{ state.chat.archived ? "Restore from archive" : "Archive chat" }}</span>
+      </button>
+      <button
+        type="button"
+        class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-foreground hover:bg-secondary"
+        @click="
+          optionsOpen = false;
+          safetyOpen = true;
+        "
+      >
+        <ShieldAlert class="size-4 text-amber-500" aria-hidden="true" />
+        <span>Safety · Report or Block</span>
+      </button>
+      <button
+        type="button"
+        class="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-destructive hover:bg-destructive/10"
+        @click="
+          optionsOpen = false;
+          leaveOpen = true;
+        "
+      >
+        <LogOut class="size-4" aria-hidden="true" />
+        <span>
+          {{
+            state.chat.kind === "contact"
+              ? "Remove contact"
+              : waitingForJoin
+                ? "Cancel note"
+                : "Leave / Delete chat"
+          }}
+        </span>
+      </button>
+    </BaseModal>
 
     <SafetySheet
       :open="safetyOpen"
@@ -1741,7 +1844,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
               ? "This cancels the pending note and removes it permanently."
               : state.chat.peer_left
                 ? "Since the other person already left, this deletes the conversation permanently."
-                : "This deletes only your copy of the conversation. The other person will see that you left until they delete theirs or the timer expires."
+                : "This deletes only your copy of the conversation. The other person will see that you left until they delete theirs or inactivity expires."
           }}
         </p>
       </div>

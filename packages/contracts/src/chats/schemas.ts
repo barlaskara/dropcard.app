@@ -38,6 +38,10 @@ export const chatSummarySchema = z.object({
   frozen: z.boolean(),
   peer_left: z.boolean(),
   custom_title: z.string().nullable(),
+  archived: z.boolean(),
+  auto_archived: z.boolean(),
+  archived_at: z.string().nullable(),
+  auto_delete_at: z.string().nullable(),
 });
 
 export const chatListInputSchema = z.object({
@@ -74,6 +78,10 @@ export const chatDetailSchema = z.object({
   frozen: z.boolean(),
   peer_left: z.boolean(),
   custom_title: z.string().nullable(),
+  archived: z.boolean(),
+  auto_archived: z.boolean(),
+  archived_at: z.string().nullable(),
+  auto_delete_at: z.string().nullable(),
   anon_replies_used: z.number(),
   anon_replies_limit: z.number().nullable(),
 });
@@ -115,6 +123,10 @@ export const chatPollStateSchema = z.object({
   frozen: z.boolean(),
   peer_left: z.boolean(),
   custom_title: z.string().nullable(),
+  archived: z.boolean(),
+  auto_archived: z.boolean(),
+  archived_at: z.string().nullable(),
+  auto_delete_at: z.string().nullable(),
   anon_replies_used: z.number(),
   anon_replies_limit: z.number().nullable(),
 });
@@ -159,6 +171,28 @@ export const chatDeleteMessageOutputSchema = z.object({
   message: chatMessageSchema,
 });
 
+export const chatArchiveInputSchema = z.object({
+  chatIds: z.array(z.string().uuid()).min(1).max(100),
+  archived: z.boolean(),
+  anonToken: safeAnonTokenSchema.optional(),
+});
+
+export const chatArchiveOutputSchema = z.object({
+  ok: z.literal(true),
+  updatedIds: z.array(z.string()),
+  archived: z.boolean(),
+});
+
+export const chatBatchLeaveInputSchema = z.object({
+  chatIds: z.array(z.string().uuid()).min(1).max(100),
+  anonToken: safeAnonTokenSchema.optional(),
+});
+
+export const chatBatchLeaveOutputSchema = z.object({
+  ok: z.literal(true),
+  removedIds: z.array(z.string()),
+});
+
 export type ChatMessageDto = z.infer<typeof chatMessageSchema>;
 export type ChatSummaryDto = z.infer<typeof chatSummarySchema>;
 export type ChatListInput = z.infer<typeof chatListInputSchema>;
@@ -177,3 +211,7 @@ export type ChatEditMessageInput = z.infer<typeof chatEditMessageInputSchema>;
 export type ChatEditMessageOutput = z.infer<typeof chatEditMessageOutputSchema>;
 export type ChatDeleteMessageInput = z.infer<typeof chatDeleteMessageInputSchema>;
 export type ChatDeleteMessageOutput = z.infer<typeof chatDeleteMessageOutputSchema>;
+export type ChatArchiveInput = z.infer<typeof chatArchiveInputSchema>;
+export type ChatArchiveOutput = z.infer<typeof chatArchiveOutputSchema>;
+export type ChatBatchLeaveInput = z.infer<typeof chatBatchLeaveInputSchema>;
+export type ChatBatchLeaveOutput = z.infer<typeof chatBatchLeaveOutputSchema>;

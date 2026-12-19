@@ -1065,7 +1065,7 @@
         "tags": [
           "Chats"
         ],
-        "summary": "List active 48h notes and permanent contact chats for actor",
+        "summary": "List active, pending, archived, and kept contact chats for actor",
         "security": [
           {
             "deviceSessionHeader": []
@@ -1212,6 +1212,24 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "archived": {
+                            "type": "boolean"
+                          },
+                          "auto_archived": {
+                            "type": "boolean"
+                          },
+                          "archived_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "auto_delete_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -1240,7 +1258,11 @@
                           "peer_name",
                           "frozen",
                           "peer_left",
-                          "custom_title"
+                          "custom_title",
+                          "archived",
+                          "auto_archived",
+                          "archived_at",
+                          "auto_delete_at"
                         ],
                         "additionalProperties": false
                       }
@@ -1399,6 +1421,24 @@
                             "null"
                           ]
                         },
+                        "archived": {
+                          "type": "boolean"
+                        },
+                        "auto_archived": {
+                          "type": "boolean"
+                        },
+                        "archived_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "auto_delete_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "anon_replies_used": {
                           "type": "number"
                         },
@@ -1427,6 +1467,10 @@
                         "frozen",
                         "peer_left",
                         "custom_title",
+                        "archived",
+                        "auto_archived",
+                        "archived_at",
+                        "auto_delete_at",
                         "anon_replies_used",
                         "anon_replies_limit"
                       ],
@@ -1712,6 +1756,24 @@
                             "null"
                           ]
                         },
+                        "archived": {
+                          "type": "boolean"
+                        },
+                        "auto_archived": {
+                          "type": "boolean"
+                        },
+                        "archived_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "auto_delete_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "anon_replies_used": {
                           "type": "number"
                         },
@@ -1733,6 +1795,10 @@
                         "frozen",
                         "peer_left",
                         "custom_title",
+                        "archived",
+                        "auto_archived",
+                        "archived_at",
+                        "auto_delete_at",
                         "anon_replies_used",
                         "anon_replies_limit"
                       ],
@@ -2271,6 +2337,170 @@
                 "required": [
                   "chatId",
                   "messageId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chats/archive": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "summary": "Archive or restore one or more chats for the caller's side",
+        "security": [
+          {
+            "deviceSessionHeader": []
+          },
+          {
+            "deviceSessionCookie": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "updatedIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "archived": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "updatedIds",
+                    "archived"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatIds": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "archived": {
+                    "type": "boolean"
+                  },
+                  "anonToken": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9._:-]+$"
+                  }
+                },
+                "required": [
+                  "chatIds",
+                  "archived"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chats/batch-leave": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "summary": "Leave or delete multiple chats at once for the caller's side",
+        "security": [
+          {
+            "deviceSessionHeader": []
+          },
+          {
+            "deviceSessionCookie": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "removedIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "removedIds"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatIds": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "anonToken": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9._:-]+$"
+                  }
+                },
+                "required": [
+                  "chatIds"
                 ],
                 "additionalProperties": false
               }
@@ -3466,7 +3696,7 @@
         "tags": [
           "Contacts"
         ],
-        "summary": "Toggle Keep on a 48h chat (mutual Keep promotes to permanent contact)",
+        "summary": "Toggle Keep on a chat (mutual Keep promotes to an exempt Contact)",
         "security": [
           {
             "deviceSessionHeader": []
@@ -5315,7 +5545,7 @@
         "tags": [
           "Radar"
         ],
-        "summary": "Send a blind Wave (mutual Wave opens a 48h chat)",
+        "summary": "Send a blind Wave (mutual Wave opens a chat)",
         "security": [
           {
             "bearerAuth": []

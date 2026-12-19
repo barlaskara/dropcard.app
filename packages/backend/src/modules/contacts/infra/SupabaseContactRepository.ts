@@ -353,7 +353,7 @@ export class SupabaseContactRepository implements ContactRepository {
     const { data } = await this.deps.supabase
       .from("chats")
       .select(
-        "id, kind, qr_code_id, keep_a, keep_b, expires_at, last_activity_at, left_a_at, left_b_at, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id, qr_codes(expires_at, claim_limit, claims_used)",
+        "id, kind, qr_code_id, keep_a, keep_b, expires_at, last_activity_at, created_at, left_a_at, left_b_at, archived_a_at, archived_b_at, unarchived_a_at, unarchived_b_at, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id, qr_codes(expires_at, claim_limit, claims_used)",
       )
       .eq("id", chatId)
       .maybeSingle();
@@ -392,9 +392,14 @@ export class SupabaseContactRepository implements ContactRepository {
     }
 
     const col = patch.slot === "a" ? "keep_a" : "keep_b";
+    const archiveCol = patch.slot === "a" ? "archived_a_at" : "archived_b_at";
+    const updatePayload: Record<string, unknown> = {
+      [col]: patch.keep,
+      ...(patch.keep ? { [archiveCol]: null } : {}),
+    };
     const { data: updated, error } = await this.deps.supabase
       .from("chats")
-      .update({ [col]: patch.keep })
+      .update(updatePayload)
       .eq("id", chatId)
       .select("keep_a, keep_b, kind")
       .single();
@@ -412,6 +417,8 @@ export class SupabaseContactRepository implements ContactRepository {
         .update({
           kind: "contact",
           expires_at: null,
+          archived_a_at: null,
+          archived_b_at: null,
           last_activity_at: patch.nowIso,
         })
         .eq("id", chatId);

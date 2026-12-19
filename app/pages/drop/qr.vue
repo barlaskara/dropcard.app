@@ -17,7 +17,7 @@ import { cn } from "~~/shared/utils";
 useSeoMeta({
   title: "Quick QR / Link — DropNote",
   description:
-    "Create an instant screen QR and shareable link backed by an anonymous 48h chat with optional GPS or OpenStreetMap Location Lock.",
+    "Create an instant screen QR and shareable link backed by a private anonymous chat with optional GPS or OpenStreetMap Location Lock.",
 });
 
 type Stage = "compose" | "confirmed";
@@ -122,7 +122,7 @@ async function handleCreateQrNote() {
 const pageSubtitle = computed(() =>
   stage.value === "confirmed"
     ? "Pending chat opened — ready to scan or share"
-    : "Instant screen QR & shareable 48h chat link",
+    : "Instant screen QR & shareable chat link",
 );
 </script>
 
@@ -153,7 +153,7 @@ const pageSubtitle = computed(() =>
             <h2 class="font-display text-base font-bold text-foreground">Quick QR / Link Note</h2>
             <p class="text-xs text-muted-foreground">
               Write a short opener to show an <strong class="text-foreground">on-screen QR</strong>
-              or shareable link for a live 48h chat (not recommended for paper printing — use
+              or shareable link for a live private chat (not recommended for paper printing — use
               DropCode for printed cards).
             </p>
           </div>
@@ -171,7 +171,7 @@ const pageSubtitle = computed(() =>
               class="w-full resize-none rounded-2xl border border-border bg-background p-3 text-sm text-foreground outline-none focus:border-ring placeholder:text-muted-foreground/60"
             />
             <div class="flex justify-between text-[11px] text-muted-foreground tabular-nums">
-              <span>48h chat starts when scanned · valid 7d</span>
+              <span>Chat opens on scan · QR valid 30d</span>
               <span>{{ message.length }}/200</span>
             </div>
           </div>

@@ -574,7 +574,7 @@ export class InMemoryRadarRepository implements RadarRepository {
       device_b: input.device_b,
       participant_a_id: input.participant_a_id,
       participant_b_id: input.participant_b_id,
-      expires_at: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+      expires_at: null,
       last_activity_at: input.bound_at,
     });
     return { id };

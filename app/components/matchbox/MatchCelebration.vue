@@ -42,7 +42,7 @@ const peerPool = computed(() => state.value.pools.find((p) => p.id === props.pee
     <template v-if="variant === 'mutual'">
       <h2 class="font-display text-2xl font-bold">You both said Hi</h2>
       <p class="text-sm text-muted-foreground">
-        Mutual, so the thread is open. If neither of you writes within 48 hours it quietly expires —
+        Mutual, so the thread is open. Inactive unkept chats auto-archive after 7 days and delete after 30 days —
         no scores, no notifications to anyone else.
       </p>
       <MatchOfferBanner

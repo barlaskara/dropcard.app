@@ -2,6 +2,10 @@ import {
   LINK_NOT_ALLOWED_CODE,
   normalizeNoteLabel,
   validateTextNoLinks,
+  type ChatArchiveInput,
+  type ChatArchiveOutput,
+  type ChatBatchLeaveInput,
+  type ChatBatchLeaveOutput,
   type ChatDeleteMessageInput,
   type ChatDeleteMessageOutput,
   type ChatEditMessageInput,
@@ -29,14 +33,16 @@ import {
 import type { NotificationService } from "../../notifications";
 import type { SafetyService } from "../../safety";
 import {
+  CHAT_DELETE_INACTIVITY_MS,
   RECEIVER_ANON_REPLY_LIMIT,
+  computeSlotArchiveState,
   countAnonReceiverReplies,
+  evaluateChatRetention,
   getSlotCustomTitle,
   hasPeerLeft,
   hasSlotLeft,
   isChatFrozen,
   isChatPendingUnjoined,
-  isChatRecordExpired,
   isSafeFilterValue,
   normalizeOpeningMessage,
   resolveChatSlot,
@@ -77,6 +83,41 @@ export class ChatService {
     );
   }
 
+  private async applyLazyRetention(
+    chat: ChatRowRecord,
+    nowMs: number,
+  ): Promise<"active" | "hard_delete" | "auto_left"> {
+    const decision = evaluateChatRetention(chat, nowMs);
+    if (decision === "hard_delete") {
+      return "hard_delete";
+    }
+    if (typeof decision === "object" && "autoLeaveSlot" in decision) {
+      const slot = decision.autoLeaveSlot;
+      const nowIso = new Date(nowMs).toISOString();
+      await this.repo.markSlotLeft(chat.id, slot, nowIso).catch(() => {});
+      if (slot === "a") {
+        chat.left_a_at = nowIso;
+        chat.archived_a_at = null;
+      } else {
+        chat.left_b_at = nowIso;
+        chat.archived_b_at = null;
+      }
+      if (
+        chat.qr_code_id &&
+        shouldDeleteNoteQrOnLeave({
+          slot,
+          claimLimit: chat.qr_codes?.claim_limit,
+          claimsUsed: chat.qr_codes?.claims_used,
+          isPendingUnjoined: isChatPendingUnjoined(chat),
+        })
+      ) {
+        await this.repo.deleteNoteQr(chat.qr_code_id).catch(() => {});
+      }
+      return "auto_left";
+    }
+    return "active";
+  }
+
   private async getAccessibleActiveChat(
     chatId: string,
     actor: ActorIdentity,
@@ -86,7 +127,9 @@ export class ChatService {
     if (!chat) {
       throw new NotFoundError(missingMessage);
     }
-    if (isChatRecordExpired(chat, this.now())) {
+    const nowMs = this.now();
+    const retention = await this.applyLazyRetention(chat, nowMs);
+    if (retention === "hard_delete") {
       await this.repo.cleanupExpiredChat(chat).catch(() => {});
       throw new ExpiredError("Chat expired.");
     }
@@ -122,7 +165,8 @@ export class ChatService {
     for (const r of rows) {
       const slot = resolveChatSlot(r, actor);
       if (slot === null) continue;
-      if (isChatRecordExpired(r, nowMs)) {
+      const retention = await this.applyLazyRetention(r, nowMs);
+      if (retention === "hard_delete") {
         expiredInList.push(r);
         continue;
       }
@@ -173,6 +217,7 @@ export class ChatService {
         : [];
       const peerUserId = mine === "a" ? c.participant_b_id : c.participant_a_id;
       const peerName = peerUserId ? (peerNames.get(peerUserId) ?? null) : null;
+      const archiveState = computeSlotArchiveState(c, mine, nowMs);
 
       return {
         id: c.id,
@@ -201,6 +246,7 @@ export class ChatService {
         frozen: isChatFrozen(c),
         peer_left: hasPeerLeft(c, mine),
         custom_title: getSlotCustomTitle(c, mine),
+        ...archiveState,
       };
     });
 
@@ -237,6 +283,7 @@ export class ChatService {
     const anonRepliesUsed = countAnonReceiverReplies(dbMessages);
     const anonRepliesLimit = isAnonReceiver ? RECEIVER_ANON_REPLY_LIMIT : null;
     const paywall = isAnonReceiver && anonRepliesUsed >= RECEIVER_ANON_REPLY_LIMIT;
+    const archiveState = computeSlotArchiveState(chat, role, this.now());
 
     return {
       chat: {
@@ -260,6 +307,7 @@ export class ChatService {
         frozen,
         peer_left: hasPeerLeft(chat, role),
         custom_title: getSlotCustomTitle(chat, role),
+        ...archiveState,
         anon_replies_used: anonRepliesUsed,
         anon_replies_limit: anonRepliesLimit,
       },
@@ -388,6 +436,7 @@ export class ChatService {
       ? countAnonReceiverReplies(allMessages)
       : countAnonReceiverReplies(messages);
     const anonRepliesLimit = isAnonReceiver ? RECEIVER_ANON_REPLY_LIMIT : null;
+    const archiveState = computeSlotArchiveState(chat, role, this.now());
 
     return {
       chat: {
@@ -401,6 +450,7 @@ export class ChatService {
         frozen: isChatFrozen(chat),
         peer_left: hasPeerLeft(chat, role),
         custom_title: getSlotCustomTitle(chat, role),
+        ...archiveState,
         anon_replies_used: anonRepliesUsed,
         anon_replies_limit: anonRepliesLimit,
       },
@@ -572,18 +622,59 @@ export class ChatService {
     };
   }
 
-  async leave(input: ChatLeaveInput, actor: ActorIdentity): Promise<ChatLeaveOutput> {
-    const chat = await this.repo.findChatById(input.chatId);
-    if (!chat) return { ok: true };
+  async archive(input: ChatArchiveInput, actor: ActorIdentity): Promise<ChatArchiveOutput> {
+    const uniqueIds = Array.from(new Set(input.chatIds));
+    const nowMs = this.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const updatedIds: string[] = [];
 
-    const role = resolveChatSlot(chat, actor);
-    if (!role) {
-      throw new ForbiddenError("You don't have access to this chat.");
-    }
-    if (hasSlotLeft(chat, role)) {
-      return { ok: true };
+    for (const chatId of uniqueIds) {
+      const chat = await this.repo.findChatById(chatId);
+      if (!chat) continue;
+
+      const retention = await this.applyLazyRetention(chat, nowMs);
+      if (retention === "hard_delete") {
+        await this.repo.cleanupExpiredChat(chat).catch(() => {});
+        continue;
+      }
+
+      const role = resolveChatSlot(chat, actor);
+      if (!role || hasSlotLeft(chat, role) || isChatFrozen(chat)) {
+        continue;
+      }
+
+      if (input.archived) {
+        await this.repo.updateSlotArchiveState(chat.id, role, { archivedAt: nowIso });
+      } else {
+        await this.repo.updateSlotArchiveState(chat.id, role, {
+          archivedAt: null,
+          unarchivedAt: nowIso,
+        });
+        if (
+          (chat.kind ?? "note") === "note" &&
+          isChatPendingUnjoined(chat) &&
+          chat.qr_code_id
+        ) {
+          const minExpiresAtIso = new Date(nowMs + CHAT_DELETE_INACTIVITY_MS).toISOString();
+          await this.repo.extendNoteQrExpiry(chat.qr_code_id, minExpiresAtIso).catch(() => {});
+        }
+      }
+
+      updatedIds.push(chat.id);
     }
 
+    return {
+      ok: true,
+      updatedIds,
+      archived: input.archived,
+    };
+  }
+
+  private async leaveSingleChat(
+    chat: ChatRowRecord,
+    role: "a" | "b",
+    actor: ActorIdentity,
+  ): Promise<void> {
     const selfDeviceId = role === "a" ? chat.device_a : chat.device_b;
     const selfUserId = role === "a" ? chat.participant_a_id : chat.participant_b_id;
     const peerDeviceId = role === "a" ? chat.device_b : chat.device_a;
@@ -612,7 +703,7 @@ export class ChatService {
           actorUserId: actor.userId,
         })
         .catch(() => {});
-      return { ok: true };
+      return;
     }
 
     await this.repo.markSlotLeft(chat.id, role, new Date(this.now()).toISOString());
@@ -636,7 +727,45 @@ export class ChatService {
         actorUserId: actor.userId,
       }),
     ]);
+  }
 
+  async leave(input: ChatLeaveInput, actor: ActorIdentity): Promise<ChatLeaveOutput> {
+    const chat = await this.repo.findChatById(input.chatId);
+    if (!chat) return { ok: true };
+
+    const role = resolveChatSlot(chat, actor);
+    if (!role) {
+      throw new ForbiddenError("You don't have access to this chat.");
+    }
+    if (hasSlotLeft(chat, role)) {
+      return { ok: true };
+    }
+
+    await this.leaveSingleChat(chat, role, actor);
     return { ok: true };
+  }
+
+  async batchLeave(
+    input: ChatBatchLeaveInput,
+    actor: ActorIdentity,
+  ): Promise<ChatBatchLeaveOutput> {
+    const uniqueIds = Array.from(new Set(input.chatIds));
+    const removedIds: string[] = [];
+
+    for (const chatId of uniqueIds) {
+      const chat = await this.repo.findChatById(chatId);
+      if (!chat) continue;
+
+      const role = resolveChatSlot(chat, actor);
+      if (!role || hasSlotLeft(chat, role)) continue;
+
+      await this.leaveSingleChat(chat, role, actor);
+      removedIds.push(chat.id);
+    }
+
+    return {
+      ok: true,
+      removedIds,
+    };
   }
 }

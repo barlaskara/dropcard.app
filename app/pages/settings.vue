@@ -35,8 +35,8 @@ const NOTES: { title: string; body: string }[] = [
     body: "Dropping & scanning notes and ephemeral chats work anonymously on this device with no sign-in required. Sign in with a 6-digit email code whenever you want multi-device access, Radar, Spaces, or Host Mode.",
   },
   {
-    title: "Ephemerality & 48-Hour auto-burn",
-    body: "Expiring messages and 48-hour Note drops automatically purge from device storage after burning out.",
+    title: "Auto-archive & 30-day inactive cleanup",
+    body: "Unkept chats archive after 7 days idle and purge after 30 days. Kept Contacts stay until you delete them.",
   },
   {
     title: "Coarse GPS location (~1.1 km privacy grid)",

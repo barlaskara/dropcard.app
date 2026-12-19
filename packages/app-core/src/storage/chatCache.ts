@@ -29,6 +29,10 @@ export type CachedChatMeta = {
   frozen?: boolean;
   peer_left?: boolean;
   custom_title?: string | null;
+  archived?: boolean;
+  auto_archived?: boolean;
+  archived_at?: string | null;
+  auto_delete_at?: string | null;
   role: "a" | "b";
 };
 

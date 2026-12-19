@@ -21,7 +21,7 @@ import { useNotifications } from "~/composables/useNotifications";
 useSeoMeta({
   title: "Drop a Note — DropNote",
   description:
-    "Create a hand-drawn DropCode or Quick QR Note to open an anonymous 48h chat with Swiss-grade privacy on dropnote.ch.",
+    "Create a hand-drawn DropCode or Quick QR Note to open a private anonymous chat with Swiss-grade privacy on dropnote.ch.",
 });
 
 const { authed, canAccessRadarSpaces } = useAuthed();
@@ -46,14 +46,14 @@ const HOW_IT_WORKS_STEPS = [
   },
   {
     num: "03",
-    title: "Chat anonymously for 48h",
-    body: "As soon as someone scans your DropCode or QR, an ephemeral 48h chat opens automatically.",
+    title: "Chat privately",
+    body: "As soon as someone scans your DropCode or QR, a private text chat opens. Inactive unkept chats auto-archive after 7 days and delete after 30 days.",
   },
 ];
 </script>
 
 <template>
-  <AppShell title="Drop a Note" subtitle="Anonymous 48h notes via DropCode or QR">
+  <AppShell title="Drop a Note" subtitle="Private notes via DropCode or QR">
     <template #right>
       <button type="button" class="theme-motion inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80" @click="guideOpen = true">
         <HelpCircle class="size-4 text-primary" aria-hidden="true" />
@@ -240,7 +240,7 @@ const HOW_IT_WORKS_STEPS = [
               </span>
             </span>
             <span class="block text-xs leading-relaxed text-muted-foreground">
-              Show an on-screen QR or link to open a live 48h chat (not recommended for printing —
+              Show an on-screen QR or link to open a live private chat (not recommended for printing —
               use DropCode for paper).
             </span>
           </span>

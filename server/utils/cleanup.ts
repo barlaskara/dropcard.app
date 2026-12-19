@@ -18,24 +18,65 @@ function isExpiredIso(iso: string | null | undefined, thresholdMs: number): bool
   return Number.isFinite(ts) && ts <= thresholdMs;
 }
 
+export function getEffectiveChatActivityMs(
+  chat: {
+    last_activity_at?: string | null;
+    created_at?: string | null;
+    unarchived_a_at?: string | null;
+    unarchived_b_at?: string | null;
+  },
+  slot: "a" | "b",
+): number {
+  const candidates = [
+    chat.last_activity_at,
+    chat.created_at,
+    slot === "a" ? chat.unarchived_a_at : chat.unarchived_b_at,
+  ];
+  let best = Number.NEGATIVE_INFINITY;
+  for (const iso of candidates) {
+    if (!iso) continue;
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms) && ms > best) best = ms;
+  }
+  return best === Number.NEGATIVE_INFINITY ? Number.NaN : best;
+}
+
 export function isChatExpired(
   chat: {
     kind?: string | null;
     expires_at?: string | null;
+    keep_a?: boolean | null;
+    keep_b?: boolean | null;
     last_activity_at?: string | null;
+    created_at?: string | null;
+    left_a_at?: string | null;
+    left_b_at?: string | null;
+    unarchived_a_at?: string | null;
+    unarchived_b_at?: string | null;
+    anon_token_b?: string | null;
+    device_b?: string | null;
+    participant_b_id?: string | null;
   },
   nowMs = Date.now(),
 ): boolean {
   if (chat.expires_at && isExpiredIso(chat.expires_at, nowMs)) {
     return true;
   }
-  if (
-    (chat.kind ?? "note") === "contact" &&
-    isExpiredIso(chat.last_activity_at, nowMs - THIRTY_DAYS_MS)
-  ) {
-    return true;
+  if ((chat.kind ?? "note") === "contact") {
+    return false;
   }
-  return false;
+  const cutoffMs = nowMs - THIRTY_DAYS_MS;
+  const isPending =
+    chat.anon_token_b === null && chat.device_b === null && chat.participant_b_id === null;
+  if (isPending) {
+    const aMs = getEffectiveChatActivityMs(chat, "a");
+    return Number.isFinite(aMs) && aMs <= cutoffMs;
+  }
+  const aMs = getEffectiveChatActivityMs(chat, "a");
+  const bMs = getEffectiveChatActivityMs(chat, "b");
+  const aDone = chat.left_a_at != null || (!chat.keep_a && Number.isFinite(aMs) && aMs <= cutoffMs);
+  const bDone = chat.left_b_at != null || (!chat.keep_b && Number.isFinite(bMs) && bMs <= cutoffMs);
+  return aDone && bDone;
 }
 
 export async function pruneDmNotesForDeletedRequests(
@@ -236,7 +277,9 @@ export async function cleanupExpiredAnonymousDevices(options?: {
     if (chatOrs.length > 0) {
       const { data: devChats } = await supabaseAdmin
         .from("chats")
-        .select("id, kind, qr_code_id, anon_token_b, device_b, participant_b_id, expires_at, last_activity_at")
+        .select(
+          "id, kind, qr_code_id, keep_a, keep_b, left_a_at, left_b_at, unarchived_a_at, unarchived_b_at, created_at, anon_token_b, device_b, participant_b_id, expires_at, last_activity_at",
+        )
         .or(chatOrs.join(","));
 
       for (const c of devChats ?? []) {
@@ -418,7 +461,7 @@ export async function cleanupQrNote(
   const { data: linkedChats } = await supabaseAdmin
     .from("chats")
     .select(
-      "id, kind, device_a, device_b, anon_token_a, anon_token_b, participant_b_id, expires_at, last_activity_at",
+      "id, kind, device_a, device_b, anon_token_a, anon_token_b, participant_b_id, keep_a, keep_b, left_a_at, left_b_at, unarchived_a_at, unarchived_b_at, created_at, expires_at, last_activity_at",
     )
     .eq("qr_code_id", qrId);
 
@@ -570,7 +613,7 @@ export async function cleanupPoolArtifacts(
 
 async function cleanupExpiredChatsAndDevicesFallback(nowMs = Date.now()) {
   const nowIso = new Date(nowMs).toISOString();
-  const staleContactIso = new Date(nowMs - THIRTY_DAYS_MS).toISOString();
+  const staleNoteIso = new Date(nowMs - THIRTY_DAYS_MS).toISOString();
 
   const candidateDeviceIds: Array<string | null | undefined> = [];
   const candidateAnonTokens: Array<string | null | undefined> = [];
@@ -581,28 +624,71 @@ async function cleanupExpiredChatsAndDevicesFallback(nowMs = Date.now()) {
     .lte("expires_at", nowIso)
     .limit(200);
 
-  const { data: staleContactChats } = await supabaseAdmin
+  const { data: staleNoteChats } = await supabaseAdmin
     .from("chats")
-    .select("id, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_b_id")
-    .eq("kind", "contact")
-    .lt("last_activity_at", staleContactIso)
+    .select(
+      "id, kind, qr_code_id, keep_a, keep_b, left_a_at, left_b_at, unarchived_a_at, unarchived_b_at, created_at, anon_token_a, anon_token_b, device_a, device_b, participant_b_id, expires_at, last_activity_at",
+    )
+    .eq("kind", "note")
+    .lt("last_activity_at", staleNoteIso)
     .limit(200);
 
   const { data: orphanedPendingChats } = await supabaseAdmin
     .from("chats")
     .select("id, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_b_id")
     .eq("kind", "note")
-    .is("expires_at", null)
     .is("qr_code_id", null)
     .is("anon_token_b", null)
     .is("device_b", null)
     .is("participant_b_id", null)
     .limit(200);
 
-  const expiredById = new Map<string, NonNullable<typeof expiredTimedChats>[number]>();
+  const expiredById = new Map<
+    string,
+    {
+      id: string;
+      qr_code_id: string | null;
+      anon_token_a: string | null;
+      anon_token_b: string | null;
+      device_a: string | null;
+      device_b: string | null;
+      participant_b_id: string | null;
+    }
+  >();
   for (const c of expiredTimedChats ?? []) expiredById.set(c.id, c);
-  for (const c of staleContactChats ?? []) expiredById.set(c.id, c);
   for (const c of orphanedPendingChats ?? []) expiredById.set(c.id, c);
+
+  const cutoffMs = nowMs - THIRTY_DAYS_MS;
+  for (const c of staleNoteChats ?? []) {
+    const isPending =
+      c.anon_token_b == null && c.device_b == null && c.participant_b_id == null;
+    if (isPending) {
+      const aMs = getEffectiveChatActivityMs(c, "a");
+      if (Number.isFinite(aMs) && aMs <= cutoffMs) {
+        expiredById.set(c.id, c);
+      }
+      continue;
+    }
+    const aMs = getEffectiveChatActivityMs(c, "a");
+    const bMs = getEffectiveChatActivityMs(c, "b");
+    const aExpired = !c.keep_a && Number.isFinite(aMs) && aMs <= cutoffMs;
+    const bExpired = !c.keep_b && Number.isFinite(bMs) && bMs <= cutoffMs;
+    const aDone = c.left_a_at != null || aExpired;
+    const bDone = c.left_b_at != null || bExpired;
+    if (aDone && bDone) {
+      expiredById.set(c.id, c);
+    } else if (c.left_a_at == null && c.left_b_at == null && aExpired && c.keep_b) {
+      await supabaseAdmin
+        .from("chats")
+        .update({ left_a_at: nowIso, archived_a_at: null })
+        .eq("id", c.id);
+    } else if (c.left_a_at == null && c.left_b_at == null && bExpired && c.keep_a) {
+      await supabaseAdmin
+        .from("chats")
+        .update({ left_b_at: nowIso, archived_b_at: null })
+        .eq("id", c.id);
+    }
+  }
 
   for (const chat of expiredById.values()) {
     candidateDeviceIds.push(chat.device_a, chat.device_b);

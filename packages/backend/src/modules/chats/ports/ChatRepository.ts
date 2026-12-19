@@ -41,6 +41,12 @@ export interface ChatRepository {
   touchChatActivity(chatId: string, nowIso: string): Promise<void>;
   markSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void>;
   updateSlotTitle(chatId: string, slot: "a" | "b", title: string | null): Promise<void>;
+  updateSlotArchiveState(
+    chatId: string,
+    slot: "a" | "b",
+    patch: { archivedAt: string | null; unarchivedAt?: string | null },
+  ): Promise<void>;
+  extendNoteQrExpiry(qrCodeId: string, minExpiresAtIso: string): Promise<void>;
   deleteNoteQr(qrCodeId: string): Promise<void>;
   cleanupExpiredChat(
     chat: Pick<

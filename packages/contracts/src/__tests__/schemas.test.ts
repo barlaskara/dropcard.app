@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  chatArchiveInputSchema,
+  chatBatchLeaveInputSchema,
   hexBitmapSchema,
   jwkSchema,
   locationReverseInputSchema,
@@ -92,6 +94,22 @@ describe("@dropnote/contracts schemas", () => {
     ).toBe(false);
     expect(
       jwkSchema.safeParse({ kty: "EC", crv: "P-256", x: "short", y: coord }).success,
+    ).toBe(false);
+  });
+
+  it("validates chatArchiveInputSchema and chatBatchLeaveInputSchema", () => {
+    const validUuid = "11111111-1111-4111-8111-111111111111";
+    expect(
+      chatArchiveInputSchema.safeParse({ chatIds: [validUuid], archived: true }).success,
+    ).toBe(true);
+    expect(
+      chatArchiveInputSchema.safeParse({ chatIds: [], archived: false }).success,
+    ).toBe(false);
+    expect(
+      chatBatchLeaveInputSchema.safeParse({ chatIds: [validUuid] }).success,
+    ).toBe(true);
+    expect(
+      chatBatchLeaveInputSchema.safeParse({ chatIds: ["not-a-uuid"] }).success,
     ).toBe(false);
   });
 

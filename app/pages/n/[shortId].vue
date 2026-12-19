@@ -392,7 +392,7 @@ const isUnavailableToViewer = computed(
           <div class="mb-5 text-center mt-2">
             <p class="font-display text-xl uppercase tracking-tighter">DropNote · {{ shortId }}</p>
             <p class="text-[10px] uppercase font-medium text-night/40 tracking-[0.2em] mt-1">
-              {{ isMyContactCode ? "Personal · permanent" : "Ephemeral · 48h" }}
+              {{ isMyContactCode ? "Personal · permanent" : "Private chat" }}
             </p>
           </div>
 
@@ -478,7 +478,7 @@ const isUnavailableToViewer = computed(
             class="inline-flex items-center gap-2 rounded-full bg-pulse/10 px-3 py-1 text-xs font-medium font-display text-pulse ring-1 ring-pulse/20"
           >
             <span class="size-1.5 rounded-full bg-pulse" />
-            48h chat starts when you open it
+            Chat opens as soon as you join
           </span>
         </div>
       </template>
@@ -497,7 +497,7 @@ const isUnavailableToViewer = computed(
           isMyContactCode
             ? "This is your personal code. Anyone who scans it asks to become a contact — no countdown once you accept."
             : resolved?.doodleHex
-              ? "Show this DropCode (or switch to QR Code). Anyone who scans joins an anonymous 48h chat."
+              ? "Show this DropCode (or switch to QR Code). Anyone who scans joins a private anonymous chat."
               : "Show this screen, or share the link. Anyone who scans joins an anonymous chat."
         }}
       </p>

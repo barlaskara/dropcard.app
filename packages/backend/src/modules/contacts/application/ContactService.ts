@@ -417,16 +417,6 @@ export class ContactService {
       });
     }
 
-    if (input.keep && !actor.userId) {
-      throw new ForbiddenError(
-        "Verify an email or Passkey to keep this conversation permanently.",
-        {
-          code: "STEP_UP_VERIFICATION_REQUIRED",
-          chatId: chat.id,
-        },
-      );
-    }
-
     const updated = await this.repo.updateChatKeep(chat.id, {
       slot,
       keep: input.keep,
