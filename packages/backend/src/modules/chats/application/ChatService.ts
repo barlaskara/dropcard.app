@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   LINK_NOT_ALLOWED_CODE,
   normalizeNoteLabel,
@@ -14,6 +15,7 @@ import {
   type ChatGetOutput,
   type ChatLeaveInput,
   type ChatLeaveOutput,
+  type ChatListInput,
   type ChatListOutput,
   type ChatPollInput,
   type ChatPollOutput,
@@ -58,6 +60,50 @@ export interface ChatServiceDeps {
   safety?: SafetyService;
   now?: () => number;
   onBackgroundCleanup?: () => void;
+}
+
+function computeChatListFingerprint(chats: ChatSummaryDto[]): string {
+  const hash = createHash("sha256");
+  const sorted = [...chats].sort((a, b) => a.id.localeCompare(b.id));
+  for (const c of sorted) {
+    hash.update(
+      JSON.stringify([
+        c.id,
+        c.kind,
+        c.waiting_for_join,
+        c.my_keep,
+        c.their_keep,
+        c.last_activity_at,
+        c.expires_at,
+        c.bound,
+        c.opener,
+        c.short_id,
+        c.label,
+        c.doodle_hex?.length ?? 0,
+        c.radius_m,
+        c.location_label,
+        c.claim_limit,
+        c.claims_used,
+        c.role,
+        c.message_count,
+        c.last_body,
+        c.last_at,
+        c.last_from_me,
+        c.incoming_ats[0] ?? "",
+        c.incoming_ats.length,
+        c.peer_name,
+        c.frozen,
+        c.peer_left,
+        c.custom_title,
+        c.archived,
+        c.auto_archived,
+        c.archived_at,
+        c.auto_delete_at,
+      ]),
+    );
+    hash.update("\n");
+  }
+  return hash.digest("hex").slice(0, 32);
 }
 
 export class ChatService {
@@ -143,10 +189,14 @@ export class ChatService {
     return { chat, role };
   }
 
-  async list(actor: ActorIdentity): Promise<ChatListOutput> {
+  async list(actor: ActorIdentity, input?: ChatListInput): Promise<ChatListOutput> {
     this.onBackgroundCleanup?.();
     if (!this.hasAnyActorCredential(actor)) {
-      return { chats: [] };
+      const fingerprint = computeChatListFingerprint([]);
+      if (input?.fingerprint && input.fingerprint === fingerprint) {
+        return { chats: [], fingerprint, unchanged: true };
+      }
+      return { chats: [], fingerprint, unchanged: false };
     }
 
     const nowMs = this.now();
@@ -199,7 +249,11 @@ export class ChatService {
       );
     }
     if (activeList.length === 0) {
-      return { chats: [] };
+      const fingerprint = computeChatListFingerprint([]);
+      if (input?.fingerprint && input.fingerprint === fingerprint) {
+        return { chats: [], fingerprint, unchanged: true };
+      }
+      return { chats: [], fingerprint, unchanged: false };
     }
 
     const peerUserIds = activeList
@@ -261,7 +315,11 @@ export class ChatService {
     });
 
     chats.sort((a, b) => +new Date(b.last_at) - +new Date(a.last_at));
-    return { chats };
+    const fingerprint = computeChatListFingerprint(chats);
+    if (input?.fingerprint && input.fingerprint === fingerprint) {
+      return { chats: [], fingerprint, unchanged: true };
+    }
+    return { chats, fingerprint, unchanged: false };
   }
 
   async get(input: ChatGetInput, actor: ActorIdentity): Promise<ChatGetOutput> {

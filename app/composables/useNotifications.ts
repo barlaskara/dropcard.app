@@ -97,6 +97,7 @@ function markEventProcessed(id: string): boolean {
 let engineBooted = false;
 let syncChatsPromise: Promise<void> | null = null;
 let lastChatsSyncedAt = 0;
+let lastChatsFingerprint: string | null = null;
 const CHATS_STALE_MS = 5_000;
 let syncRequestsPromise: Promise<void> | null = null;
 let activeTeardown: (() => void) | null = null;
@@ -423,7 +424,10 @@ export function useNotifications() {
     persist();
   }
 
-  async function syncChats(options?: { force?: boolean }): Promise<void> {
+  async function syncChats(options?: {
+    force?: boolean;
+    bypassFingerprint?: boolean;
+  }): Promise<void> {
     if (syncChatsPromise) return syncChatsPromise;
     hydrate();
     if (!deviceReady.value) return;
@@ -446,12 +450,20 @@ export function useNotifications() {
       try {
         const res = await apiClient.chats.list({
           anonToken: getAnonToken() || undefined,
+          fingerprint:
+            !options?.bypassFingerprint && lastChatsFingerprint
+              ? lastChatsFingerprint
+              : undefined,
         });
-        chatsSnapshot.value = res.chats;
         lastChatsSyncedAt = Date.now();
+        chatsError.value = null;
+        if (res.unchanged) {
+          return;
+        }
+        lastChatsFingerprint = res.fingerprint;
+        chatsSnapshot.value = res.chats;
         writeCachedChatsSnapshot(res.chats);
         pruneRemovedChats(res.chats.map((c) => c.id));
-        chatsError.value = null;
         reconcileUnreadFromChats(res.chats);
       } catch (e) {
         if (chatsSnapshot.value.length === 0) {
@@ -682,6 +694,8 @@ export function useNotifications() {
     chatsSnapshot.value = [];
     chatsLoaded.value = false;
     chatsError.value = null;
+    lastChatsSyncedAt = 0;
+    lastChatsFingerprint = null;
     pendingRequestsCount.value = 0;
     activeChatId.value = null;
     realtimeConnected.value = false;
@@ -732,6 +746,8 @@ export function useNotifications() {
     watch(
       [deviceReady, deviceId, authed, () => session.value?.user?.id ?? null],
       ([isReady]) => {
+        lastChatsFingerprint = null;
+        lastChatsSyncedAt = 0;
         cleanupChannels();
         currentReady = isReady;
         if (!isReady) return;

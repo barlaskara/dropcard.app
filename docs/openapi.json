@@ -1266,10 +1266,17 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "fingerprint": {
+                      "type": "string"
+                    },
+                    "unchanged": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
-                    "chats"
+                    "chats",
+                    "fingerprint"
                   ],
                   "additionalProperties": false
                 }
@@ -1289,6 +1296,11 @@
                     "minLength": 16,
                     "maxLength": 128,
                     "pattern": "^[a-zA-Z0-9._:-]+$"
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
                   }
                 },
                 "additionalProperties": false

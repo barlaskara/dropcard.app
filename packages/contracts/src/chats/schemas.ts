@@ -46,10 +46,13 @@ export const chatSummarySchema = z.object({
 
 export const chatListInputSchema = z.object({
   anonToken: safeAnonTokenSchema.optional(),
+  fingerprint: z.string().min(1).max(128).optional(),
 });
 
 export const chatListOutputSchema = z.object({
   chats: z.array(chatSummarySchema),
+  fingerprint: z.string(),
+  unchanged: z.boolean().optional(),
 });
 
 export const chatGetInputSchema = z.object({

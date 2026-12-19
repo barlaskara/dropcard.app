@@ -5,7 +5,7 @@ export default defineEventHandler(async (event): Promise<ChatListOutput> => {
   const data = await readValidatedBodySafe(event, chatListInputSchema, { allowEmpty: true });
   const identity = await resolveIdentity(event, data.anonToken);
   try {
-    return await getBackendServices().chats.list(identity);
+    return await getBackendServices().chats.list(identity, data);
   } catch (err) {
     handleDomainError(err, event);
   }

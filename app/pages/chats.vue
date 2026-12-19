@@ -393,7 +393,7 @@ async function loadChats(manual = false) {
         toast.error("Still offline — check your mobile data or Wi-Fi.");
         return;
       }
-      await syncChats({ force: true });
+      await syncChats({ force: true, bypassFingerprint: true });
       toast.success("Chats synced");
     } finally {
       syncingManual.value = false;

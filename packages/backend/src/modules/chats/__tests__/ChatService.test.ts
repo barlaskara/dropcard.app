@@ -855,4 +855,75 @@ describe("ChatService & ChatPolicy", () => {
     expect(page3.hasMore).toBe(false);
     expect(page3.messages.map((m) => m.id)).toEqual(["b-0"]);
   });
+
+  it("returns unchanged: true when chat list fingerprint matches and invalidates on state change", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    let currentNow = 1_700_000_000_000;
+    const repo = new InMemoryChatRepository();
+    const notifications = new NotificationService({
+      realtime: new InMemoryRealtimeAdapter(),
+      pushChannels: [],
+      now: () => currentNow,
+    });
+    const service = new ChatService({ repo, notifications, now: () => currentNow });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+
+    repo.seedChat({
+      id: "chat-fp",
+      kind: "note",
+      qr_code_id: null,
+      keep_a: false,
+      keep_b: false,
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-b",
+      bound_at: null,
+      expires_at: null,
+      last_activity_at: new Date(currentNow).toISOString(),
+      created_at: new Date(currentNow).toISOString(),
+    });
+
+    const first = await service.list(alice);
+    expect(first.unchanged).toBe(false);
+    expect(first.fingerprint).toBeTruthy();
+    expect(first.chats).toHaveLength(1);
+
+    // Same state -> lightweight unchanged response
+    const same = await service.list(alice, { fingerprint: first.fingerprint });
+    expect(same).toEqual({
+      chats: [],
+      fingerprint: first.fingerprint,
+      unchanged: true,
+    });
+
+    // Rename invalidates fingerprint
+    await service.rename({ chatId: "chat-fp", title: "Alex" }, alice);
+    const afterRename = await service.list(alice, { fingerprint: first.fingerprint });
+    expect(afterRename.unchanged).toBe(false);
+    expect(afterRename.fingerprint).not.toBe(first.fingerprint);
+    expect(afterRename.chats[0]?.custom_title).toBe("Alex");
+
+    // Archive invalidates fingerprint
+    await service.archive({ chatIds: ["chat-fp"], archived: true }, alice);
+    const afterArchive = await service.list(alice, { fingerprint: afterRename.fingerprint });
+    expect(afterArchive.unchanged).toBe(false);
+    expect(afterArchive.chats[0]?.archived).toBe(true);
+
+    // Unarchive & cross 7d auto-archive threshold invalidates fingerprint
+    await service.archive({ chatIds: ["chat-fp"], archived: false }, alice);
+    const afterRestore = await service.list(alice);
+    currentNow += 8 * DAY;
+    const afterAutoArchive = await service.list(alice, { fingerprint: afterRestore.fingerprint });
+    expect(afterAutoArchive.unchanged).toBe(false);
+    expect(afterAutoArchive.chats[0]?.auto_archived).toBe(true);
+
+    // Empty actor still supports fingerprint check
+    const empty1 = await service.list(makeActor());
+    expect(empty1.unchanged).toBe(false);
+    const empty2 = await service.list(makeActor(), { fingerprint: empty1.fingerprint });
+    expect(empty2).toEqual({ chats: [], fingerprint: empty1.fingerprint, unchanged: true });
+  });
 });
