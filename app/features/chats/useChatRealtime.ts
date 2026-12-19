@@ -3,8 +3,10 @@ import type { ChatKeepEventPayload, NoteClaimedEventPayload } from "@dropnote/co
 import { apiClient } from "~/adapters/web/apiClient";
 import { realtimeClient, type RealtimeSubscription } from "~/adapters/web/realtimeClient";
 import { getAnonToken } from "~/utils/anon";
+import { subscribeNotificationsBroadcast } from "~/utils/broadcast-channel";
 import type { CachedChatMessage } from "~/utils/chat-cache";
 import { ApiClientError, getErrorStatusCode } from "~/utils/sanitize-error";
+import { matchesChatNotificationUrl } from "./notificationRouting";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -193,12 +195,20 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
 
       activeSub = sub;
 
-      const onSwMessage = (ev: MessageEvent) => {
-        const msg = ev.data as { kind?: string } | null;
-        if (msg?.kind === "push-received") {
-          sub.nudge();
+      const handlePushSignal = (data: unknown) => {
+        const msg = data as { kind?: string; url?: string } | null;
+        if (msg?.kind === "push-received" || msg?.kind === "notification-clicked") {
+          if (matchesChatNotificationUrl(id, msg.url)) {
+            sub.nudge();
+          }
         }
       };
+
+      const onSwMessage = (ev: MessageEvent) => {
+        handlePushSignal(ev.data);
+      };
+
+      const unsubscribeBc = subscribeNotificationsBroadcast(handlePushSignal);
 
       if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
         navigator.serviceWorker.addEventListener("message", onSwMessage);
@@ -209,6 +219,7 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
         if (activeSub === sub) activeSub = null;
         if (activeSeedCursor === seedCursor) activeSeedCursor = null;
         sub.dispose();
+        unsubscribeBc();
         if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
           navigator.serviceWorker.removeEventListener("message", onSwMessage);
         }

@@ -791,6 +791,44 @@ self.addEventListener("pushsubscriptionchange", (event) => {
   );
 });
 
+function getClientPath(client) {
+  try {
+    const current = new URL(client.url, self.location.origin);
+    return `${current.pathname}${current.search}${current.hash}`;
+  } catch {
+    return "";
+  }
+}
+
+function postNotificationClickWithAck(client, targetUrl, timeoutMs = 450) {
+  if (typeof MessageChannel === "undefined") {
+    try {
+      client.postMessage({ kind: "notification-clicked", url: targetUrl });
+      return Promise.resolve(true);
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (acked) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(acked);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    try {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => finish(true);
+      client.postMessage({ kind: "notification-clicked", url: targetUrl }, [channel.port2]);
+    } catch {
+      finish(false);
+    }
+  });
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const rawUrl = event.notification && event.notification.data && event.notification.data.url;
@@ -803,33 +841,29 @@ self.addEventListener("notificationclick", (event) => {
         type: "window",
         includeUncontrolled: true,
       });
+      const exactMatches = clients.filter((c) => getClientPath(c) === targetUrl);
       const targetClient =
+        exactMatches.find((c) => c.focused) ||
+        exactMatches.find((c) => c.visibilityState === "visible") ||
+        exactMatches[0] ||
         clients.find((c) => c.focused) ||
         clients.find((c) => c.visibilityState === "visible") ||
         clients[0];
 
       if (targetClient) {
-        const wasInteractive =
-          Boolean(targetClient.focused) || targetClient.visibilityState === "visible";
         if (typeof targetClient.focus === "function") {
           await targetClient.focus().catch(() => {});
         }
-        let currentPath = "";
-        try {
-          const current = new URL(targetClient.url, self.location.origin);
-          currentPath = `${current.pathname}${current.search}${current.hash}`;
-        } catch {
-          currentPath = "";
-        }
-        if (currentPath !== targetUrl) {
-          if (wasInteractive) {
-            targetClient.postMessage({ kind: "navigate", url: targetUrl });
-          } else if (typeof targetClient.navigate === "function") {
-            await targetClient.navigate(fullUrl).catch(() => {
-              targetClient.postMessage({ kind: "navigate", url: targetUrl });
+        const acked = await postNotificationClickWithAck(targetClient, targetUrl, 450);
+        if (!acked) {
+          if (typeof targetClient.navigate === "function") {
+            await targetClient.navigate(fullUrl).catch(async () => {
+              if (self.clients.openWindow) {
+                await self.clients.openWindow(fullUrl).catch(() => {});
+              }
             });
-          } else {
-            targetClient.postMessage({ kind: "navigate", url: targetUrl });
+          } else if (self.clients.openWindow) {
+            await self.clients.openWindow(fullUrl).catch(() => {});
           }
         }
         return targetClient;

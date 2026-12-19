@@ -2,7 +2,8 @@ import { computed, watch } from "vue";
 import type { ChatSummaryDto } from "@dropnote/contracts";
 import { apiClient } from "~/adapters/web/apiClient";
 import { getAnonToken } from "~/utils/anon";
-import { getActiveNuxtApp, safeNavigateTo } from "~/utils/nuxt-context";
+import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
+import { extractChatIdFromUrl } from "~/features/chats/notificationRouting";
 import {
   clearCachedChatsSnapshot,
   closeChatCacheDatabase,
@@ -81,6 +82,42 @@ let lastChatsFingerprint: string | null = null;
 const CHATS_STALE_MS = 5_000;
 let syncRequestsPromise: Promise<void> | null = null;
 let activeTeardown: (() => void) | null = null;
+
+function clearChatSystemNotifications(chatId: string): void {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator) || !chatId) return;
+  try {
+    void navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => {
+        if (!reg || typeof reg.getNotifications !== "function") return;
+        return reg.getNotifications({ tag: `chat-${chatId}` }).then((list) => {
+          for (const n of list) {
+            try {
+              n.close();
+            } catch {
+              // ignore individual notification close errors
+            }
+          }
+        });
+      })
+      .catch(() => {});
+  } catch {
+    // ignore ServiceWorker / Notification API errors
+  }
+}
+
+function getLiveCurrentPath(nuxtApp: ReturnType<typeof getActiveNuxtApp>): string {
+  try {
+    const fullPath = runInNuxtContext(() => useRouter().currentRoute.value.fullPath, nuxtApp);
+    if (typeof fullPath === "string" && fullPath) return fullPath;
+  } catch {
+    // fall back to window.location below
+  }
+  if (typeof window !== "undefined") {
+    return `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  }
+  return "";
+}
 
 function syncAppBadge(count: number): void {
   if (typeof navigator === "undefined") return;
@@ -176,6 +213,7 @@ export function useNotifications() {
     activeChatId.value = chatId;
     if (chatId) {
       markChatRead(chatId);
+      clearChatSystemNotifications(chatId);
     }
   }
 
@@ -202,6 +240,9 @@ export function useNotifications() {
         unreadByChat: nextUnread,
       };
       persist();
+    }
+    if (activeChatId.value === chatId) {
+      clearChatSystemNotifications(chatId);
     }
   }
 
@@ -515,7 +556,24 @@ export function useNotifications() {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", (ev) => {
         const msg = ev.data as { kind?: string; url?: string } | null;
-        if (msg?.kind === "push-received") {
+        if (msg?.kind === "notification-clicked" && msg.url) {
+          try {
+            ev.ports?.[0]?.postMessage({ ack: true });
+          } catch {
+            // ignore ACK errors
+          }
+          const currentPath = getLiveCurrentPath(nuxtApp);
+          if (currentPath !== msg.url) {
+            void safeNavigateTo(msg.url, undefined, nuxtApp);
+          } else {
+            const targetChatId = extractChatIdFromUrl(msg.url);
+            if (targetChatId) {
+              markChatRead(targetChatId);
+              clearChatSystemNotifications(targetChatId);
+            }
+          }
+          void syncChats({ force: true });
+        } else if (msg?.kind === "push-received") {
           void syncAll();
         } else if (msg?.kind === "navigate" && msg.url) {
           void safeNavigateTo(msg.url, undefined, nuxtApp);
