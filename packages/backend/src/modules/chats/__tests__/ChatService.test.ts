@@ -789,4 +789,70 @@ describe("ChatService & ChatPolicy", () => {
     expect(repo.deletedQrCodeIds).toContain("qr-batch-pending");
     expect((await service.list(alice)).chats).toHaveLength(0);
   });
+
+  it("paginates chat messages with limit/before/hasMore while preserving accurate anonymous receiver quota", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, service } = setupChats(nowMs);
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const anonBob = makeActor({ deviceId: "dev-b", userId: null, anonToken: "tok-b" });
+
+    repo.seedChat({
+      id: "chat-paged",
+      kind: "note",
+      qr_code_id: null,
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: "usr-a",
+      participant_b_id: null,
+      bound_at: null,
+      expires_at: null,
+      last_activity_at: new Date(nowMs).toISOString(),
+      created_at: new Date(nowMs - 60_000).toISOString(),
+    });
+
+    // Seed 2 replies from Bob at the beginning, then 5 messages from Alice
+    for (let i = 0; i < 2; i++) {
+      repo.seedMessage({
+        id: `b-${i}`,
+        chat_id: "chat-paged",
+        sender_slot: "b",
+        body: `Bob ${i}`,
+        created_at: new Date(nowMs - (10 - i) * 1000).toISOString(),
+      });
+    }
+    for (let i = 0; i < 5; i++) {
+      repo.seedMessage({
+        id: `a-${i}`,
+        chat_id: "chat-paged",
+        sender_slot: "a",
+        body: `Alice ${i}`,
+        created_at: new Date(nowMs - (5 - i) * 1000).toISOString(),
+      });
+    }
+
+    // Request latest 3 messages -> only Alice 2,3,4 returned, hasMore=true, Bob's quota still reports 2!
+    const page1 = await service.get({ chatId: "chat-paged", limit: 3 }, anonBob);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.messages.map((m) => m.id)).toEqual(["a-2", "a-3", "a-4"]);
+    expect(page1.chat.anon_replies_used).toBe(2);
+    expect(page1.chat.anon_replies_limit).toBe(4);
+
+    // Load older page before a-2
+    const page2 = await service.get(
+      { chatId: "chat-paged", limit: 3, before: page1.messages[0]!.created_at },
+      alice,
+    );
+    expect(page2.hasMore).toBe(true);
+    expect(page2.messages.map((m) => m.id)).toEqual(["b-1", "a-0", "a-1"]);
+
+    // Final oldest page
+    const page3 = await service.get(
+      { chatId: "chat-paged", limit: 3, before: page2.messages[0]!.created_at },
+      alice,
+    );
+    expect(page3.hasMore).toBe(false);
+    expect(page3.messages.map((m) => m.id)).toEqual(["b-0"]);
+  });
 });

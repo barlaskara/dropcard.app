@@ -19,7 +19,11 @@ export interface ChatRepository {
   findChatMessageSummaries(chatIds: string[]): Promise<Map<string, ChatMessageSummary>>;
   findPeerNames(userIds: string[]): Promise<Map<string, string | null>>;
   findChatById(chatId: string): Promise<ChatRowRecord | null>;
-  findMessagesForChat(chatId: string): Promise<ChatMessageRecord[]>;
+  findMessagesForChat(
+    chatId: string,
+    options?: { limit?: number; beforeIso?: string },
+  ): Promise<{ messages: ChatMessageRecord[]; hasMore: boolean }>;
+  countMessagesBySlot(chatId: string, senderSlot: "a" | "b"): Promise<number>;
   findMessagesAfter(chatId: string, sinceIso: string): Promise<ChatMessageRecord[]>;
   findMessageById(chatId: string, messageId: string): Promise<ChatMessageRecord | null>;
   insertMessage(

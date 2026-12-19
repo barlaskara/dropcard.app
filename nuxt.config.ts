@@ -214,55 +214,66 @@ export default defineNuxtConfig({
     },
     "/": {
       headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
         Vary: "Host",
       },
     },
     "/chats": {
       headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
         Vary: "Host",
+      },
+    },
+    "/chat/**": {
+      headers: {
+        "Cache-Control": "no-store",
       },
     },
     "/scan": {
       headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
         Vary: "Host",
       },
     },
     "/radar": {
       headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
+        Vary: "Host",
+      },
+    },
+    "/airnotes": {
+      headers: {
+        "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
         Vary: "Host",
       },
     },
     "/profile": {
       headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
         Vary: "Host",
       },
     },
     "/settings": {
       headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
         Vary: "Host",
       },
     },
     "/about": {
       headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
         Vary: "Host",
       },
     },
     "/offline": {
       headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
         Vary: "Host",
       },
     },
     "/drop/**": {
       headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+        "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
         Vary: "Host",
       },
     },

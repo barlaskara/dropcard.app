@@ -6,7 +6,11 @@ import { getAnonToken } from "~/utils/anon";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import {
   clearCachedChatsSnapshot,
+  closeChatCacheDatabase,
+  invalidateHotChat,
+  pruneRemovedChats,
   readCachedChatsSnapshot,
+  readCachedChatsSnapshotAsync,
   writeCachedChatsSnapshot,
 } from "~/utils/chat-cache";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
@@ -92,6 +96,8 @@ function markEventProcessed(id: string): boolean {
 
 let engineBooted = false;
 let syncChatsPromise: Promise<void> | null = null;
+let lastChatsSyncedAt = 0;
+const CHATS_STALE_MS = 5_000;
 let syncRequestsPromise: Promise<void> | null = null;
 let activeTeardown: (() => void) | null = null;
 let sharedNotificationBc: BroadcastChannel | null = null;
@@ -154,6 +160,12 @@ export function useNotifications() {
     const cachedChats = readCachedChatsSnapshot<ChatSummaryRow>();
     if (cachedChats.length > 0 && chatsSnapshot.value.length === 0) {
       chatsSnapshot.value = cachedChats;
+    } else if (chatsSnapshot.value.length === 0) {
+      void readCachedChatsSnapshotAsync<ChatSummaryRow>().then((idbChats) => {
+        if (idbChats.length > 0 && chatsSnapshot.value.length === 0) {
+          chatsSnapshot.value = idbChats;
+        }
+      });
     }
     hydrated.value = true;
   };
@@ -411,10 +423,18 @@ export function useNotifications() {
     persist();
   }
 
-  async function syncChats(): Promise<void> {
+  async function syncChats(options?: { force?: boolean }): Promise<void> {
     if (syncChatsPromise) return syncChatsPromise;
     hydrate();
     if (!deviceReady.value) return;
+    if (
+      !options?.force &&
+      chatsLoaded.value &&
+      lastChatsSyncedAt > 0 &&
+      Date.now() - lastChatsSyncedAt < CHATS_STALE_MS
+    ) {
+      return;
+    }
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       chatsLoaded.value = true;
       if (chatsSnapshot.value.length === 0) {
@@ -428,7 +448,9 @@ export function useNotifications() {
           anonToken: getAnonToken() || undefined,
         });
         chatsSnapshot.value = res.chats;
+        lastChatsSyncedAt = Date.now();
         writeCachedChatsSnapshot(res.chats);
+        pruneRemovedChats(res.chats.map((c) => c.id));
         chatsError.value = null;
         reconcileUnreadFromChats(res.chats);
       } catch (e) {
@@ -469,7 +491,7 @@ export function useNotifications() {
   }
 
   async function syncAll(): Promise<void> {
-    await Promise.all([syncChats(), syncPendingRequests()]);
+    await Promise.all([syncChats({ force: true }), syncPendingRequests()]);
   }
 
   function pushEventToInbox(evt: InboxRealtimeEvent, read = false) {
@@ -766,13 +788,17 @@ export function useNotifications() {
     const bc = getNotificationBroadcastChannel();
     if (bc) {
       bc.onmessage = (ev) => {
-        const msg = ev.data as { kind?: string; url?: string } | null;
+        const msg = ev.data as { kind?: string; url?: string; chatId?: string } | null;
         if (msg?.kind === "push-received") {
           void syncAll();
         } else if (msg?.kind === "push-subscription-changed") {
           void syncPushSubscriptionIfActive();
         } else if (msg?.kind === "state-updated") {
           store.value = readPersistedState();
+        } else if (msg?.kind === "chat-cache-updated" && msg.chatId) {
+          invalidateHotChat(msg.chatId);
+        } else if (msg?.kind === "close-chat-db") {
+          void closeChatCacheDatabase();
         } else if (msg?.kind === "navigate" && msg.url) {
           void safeNavigateTo(msg.url, undefined, nuxtApp);
         }

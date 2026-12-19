@@ -65,12 +65,25 @@ function autoDeleteLabel(c: ChatRow): string | null {
   return `Deletes in ${daysLeft}d`;
 }
 
+const doodleThumbCache = new Map<string, Uint8Array | null>();
+const MAX_DOODLE_THUMB_CACHE = 200;
+
 function decodeDoodleThumb(hex: string): Uint8Array | null {
-  try {
-    return unpackBitmap(hexToBytes(hex), 64);
-  } catch {
-    return null;
+  if (doodleThumbCache.has(hex)) {
+    return doodleThumbCache.get(hex) ?? null;
   }
+  let unpacked: Uint8Array | null = null;
+  try {
+    unpacked = unpackBitmap(hexToBytes(hex), 64);
+  } catch {
+    unpacked = null;
+  }
+  if (doodleThumbCache.size >= MAX_DOODLE_THUMB_CACHE) {
+    const firstKey = doodleThumbCache.keys().next().value;
+    if (firstKey !== undefined) doodleThumbCache.delete(firstKey);
+  }
+  doodleThumbCache.set(hex, unpacked);
+  return unpacked;
 }
 
 function defaultChatTitle(c: ChatRow): string {
@@ -243,7 +256,7 @@ async function handleToggleArchive(c: ChatRow, archive: boolean) {
             ? "Restored to Contacts"
             : "Restored to Chats",
       );
-      void syncChats();
+      void syncChats({ force: true });
     }
   } catch (err: unknown) {
     toast.error(sanitizeErrorMessage(err, "Failed to update archive status."));
@@ -320,7 +333,7 @@ async function handleBatchRestore() {
         ? "1 chat restored"
         : `${res.updatedIds.length} chats restored`,
     );
-    void syncChats();
+    void syncChats({ force: true });
     if (archivedChats.value.length === 0) {
       showingArchive.value = false;
     }
@@ -380,7 +393,7 @@ async function loadChats(manual = false) {
         toast.error("Still offline — check your mobile data or Wi-Fi.");
         return;
       }
-      await syncChats();
+      await syncChats({ force: true });
       toast.success("Chats synced");
     } finally {
       syncingManual.value = false;

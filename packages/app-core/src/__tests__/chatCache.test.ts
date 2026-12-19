@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { createChatCacheStore, mergeMessages } from "../storage/chatCache";
-import type { SyncStoragePort } from "../ports/platform";
+import {
+  createAsyncChatCacheStore,
+  createChatCacheStore,
+  mergeMessages,
+} from "../storage/chatCache";
+import type {
+  AsyncChatCachePort,
+  StoredChatRecord,
+  SyncStoragePort,
+} from "../ports/platform";
 
 function createMemoryStorage(): SyncStoragePort {
   const data = new Map<string, string>();
@@ -136,5 +144,172 @@ describe("@dropnote/app-core createChatCacheStore", () => {
     expect(store.readCachedMessages("chat-5")).toHaveLength(1);
     store.clearAll();
     expect(store.readCachedMessages("chat-5")).toEqual([]);
+  });
+});
+
+function createMemoryAsyncPort(options: { available?: boolean; failMigration?: boolean } = {}) {
+  const chats = new Map<string, StoredChatRecord<unknown, unknown>>();
+  const summaries = new Map<string, { id: string }>();
+  const meta = new Map<string, unknown>();
+
+  const port: AsyncChatCachePort = {
+    async isAvailable() {
+      return options.available ?? true;
+    },
+    async getChat<TMeta, TMessage>(chatId: string) {
+      return (chats.get(chatId) as StoredChatRecord<TMeta, TMessage> | undefined) ?? null;
+    },
+    async putChat<TMeta, TMessage>(record: StoredChatRecord<TMeta, TMessage>) {
+      chats.set(record.chatId, record as StoredChatRecord<unknown, unknown>);
+    },
+    async deleteChat(chatId: string) {
+      chats.delete(chatId);
+      summaries.delete(chatId);
+    },
+    async getAllChatSummaries<T>() {
+      return Array.from(summaries.values()) as T[];
+    },
+    async putAllChatSummaries<T extends { id: string }>(rows: T[]) {
+      summaries.clear();
+      for (const r of rows) summaries.set(r.id, r);
+    },
+    async pruneToChatIds(activeIds: Set<string>) {
+      for (const id of Array.from(chats.keys())) {
+        if (!activeIds.has(id)) chats.delete(id);
+      }
+      for (const id of Array.from(summaries.keys())) {
+        if (!activeIds.has(id)) summaries.delete(id);
+      }
+    },
+    async getMeta<T = unknown>(key: string) {
+      return (meta.get(key) as T | undefined) ?? null;
+    },
+    async setMeta<T = unknown>(key: string, value: T) {
+      meta.set(key, value);
+    },
+    async runAtomicMigration(input) {
+      if (options.failMigration) throw new Error("IDB commit aborted");
+      for (const c of input.chats) chats.set(c.chatId, c as StoredChatRecord<unknown, unknown>);
+      for (const s of input.summaries) summaries.set(s.id, s);
+      meta.set(input.migrationKey, { migratedAt: input.migratedAt });
+    },
+    async clearAll() {
+      chats.clear();
+      summaries.clear();
+      meta.clear();
+    },
+  };
+
+  return { port, chats, summaries, meta };
+}
+
+describe("@dropnote/app-core createAsyncChatCacheStore", () => {
+  it("migrates legacy localStorage atomically into IDB and removes legacy keys only after commit", async () => {
+    const nowMs = 1_700_000_000_000;
+    const legacy = createMemoryStorage();
+    legacy.setItem(
+      "matchbox.chat_messages.v1",
+      JSON.stringify({
+        "chat-migrated": {
+          expiresAt: null,
+          updatedAt: nowMs - 1000,
+          messages: [
+            {
+              id: "m1",
+              sender_slot: "a",
+              body: "Legacy hello",
+              created_at: new Date(nowMs - 1000).toISOString(),
+            },
+          ],
+        },
+        "chat-expired": {
+          expiresAt: new Date(nowMs - 5000).toISOString(),
+          updatedAt: nowMs - 5000,
+          messages: [],
+        },
+      }),
+    );
+    legacy.setItem(
+      "dropnote.chats_snapshot.v1",
+      JSON.stringify([{ id: "chat-migrated", expires_at: null }]),
+    );
+
+    const { port, chats, summaries, meta } = createMemoryAsyncPort();
+    const store = createAsyncChatCacheStore(port, {
+      legacyStorage: legacy,
+      now: () => nowMs,
+    });
+
+    await store.init();
+
+    // Legacy keys cleaned up ONLY after commit succeeded
+    expect(legacy.getItem("matchbox.chat_messages.v1")).toBeNull();
+    expect(legacy.getItem("dropnote.chats_snapshot.v1")).toBeNull();
+    expect(meta.has("legacy_migration_v1")).toBe(true);
+    expect(chats.has("chat-migrated")).toBe(true);
+    expect(chats.has("chat-expired")).toBe(false);
+    expect(summaries.has("chat-migrated")).toBe(true);
+
+    const read = await store.readCachedChatAsync("chat-migrated");
+    expect(read.messages).toHaveLength(1);
+    expect(read.messages[0]!.body).toBe("Legacy hello");
+
+    // Pruning removes orphan chats from both hot memory and IDB
+    store.writeCachedChatsSnapshot([
+      { id: "chat-migrated", expires_at: null },
+      { id: "chat-orphan", expires_at: null },
+    ]);
+    store.pruneRemovedChats(["chat-kept"]);
+    expect(store.readCachedChat("chat-migrated").messages).toEqual([]);
+    await Promise.resolve();
+    expect(chats.has("chat-migrated")).toBe(false);
+  });
+
+  it("keeps legacy localStorage keys intact and falls back cleanly when migration fails", async () => {
+    const legacy = createMemoryStorage();
+    legacy.setItem(
+      "matchbox.chat_messages.v1",
+      JSON.stringify({
+        "chat-safe": {
+          expiresAt: null,
+          updatedAt: 1_700_000_000_000,
+          messages: [
+            {
+              id: "m1",
+              sender_slot: "a",
+              body: "Still safe",
+              created_at: "2026-01-01T00:00:00.000Z",
+            },
+          ],
+        },
+      }),
+    );
+
+    const { port } = createMemoryAsyncPort({ failMigration: true });
+    const store = createAsyncChatCacheStore(port, { legacyStorage: legacy });
+    await store.init();
+
+    expect(store.isUsingLegacyFallback()).toBe(true);
+    expect(legacy.getItem("matchbox.chat_messages.v1")).not.toBeNull();
+    expect(store.readCachedChat("chat-safe").messages[0]?.body).toBe("Still safe");
+  });
+
+  it("keeps legacy localStorage intact when IndexedDB is unavailable", async () => {
+    const legacy = createMemoryStorage();
+    legacy.setItem(
+      "dropnote.chats_snapshot.v1",
+      JSON.stringify([{ id: "chat-priv", expires_at: null }]),
+    );
+    const { port } = createMemoryAsyncPort({ available: false });
+    const store = createAsyncChatCacheStore(port, { legacyStorage: legacy });
+    await store.init();
+
+    expect(store.isUsingLegacyFallback()).toBe(true);
+    expect(legacy.getItem("dropnote.chats_snapshot.v1")).not.toBeNull();
+    expect(
+      store
+        .readCachedChatsSnapshot<{ id: string; expires_at?: string | null }>()
+        .map((c) => c.id),
+    ).toEqual(["chat-priv"]);
   });
 });

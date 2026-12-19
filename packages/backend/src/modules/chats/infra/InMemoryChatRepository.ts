@@ -97,19 +97,50 @@ export class InMemoryChatRepository implements ChatRepository {
     return this.chats.get(chatId) ?? null;
   }
 
-  async findMessagesForChat(chatId: string): Promise<ChatMessageRecord[]> {
-    return this.messages
-      .filter((m) => m.chat_id === chatId)
-      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
-      .map(({ id, sender_slot, body, created_at, edited_at, deleted_at, updated_at }) => ({
-        id,
-        sender_slot,
-        body,
-        created_at,
-        edited_at: edited_at ?? null,
-        deleted_at: deleted_at ?? null,
-        updated_at: updated_at ?? deleted_at ?? edited_at ?? created_at,
-      }));
+  async findMessagesForChat(
+    chatId: string,
+    options?: { limit?: number; beforeIso?: string },
+  ): Promise<{ messages: ChatMessageRecord[]; hasMore: boolean }> {
+    const beforeMs = options?.beforeIso ? Date.parse(options.beforeIso) : null;
+    const sorted = this.messages
+      .filter((m) => {
+        if (m.chat_id !== chatId) return false;
+        if (beforeMs != null && Number.isFinite(beforeMs)) {
+          return Date.parse(m.created_at) < beforeMs;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const diff = Date.parse(a.created_at) - Date.parse(b.created_at);
+        return diff !== 0 ? diff : a.id.localeCompare(b.id);
+      });
+
+    const limit = options?.limit;
+    const hasMore = Boolean(limit && limit > 0 && sorted.length > limit);
+    const sliced = limit && limit > 0 && hasMore ? sorted.slice(-limit) : sorted;
+
+    return {
+      messages: sliced.map(
+        ({ id, sender_slot, body, created_at, edited_at, deleted_at, updated_at }) => ({
+          id,
+          sender_slot,
+          body,
+          created_at,
+          edited_at: edited_at ?? null,
+          deleted_at: deleted_at ?? null,
+          updated_at: updated_at ?? deleted_at ?? edited_at ?? created_at,
+        }),
+      ),
+      hasMore,
+    };
+  }
+
+  async countMessagesBySlot(chatId: string, senderSlot: "a" | "b"): Promise<number> {
+    let count = 0;
+    for (const m of this.messages) {
+      if (m.chat_id === chatId && m.sender_slot === senderSlot) count += 1;
+    }
+    return count;
   }
 
   async findMessagesAfter(chatId: string, sinceIso: string): Promise<ChatMessageRecord[]> {

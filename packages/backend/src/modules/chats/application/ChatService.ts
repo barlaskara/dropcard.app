@@ -162,10 +162,20 @@ export class ChatService {
 
     const activeList: ChatRowRecord[] = [];
     const expiredInList: ChatRowRecord[] = [];
+    const accessibleCandidates: Array<{ row: ChatRowRecord; slot: "a" | "b" }> = [];
     for (const r of rows) {
       const slot = resolveChatSlot(r, actor);
       if (slot === null) continue;
-      const retention = await this.applyLazyRetention(r, nowMs);
+      accessibleCandidates.push({ row: r, slot });
+    }
+
+    const retentions = await Promise.all(
+      accessibleCandidates.map(({ row }) => this.applyLazyRetention(row, nowMs)),
+    );
+
+    for (let i = 0; i < accessibleCandidates.length; i++) {
+      const { row: r, slot } = accessibleCandidates[i]!;
+      const retention = retentions[i]!;
       if (retention === "hard_delete") {
         expiredInList.push(r);
         continue;
@@ -262,25 +272,31 @@ export class ChatService {
     );
 
     const peerUserId = role === "a" ? chat.participant_b_id : chat.participant_a_id;
-    const [dbMessages, peerNames] = await Promise.all([
-      this.repo.findMessagesForChat(chat.id),
-      peerUserId ? this.repo.findPeerNames([peerUserId]) : Promise.resolve(new Map<string, string | null>()),
+    const isAnonReceiver = role === "b" && !actor.userId && chat.participant_b_id == null;
+    const pageLimit = input.limit ?? 100;
+    const [{ messages: dbMessages, hasMore }, peerNames, anonSlotCount] = await Promise.all([
+      this.repo.findMessagesForChat(chat.id, {
+        limit: pageLimit,
+        beforeIso: input.before,
+      }),
+      peerUserId
+        ? this.repo.findPeerNames([peerUserId])
+        : Promise.resolve(new Map<string, string | null>()),
+      isAnonReceiver ? this.repo.countMessagesBySlot(chat.id, "b") : Promise.resolve(null),
     ]);
     const peerName = peerUserId ? (peerNames.get(peerUserId) ?? null) : null;
     const qrMeta = chat.qr_codes ?? null;
     const openerText = qrMeta?.message?.trim() || null;
-    const normalizedMessages = normalizeOpeningMessage(
-      chat.id,
-      chat.created_at,
-      openerText,
-      dbMessages,
-    );
+    const normalizedMessages =
+      !input.before && !hasMore
+        ? normalizeOpeningMessage(chat.id, chat.created_at, openerText, dbMessages)
+        : dbMessages;
 
     const waitingForJoin =
       (chat.kind ?? "note") === "note" && isChatPendingUnjoined(chat);
     const frozen = isChatFrozen(chat);
-    const isAnonReceiver = role === "b" && !actor.userId && chat.participant_b_id == null;
-    const anonRepliesUsed = countAnonReceiverReplies(dbMessages);
+    const anonRepliesUsed =
+      anonSlotCount !== null ? anonSlotCount : countAnonReceiverReplies(dbMessages);
     const anonRepliesLimit = isAnonReceiver ? RECEIVER_ANON_REPLY_LIMIT : null;
     const paywall = isAnonReceiver && anonRepliesUsed >= RECEIVER_ANON_REPLY_LIMIT;
     const archiveState = computeSlotArchiveState(chat, role, this.now());
@@ -313,6 +329,7 @@ export class ChatService {
       },
       role,
       messages: normalizedMessages,
+      hasMore,
       paywall,
       suggestSync: paywall,
     };
@@ -355,8 +372,7 @@ export class ChatService {
 
     const isAnonReceiver = role === "b" && !actor.userId && chat.participant_b_id == null;
     if (isAnonReceiver) {
-      const existingMessages = await this.repo.findMessagesForChat(chat.id);
-      const anonRepliesUsed = countAnonReceiverReplies(existingMessages);
+      const anonRepliesUsed = await this.repo.countMessagesBySlot(chat.id, "b");
       if (anonRepliesUsed >= RECEIVER_ANON_REPLY_LIMIT) {
         throw new ForbiddenError(
           "Sign in to keep chatting and save this conversation.",
@@ -417,24 +433,26 @@ export class ChatService {
     );
 
     const isAnonReceiver = role === "b" && !actor.userId && chat.participant_b_id == null;
-    const allMessages = isAnonReceiver
-      ? await this.repo.findMessagesForChat(chat.id)
-      : null;
-
-    const messages = input.since
-      ? await this.repo.findMessagesAfter(chat.id, input.since)
-      : normalizeOpeningMessage(
-          chat.id,
-          chat.created_at,
-          chat.qr_codes?.message?.trim() || null,
-          allMessages ?? (await this.repo.findMessagesForChat(chat.id)),
-        );
+    const [messages, anonSlotCount] = await Promise.all([
+      input.since
+        ? this.repo.findMessagesAfter(chat.id, input.since)
+        : this.repo
+            .findMessagesForChat(chat.id)
+            .then(({ messages: all }) =>
+              normalizeOpeningMessage(
+                chat.id,
+                chat.created_at,
+                chat.qr_codes?.message?.trim() || null,
+                all,
+              ),
+            ),
+      isAnonReceiver ? this.repo.countMessagesBySlot(chat.id, "b") : Promise.resolve(null),
+    ]);
 
     const waitingForJoin =
       (chat.kind ?? "note") === "note" && isChatPendingUnjoined(chat);
-    const anonRepliesUsed = allMessages
-      ? countAnonReceiverReplies(allMessages)
-      : countAnonReceiverReplies(messages);
+    const anonRepliesUsed =
+      anonSlotCount !== null ? anonSlotCount : countAnonReceiverReplies(messages);
     const anonRepliesLimit = isAnonReceiver ? RECEIVER_ANON_REPLY_LIMIT : null;
     const archiveState = computeSlotArchiveState(chat, role, this.now());
 

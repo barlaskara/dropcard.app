@@ -1,6 +1,6 @@
 ---
 name: dropnote-pwa-notifications
-description: Architecture, operational rules, Android/iOS Home Screen PWA mechanics, VAPID Web Push delivery, Service Worker (v6 SWR) caching, hybrid update UX, self-hosted fonts, notification state management refactor blueprint, and future roadmap for DropNote (dropnote.ch).
+description: Architecture, operational rules, Android/iOS Home Screen PWA mechanics, VAPID Web Push delivery, Service Worker (v7 SWR) caching, IndexedDB chat cache (`dropnote-chat-cache`), hybrid update UX, self-hosted fonts, notification state management refactor blueprint, and future roadmap for DropNote (dropnote.ch).
 ---
 
 # DropNote Notification, Web Push & Android/iOS PWA Guide
@@ -77,19 +77,20 @@ DropNote separates **OS permission** (`Notification.permission`), **in-app pause
 
 ---
 
-## 4. Installed-PWA Service Worker Strategy (`public/sw-push.js` `v6`)
+## 4. Installed-PWA Service Worker Strategy (`public/sw-push.js` `v7`)
 
 - **4-Tier Cache Split:**
-  - `dropnote-shell-v6`: Manifest, icons, notification badge.
-  - `dropnote-pages-v6`: Stale-While-Revalidate (SWR) cache for `CACHEABLE_PAGE_ROUTES` (`["/", "/chats", "/scan", "/radar", "/drop/dropcode", "/drop/qr", "/drop/airnote", "/settings", "/profile", "/offline", "/about"]`) plus normalized `/_shell/chat` for `/chat/<uuid>` push-notification opens; intentionally excludes `/portal/*`, `/console/*`, `/auth`, `/n/*`, `/join/*`, and `/api/*`.
-  - `dropnote-assets-v6`: Production Nuxt JS/CSS/self-hosted WOFF2 variable fonts (`@fontsource-variable/public-sans`, `@fontsource-variable/space-grotesk`) served Cache-First (capped at `MAX_ASSET_ENTRIES = 350` so two full build generations coexist safely without mid-session chunk 404s).
+  - `dropnote-shell-v7`: Manifest, icons, notification badge.
+  - `dropnote-pages-v7`: Stale-While-Revalidate (SWR) cache for `CACHEABLE_PAGE_ROUTES` (`["/", "/chats", "/scan", "/radar", "/airnotes", "/drop/dropcode", "/drop/qr", "/drop/airnote", "/settings", "/profile", "/offline", "/about"]`) plus normalized `/_shell/chat` for `/chat/<uuid>` push-notification opens; intentionally excludes `/portal/*`, `/console/*`, `/auth`, `/n/*`, `/join/*`, and `/api/*`.
+  - `dropnote-assets-v7`: Production Nuxt JS/CSS/self-hosted WOFF2 variable fonts (`@fontsource-variable/public-sans`, `@fontsource-variable/space-grotesk`) served Cache-First (capped at `MAX_ASSET_ENTRIES = 350` so two full build generations coexist safely without mid-session chunk 404s); unhashed SWR refreshes run inside `event.waitUntil(...)`.
   - `dropnote-opencv-v1` (`OPENCV_CACHE`): `/opencv/opencv.js` & `.wasm`, intentionally versioned independently so routine app updates do **not** re-download multi-MB CV binaries.
+- **IndexedDB Chat Cache (`dropnote-chat-cache` v1):** Dedicated DB (`chats`, `messages`, `meta` stores, separate from `matchbox-identity`) with crash-safe reload migration that removes legacy `localStorage` keys (`matchbox.chat_messages.v1`, `dropnote.chats_snapshot.v1`) only after `tx.oncomplete`, hot in-memory write-through reads, `BroadcastChannel` cross-tab invalidation, server-reconciled orphan pruning, and graceful `localStorage` fallback when IndexedDB is unavailable.
 - **SWR Fast Launch & Hybrid Update UX (`app/composables/useAppUpdate.ts`):**
   - Cached consumer shell routes return immediately (~5 ms) from `PAGES_CACHE` while `event.waitUntil(...)` fetches fresh HTML, pre-caches new `/_nuxt/*` assets first, updates `PAGES_CACHE`, and broadcasts `{ kind: "app-update-available", buildId }` when `entryScriptUrl` changes.
   - Cache-miss and Network-First navigations stream the network response immediately and perform cache writes asynchronously inside `event.waitUntil(...)`.
   - **Hybrid Apply:** While the app is open, `useAppUpdate.ts` shows a single optional `"Update ready · Refresh"` toast (`vue-sonner`); on the next cross-page route change (excluding `/auth`, `/portal/*`, `/console/*`) or next cold open, the new cached build applies silently with a 30s reload-loop guard.
-- **Installed-PWA Idle Warming (`bootstrap.client.ts`):** `WARM_CACHE` (`dn_sw_warmed_v6`) warms app shell; `WARM_PWA_HEAVY` (`dn_sw_pwa_warmed_v6`, OpenCV + `PWA_CORE_ROUTES` including `/radar`) triggers via `requestIdleCallback` **only** inside installed standalone PWAs and skips when `navigator.connection.saveData` is true.
-- **HTTP & CDN Headers (`nuxt.config.ts`):** `/sw-push.js` sends `Cache-Control: no-cache, no-store, must-revalidate` + `Service-Worker-Allowed: /`; `/api/**`, `/auth`, `/portal/**`, `/console/**` send `no-store`; static consumer app-shell routes send `public, max-age=0, s-maxage=300, stale-while-revalidate=86400` + `Vary: Host`; `/_nuxt/**` sends `max-age=31536000, immutable`.
+- **Installed-PWA Idle Warming (`bootstrap.client.ts`):** `WARM_CACHE` (`dn_sw_warmed_v7`) warms app shell; `WARM_PWA_HEAVY` (`dn_sw_pwa_warmed_v7`, OpenCV + `PWA_CORE_ROUTES` including `/radar`) triggers via `requestIdleCallback` **only** inside installed standalone PWAs and skips when `navigator.connection.saveData` is true.
+- **HTTP & CDN Headers (`nuxt.config.ts`):** `/sw-push.js` sends `Cache-Control: no-cache, no-store, must-revalidate` + `Service-Worker-Allowed: /`; `/api/**`, `/chat/**`, `/auth`, `/portal/**`, `/console/**` send `no-store`; static consumer app-shell routes send `public, max-age=0, s-maxage=60, stale-while-revalidate=300` + `Vary: Host`; `/_nuxt/**` sends `max-age=31536000, immutable`.
 
 ---
 

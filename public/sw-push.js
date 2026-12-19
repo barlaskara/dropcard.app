@@ -1,6 +1,6 @@
 /* DropNote Service Worker — Offline App Shell Caching + Push & Notifications */
 
-const CACHE_VERSION = "v6";
+const CACHE_VERSION = "v7";
 const SHELL_CACHE = `dropnote-shell-${CACHE_VERSION}`;
 const PAGES_CACHE = `dropnote-pages-${CACHE_VERSION}`;
 const ASSETS_CACHE = `dropnote-assets-${CACHE_VERSION}`;
@@ -30,6 +30,7 @@ const CACHEABLE_PAGE_ROUTES = new Set([
   "/chats",
   "/scan",
   "/radar",
+  "/airnotes",
   "/drop/dropcode",
   "/drop/qr",
   "/drop/airnote",
@@ -521,7 +522,7 @@ async function handleNavigateRequest(event, request, url) {
   }
 }
 
-async function handleStaticAsset(request, url) {
+async function handleStaticAsset(event, request, url) {
   const cacheName =
     url.origin === self.location.origin && url.pathname.startsWith("/opencv/")
       ? OPENCV_CACHE
@@ -554,16 +555,18 @@ async function handleStaticAsset(request, url) {
 
   // Stale-While-Revalidate for unhashed JS/CSS/manifest assets
   if (cached) {
-    fetch(request)
-      .then(async (res) => {
-        if (res && res.ok && responseMatchesDestination(request, res)) {
-          await cache.put(request, res.clone());
-          if (cacheName === ASSETS_CACHE) {
-            await trimCache(cache, MAX_ASSET_ENTRIES);
+    event.waitUntil(
+      fetch(request)
+        .then(async (res) => {
+          if (res && res.ok && responseMatchesDestination(request, res)) {
+            await cache.put(request, res.clone());
+            if (cacheName === ASSETS_CACHE) {
+              await trimCache(cache, MAX_ASSET_ENTRIES);
+            }
           }
-        }
-      })
-      .catch(() => {});
+        })
+        .catch(() => {}),
+    );
     return cached;
   }
 
@@ -609,11 +612,11 @@ self.addEventListener("fetch", (event) => {
       return;
     }
     if (isStaticAssetPath(url.pathname)) {
-      event.respondWith(handleStaticAsset(request, url));
+      event.respondWith(handleStaticAsset(event, request, url));
       return;
     }
   } else if (isFontOrigin(url)) {
-    event.respondWith(handleStaticAsset(request, url));
+    event.respondWith(handleStaticAsset(event, request, url));
   }
 });
 

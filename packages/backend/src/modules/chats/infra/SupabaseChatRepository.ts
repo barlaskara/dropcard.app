@@ -146,13 +146,47 @@ export class SupabaseChatRepository implements ChatRepository {
     return (data ?? null) as ChatRowRecord | null;
   }
 
-  async findMessagesForChat(chatId: string): Promise<ChatMessageRecord[]> {
+  async findMessagesForChat(
+    chatId: string,
+    options?: { limit?: number; beforeIso?: string },
+  ): Promise<{ messages: ChatMessageRecord[]; hasMore: boolean }> {
+    const limit = options?.limit;
+    if (limit && limit > 0) {
+      let query = this.deps.supabase
+        .from("messages")
+        .select("id, sender_slot, body, created_at, edited_at, deleted_at, updated_at")
+        .eq("chat_id", chatId);
+
+      if (options?.beforeIso) {
+        query = query.lt("created_at", options.beforeIso);
+      }
+
+      const { data } = await query
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(limit + 1);
+
+      const rows = (data ?? []) as ChatMessageRecord[];
+      const hasMore = rows.length > limit;
+      const sliced = hasMore ? rows.slice(0, limit) : rows;
+      return { messages: sliced.reverse(), hasMore };
+    }
+
     const { data } = await this.deps.supabase
       .from("messages")
       .select("id, sender_slot, body, created_at, edited_at, deleted_at, updated_at")
       .eq("chat_id", chatId)
       .order("created_at", { ascending: true });
-    return (data ?? []) as ChatMessageRecord[];
+    return { messages: (data ?? []) as ChatMessageRecord[], hasMore: false };
+  }
+
+  async countMessagesBySlot(chatId: string, senderSlot: "a" | "b"): Promise<number> {
+    const { count } = await this.deps.supabase
+      .from("messages")
+      .select("id", { count: "exact", head: true })
+      .eq("chat_id", chatId)
+      .eq("sender_slot", senderSlot);
+    return typeof count === "number" ? count : 0;
   }
 
   async findMessagesAfter(chatId: string, sinceIso: string): Promise<ChatMessageRecord[]> {

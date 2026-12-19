@@ -10,6 +10,36 @@ export interface SyncStoragePort {
   removeItem(key: string): void;
 }
 
+export interface StoredChatRecord<TMeta = unknown, TMessage = unknown> {
+  chatId: string;
+  expiresAt: string | null;
+  updatedAt: number;
+  meta?: TMeta;
+  messages: TMessage[];
+  hasMore?: boolean;
+}
+
+export interface AsyncChatCachePort {
+  isAvailable(): Promise<boolean>;
+  getChat<TMeta, TMessage>(
+    chatId: string,
+  ): Promise<StoredChatRecord<TMeta, TMessage> | null>;
+  putChat<TMeta, TMessage>(record: StoredChatRecord<TMeta, TMessage>): Promise<void>;
+  deleteChat(chatId: string): Promise<void>;
+  getAllChatSummaries<T>(): Promise<T[]>;
+  putAllChatSummaries<T extends { id: string }>(chats: T[]): Promise<void>;
+  pruneToChatIds(activeIds: Set<string>): Promise<void>;
+  getMeta<T = unknown>(key: string): Promise<T | null>;
+  setMeta<T = unknown>(key: string, value: T): Promise<void>;
+  runAtomicMigration<TMeta, TMessage, TSummary extends { id: string }>(input: {
+    chats: Array<StoredChatRecord<TMeta, TMessage>>;
+    summaries: TSummary[];
+    migrationKey: string;
+    migratedAt: number;
+  }): Promise<void>;
+  clearAll(): Promise<void>;
+}
+
 export interface GeoPosition {
   lat: number;
   lng: number;

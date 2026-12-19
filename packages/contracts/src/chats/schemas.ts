@@ -55,6 +55,8 @@ export const chatListOutputSchema = z.object({
 export const chatGetInputSchema = z.object({
   chatId: z.string().uuid(),
   anonToken: safeAnonTokenSchema.optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+  before: z.string().datetime({ offset: true }).optional(),
 });
 
 export const chatDetailSchema = z.object({
@@ -90,6 +92,7 @@ export const chatGetOutputSchema = z.object({
   chat: chatDetailSchema,
   role: z.enum(["a", "b"]),
   messages: z.array(chatMessageSchema),
+  hasMore: z.boolean(),
   paywall: z.boolean(),
   suggestSync: z.boolean().optional(),
 });

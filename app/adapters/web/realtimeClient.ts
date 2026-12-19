@@ -115,10 +115,20 @@ export function createAdaptivePollingRealtimeClient(): RealtimeClientPort {
         document.addEventListener("visibilitychange", onVisibilityChange);
       }
 
+      let onlineWatchInitialized = false;
       const stopOnlineWatch = watch(
         isOnline,
         (online) => {
           onConnectedChange(online);
+          if (!onlineWatchInitialized) {
+            onlineWatchInitialized = true;
+            if (online) {
+              schedule();
+            } else {
+              clearTimer();
+            }
+            return;
+          }
           if (online) {
             handleResume(true);
           } else {
@@ -127,8 +137,6 @@ export function createAdaptivePollingRealtimeClient(): RealtimeClientPort {
         },
         { immediate: true },
       );
-
-      schedule();
 
       return {
         nudge,

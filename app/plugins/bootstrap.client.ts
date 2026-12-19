@@ -1,5 +1,6 @@
 import { watch } from "vue";
 import { registerActiveNuxtApp } from "~/utils/nuxt-context";
+import { initChatCache } from "~/utils/chat-cache";
 import { clearUserBrowserCaches } from "~/utils/wipe-device";
 import { getOrCreateCryptoIdentity, saveCryptoIdentity } from "~~/shared/identity/identity";
 import { useMatchbox } from "~/composables/useMatchbox";
@@ -48,7 +49,7 @@ function scheduleInstalledPwaWarm(forceCheckStandalone = true): void {
   if (forceCheckStandalone && !isStandalonePwa()) return;
 
   try {
-    if (window.sessionStorage.getItem("dn_sw_pwa_warmed_v6")) return;
+    if (window.sessionStorage.getItem("dn_sw_pwa_warmed_v7")) return;
   } catch {
     // proceed if sessionStorage is unavailable
   }
@@ -59,7 +60,7 @@ function scheduleInstalledPwaWarm(forceCheckStandalone = true): void {
       .then((reg) => {
         if (!reg.active) return;
         try {
-          window.sessionStorage.setItem("dn_sw_pwa_warmed_v6", "1");
+          window.sessionStorage.setItem("dn_sw_pwa_warmed_v7", "1");
         } catch {
           // ignore storage errors
         }
@@ -97,8 +98,8 @@ export default defineNuxtPlugin((nuxtApp) => {
           .then((reg) => {
             if (import.meta.dev || !navigator.onLine || !reg.active) return;
             try {
-              if (!window.sessionStorage.getItem("dn_sw_warmed_v6")) {
-                window.sessionStorage.setItem("dn_sw_warmed_v6", "1");
+              if (!window.sessionStorage.getItem("dn_sw_warmed_v7")) {
+                window.sessionStorage.setItem("dn_sw_warmed_v7", "1");
                 reg.active.postMessage({ type: "WARM_CACHE" });
               }
             } catch {
@@ -261,7 +262,8 @@ export default defineNuxtPlugin((nuxtApp) => {
         { immediate: true },
       );
 
-      // 6. Boot Supabase Realtime + state-based notification engine
+      // 6. Migrate legacy localStorage chat cache into IndexedDB & boot notification engine
+      void initChatCache();
       const { initNotificationEngine } = useNotifications();
       initNotificationEngine();
     });

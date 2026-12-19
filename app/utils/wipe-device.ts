@@ -1,4 +1,4 @@
-import { clearAllChatCaches } from "./chat-cache";
+import { clearAllChatCaches, deleteChatCacheDatabase } from "./chat-cache";
 import { clearAnonToken } from "./anon";
 import { clearStoredUserLocation } from "~/features/location/useUserLocation";
 import { clearDeviceIdentityStorage } from "./device-identity";
@@ -26,6 +26,17 @@ const LOCAL_KEYS_TO_REMOVE = [
   "dropnote.chats_snapshot.v1",
 ];
 
+function broadcastCloseChatDb(): void {
+  if (typeof BroadcastChannel === "undefined") return;
+  try {
+    const bc = new BroadcastChannel("dropnote-notifications");
+    bc.postMessage({ kind: "close-chat-db" });
+    bc.close();
+  } catch {
+    // ignore BroadcastChannel errors
+  }
+}
+
 async function clearAndDeleteIdentityIndexedDb(): Promise<void> {
   await clearDeviceIdentityStorage();
   if (typeof indexedDB === "undefined") return;
@@ -52,7 +63,7 @@ export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean
   const nuxtApp = getActiveNuxtApp();
 
   clearAnonToken();
-  clearAllChatCaches();
+  await clearAllChatCaches();
   clearStoredUserLocation();
 
   try {
@@ -161,6 +172,9 @@ export async function wipeAllDeviceData(): Promise<void> {
     // ignore Cache Storage errors
   }
 
+  broadcastCloseChatDb();
+  await clearAllChatCaches();
+  await deleteChatCacheDatabase();
   await clearAndDeleteIdentityIndexedDb();
 
   runInNuxtContext(() => {

@@ -36,6 +36,7 @@ import { useChatScroll } from "~/features/chats/useChatScroll";
 import {
   mergeAndCacheMessages,
   readCachedChat,
+  readCachedChatAsync,
   readCachedChatsSnapshot,
   removeCachedChat,
   type CachedChatMessage,
@@ -167,6 +168,8 @@ const error = ref<string | null>(
   UUID_RE.test(chatId.value) ? null : "This chat link is no longer valid.",
 );
 const loadingChat = ref(false);
+const hasMoreMessages = ref(false);
+const loadingOlder = ref(false);
 const draft = ref("");
 const outbox = ref<OutboxMessage[]>([]);
 const dismissedSync = ref(false);
@@ -325,8 +328,8 @@ watch(
   { immediate: true },
 );
 
-let pollTimer: ReturnType<typeof setInterval> | null = null;
 let queuedRealtimeMsgs: Msg[] = [];
+let inFlightLoad: { chatId: string; promise: Promise<string | null> } | null = null;
 let alive = true;
 
 const doodleBitmap = computed(() => {
@@ -339,8 +342,15 @@ const doodleBitmap = computed(() => {
   }
 });
 
-function hydrateCachedChat(id: string): boolean {
-  const cached = readCachedChat(id);
+function applyCachedChatRecord(
+  id: string,
+  cached: {
+    meta: CachedChatMeta | null;
+    messages: CachedChatMessage[];
+    hasMore: boolean;
+    expired: boolean;
+  },
+): boolean {
   if (cached.expired) return false;
 
   if (cached.meta) {
@@ -373,8 +383,10 @@ function hydrateCachedChat(id: string): boolean {
       },
       role: cached.meta.role,
       messages: cached.messages,
+      hasMore: cached.hasMore,
       paywall: false,
     };
+    hasMoreMessages.value = cached.hasMore;
     return true;
   }
 
@@ -409,8 +421,10 @@ function hydrateCachedChat(id: string): boolean {
       },
       role: snapshotRow.role,
       messages: cached.messages,
+      hasMore: cached.hasMore,
       paywall: false,
     };
+    hasMoreMessages.value = cached.hasMore;
     return true;
   }
 
@@ -443,101 +457,174 @@ function hydrateCachedChat(id: string): boolean {
       },
       role: "a",
       messages: cached.messages,
+      hasMore: cached.hasMore,
       paywall: false,
     };
+    hasMoreMessages.value = cached.hasMore;
     return true;
   }
 
   return false;
 }
 
-async function loadChat() {
+function hydrateCachedChat(id: string): boolean {
+  return applyCachedChatRecord(id, readCachedChat(id));
+}
+
+async function hydrateCachedChatAsync(id: string): Promise<void> {
+  const cached = await readCachedChatAsync(id).catch(() => null);
+  if (!alive || !cached || chatId.value !== id || state.value) return;
+  applyCachedChatRecord(id, cached);
+}
+
+function computeLatestCursorIso(messages: Msg[]): string | null {
+  let latest: string | null = null;
+  for (const m of messages) {
+    if (m.id.startsWith("opener-")) continue;
+    const iso = m.updated_at || m.deleted_at || m.edited_at || m.created_at;
+    if (iso && (!latest || iso > latest)) {
+      latest = iso;
+    }
+  }
+  return latest;
+}
+
+async function loadChat(): Promise<string | null> {
   const id = chatId.value;
-  if (!UUID_RE.test(id)) return;
+  if (!UUID_RE.test(id)) return null;
+  if (inFlightLoad && inFlightLoad.chatId === id) {
+    return inFlightLoad.promise;
+  }
+
   loadingChat.value = true;
+  let loadEntry: { chatId: string; promise: Promise<string | null> } | null = null;
+  const promise = (async (): Promise<string | null> => {
+    try {
+      const res = await apiClient.chats.get({
+        chatId: id,
+        anonToken: anonToken.value || undefined,
+        limit: 100,
+      });
+      if (!alive || chatId.value !== id) return null;
+      const buffered = queuedRealtimeMsgs;
+      queuedRealtimeMsgs = [];
+      const meta: CachedChatMeta = { ...res.chat, role: res.role };
+      const mergedMessages = mergeAndCacheMessages(
+        id,
+        [...res.messages, ...buffered],
+        res.chat.expires_at,
+        meta,
+        { hasMore: res.hasMore },
+      );
+      state.value = { ...res, messages: mergedMessages };
+      hasMoreMessages.value = res.hasMore;
+      if (res.chat.anon_replies_limit !== null) {
+        stepUpRequired.value = res.chat.anon_replies_used >= res.chat.anon_replies_limit;
+      } else {
+        stepUpRequired.value = false;
+      }
+      error.value = null;
+      errorKind.value = null;
+      const latest =
+        mergedMessages[mergedMessages.length - 1]?.created_at ?? res.chat.last_activity_at;
+      markChatRead(id, latest);
+      return computeLatestCursorIso(mergedMessages);
+    } catch (e) {
+      if (!alive || chatId.value !== id) return null;
+      const status = getErrorStatusCode(e);
+      const isOffline =
+        !isOnline.value || isNetworkOfflineError(e) || (e instanceof ApiClientError && e.isOffline);
+      const isSessionExpired =
+        !isOffline &&
+        (status === 401 ||
+          isSessionExpiredError(e) ||
+          (e instanceof ApiClientError && e.isSessionExpired));
+      const isExpired =
+        !isOffline &&
+        !isSessionExpired &&
+        status !== 403 &&
+        (isExpiredOrMissingError(e) || (e instanceof ApiClientError && e.isExpired));
+
+      if (isSessionExpired) {
+        void refreshAuthSession(false).catch(() => {});
+        if (!state.value && !hydrateCachedChat(id)) {
+          errorKind.value = "error";
+          error.value = sanitizeErrorMessage(e, "Your session has expired. Please sign in again.");
+        }
+      } else if (status === 403) {
+        removeCachedChat(id);
+        state.value = null;
+        errorKind.value = "error";
+        error.value = sanitizeErrorMessage(e, "You don't have access to this conversation.");
+      } else if (isExpired) {
+        removeCachedChat(id);
+        state.value = null;
+        errorKind.value = "expired";
+        error.value = sanitizeErrorMessage(e, "This conversation has expired or been removed.", {
+          expiredMessage: "This conversation has expired or been removed.",
+        });
+      } else if (isOffline) {
+        if (state.value || hydrateCachedChat(id)) {
+          error.value = null;
+          errorKind.value = null;
+        } else {
+          errorKind.value = "offline";
+          error.value = "You are currently offline.";
+        }
+      } else if (!state.value && !hydrateCachedChat(id)) {
+        errorKind.value = "error";
+        error.value = sanitizeErrorMessage(e, "Could not load chat right now.");
+      }
+      return null;
+    } finally {
+      if (inFlightLoad === loadEntry) inFlightLoad = null;
+      if (alive) loadingChat.value = false;
+    }
+  })();
+
+  loadEntry = { chatId: id, promise };
+  inFlightLoad = loadEntry;
+  return promise;
+}
+
+async function loadOlderMessages() {
+  if (!state.value || !hasMoreMessages.value || loadingOlder.value || !isOnline.value) return;
+  const oldestReal = state.value.messages.find((m) => !m.id.startsWith("opener-"));
+  if (!oldestReal) {
+    hasMoreMessages.value = false;
+    return;
+  }
+
+  const targetChatId = chatId.value;
+  const container = messagesContainerRef.value;
+  const prevScrollHeight = container?.scrollHeight ?? 0;
+  const prevScrollTop = container?.scrollTop ?? 0;
+  loadingOlder.value = true;
   try {
     const res = await apiClient.chats.get({
-      chatId: id,
+      chatId: targetChatId,
       anonToken: anonToken.value || undefined,
+      limit: 100,
+      before: oldestReal.created_at,
     });
-    if (!alive) return;
-    const buffered = queuedRealtimeMsgs;
-    queuedRealtimeMsgs = [];
-    const meta: CachedChatMeta = { ...res.chat, role: res.role };
-    const mergedMessages = mergeAndCacheMessages(
-      id,
-      [...res.messages, ...buffered],
-      res.chat.expires_at,
-      meta,
+    if (!alive || chatId.value !== targetChatId || !state.value) return;
+    const merged = mergeAndCacheMessages(
+      targetChatId,
+      res.messages,
+      state.value.chat.expires_at,
+      { ...state.value.chat, role: state.value.role },
+      { hasMore: res.hasMore },
     );
-    state.value = { ...res, messages: mergedMessages };
-    if (res.chat.anon_replies_limit !== null) {
-      stepUpRequired.value = res.chat.anon_replies_used >= res.chat.anon_replies_limit;
-    } else {
-      stepUpRequired.value = false;
+    hasMoreMessages.value = res.hasMore;
+    state.value = { ...state.value, messages: merged, hasMore: res.hasMore };
+    await nextTick();
+    if (container) {
+      container.scrollTop = container.scrollHeight - prevScrollHeight + prevScrollTop;
     }
-    error.value = null;
-    errorKind.value = null;
-    const latest = mergedMessages[mergedMessages.length - 1]?.created_at ?? res.chat.last_activity_at;
-    markChatRead(id, latest);
   } catch (e) {
-    if (!alive) return;
-    const status = getErrorStatusCode(e);
-    const isOffline =
-      !isOnline.value || isNetworkOfflineError(e) || (e instanceof ApiClientError && e.isOffline);
-    const isSessionExpired =
-      !isOffline &&
-      (status === 401 || isSessionExpiredError(e) || (e instanceof ApiClientError && e.isSessionExpired));
-    const isExpired =
-      !isOffline &&
-      !isSessionExpired &&
-      status !== 403 &&
-      (isExpiredOrMissingError(e) || (e instanceof ApiClientError && e.isExpired));
-
-    if (isSessionExpired) {
-      void refreshAuthSession(false).catch(() => {});
-      if (!state.value && !hydrateCachedChat(id)) {
-        errorKind.value = "error";
-        error.value = sanitizeErrorMessage(e, "Your session has expired. Please sign in again.");
-      }
-    } else if (status === 403) {
-      removeCachedChat(id);
-      state.value = null;
-      errorKind.value = "error";
-      error.value = sanitizeErrorMessage(e, "You don't have access to this conversation.");
-      if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-      }
-    } else if (isExpired) {
-      removeCachedChat(id);
-      state.value = null;
-      errorKind.value = "expired";
-      error.value = sanitizeErrorMessage(e, "This conversation has expired or been removed.", {
-        expiredMessage: "This conversation has expired or been removed.",
-      });
-      if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-      }
-    } else if (isOffline) {
-      if (state.value || hydrateCachedChat(id)) {
-        error.value = null;
-        errorKind.value = null;
-      } else {
-        errorKind.value = "offline";
-        error.value = "You are currently offline.";
-      }
-    } else if (!state.value && !hydrateCachedChat(id)) {
-      errorKind.value = "error";
-      error.value = sanitizeErrorMessage(e, "Could not load chat right now.");
-      if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-      }
-    }
+    toast.error(sanitizeErrorMessage(e, "Could not load older messages."));
   } finally {
-    if (alive) loadingChat.value = false;
+    if (alive) loadingOlder.value = false;
   }
 }
 
@@ -546,6 +633,9 @@ watch(
   (id) => {
     queuedRealtimeMsgs = [];
     outbox.value = [];
+    state.value = null;
+    hasMoreMessages.value = false;
+    loadingOlder.value = false;
     stepUpRequired.value = false;
     editingMessage.value = null;
     preEditDraft.value = "";
@@ -557,6 +647,9 @@ watch(
     }
     if (UUID_RE.test(id)) {
       setActiveChat(id);
+      if (!hydrateCachedChat(id)) {
+        void hydrateCachedChatAsync(id);
+      }
     } else {
       setActiveChat(null);
     }
@@ -564,7 +657,7 @@ watch(
   { immediate: true },
 );
 
-const { realtimeActive, nudgeRealtime } = useChatRealtime({
+const { realtimeActive, seedCursor } = useChatRealtime({
   chatId,
   deviceReady,
   isOnline,
@@ -689,33 +782,7 @@ const { realtimeActive, nudgeRealtime } = useChatRealtime({
   },
   onWindowFocusSync: () => {
     markChatRead(chatId.value);
-    if (isOnline.value) void loadChat();
   },
-});
-
-watch(
-  [chatId, deviceReady, anonToken, realtimeActive],
-  ([id, ready]) => {
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = null;
-    }
-    if (!UUID_RE.test(id) || !ready) return;
-    void loadChat();
-    // Only poll when Supabase Realtime is not actively subscribed and device is online
-    if (!realtimeActive.value) {
-      pollTimer = setInterval(() => {
-        if (isOnline.value) void loadChat();
-      }, 4_000);
-    }
-  },
-  { immediate: true },
-);
-
-watch(isOnline, (online, prev) => {
-  if (online && prev === false && UUID_RE.test(chatId.value) && deviceReady.value) {
-    void loadChat();
-  }
 });
 
 async function handleRetryOfflineChat() {
@@ -735,7 +802,6 @@ async function handleRetryOfflineChat() {
 onUnmounted(() => {
   alive = false;
   setActiveChat(null);
-  if (pollTimer) clearInterval(pollTimer);
 });
 
 async function deliverOutboxItem(targetChatId: string, clientId: string) {
@@ -785,7 +851,7 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
         stepUpRequired.value = true;
       }
       markChatRead(targetChatId, sentMsg.created_at);
-      nudgeRealtime();
+      seedCursor(sentMsg.updated_at || sentMsg.created_at);
     } else {
       await loadChat();
     }
@@ -962,8 +1028,10 @@ async function handleSaveMessageEdit() {
       state.value = { ...state.value, messages: merged };
     }
     cancelEditMessage();
-    nudgeRealtime();
-    void syncChats();
+    if (res?.message) {
+      seedCursor(res.message.updated_at || res.message.edited_at || res.message.created_at);
+    }
+    void syncChats({ force: true });
     toast.success("Message updated");
   } catch (e) {
     toast.error(sanitizeErrorMessage(e, "Could not edit message right now."));
@@ -1010,8 +1078,15 @@ async function handleConfirmDeleteMessage() {
       cancelEditMessage();
     }
     confirmDeleteMessage.value = null;
-    nudgeRealtime();
-    void syncChats();
+    if (res?.message) {
+      seedCursor(
+        res.message.updated_at ||
+          res.message.deleted_at ||
+          res.message.edited_at ||
+          res.message.created_at,
+      );
+    }
+    void syncChats({ force: true });
     toast.success("Message deleted");
   } catch (e) {
     toast.error(sanitizeErrorMessage(e, "Could not delete message right now."));
@@ -1346,6 +1421,16 @@ function isSecretNoteMessage(m: Msg, idx: number) {
         />
 
         <div class="space-y-2.5">
+          <div v-if="hasMoreMessages && isOnline" class="flex justify-center pb-1">
+            <button
+              type="button"
+              :disabled="loadingOlder"
+              class="theme-motion inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border bg-secondary px-3.5 text-[11px] font-semibold text-foreground hover:bg-secondary/80 disabled:opacity-50"
+              @click="loadOlderMessages"
+            >
+              {{ loadingOlder ? "Loading older…" : "Load older messages" }}
+            </button>
+          </div>
           <p
             v-if="state.messages.length === 0 && outbox.length === 0"
             class="py-10 text-center text-xs text-muted-foreground"

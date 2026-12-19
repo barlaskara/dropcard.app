@@ -12,7 +12,7 @@ export interface UseChatRealtimeOptions {
   chatId: Ref<string>;
   deviceReady: Ref<boolean>;
   isOnline: Ref<boolean>;
-  onSubscribedLoad: () => Promise<void>;
+  onSubscribedLoad: () => Promise<string | null | void>;
   onIncomingMessage: (msg: CachedChatMessage) => void;
   onNoteClaimed: (payload: NoteClaimedEventPayload) => void;
   onKeepUpdated: (payload: ChatKeepEventPayload) => void;
@@ -36,6 +36,7 @@ export interface UseChatRealtimeOptions {
 export function useChatRealtime(options: UseChatRealtimeOptions) {
   const realtimeActive = ref(false);
   let activeSub: RealtimeSubscription | null = null;
+  let activeSeedCursor: ((iso: string | null | undefined) => void) | null = null;
 
   watch(
     [options.chatId, options.deviceReady],
@@ -43,6 +44,7 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
       if (!UUID_RE.test(id) || !ready) return;
 
       let disposed = false;
+      let initialLoadDone = false;
       let latestCursorIso: string | undefined;
       let prevWaitingForJoin: boolean | null = null;
       let prevMyKeep: boolean | null = null;
@@ -53,7 +55,26 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
       let prevArchived: boolean | null = null;
       let prevAutoArchived: boolean | null = null;
 
-      void options.onSubscribedLoad();
+      const seedCursor = (iso: string | null | undefined) => {
+        if (!iso) return;
+        if (!latestCursorIso || iso > latestCursorIso) {
+          latestCursorIso = iso;
+        }
+      };
+      activeSeedCursor = seedCursor;
+
+      void options
+        .onSubscribedLoad()
+        .then((cursorIso) => {
+          if (disposed) return;
+          if (typeof cursorIso === "string") {
+            seedCursor(cursorIso);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!disposed) initialLoadDone = true;
+        });
 
       const sub = realtimeClient.subscribeChat({
         isOnline: options.isOnline,
@@ -64,7 +85,7 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
           if (!disposed) options.onWindowFocusSync();
         },
         onPoll: async () => {
-          if (disposed) return false;
+          if (disposed || !initialLoadDone) return false;
           try {
             const res = await apiClient.chats.poll({
               chatId: id,
@@ -186,6 +207,7 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
       onCleanup(() => {
         disposed = true;
         if (activeSub === sub) activeSub = null;
+        if (activeSeedCursor === seedCursor) activeSeedCursor = null;
         sub.dispose();
         if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
           navigator.serviceWorker.removeEventListener("message", onSwMessage);
@@ -199,10 +221,12 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
     realtimeActive.value = false;
     activeSub?.dispose();
     activeSub = null;
+    activeSeedCursor = null;
   });
 
   return {
     realtimeActive,
     nudgeRealtime: () => activeSub?.nudge(),
+    seedCursor: (iso: string | null | undefined) => activeSeedCursor?.(iso),
   };
 }
