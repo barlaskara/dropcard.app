@@ -23,7 +23,6 @@
     "@better-auth/passkey": "^1.7.29",
     "@fontsource-variable/public-sans": "^5.3.1",
     "@fontsource-variable/space-grotesk": "^5.3.1",
-    "@supabase/supabase-js": "^2.107.0",
     "@tailwindcss/vite": "^4.2.1",
     "@types/web-push": "^3.6.4",
     "better-auth": "^1.7.29",

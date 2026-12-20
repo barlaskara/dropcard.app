@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { decodedBase64UrlLength } from "@dropnote/contracts";
-import { supabaseAdmin } from "./supabase";
+import { getDbPool } from "./db";
 
 type VapidKeys = { publicKey: string; privateKey: string; subject: string };
 
@@ -289,17 +289,25 @@ export async function notifyDevicesPush({
   );
   if (cleanDevices.length === 0 && cleanUsers.length === 0) return { sent: 0 };
 
-  const orClauses = [
-    ...cleanDevices.map((d) => `device_id.eq.${d}`),
-    ...cleanUsers.map((u) => `user_id.eq.${u}`),
-  ];
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  if (cleanDevices.length > 0) {
+    params.push(cleanDevices);
+    clauses.push(`device_id = ANY($${params.length}::uuid[])`);
+  }
+  if (cleanUsers.length > 0) {
+    params.push(cleanUsers);
+    clauses.push(`user_id = ANY($${params.length}::uuid[])`);
+  }
 
-  const { data: subs } = await supabaseAdmin
-    .from("push_subscriptions")
-    .select("id, endpoint, p256dh, auth")
-    .or(orClauses.join(","));
+  const res = await getDbPool().query(
+    `SELECT id, endpoint, p256dh, auth
+     FROM public.push_subscriptions
+     WHERE ${clauses.join(" OR ")}`,
+    params,
+  );
 
-  const rows = subs ?? [];
+  const rows = res.rows as Array<{ id: string; endpoint: string; p256dh: string; auth: string }>;
   if (rows.length === 0) return { sent: 0 };
 
   const webpush = await loadWebPush();
@@ -358,7 +366,10 @@ export async function notifyDevicesPush({
   );
 
   if (staleIds.length > 0) {
-    await supabaseAdmin.from("push_subscriptions").delete().in("id", staleIds);
+    await getDbPool().query(
+      `DELETE FROM public.push_subscriptions WHERE id = ANY($1::uuid[])`,
+      [staleIds],
+    );
   }
 
   return { sent };

@@ -24,9 +24,7 @@ function resolveAuthSecret(isProd: boolean): string {
   const explicit = process.env.BETTER_AUTH_SECRET?.trim() || process.env.AUTH_SECRET?.trim();
   if (explicit) return explicit;
 
-  const fallbackSource =
-    process.env.DEVICE_SESSION_SECRET?.trim() ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const fallbackSource = process.env.DEVICE_SESSION_SECRET?.trim();
 
   if (fallbackSource && !fallbackSource.includes("placeholder")) {
     return deriveDeterministicSecret("dropnote:better-auth:v1", fallbackSource);

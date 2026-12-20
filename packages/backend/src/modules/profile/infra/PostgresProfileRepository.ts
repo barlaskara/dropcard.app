@@ -6,6 +6,7 @@ import {
   type GenderOptionDto,
   type RadarBalanceDto,
 } from "@dropnote/contracts";
+import type { Pool } from "pg";
 import { InternalError } from "../../../kernel/errors";
 import type {
   DeviceAvatarSyncPatch,
@@ -31,8 +32,8 @@ export interface PresenceMetaSnapshot {
   anonymity?: number;
 }
 
-export interface SupabaseProfileRepositoryDeps {
-  supabase: any;
+export interface PostgresProfileRepositoryDeps {
+  getPool: () => Pool;
   computeAccountBalances: (userId: string) => Promise<{
     balance: RadarBalanceDto;
     latestMeta: PresenceMetaSnapshot;
@@ -45,17 +46,20 @@ function normalizeGender(val: unknown): GenderOptionDto | null {
   return val === "woman" || val === "man" || val === "nonbinary" || val === "other" ? val : null;
 }
 
-export class SupabaseProfileRepository implements ProfileRepository {
-  constructor(private readonly deps: SupabaseProfileRepositoryDeps) {}
+export class PostgresProfileRepository implements ProfileRepository {
+  constructor(private readonly deps: PostgresProfileRepositoryDeps) {}
 
   async findProfileByUserId(userId: string): Promise<ProfileRow | null> {
-    const { data } = await this.deps.supabase
-      .from("profiles")
-      .select("id, first_name, age, photo_url, gender, bio, cartoon_url, avatar_mode, interests")
-      .eq("id", userId)
-      .maybeSingle();
-
+    const res = await this.deps.getPool().query(
+      `SELECT id, first_name, age, photo_url, gender, bio, cartoon_url, avatar_mode, interests
+       FROM public.profiles
+       WHERE id = $1
+       LIMIT 1`,
+      [userId],
+    );
+    const data = res.rows[0] as Record<string, any> | undefined;
     if (!data) return null;
+
     return {
       id: data.id,
       first_name: data.first_name ?? null,
@@ -98,12 +102,42 @@ export class SupabaseProfileRepository implements ProfileRepository {
   }
 
   async upsertProfile(patch: ProfileUpsertPatch): Promise<void> {
-    const { error } = await this.deps.supabase
-      .from("profiles")
-      .upsert(patch, { onConflict: "id" });
+    const cols: string[] = ["id"];
+    const values: unknown[] = [patch.id];
+    const updates: string[] = [];
 
-    if (error) {
-      console.error("[profile] upsertProfile failed:", error.code ?? "DB_ERROR");
+    const allowed: Array<keyof ProfileUpsertPatch> = [
+      "first_name",
+      "age",
+      "photo_url",
+      "gender",
+      "bio",
+      "avatar_mode",
+      "interests",
+    ];
+
+    for (const key of allowed) {
+      if (patch[key] !== undefined) {
+        cols.push(key);
+        values.push(patch[key]);
+        updates.push(`${key} = EXCLUDED.${key}`);
+      }
+    }
+
+    const placeholders = cols.map((_, idx) => `$${idx + 1}`).join(", ");
+    const conflictClause =
+      updates.length > 0 ? `DO UPDATE SET ${updates.join(", ")}` : `DO NOTHING`;
+
+    try {
+      await this.deps.getPool().query(
+        `INSERT INTO public.profiles (${cols.join(", ")})
+         VALUES (${placeholders})
+         ON CONFLICT (id) ${conflictClause}`,
+        values,
+      );
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code;
+      console.error("[profile] upsertProfile failed:", code ?? "DB_ERROR");
       throw new InternalError("Could not save profile.");
     }
   }
@@ -113,13 +147,12 @@ export class SupabaseProfileRepository implements ProfileRepository {
     userId: string,
     patch: DeviceAvatarSyncPatch,
   ): Promise<void> {
-    const { data: dev } = await this.deps.supabase
-      .from("devices")
-      .select("label, user_id")
-      .eq("id", deviceId)
-      .maybeSingle();
+    const pool = this.deps.getPool();
+    const res = await pool.query(`SELECT label, user_id FROM public.devices WHERE id = $1 LIMIT 1`, [
+      deviceId,
+    ]);
+    const dev = res.rows[0] as { label: string | null; user_id: string | null } | undefined;
 
-    // Strict ownership boundary: never modify a device already owned by another account
     if (!dev || (dev.user_id && dev.user_id !== userId)) {
       return;
     }
@@ -134,12 +167,10 @@ export class SupabaseProfileRepository implements ProfileRepository {
         : {}),
     };
 
-    await this.deps.supabase
-      .from("devices")
-      .update({
-        label: this.deps.serializeDevicePresence(nextMeta),
-        user_id: userId,
-      })
-      .eq("id", deviceId);
+    await pool.query(`UPDATE public.devices SET label = $1, user_id = $2 WHERE id = $3`, [
+      this.deps.serializeDevicePresence(nextMeta),
+      userId,
+      deviceId,
+    ]);
   }
 }

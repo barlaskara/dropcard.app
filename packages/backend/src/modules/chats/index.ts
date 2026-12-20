@@ -1,9 +1,9 @@
 export { ChatService, type ChatServiceDeps } from "./application/ChatService";
 export type { ChatRepository } from "./ports/ChatRepository";
 export {
-  SupabaseChatRepository,
-  type SupabaseChatRepositoryDeps,
-} from "./infra/SupabaseChatRepository";
+  PostgresChatRepository,
+  type PostgresChatRepositoryDeps,
+} from "./infra/PostgresChatRepository";
 export { InMemoryChatRepository } from "./infra/InMemoryChatRepository";
 export {
   ANON_PREVIEW_LIMIT,

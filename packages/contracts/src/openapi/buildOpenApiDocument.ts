@@ -585,9 +585,17 @@ export const API_ENDPOINTS: OpenApiEndpointDef[] = [
     method: "post",
     path: "/api/profile/avatar",
     tag: "Profile",
-    summary: "Upload a profile avatar photo via Nitro storage proxy",
+    summary: "Upload a profile avatar photo via Nitro S3 storage proxy",
     auth: "supabase",
     responseSchema: profileAvatarUploadOutputSchema,
+  },
+  {
+    method: "get",
+    path: "/api/profile/avatar/{userId}/{filename}",
+    tag: "Profile",
+    summary: "Serve a profile avatar image from S3-compatible object storage",
+    auth: "none",
+    responseSchema: z.string(),
   },
   {
     method: "post",

@@ -40,10 +40,21 @@ export const profileGetOutputSchema = z.object({
   filters: profileFiltersSchema,
 });
 
+const relativeAvatarPathRe =
+  /^\/api\/profile\/avatar\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/avatar-\d+\.(jpg|png|webp)$/i;
+
+export const safeAvatarUrlSchema = z
+  .string()
+  .trim()
+  .refine(
+    (value) => relativeAvatarPathRe.test(value) || safeHttpUrlSchema.safeParse(value).success,
+    "Must be a valid HTTP(S) URL or DropNote avatar path.",
+  );
+
 export const profileUpdateInputSchema = z.object({
   firstName: z.string().trim().max(40).nullable().optional(),
   age: z.number().int().min(18).max(120).nullable().optional(),
-  photoUrl: safeHttpUrlSchema.nullable().optional(),
+  photoUrl: safeAvatarUrlSchema.nullable().optional(),
   gender: genderOptionSchema.nullable().optional(),
   bio: z.string().trim().max(300).nullable().optional(),
   avatarMode: avatarModeSchema.optional(),
@@ -59,7 +70,7 @@ export const profileUpdateOutputSchema = z.object({
 });
 
 export const profileAvatarUploadOutputSchema = z.object({
-  remoteUrl: z.string().url(),
+  remoteUrl: safeAvatarUrlSchema,
 });
 
 export type ProfileLocationDto = z.infer<typeof profileLocationSchema>;

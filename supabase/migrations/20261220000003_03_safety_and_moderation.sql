@@ -1,21 +1,11 @@
 -- ============================================================================
--- Migration 09: Server-Backed Blocking, Reporting, Auto-Suspension & Chat Leave
--- Adds silent chat freezing, user_blocks, abuse_reports (with message snapshot
--- and deduplicated reporter uniqueness), and strict RLS / privilege locks.
+-- Migration 03: Safety & Moderation (Blocks & Abuse Reports)
+-- Provider-independent schema for peer-blind user/device blocks and
+-- deduplicated abuse reports with message snapshots for auto-suspension.
 -- ============================================================================
 
 -- ----------------------------------------------------------------------------
--- 1. Silent Chat Freeze Columns on public.chats
--- ----------------------------------------------------------------------------
-ALTER TABLE public.chats
-  ADD COLUMN IF NOT EXISTS frozen_at TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS frozen_reason TEXT;
-
-CREATE INDEX IF NOT EXISTS chats_frozen_at_idx
-  ON public.chats(frozen_at) WHERE frozen_at IS NOT NULL;
-
--- ----------------------------------------------------------------------------
--- 2. Peer-Blind Server-Backed User / Device Blocks
+-- 1. Peer-Blind Server-Backed User / Device Blocks
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.user_blocks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -54,7 +44,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS user_blocks_unique_device_pair
   WHERE blocker_device_id IS NOT NULL AND blocked_device_id IS NOT NULL;
 
 -- ----------------------------------------------------------------------------
--- 3. Abuse Reports & 3-Reporter Auto-Suspension Deduplication
+-- 2. Abuse Reports & 3-Reporter Auto-Suspension Deduplication
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.abuse_reports (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -78,34 +68,6 @@ CREATE INDEX IF NOT EXISTS abuse_reports_reported_device_idx
 CREATE INDEX IF NOT EXISTS abuse_reports_created_at_idx
   ON public.abuse_reports(created_at DESC);
 
--- One unique strike contribution per reporter against a given account.
 CREATE UNIQUE INDEX IF NOT EXISTS abuse_reports_unique_reporter_user
   ON public.abuse_reports(reporter_key, reported_user_id)
   WHERE reported_user_id IS NOT NULL;
-
--- ----------------------------------------------------------------------------
--- 4. Lock Down Safety Tables (Nitro service_role / DB owner only)
--- ----------------------------------------------------------------------------
-ALTER TABLE public.user_blocks ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.abuse_reports ENABLE ROW LEVEL SECURITY;
-
-DO $$
-BEGIN
-  REVOKE ALL ON TABLE public.user_blocks FROM PUBLIC;
-  REVOKE ALL ON TABLE public.abuse_reports FROM PUBLIC;
-
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    REVOKE ALL ON TABLE public.user_blocks FROM anon;
-    REVOKE ALL ON TABLE public.abuse_reports FROM anon;
-  END IF;
-
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    REVOKE ALL ON TABLE public.user_blocks FROM authenticated;
-    REVOKE ALL ON TABLE public.abuse_reports FROM authenticated;
-  END IF;
-
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-    GRANT ALL ON TABLE public.user_blocks TO service_role;
-    GRANT ALL ON TABLE public.abuse_reports TO service_role;
-  END IF;
-END $$;

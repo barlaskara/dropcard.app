@@ -38,9 +38,9 @@ export type {
   IdentityRepository,
 } from "./ports/IdentityPorts";
 export {
-  SupabaseIdentityRepository,
-  type SupabaseIdentityRepositoryDeps,
-} from "./infra/SupabaseIdentityRepository";
+  PostgresIdentityRepository,
+  type PostgresIdentityRepositoryDeps,
+} from "./infra/PostgresIdentityRepository";
 export {
   InMemoryDeviceCryptoAdapter,
   InMemoryIdentityRepository,

@@ -1,11 +1,9 @@
 import {
   computeAccountBalancesFromDevices,
-  parseDevicePresence,
-  serializeDevicePresence,
-  SupabasePresenceRepository,
+  PostgresPresenceRepository,
 } from "@dropnote/backend";
 import { avatarConfigSchema, genderOptionSchema, poolOfferInputSchema } from "@dropnote/contracts";
-import { supabaseAdmin } from "./supabase";
+import { getDbPool } from "./db";
 
 export {
   computeAccountBalancesFromDevices,
@@ -30,7 +28,7 @@ export const GenderSchema = genderOptionSchema;
  * across all devices linked to a signed-in user.
  */
 export async function computeAccountBalances(userId: string) {
-  const presenceRepo = new SupabasePresenceRepository({ supabase: supabaseAdmin });
+  const presenceRepo = new PostgresPresenceRepository({ getPool: () => getDbPool() });
   const nowMs = Date.now();
   const [devices, activeMatchCount] = await Promise.all([
     presenceRepo.listUserDevicesPresence(userId),

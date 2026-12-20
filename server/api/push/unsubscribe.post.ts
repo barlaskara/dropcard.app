@@ -1,23 +1,28 @@
 import { pushUnsubscribeInputSchema } from "@dropnote/contracts";
+import { getDbPool } from "../../utils/db";
 
 export default defineEventHandler(async (event) => {
   enforceRateLimit(event, "push:unsubscribe", 30, 60_000);
   const data = await readValidatedBodySafe(event, pushUnsubscribeInputSchema);
   const identity = await resolveIdentity(event, data.anonToken);
-  const orClauses: string[] = [];
+  const clauses: string[] = [];
+  const params: unknown[] = [data.endpoint];
+
   if (isSafePostgrestValue(identity.deviceId)) {
-    orClauses.push(`device_id.eq.${identity.deviceId}`);
+    params.push(identity.deviceId);
+    clauses.push(`device_id = $${params.length}::uuid`);
   }
   if (isSafePostgrestValue(identity.userId)) {
-    orClauses.push(`user_id.eq.${identity.userId}`);
+    params.push(identity.userId);
+    clauses.push(`user_id = $${params.length}::uuid`);
   }
-  if (orClauses.length === 0) {
+  if (clauses.length === 0) {
     throw createError({ statusCode: 403, statusMessage: "Device identity required." });
   }
-  await supabaseAdmin
-    .from("push_subscriptions")
-    .delete()
-    .eq("endpoint", data.endpoint)
-    .or(orClauses.join(","));
+
+  await getDbPool().query(
+    `DELETE FROM public.push_subscriptions WHERE endpoint = $1 AND (${clauses.join(" OR ")})`,
+    params,
+  );
   return { ok: true as const };
 });

@@ -1,12 +1,7 @@
 import { resolveChatRetentionConfig, toChatRetentionMs } from "@dropnote/contracts";
-import { supabaseAdmin } from "./supabase";
-import { isSafePostgrestValue } from "./server-utils";
+import { getDbPool, hasConfiguredDatabase } from "./db";
 
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
-const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
-const ONE_HOUR_MS = 60 * 60 * 1000;
 
 function getRetention() {
   const cfg = resolveChatRetentionConfig(process.env);
@@ -16,10 +11,15 @@ function getRetention() {
 let lastCleanupAt = 0;
 let inFlightCleanup: Promise<void> | null = null;
 
-function isExpiredIso(iso: string | null | undefined, thresholdMs: number): boolean {
+function isExpiredIso(iso: string | Date | null | undefined, thresholdMs: number): boolean {
   if (!iso) return false;
-  const ts = Date.parse(iso);
+  const ts = iso instanceof Date ? iso.getTime() : Date.parse(iso);
   return Number.isFinite(ts) && ts <= thresholdMs;
+}
+
+function toIsoOrNull(val: string | Date | null | undefined): string | null {
+  if (val == null) return null;
+  return val instanceof Date ? val.toISOString() : val;
 }
 
 export function getEffectiveChatActivityMs(
@@ -126,12 +126,12 @@ export async function pruneDmNotesForDeletedRequests(
   if (reqIdsByDevice.size === 0) return;
 
   const { parseDevicePresence, serializeDevicePresence } = await import("./spaces");
-  const { data: devices } = await supabaseAdmin
-    .from("devices")
-    .select("id, label")
-    .in("id", Array.from(reqIdsByDevice.keys()));
+  const pool = getDbPool();
+  const res = await pool.query(`SELECT id, label FROM public.devices WHERE id = ANY($1::uuid[])`, [
+    Array.from(reqIdsByDevice.keys()),
+  ]);
 
-  for (const dev of devices ?? []) {
+  for (const dev of res.rows as Array<{ id: string; label: string | null }>) {
     const removeIds = reqIdsByDevice.get(dev.id);
     if (!removeIds || !dev.label) continue;
     const meta = parseDevicePresence(dev.label);
@@ -147,66 +147,16 @@ export async function pruneDmNotesForDeletedRequests(
     }
     if (!changed) continue;
 
-    await supabaseAdmin
-      .from("devices")
-      .update({ label: serializeDevicePresence({ ...meta, dmNotes: nextDmNotes }) })
-      .eq("id", dev.id);
+    await pool.query(`UPDATE public.devices SET label = $2 WHERE id = $1::uuid`, [
+      dev.id,
+      serializeDevicePresence({ ...meta, dmNotes: nextDmNotes }),
+    ]);
   }
-}
-
-async function deleteAnonymousDeviceAndCascade(
-  deviceId: string,
-  legacyAnonToken?: string | null,
-): Promise<boolean> {
-  // Atomically guard with user_id IS NULL so an account-linked device is never removed.
-  const { data: deletedRows, error: delErr } = await supabaseAdmin
-    .from("devices")
-    .delete()
-    .eq("id", deviceId)
-    .is("user_id", null)
-    .select("id");
-
-  if (delErr || !deletedRows || deletedRows.length === 0) {
-    return false;
-  }
-
-  // Clean dependent tables explicitly as well as FK cascades.
-  await supabaseAdmin.from("device_challenges").delete().eq("device_id", deviceId);
-  await supabaseAdmin.from("pairing_codes").delete().eq("source_device", deviceId);
-  await supabaseAdmin
-    .from("pairing_codes")
-    .update({ claimed_by_device: null })
-    .eq("claimed_by_device", deviceId);
-  await supabaseAdmin.from("pool_checkins").delete().eq("device_id", deviceId);
-  await supabaseAdmin.from("push_subscriptions").delete().eq("device_id", deviceId);
-  await supabaseAdmin.from("contact_requests").delete().eq("from_device", deviceId);
-  await supabaseAdmin.from("contact_requests").delete().eq("to_device", deviceId);
-  await supabaseAdmin
-    .from("offer_redemptions")
-    .update({ redeemed_by_device: null })
-    .eq("redeemed_by_device", deviceId);
-  await supabaseAdmin
-    .from("qr_codes")
-    .delete()
-    .eq("owner_device_id", deviceId)
-    .is("owner_id", null);
-
-  if (legacyAnonToken) {
-    await supabaseAdmin
-      .from("qr_codes")
-      .delete()
-      .eq("owner_anon_token", legacyAnonToken)
-      .is("owner_device_id", null)
-      .is("owner_id", null);
-  }
-
-  return true;
 }
 
 /**
- * Deletes anonymous device accounts (`user_id IS NULL`) once all of their
- * associated chats have expired and been removed (and they have no remaining
- * active notes, hosted spaces, or pending contact requests).
+ * Deletes anonymous device accounts (`user_id IS NULL`) once all associated chats
+ * have expired and been removed (delegating atomically to PostgreSQL RPC).
  */
 export async function cleanupExpiredAnonymousDevices(options?: {
   candidateDeviceIds?: Array<string | null | undefined>;
@@ -214,190 +164,32 @@ export async function cleanupExpiredAnonymousDevices(options?: {
   includeIdleDevices?: boolean;
   nowMs?: number;
 }): Promise<{ deletedDeviceIds: string[] }> {
-  const nowMs = options?.nowMs ?? Date.now();
-  const includeIdleDevices = options?.includeIdleDevices ?? true;
+  if (!hasConfiguredDatabase()) return { deletedDeviceIds: [] };
   const candidateDeviceIds = Array.from(
     new Set((options?.candidateDeviceIds ?? []).filter((id): id is string => Boolean(id))),
   );
   const candidateAnonTokens = Array.from(
     new Set((options?.candidateAnonTokens ?? []).filter((t): t is string => Boolean(t))),
   );
+  const includeIdleDevices = options?.includeIdleDevices ?? true;
+  const { cfg } = getRetention();
 
-  const candidates = new Map<
-    string,
-    { id: string; legacy_anon_token: string | null; last_seen_at: string | null }
-  >();
-  const twentyFourHoursCutoffMs = nowMs - 24 * 60 * 60 * 1000;
-  const twoHoursCutoffIso = new Date(nowMs - 2 * 60 * 60 * 1000).toISOString();
-
-  if (candidateDeviceIds.length > 0) {
-    const { data: devsById } = await supabaseAdmin
-      .from("devices")
-      .select("id, user_id, legacy_anon_token, last_seen_at")
-      .in("id", candidateDeviceIds)
-      .is("user_id", null);
-    for (const d of devsById ?? []) {
-      if (d.user_id == null) {
-        candidates.set(d.id, {
-          id: d.id,
-          legacy_anon_token: d.legacy_anon_token ?? null,
-          last_seen_at: d.last_seen_at ?? null,
-        });
-      }
-    }
-  }
-
-  if (candidateAnonTokens.length > 0) {
-    const { data: devsByToken } = await supabaseAdmin
-      .from("devices")
-      .select("id, user_id, legacy_anon_token, last_seen_at")
-      .in("legacy_anon_token", candidateAnonTokens)
-      .is("user_id", null);
-    for (const d of devsByToken ?? []) {
-      if (d.user_id == null) {
-        candidates.set(d.id, {
-          id: d.id,
-          legacy_anon_token: d.legacy_anon_token ?? null,
-          last_seen_at: d.last_seen_at ?? null,
-        });
-      }
-    }
-  }
-
-  if (includeIdleDevices) {
-    const idleCutoffIso = new Date(nowMs - getRetention().ms.anonUserInactivityDeleteMs).toISOString();
-    const { data: idleDevs } = await supabaseAdmin
-      .from("devices")
-      .select("id, user_id, legacy_anon_token, last_seen_at")
-      .is("user_id", null)
-      .lt("last_seen_at", idleCutoffIso)
-      .limit(200);
-    for (const d of idleDevs ?? []) {
-      if (d.user_id == null) {
-        candidates.set(d.id, {
-          id: d.id,
-          legacy_anon_token: d.legacy_anon_token ?? null,
-          last_seen_at: d.last_seen_at ?? null,
-        });
-      }
-    }
-  }
-
-  const deletedDeviceIds: string[] = [];
-
-  for (const dev of candidates.values()) {
-    // Preserve actively used anonymous devices within 24h inactivity grace window
-    const seenMs = dev.last_seen_at ? Date.parse(dev.last_seen_at) : Number.NaN;
-    if (!Number.isFinite(seenMs) || seenMs >= twentyFourHoursCutoffMs) {
-      continue;
-    }
-
-    // 1. Check all chats associated with this device ID or legacy anon token
-    const chatOrs: string[] = [];
-    if (isSafePostgrestValue(dev.id)) {
-      chatOrs.push(`device_a.eq.${dev.id}`, `device_b.eq.${dev.id}`);
-    }
-    if (isSafePostgrestValue(dev.legacy_anon_token)) {
-      chatOrs.push(
-        `anon_token_a.eq.${dev.legacy_anon_token}`,
-        `anon_token_b.eq.${dev.legacy_anon_token}`,
-      );
-    }
-
-    let hasActiveChat = false;
-    if (chatOrs.length > 0) {
-      const { data: devChats } = await supabaseAdmin
-        .from("chats")
-        .select(
-          "id, kind, qr_code_id, keep_a, keep_b, left_a_at, left_b_at, unarchived_a_at, unarchived_b_at, created_at, anon_token_b, device_b, participant_b_id, expires_at, last_activity_at",
-        )
-        .or(chatOrs.join(","));
-
-      for (const c of devChats ?? []) {
-        if (isChatExpired(c, nowMs)) {
-          await cleanupChatArtifacts({
-            chatId: c.id,
-            qrCodeId: c.qr_code_id,
-            wasPendingUnjoined:
-              c.anon_token_b == null && c.device_b == null && c.participant_b_id == null,
-            pruneExpiredDevices: false,
-          });
-        } else {
-          hasActiveChat = true;
-        }
-      }
-    }
-    if (hasActiveChat) continue;
-
-    // 2. Ensure no active (unexpired) note QR codes / DrawCodes remain for this device
-    const qrOrs: string[] = [];
-    if (isSafePostgrestValue(dev.id)) {
-      qrOrs.push(`owner_device_id.eq.${dev.id}`);
-    }
-    if (isSafePostgrestValue(dev.legacy_anon_token)) {
-      qrOrs.push(`owner_anon_token.eq.${dev.legacy_anon_token}`);
-    }
-    if (qrOrs.length > 0) {
-      const { data: devNotes } = await supabaseAdmin
-        .from("qr_codes")
-        .select("id, expires_at")
-        .eq("kind", "note")
-        .or(qrOrs.join(","));
-
-      let hasActiveNote = false;
-      for (const q of devNotes ?? []) {
-        if (isExpiredIso(q.expires_at, nowMs)) {
-          await cleanupQrNote(q.id, { pruneExpiredDevices: false });
-        } else {
-          hasActiveNote = true;
-        }
-      }
-      if (hasActiveNote) continue;
-    }
-
-    // 3. Ensure no active Radar check-in remains
-    const { data: activeCheckins } = await supabaseAdmin
-      .from("pool_checkins")
-      .select("space_id")
-      .eq("device_id", dev.id)
-      .gte("last_seen_at", twoHoursCutoffIso)
-      .limit(1);
-    if (activeCheckins && activeCheckins.length > 0) continue;
-
-    // 4. Ensure no hosted spaces remain
-    const { data: hostedSpaces } = await supabaseAdmin
-      .from("spaces")
-      .select("id")
-      .eq("host_device_id", dev.id)
-      .limit(1);
-    if (hostedSpaces && hostedSpaces.length > 0) continue;
-
-    // 4. Ensure no active pending contact requests remain
-    if (isSafePostgrestValue(dev.id)) {
-      const { data: pendingReqs } = await supabaseAdmin
-        .from("contact_requests")
-        .select("id")
-        .eq("status", "pending")
-        .or(`from_device.eq.${dev.id},to_device.eq.${dev.id}`)
-        .limit(1);
-      if (pendingReqs && pendingReqs.length > 0) continue;
-    }
-
-    const removed = await deleteAnonymousDeviceAndCascade(dev.id, dev.legacy_anon_token);
-    if (removed) {
-      deletedDeviceIds.push(dev.id);
-    }
-  }
-
-  return { deletedDeviceIds };
+  await getDbPool().query(
+    `SELECT public.cleanup_expired_anonymous_devices($1::uuid[], $2::text[], $3::boolean, $4::int)`,
+    [
+      candidateDeviceIds.length > 0 ? candidateDeviceIds : null,
+      candidateAnonTokens.length > 0 ? candidateAnonTokens : null,
+      includeIdleDevices,
+      cfg.anonUserInactivityDeleteDays,
+    ],
+  );
+  return { deletedDeviceIds: [] };
 }
 
 export async function deleteNoteQrOnly(qrCodeId: string): Promise<void> {
-  await supabaseAdmin
-    .from("qr_codes")
-    .delete()
-    .eq("id", qrCodeId)
-    .eq("kind", "note");
+  await getDbPool().query(`DELETE FROM public.qr_codes WHERE id = $1::uuid AND kind = 'note'`, [
+    qrCodeId,
+  ]);
 }
 
 export async function cleanupChatArtifacts(options: {
@@ -407,13 +199,27 @@ export async function cleanupChatArtifacts(options: {
   pruneExpiredDevices?: boolean;
   forceDeleteQr?: boolean;
 }) {
-  const { data: chatRow } = await supabaseAdmin
-    .from("chats")
-    .select(
-      "id, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id",
-    )
-    .eq("id", options.chatId)
-    .maybeSingle();
+  const pool = getDbPool();
+  const chatRes = await pool.query(
+    `SELECT id, qr_code_id, anon_token_a, anon_token_b, device_a, device_b,
+            participant_a_id, participant_b_id
+     FROM public.chats
+     WHERE id = $1::uuid
+     LIMIT 1`,
+    [options.chatId],
+  );
+  const chatRow = chatRes.rows[0] as
+    | {
+        id: string;
+        qr_code_id: string | null;
+        anon_token_a: string | null;
+        anon_token_b: string | null;
+        device_a: string | null;
+        device_b: string | null;
+        participant_a_id: string | null;
+        participant_b_id: string | null;
+      }
+    | undefined;
 
   const qrCodeId = options.qrCodeId ?? chatRow?.qr_code_id ?? null;
   const wasPendingUnjoined =
@@ -425,35 +231,47 @@ export async function cleanupChatArtifacts(options: {
         chatRow.participant_b_id == null,
     );
 
-  const { data: linkedRequests } = await supabaseAdmin
-    .from("contact_requests")
-    .select("id, from_device")
-    .eq("chat_id", options.chatId);
+  const reqRes = await pool.query(
+    `SELECT id, from_device FROM public.contact_requests WHERE chat_id = $1::uuid`,
+    [options.chatId],
+  );
+  const linkedRequests = reqRes.rows as Array<{ id: string; from_device: string | null }>;
 
-  await supabaseAdmin.from("messages").delete().eq("chat_id", options.chatId);
-  await supabaseAdmin.from("contact_requests").delete().eq("chat_id", options.chatId);
-  const { error } = await supabaseAdmin.from("chats").delete().eq("id", options.chatId);
-  if (error) throw new Error(error.message);
+  await pool.query(`DELETE FROM public.messages WHERE chat_id = $1::uuid`, [options.chatId]);
+  await pool.query(`DELETE FROM public.contact_requests WHERE chat_id = $1::uuid`, [
+    options.chatId,
+  ]);
+  await pool.query(`DELETE FROM public.chats WHERE id = $1::uuid`, [options.chatId]);
 
-  if (linkedRequests && linkedRequests.length > 0) {
+  if (linkedRequests.length > 0) {
     await pruneDmNotesForDeletedRequests(linkedRequests).catch(() => {});
   }
 
   if (qrCodeId) {
-    const { data: qr } = await supabaseAdmin
-      .from("qr_codes")
-      .select("id, kind, claim_limit, claims_used, locked, expires_at")
-      .eq("id", qrCodeId)
-      .maybeSingle();
+    const qrRes = await pool.query(
+      `SELECT id, kind, claim_limit, claims_used, locked, expires_at
+       FROM public.qr_codes
+       WHERE id = $1::uuid
+       LIMIT 1`,
+      [qrCodeId],
+    );
+    const qr = qrRes.rows[0] as
+      | {
+          id: string;
+          kind: string | null;
+          claim_limit: number | null;
+          claims_used: number | null;
+          locked: boolean | null;
+          expires_at: string | Date | null;
+        }
+      | undefined;
 
     if (qr && (qr.kind ?? "note") === "note") {
-      const { data: remainingChats } = await supabaseAdmin
-        .from("chats")
-        .select("id")
-        .eq("qr_code_id", qrCodeId)
-        .limit(1);
-
-      const noChatsLeft = !remainingChats || remainingChats.length === 0;
+      const remRes = await pool.query(
+        `SELECT id FROM public.chats WHERE qr_code_id = $1::uuid LIMIT 1`,
+        [qrCodeId],
+      );
+      const noChatsLeft = remRes.rows.length === 0;
       const shouldRemoveQr =
         Boolean(options.forceDeleteQr) ||
         (qr.claim_limit ?? 1) <= 1 ||
@@ -482,28 +300,44 @@ export async function cleanupQrNote(
   qrId: string,
   options?: { pruneExpiredDevices?: boolean },
 ) {
+  const pool = getDbPool();
   const nowMs = Date.now();
-  const { data: qrRow } = await supabaseAdmin
-    .from("qr_codes")
-    .select("id, owner_device_id, owner_anon_token")
-    .eq("id", qrId)
-    .maybeSingle();
+  const qrRes = await pool.query(
+    `SELECT id, owner_device_id, owner_anon_token FROM public.qr_codes WHERE id = $1::uuid LIMIT 1`,
+    [qrId],
+  );
+  const qrRow = qrRes.rows[0] as
+    | { id: string; owner_device_id: string | null; owner_anon_token: string | null }
+    | undefined;
 
-  const { data: linkedChats } = await supabaseAdmin
-    .from("chats")
-    .select(
-      "id, kind, device_a, device_b, anon_token_a, anon_token_b, participant_b_id, keep_a, keep_b, left_a_at, left_b_at, unarchived_a_at, unarchived_b_at, created_at, expires_at, last_activity_at",
-    )
-    .eq("qr_code_id", qrId);
+  const chatsRes = await pool.query(
+    `SELECT id, kind, device_a, device_b, anon_token_a, anon_token_b, participant_b_id,
+            keep_a, keep_b, left_a_at, left_b_at, unarchived_a_at, unarchived_b_at,
+            created_at, expires_at, last_activity_at
+     FROM public.chats
+     WHERE qr_code_id = $1::uuid`,
+    [qrId],
+  );
+  const linkedChats = chatsRes.rows as Array<Record<string, any>>;
 
-  const deletableChats = (linkedChats ?? []).filter((c) => {
+  const deletableChats = linkedChats.filter((c) => {
     const isPendingUnjoined =
       c.anon_token_b == null && c.device_b == null && c.participant_b_id == null;
-    return isPendingUnjoined || isChatExpired(c, nowMs);
+    const normalized = {
+      ...c,
+      left_a_at: toIsoOrNull(c.left_a_at),
+      left_b_at: toIsoOrNull(c.left_b_at),
+      unarchived_a_at: toIsoOrNull(c.unarchived_a_at),
+      unarchived_b_at: toIsoOrNull(c.unarchived_b_at),
+      created_at: toIsoOrNull(c.created_at),
+      expires_at: toIsoOrNull(c.expires_at),
+      last_activity_at: toIsoOrNull(c.last_activity_at),
+    };
+    return isPendingUnjoined || isChatExpired(normalized, nowMs);
   });
-  const hasLiveJoinedChats = (linkedChats ?? []).length > deletableChats.length;
+  const hasLiveJoinedChats = linkedChats.length > deletableChats.length;
 
-  const chatIds = deletableChats.map((c) => c.id);
+  const chatIds = deletableChats.map((c) => String(c.id));
   const candidateDeviceIds: Array<string | null | undefined> = [];
   const candidateAnonTokens: Array<string | null | undefined> = [];
   if (!hasLiveJoinedChats) {
@@ -516,23 +350,29 @@ export async function cleanupQrNote(
   }
 
   if (chatIds.length > 0) {
-    const { data: linkedRequests } = await supabaseAdmin
-      .from("contact_requests")
-      .select("id, from_device")
-      .in("chat_id", chatIds);
+    const reqRes = await pool.query(
+      `SELECT id, from_device FROM public.contact_requests WHERE chat_id = ANY($1::uuid[])`,
+      [chatIds],
+    );
+    const linkedRequests = reqRes.rows as Array<{ id: string; from_device: string | null }>;
 
-    await supabaseAdmin.from("messages").delete().in("chat_id", chatIds);
-    await supabaseAdmin.from("contact_requests").delete().in("chat_id", chatIds);
-    await supabaseAdmin.from("chats").delete().in("id", chatIds);
+    await pool.query(`DELETE FROM public.messages WHERE chat_id = ANY($1::uuid[])`, [chatIds]);
+    await pool.query(`DELETE FROM public.contact_requests WHERE chat_id = ANY($1::uuid[])`, [
+      chatIds,
+    ]);
+    await pool.query(`DELETE FROM public.chats WHERE id = ANY($1::uuid[])`, [chatIds]);
 
-    if (linkedRequests && linkedRequests.length > 0) {
+    if (linkedRequests.length > 0) {
       await pruneDmNotesForDeletedRequests(linkedRequests).catch(() => {});
     }
   }
 
   await deleteNoteQrOnly(qrId);
 
-  if (options?.pruneExpiredDevices && (candidateDeviceIds.length > 0 || candidateAnonTokens.length > 0)) {
+  if (
+    options?.pruneExpiredDevices &&
+    (candidateDeviceIds.length > 0 || candidateAnonTokens.length > 0)
+  ) {
     await cleanupExpiredAnonymousDevices({
       candidateDeviceIds,
       candidateAnonTokens,
@@ -545,56 +385,54 @@ export async function cleanupPoolArtifacts(
   spaceId: string,
   shortId?: string,
 ): Promise<{ checkedOutCount: number }> {
-  let resolvedShortId = shortId;
-  const { data: spaceRow } = await supabaseAdmin
-    .from("spaces")
-    .select("short_id, name")
-    .eq("id", spaceId)
-    .maybeSingle();
-  if (!resolvedShortId) {
-    resolvedShortId = spaceRow?.short_id ?? undefined;
-  }
+  const pool = getDbPool();
+  const spaceRes = await pool.query(
+    `SELECT short_id, name FROM public.spaces WHERE id = $1::uuid LIMIT 1`,
+    [spaceId],
+  );
+  const spaceRow = spaceRes.rows[0] as { short_id?: string; name?: string } | undefined;
+  const resolvedShortId = shortId ?? spaceRow?.short_id ?? undefined;
   const resolvedSpaceName = spaceRow?.name ?? undefined;
 
-  // Capture all members currently checked into this space before deleting check-ins
-  const { data: checkinRows } = await supabaseAdmin
-    .from("pool_checkins")
-    .select("device_id, user_id")
-    .eq("space_id", spaceId);
-
+  const checkinRes = await pool.query(
+    `SELECT device_id, user_id FROM public.pool_checkins WHERE space_id = $1::uuid`,
+    [spaceId],
+  );
   const affectedDeviceIds = new Set<string>();
   const affectedUserIds = new Set<string>();
-  for (const row of checkinRows ?? []) {
+  for (const row of checkinRes.rows as Array<{ device_id: string | null; user_id: string | null }>) {
     if (row.device_id) affectedDeviceIds.add(row.device_id);
     if (row.user_id) affectedUserIds.add(row.user_id);
   }
   const checkedOutCount = affectedUserIds.size || affectedDeviceIds.size;
 
-  await supabaseAdmin.from("pool_checkins").delete().eq("space_id", spaceId);
-  await supabaseAdmin.from("offer_redemptions").delete().eq("space_id", spaceId);
-  await supabaseAdmin.from("space_offers").delete().eq("space_id", spaceId);
-  const { error } = await supabaseAdmin.from("spaces").delete().eq("id", spaceId);
-  if (error) throw new Error(error.message);
+  await pool.query(`DELETE FROM public.pool_checkins WHERE space_id = $1::uuid`, [spaceId]);
+  await pool.query(`DELETE FROM public.offer_redemptions WHERE space_id = $1::uuid`, [spaceId]);
+  await pool.query(`DELETE FROM public.space_offers WHERE space_id = $1::uuid`, [spaceId]);
+  await pool.query(`DELETE FROM public.spaces WHERE id = $1::uuid`, [spaceId]);
 
-  // Strip the deleted shortId from affected members' stored device presence metadata
   if (resolvedShortId && resolvedShortId !== "open") {
     const { parseDevicePresence, serializeDevicePresence } = await import("./spaces");
     const targetDevices = new Map<string, string | null>();
 
     if (affectedDeviceIds.size > 0) {
-      const { data: devsById } = await supabaseAdmin
-        .from("devices")
-        .select("id, label")
-        .in("id", Array.from(affectedDeviceIds));
-      for (const d of devsById ?? []) targetDevices.set(d.id, d.label);
+      const devsById = await pool.query(
+        `SELECT id, label FROM public.devices WHERE id = ANY($1::uuid[])`,
+        [Array.from(affectedDeviceIds)],
+      );
+      for (const d of devsById.rows as Array<{ id: string; label: string | null }>) {
+        targetDevices.set(d.id, d.label);
+      }
     }
 
     if (affectedUserIds.size > 0) {
-      const { data: devsByUser } = await supabaseAdmin
-        .from("devices")
-        .select("id, label")
-        .in("user_id", Array.from(affectedUserIds));
-      for (const d of devsByUser ?? []) targetDevices.set(d.id, d.label);
+      const devsByUser = await pool.query(
+        `SELECT id, label FROM public.devices WHERE user_id = ANY($1::uuid[])`,
+        [Array.from(affectedUserIds)],
+      );
+      for (const d of devsByUser.rows as Array<{ id: string; label: string | null }>) {
+        targetDevices.set(d.id, d.label);
+      }
     }
 
     for (const [deviceId, rawLabel] of targetDevices.entries()) {
@@ -607,16 +445,14 @@ export async function cleanupPoolArtifacts(
       const nextJoined = (meta.joinedSpaceIds ?? ["open"]).filter((id) => id !== resolvedShortId);
       if (!nextJoined.includes("open")) nextJoined.unshift("open");
 
-      await supabaseAdmin
-        .from("devices")
-        .update({
-          label: serializeDevicePresence({
-            ...meta,
-            activeSpaceIds: nextActive,
-            joinedSpaceIds: nextJoined,
-          }),
-        })
-        .eq("id", deviceId);
+      await pool.query(`UPDATE public.devices SET label = $2 WHERE id = $1::uuid`, [
+        deviceId,
+        serializeDevicePresence({
+          ...meta,
+          activeSpaceIds: nextActive,
+          joinedSpaceIds: nextJoined,
+        }),
+      ]);
     }
 
     if (affectedDeviceIds.size > 0 || affectedUserIds.size > 0) {
@@ -642,181 +478,13 @@ export async function cleanupPoolArtifacts(
   return { checkedOutCount };
 }
 
-async function cleanupExpiredChatsAndDevicesFallback(nowMs = Date.now()) {
-  const { ms } = getRetention();
-  const nowIso = new Date(nowMs).toISOString();
-  const pendingCutoffMs = nowMs - ms.pendingNoteDeleteMs;
-  const anonCutoffMs = nowMs - ms.anonUserInactivityDeleteMs;
-  const oldestCutoffIso = new Date(Math.min(pendingCutoffMs, anonCutoffMs)).toISOString();
-
-  const candidateDeviceIds: Array<string | null | undefined> = [];
-  const candidateAnonTokens: Array<string | null | undefined> = [];
-
-  const { data: staleChats } = await supabaseAdmin
-    .from("chats")
-    .select(
-      "id, kind, qr_code_id, keep_a, keep_b, left_a_at, left_b_at, unarchived_a_at, unarchived_b_at, created_at, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, expires_at, last_activity_at",
-    )
-    .lt("last_activity_at", oldestCutoffIso)
-    .limit(200);
-
-  const { data: orphanedPendingChats } = await supabaseAdmin
-    .from("chats")
-    .select("id, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_b_id")
-    .eq("kind", "note")
-    .is("left_b_at", null)
-    .is("qr_code_id", null)
-    .is("anon_token_b", null)
-    .is("device_b", null)
-    .is("participant_b_id", null)
-    .limit(200);
-
-  const expiredById = new Map<
-    string,
-    {
-      id: string;
-      qr_code_id: string | null;
-      anon_token_a: string | null;
-      anon_token_b: string | null;
-      device_a: string | null;
-      device_b: string | null;
-      participant_b_id: string | null;
-    }
-  >();
-  for (const c of orphanedPendingChats ?? []) expiredById.set(c.id, c);
-
-  for (const c of staleChats ?? []) {
-    const isPending =
-      (c.kind ?? "note") === "note" &&
-      c.left_b_at == null &&
-      c.anon_token_b == null &&
-      c.device_b == null &&
-      c.participant_b_id == null;
-    if (isPending) {
-      const aMs = getEffectiveChatActivityMs(c, "a");
-      if (Number.isFinite(aMs) && aMs <= pendingCutoffMs) {
-        expiredById.set(c.id, c);
-      }
-      continue;
-    }
-
-    const aLeft = c.left_a_at != null;
-    const bLeft = c.left_b_at != null;
-    const aMs = getEffectiveChatActivityMs(c, "a");
-    const bMs = getEffectiveChatActivityMs(c, "b");
-    const aAnonExpired =
-      !aLeft && isAnonChatSlot(c, "a") && Number.isFinite(aMs) && aMs <= anonCutoffMs;
-    const bAnonExpired =
-      !bLeft && isAnonChatSlot(c, "b") && Number.isFinite(bMs) && bMs <= anonCutoffMs;
-
-    if ((aLeft || aAnonExpired) && (bLeft || bAnonExpired)) {
-      expiredById.set(c.id, c);
-      continue;
-    }
-
-    if (aAnonExpired) {
-      candidateDeviceIds.push(c.device_a);
-      candidateAnonTokens.push(c.anon_token_a);
-      await supabaseAdmin.from("messages").delete().eq("chat_id", c.id).eq("sender_slot", "a");
-      await supabaseAdmin
-        .from("chats")
-        .update({
-          left_a_at: nowIso,
-          device_a: null,
-          anon_token_a: null,
-          keep_a: false,
-          archived_a_at: null,
-        })
-        .eq("id", c.id);
-    } else if (bAnonExpired) {
-      candidateDeviceIds.push(c.device_b);
-      candidateAnonTokens.push(c.anon_token_b);
-      await supabaseAdmin.from("messages").delete().eq("chat_id", c.id).eq("sender_slot", "b");
-      await supabaseAdmin
-        .from("chats")
-        .update({
-          left_b_at: nowIso,
-          device_b: null,
-          anon_token_b: null,
-          keep_b: false,
-          archived_b_at: null,
-        })
-        .eq("id", c.id);
-    }
-  }
-
-  for (const chat of expiredById.values()) {
-    candidateDeviceIds.push(chat.device_a, chat.device_b);
-    candidateAnonTokens.push(chat.anon_token_a, chat.anon_token_b);
-    await cleanupChatArtifacts({
-      chatId: chat.id,
-      qrCodeId: chat.qr_code_id,
-      wasPendingUnjoined:
-        chat.anon_token_b == null && chat.device_b == null && chat.participant_b_id == null,
-      pruneExpiredDevices: false,
-    }).catch(() => {});
-  }
-
-  const { data: expiredQrs } = await supabaseAdmin
-    .from("qr_codes")
-    .select("id, owner_device_id, owner_anon_token")
-    .eq("kind", "note")
-    .lte("expires_at", nowIso)
-    .limit(200);
-
-  for (const qr of expiredQrs ?? []) {
-    candidateDeviceIds.push(qr.owner_device_id);
-    candidateAnonTokens.push(qr.owner_anon_token);
-    await cleanupQrNote(qr.id, { pruneExpiredDevices: false }).catch(() => {});
-  }
-
-  const { data: staleClaimedOrLockedQrs } = await supabaseAdmin
-    .from("qr_codes")
-    .select("id, claims_used, claim_limit, locked")
-    .eq("kind", "note")
-    .limit(500);
-
-  for (const qr of staleClaimedOrLockedQrs ?? []) {
-    if (qr.locked || (qr.claims_used ?? 0) >= (qr.claim_limit ?? 1)) {
-      await deleteNoteQrOnly(qr.id).catch(() => {});
-    }
-  }
-
-  await cleanupExpiredAnonymousDevices({
-    candidateDeviceIds,
-    candidateAnonTokens,
-    includeIdleDevices: true,
-    nowMs,
-  });
-}
-
-export async function cleanupExpiredChatsAndDevices(nowMs = Date.now()): Promise<void> {
-  const supabaseUrl =
-    process.env.SUPABASE_URL ||
-    process.env.NUXT_PUBLIC_SUPABASE_URL ||
-    process.env.VITE_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (
-    supabaseUrl &&
-    !supabaseUrl.includes("placeholder") &&
-    serviceRoleKey &&
-    !serviceRoleKey.includes("placeholder")
-  ) {
-    const { cfg } = getRetention();
-    const { data, error } = await supabaseAdmin.rpc("purge_expired_data", {
-      p_pending_note_delete_days: cfg.pendingNoteDeleteDays,
-      p_anon_inactivity_delete_days: cfg.anonUserInactivityDeleteDays,
-    });
-    const hasAnonymousDeviceCleanup =
-      !error &&
-      data != null &&
-      typeof data === "object" &&
-      "anonymous_devices" in (data as Record<string, unknown>);
-
-    if (!hasAnonymousDeviceCleanup) {
-      await cleanupExpiredChatsAndDevicesFallback(nowMs);
-    }
-  }
+export async function cleanupExpiredChatsAndDevices(_nowMs = Date.now()): Promise<void> {
+  if (!hasConfiguredDatabase()) return;
+  const { cfg } = getRetention();
+  await getDbPool().query(`SELECT public.purge_expired_data($1::int, $2::int)`, [
+    cfg.pendingNoteDeleteDays,
+    cfg.anonUserInactivityDeleteDays,
+  ]);
 }
 
 export async function maybeRunScheduledCleanup(force = false): Promise<void> {

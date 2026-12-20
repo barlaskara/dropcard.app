@@ -1,9 +1,11 @@
 import { getCookie } from "h3";
 import { pushSubscribeInputSchema } from "@dropnote/contracts";
+import { getDbPool } from "../../utils/db";
 
 export default defineEventHandler(async (event) => {
   enforceRateLimit(event, "push:subscribe", 30, 60_000);
   const data = await readValidatedBodySafe(event, pushSubscribeInputSchema);
+  const pool = getDbPool();
 
   if (data.backgroundRotation === true) {
     const cookieDeviceId = await verifyDeviceSession(getCookie(event, DEVICE_COOKIE));
@@ -11,37 +13,37 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 401, statusMessage: "Device session required." });
     }
 
-    const { data: device, error: devErr } = await supabaseAdmin
-      .from("devices")
-      .select("id, user_id, revoked_at")
-      .eq("id", cookieDeviceId)
-      .maybeSingle();
+    const devRes = await pool.query(
+      `SELECT id, user_id, revoked_at FROM public.devices WHERE id = $1::uuid LIMIT 1`,
+      [cookieDeviceId],
+    );
+    const device = devRes.rows[0] as
+      | { id: string; user_id: string | null; revoked_at: string | Date | null }
+      | undefined;
 
-    if (devErr || !device || device.revoked_at != null) {
+    if (!device || device.revoked_at != null) {
       throw createError({ statusCode: 401, statusMessage: "Device session expired." });
     }
 
     if (data.oldEndpoint) {
-      const { data: oldRow } = await supabaseAdmin
-        .from("push_subscriptions")
-        .select("id")
-        .eq("device_id", device.id)
-        .eq("endpoint", data.oldEndpoint)
-        .maybeSingle();
-      if (!oldRow) {
+      const oldRes = await pool.query(
+        `SELECT id FROM public.push_subscriptions
+         WHERE device_id = $1::uuid AND endpoint = $2
+         LIMIT 1`,
+        [device.id, data.oldEndpoint],
+      );
+      if (oldRes.rows.length === 0) {
         throw createError({
           statusCode: 401,
           statusMessage: "Push subscription ownership could not be verified.",
         });
       }
     } else if (device.user_id != null) {
-      const { data: anyOwned } = await supabaseAdmin
-        .from("push_subscriptions")
-        .select("id")
-        .eq("device_id", device.id)
-        .limit(1)
-        .maybeSingle();
-      if (!anyOwned) {
+      const anyRes = await pool.query(
+        `SELECT id FROM public.push_subscriptions WHERE device_id = $1::uuid LIMIT 1`,
+        [device.id],
+      );
+      if (anyRes.rows.length === 0) {
         throw createError({
           statusCode: 401,
           statusMessage: "Push subscription ownership could not be verified.",
@@ -50,25 +52,24 @@ export default defineEventHandler(async (event) => {
     }
 
     if (data.oldEndpoint && data.oldEndpoint !== data.endpoint) {
-      await supabaseAdmin
-        .from("push_subscriptions")
-        .delete()
-        .eq("device_id", device.id)
-        .eq("endpoint", data.oldEndpoint);
+      await pool.query(
+        `DELETE FROM public.push_subscriptions WHERE device_id = $1::uuid AND endpoint = $2`,
+        [device.id, data.oldEndpoint],
+      );
     }
 
-    const { error } = await supabaseAdmin.from("push_subscriptions").upsert(
-      {
-        endpoint: data.endpoint,
-        p256dh: data.p256dh,
-        auth: data.auth,
-        device_id: device.id,
-        user_id: device.user_id ?? null,
-      },
-      { onConflict: "endpoint" },
-    );
-
-    if (error) {
+    try {
+      await pool.query(
+        `INSERT INTO public.push_subscriptions (endpoint, p256dh, auth, device_id, user_id)
+         VALUES ($1, $2, $3, $4::uuid, $5::uuid)
+         ON CONFLICT (endpoint) DO UPDATE SET
+           p256dh = EXCLUDED.p256dh,
+           auth = EXCLUDED.auth,
+           device_id = EXCLUDED.device_id,
+           user_id = EXCLUDED.user_id`,
+        [data.endpoint, data.p256dh, data.auth, device.id, device.user_id ?? null],
+      );
+    } catch {
       throw createError({ statusCode: 500, statusMessage: "Could not save push subscription." });
     }
     return { ok: true as const };
@@ -79,18 +80,18 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: "Device identity required." });
   }
 
-  const { error } = await supabaseAdmin.from("push_subscriptions").upsert(
-    {
-      endpoint: data.endpoint,
-      p256dh: data.p256dh,
-      auth: data.auth,
-      device_id: identity.deviceId ?? null,
-      user_id: identity.userId ?? null,
-    },
-    { onConflict: "endpoint" },
-  );
-
-  if (error) {
+  try {
+    await pool.query(
+      `INSERT INTO public.push_subscriptions (endpoint, p256dh, auth, device_id, user_id)
+       VALUES ($1, $2, $3, $4::uuid, $5::uuid)
+       ON CONFLICT (endpoint) DO UPDATE SET
+         p256dh = EXCLUDED.p256dh,
+         auth = EXCLUDED.auth,
+         device_id = EXCLUDED.device_id,
+         user_id = EXCLUDED.user_id`,
+      [data.endpoint, data.p256dh, data.auth, identity.deviceId ?? null, identity.userId ?? null],
+    );
+  } catch {
     throw createError({ statusCode: 500, statusMessage: "Could not save push subscription." });
   }
   return { ok: true as const };

@@ -101,10 +101,13 @@ export default defineNuxtConfig({
     captchaProvider: process.env.CAPTCHA_PROVIDER || "turnstile",
     turnstileSecretKey: process.env.TURNSTILE_SECRET_KEY || "",
     hcaptchaSecretKey: process.env.HCAPTCHA_SECRET_KEY || "",
-    supabaseUrl: process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "",
-    supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || "",
-    supabasePublishableKey:
-      process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || "",
+    s3Endpoint:
+      process.env.ENDPOINT_URL_S3 ||
+      process.env.AWS_ENDPOINT_URL_S3 ||
+      process.env.S3_ENDPOINT ||
+      "",
+    s3Region: process.env.S3_REGION || process.env.AWS_REGION || "eu-central-1",
+    s3Bucket: process.env.S3_BUCKET || process.env.AWS_S3_BUCKET || "profile-photos",
     public: {
       captchaEnabled:
         process.env.NUXT_PUBLIC_CAPTCHA_ENABLED || process.env.CAPTCHA_ENABLED || "false",

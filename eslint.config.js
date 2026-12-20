@@ -199,10 +199,27 @@ export default tseslint.config(
                 "nuxt/*",
                 "#imports",
                 "vue",
+                "@supabase/*",
                 "@dropnote/ui*",
                 "~/*",
               ],
-              message: "@dropnote/backend must remain independent of H3, Nitro, Nuxt, and UI packages.",
+              message: "@dropnote/backend must remain independent of H3, Nitro, Nuxt, Supabase, and UI packages.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["server/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@supabase/*"],
+              message: "Server routes must use pg.Pool and S3 ObjectStoragePort instead of @supabase/*.",
             },
           ],
         },

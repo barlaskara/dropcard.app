@@ -1,6 +1,6 @@
 import { DM_REFUND_MS, WAVE_REFUND_MS } from "../../shared/matchbox/types";
+import { getDbPool } from "./db";
 import { parseDevicePresence, serializeDevicePresence, type DevicePresenceMeta } from "./spaces";
-import { supabaseAdmin } from "./supabase";
 
 /**
  * Merges Radar presence, active 24h Hi/DM cooldown logs, and pending DM opening notes
@@ -93,8 +93,7 @@ export function mergePresenceMeta(
 
 /**
  * Ensures the user has a single canonical Personal Contact QR (`kind = 'contact'`)
- * and moves it onto `targetDeviceId` (or removes duplicates without hitting the
- * `qr_codes_contact_per_device` unique constraint).
+ * and moves it onto `targetDeviceId` without hitting `qr_codes_contact_per_device`.
  */
 export async function reconcileContactQrsForUser(options: {
   userId: string;
@@ -102,31 +101,54 @@ export async function reconcileContactQrsForUser(options: {
   deviceIds: string[];
 }): Promise<void> {
   const { userId, targetDeviceId, deviceIds } = options;
-  const allContactRows = new Map<string, { id: string; owner_id: string | null; owner_device_id: string | null; created_at: string }>();
+  const pool = getDbPool();
+  const allContactRows = new Map<
+    string,
+    { id: string; owner_id: string | null; owner_device_id: string | null; created_at: string }
+  >();
 
-  const { data: byUser } = await supabaseAdmin
-    .from("qr_codes")
-    .select("id, owner_id, owner_device_id, created_at")
-    .eq("kind", "contact")
-    .eq("owner_id", userId);
-  for (const r of byUser ?? []) allContactRows.set(r.id, r);
+  const byUserRes = await pool.query(
+    `SELECT id, owner_id, owner_device_id, created_at
+     FROM public.qr_codes
+     WHERE kind = 'contact' AND owner_id = $1::uuid`,
+    [userId],
+  );
+  for (const r of byUserRes.rows as Array<{
+    id: string;
+    owner_id: string | null;
+    owner_device_id: string | null;
+    created_at: string | Date;
+  }>) {
+    allContactRows.set(r.id, {
+      ...r,
+      created_at: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+    });
+  }
 
   if (deviceIds.length > 0) {
-    const { data: byDevs } = await supabaseAdmin
-      .from("qr_codes")
-      .select("id, owner_id, owner_device_id, created_at")
-      .eq("kind", "contact")
-      .in("owner_device_id", deviceIds);
-    for (const r of byDevs ?? []) {
+    const byDevsRes = await pool.query(
+      `SELECT id, owner_id, owner_device_id, created_at
+       FROM public.qr_codes
+       WHERE kind = 'contact' AND owner_device_id = ANY($1::uuid[])`,
+      [deviceIds],
+    );
+    for (const r of byDevsRes.rows as Array<{
+      id: string;
+      owner_id: string | null;
+      owner_device_id: string | null;
+      created_at: string | Date;
+    }>) {
       if (!r.owner_id || r.owner_id === userId) {
-        allContactRows.set(r.id, r);
+        allContactRows.set(r.id, {
+          ...r,
+          created_at: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+        });
       }
     }
   }
 
   if (allContactRows.size === 0) return;
 
-  // Prefer oldest code already owned by userId so printed/shared QR links stay permanent
   const sorted = Array.from(allContactRows.values()).sort((a, b) => {
     const aOwned = a.owner_id === userId ? 0 : 1;
     const bOwned = b.owner_id === userId ? 0 : 1;
@@ -137,25 +159,21 @@ export async function reconcileContactQrsForUser(options: {
   const canonical = sorted[0]!;
   const duplicates = sorted.slice(1).map((r) => r.id);
 
-  // Delete duplicate contact QR rows BEFORE updating owner_device_id on canonical
-  // to avoid unique index `qr_codes_contact_per_device` conflicts.
   if (duplicates.length > 0) {
-    await supabaseAdmin.from("qr_codes").delete().in("id", duplicates);
+    await pool.query(`DELETE FROM public.qr_codes WHERE id = ANY($1::uuid[])`, [duplicates]);
   }
 
   if (canonical.owner_id !== userId || canonical.owner_device_id !== targetDeviceId) {
-    await supabaseAdmin
-      .from("qr_codes")
-      .update({ owner_id: userId, owner_device_id: targetDeviceId })
-      .eq("id", canonical.id);
+    await pool.query(
+      `UPDATE public.qr_codes SET owner_id = $2::uuid, owner_device_id = $3::uuid WHERE id = $1::uuid`,
+      [canonical.id, userId, targetDeviceId],
+    );
   }
 }
 
 /**
- * Safely migrates all server references, metadata, Notes, chats, requests,
- * and Spaces from retiring `sourceDeviceIds` into `targetDeviceId` + `userId`
- * BEFORE deleting the source `devices` rows (preventing FK cascade data loss
- * and unique-constraint conflicts).
+ * Atomically migrates all server references, metadata, Notes, chats, requests,
+ * and Spaces from retiring `sourceDeviceIds` into `targetDeviceId` + `userId`.
  */
 export async function migrateDevicesIntoTarget(options: {
   userId: string;
@@ -168,184 +186,35 @@ export async function migrateDevicesIntoTarget(options: {
   );
   if (sourceDeviceIds.length === 0) return 0;
 
-  // 1. Merge Radar metadata, 24h Hi/DM cooldown logs & pending DM notes onto target device
-  const { data: devRows } = await supabaseAdmin
-    .from("devices")
-    .select("id, label, user_id")
-    .in("id", [targetDeviceId, ...sourceDeviceIds]);
+  const pool = getDbPool();
+  const devRes = await pool.query(
+    `SELECT id, label, user_id FROM public.devices WHERE id = ANY($1::uuid[])`,
+    [[targetDeviceId, ...sourceDeviceIds]],
+  );
+  const devRows = devRes.rows as Array<{
+    id: string;
+    label: string | null;
+    user_id: string | null;
+  }>;
 
-  const targetDev = devRows?.find((d) => d.id === targetDeviceId);
-  const ownedSources = (devRows ?? []).filter(
+  const targetDev = devRows.find((d) => d.id === targetDeviceId);
+  const ownedSources = devRows.filter(
     (d) => sourceDeviceIds.includes(d.id) && (!d.user_id || d.user_id === userId),
   );
   const validSourceIds = ownedSources.map((d) => d.id);
   if (validSourceIds.length === 0) return 0;
 
-  if (targetDev) {
-    const mergedLabel = mergePresenceMeta(
-      targetDev.label,
-      ownedSources.map((d) => d.label),
-    );
-    const { data: rpcCount, error: rpcErr } = await supabaseAdmin.rpc(
-      "migrate_devices_into_target_atomic",
-      {
-        p_user_id: userId,
-        p_target_device_id: targetDeviceId,
-        p_source_device_ids: validSourceIds,
-        p_merged_label: mergedLabel,
-      },
-    );
-    if (!rpcErr) {
-      return typeof rpcCount === "number" ? rpcCount : validSourceIds.length;
-    }
-    if (rpcErr.code !== "42883") {
-      throw new Error(`Device migration failed: ${rpcErr.message}`);
-    }
+  const mergedLabel = targetDev
+    ? mergePresenceMeta(
+        targetDev.label,
+        ownedSources.map((d) => d.label),
+      )
+    : null;
 
-    const { error: targetUpdErr } = await supabaseAdmin
-      .from("devices")
-      .update({ label: mergedLabel, user_id: userId })
-      .eq("id", targetDeviceId);
-    if (targetUpdErr) throw new Error(`Failed updating target device: ${targetUpdErr.message}`);
-  }
-
-  // Fallback path for environments before Migration 06 is applied: abort on any error
-  const nowIso = new Date().toISOString();
-  const { data: chatsA, error: chatsAErr } = await supabaseAdmin
-    .from("chats")
-    .select("id, participant_b_id, bound_at")
-    .in("device_a", validSourceIds);
-  if (chatsAErr) throw new Error(chatsAErr.message);
-  for (const c of chatsA ?? []) {
-    const { error: updErr } = await supabaseAdmin
-      .from("chats")
-      .update({
-        device_a: targetDeviceId,
-        participant_a_id: userId,
-        ...(c.participant_b_id != null && !c.bound_at ? { bound_at: nowIso } : {}),
-      })
-      .eq("id", c.id);
-    if (updErr) throw new Error(updErr.message);
-  }
-
-  const { data: chatsB, error: chatsBErr } = await supabaseAdmin
-    .from("chats")
-    .select("id, participant_a_id, bound_at")
-    .in("device_b", validSourceIds);
-  if (chatsBErr) throw new Error(chatsBErr.message);
-  for (const c of chatsB ?? []) {
-    const { error: updErr } = await supabaseAdmin
-      .from("chats")
-      .update({
-        device_b: targetDeviceId,
-        participant_b_id: userId,
-        ...(c.participant_a_id != null && !c.bound_at ? { bound_at: nowIso } : {}),
-      })
-      .eq("id", c.id);
-    if (updErr) throw new Error(updErr.message);
-  }
-
-  await reconcileContactQrsForUser({
-    userId,
-    targetDeviceId,
-    deviceIds: [targetDeviceId, ...validSourceIds],
-  });
-
-  const { error: qrErr } = await supabaseAdmin
-    .from("qr_codes")
-    .update({ owner_id: userId, owner_device_id: targetDeviceId })
-    .eq("kind", "note")
-    .in("owner_device_id", validSourceIds);
-  if (qrErr) throw new Error(qrErr.message);
-
-  // 4. Reassign & deduplicate contact_requests before device delete (ON DELETE CASCADE & unique pair index)
-  const allUserDevicesSet = new Set([targetDeviceId, ...validSourceIds]);
-
-  const { data: existingTargetPendingOut } = await supabaseAdmin
-    .from("contact_requests")
-    .select("to_device")
-    .eq("from_device", targetDeviceId)
-    .eq("status", "pending");
-  const pendingOutTargets = new Set((existingTargetPendingOut ?? []).map((r) => r.to_device));
-
-  const { data: existingTargetPendingIn } = await supabaseAdmin
-    .from("contact_requests")
-    .select("from_device")
-    .eq("to_device", targetDeviceId)
-    .eq("status", "pending");
-  const pendingInSenders = new Set((existingTargetPendingIn ?? []).map((r) => r.from_device));
-
-  const { data: sourceOutReqs } = await supabaseAdmin
-    .from("contact_requests")
-    .select("id, from_device, to_device, status")
-    .in("from_device", validSourceIds);
-  for (const req of sourceOutReqs ?? []) {
-    if (allUserDevicesSet.has(req.to_device)) {
-      await supabaseAdmin.from("contact_requests").delete().eq("id", req.id);
-      continue;
-    }
-    if (req.status === "pending") {
-      if (pendingOutTargets.has(req.to_device)) {
-        await supabaseAdmin.from("contact_requests").delete().eq("id", req.id);
-        continue;
-      }
-      pendingOutTargets.add(req.to_device);
-    }
-    await supabaseAdmin
-      .from("contact_requests")
-      .update({ from_device: targetDeviceId, from_user: userId })
-      .eq("id", req.id);
-  }
-
-  const { data: sourceInReqs } = await supabaseAdmin
-    .from("contact_requests")
-    .select("id, from_device, to_device, status")
-    .in("to_device", validSourceIds);
-  for (const req of sourceInReqs ?? []) {
-    if (allUserDevicesSet.has(req.from_device)) {
-      await supabaseAdmin.from("contact_requests").delete().eq("id", req.id);
-      continue;
-    }
-    if (req.status === "pending") {
-      if (pendingInSenders.has(req.from_device)) {
-        await supabaseAdmin.from("contact_requests").delete().eq("id", req.id);
-        continue;
-      }
-      pendingInSenders.add(req.from_device);
-    }
-    await supabaseAdmin
-      .from("contact_requests")
-      .update({ to_device: targetDeviceId, to_user: userId })
-      .eq("id", req.id);
-  }
-
-  // 5. Reassign hosted spaces & offer redemptions
-  await supabaseAdmin
-    .from("spaces")
-    .update({ host_id: userId, host_device_id: targetDeviceId })
-    .in("host_device_id", validSourceIds);
-
-  await supabaseAdmin
-    .from("offer_redemptions")
-    .update({ redeemed_by_device: targetDeviceId })
-    .in("redeemed_by_device", validSourceIds);
-
-  // 6. Clean device-specific check-ins, pairing codes, challenges & stale push endpoints
-  await supabaseAdmin.from("pool_checkins").delete().in("device_id", validSourceIds);
-  await supabaseAdmin.from("push_subscriptions").delete().in("device_id", validSourceIds);
-  await supabaseAdmin.from("device_challenges").delete().in("device_id", validSourceIds);
-  await supabaseAdmin.from("pairing_codes").delete().in("source_device", validSourceIds);
-  await supabaseAdmin
-    .from("pairing_codes")
-    .update({ claimed_by_device: null })
-    .in("claimed_by_device", validSourceIds);
-
-  // 7. Finally delete the retired devices safely (scoped to user_id = userId or NULL)
-  await supabaseAdmin
-    .from("devices")
-    .delete()
-    .in("id", validSourceIds)
-    .or(`user_id.eq.${userId},user_id.is.null`);
-
-  return validSourceIds.length;
+  const rpcRes = await pool.query(
+    `SELECT public.migrate_devices_into_target_atomic($1::uuid, $2::uuid, $3::uuid[], $4::text) AS count`,
+    [userId, targetDeviceId, validSourceIds, mergedLabel],
+  );
+  const rpcCount = Number(rpcRes.rows[0]?.count ?? validSourceIds.length);
+  return Number.isFinite(rpcCount) ? rpcCount : validSourceIds.length;
 }

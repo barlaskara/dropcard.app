@@ -53,15 +53,15 @@ async function hmacKey(): Promise<CryptoKey> {
 
   let rawBytes: Uint8Array;
   const configuredSecret = process.env.DEVICE_SESSION_SECRET?.trim();
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const authSecret = process.env.BETTER_AUTH_SECRET?.trim();
 
   if (configuredSecret) {
     rawBytes = new TextEncoder().encode(configuredSecret);
-  } else if (serviceKey && !serviceKey.includes("placeholder")) {
-    // Derive a dedicated subkey from the server-only service role key
+  } else if (authSecret && !authSecret.includes("placeholder")) {
+    // Derive a dedicated subkey from the server-only auth secret
     const digest = await crypto.subtle.digest(
       "SHA-256",
-      new TextEncoder().encode(`matchbox:device-session:v1:${serviceKey}`),
+      new TextEncoder().encode(`matchbox:device-session:v1:${authSecret}`),
     );
     rawBytes = new Uint8Array(digest);
   } else {

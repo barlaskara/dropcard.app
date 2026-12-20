@@ -1,4 +1,4 @@
-import { supabaseAdmin } from "./supabase";
+import { getDbPool } from "./db";
 import { parseDevicePresence, serializeDevicePresence } from "./spaces";
 import { cleanupChatArtifacts, isChatExpired } from "./cleanup";
 import { isSafePostgrestValue } from "./server-utils";
@@ -11,29 +11,47 @@ export async function findContactChat(
   const userX = options?.userX ?? null;
   const userY = options?.userY ?? null;
 
-  const xFilters: string[] = [];
+  const clauses: string[] = [];
+  const params: unknown[] = [];
   if (isSafePostgrestValue(deviceX)) {
-    xFilters.push(`device_a.eq.${deviceX}`, `device_b.eq.${deviceX}`);
+    params.push(deviceX);
+    const idx = params.length;
+    clauses.push(`device_a = $${idx}::uuid OR device_b = $${idx}::uuid`);
   }
   if (isSafePostgrestValue(userX)) {
-    xFilters.push(`participant_a_id.eq.${userX}`, `participant_b_id.eq.${userX}`);
+    params.push(userX);
+    const idx = params.length;
+    clauses.push(`participant_a_id = $${idx}::uuid OR participant_b_id = $${idx}::uuid`);
   }
-  if (!xFilters.length) return null;
+  if (!clauses.length) return null;
 
-  const { data } = await supabaseAdmin
-    .from("chats")
-    .select(
-      "id, kind, qr_code_id, device_a, device_b, participant_a_id, participant_b_id, anon_token_b, expires_at, last_activity_at, left_a_at, left_b_at, frozen_at",
-    )
-    .eq("kind", "contact")
-    .is("left_a_at", null)
-    .is("left_b_at", null)
-    .is("frozen_at", null)
-    .or(xFilters.join(","));
+  const res = await getDbPool().query(
+    `SELECT id, kind, qr_code_id, device_a, device_b, participant_a_id, participant_b_id,
+            anon_token_b, expires_at, last_activity_at, left_a_at, left_b_at, frozen_at
+     FROM public.chats
+     WHERE kind = 'contact'
+       AND left_a_at IS NULL
+       AND left_b_at IS NULL
+       AND frozen_at IS NULL
+       AND (${clauses.join(" OR ")})`,
+    params,
+  );
 
   const nowMs = Date.now();
-  for (const c of data ?? []) {
-    // Ensure caller side actually belongs to caller cleanly (respecting account-bound slots)
+  for (const c of res.rows as Array<{
+    id: string;
+    kind: string | null;
+    qr_code_id: string | null;
+    device_a: string | null;
+    device_b: string | null;
+    participant_a_id: string | null;
+    participant_b_id: string | null;
+    anon_token_b: string | null;
+    expires_at: string | Date | null;
+    last_activity_at: string | Date | null;
+    left_a_at: string | Date | null;
+    left_b_at: string | Date | null;
+  }>) {
     const sideAMatchesX =
       c.participant_a_id != null
         ? Boolean(userX && c.participant_a_id === userX)
@@ -45,7 +63,6 @@ export async function findContactChat(
 
     if (!sideAMatchesX && !sideBMatchesX) continue;
 
-    // Peer must occupy the opposite side
     const otherMatchesY =
       (sideAMatchesX &&
         ((Boolean(deviceY) && c.device_b === deviceY) ||
@@ -56,7 +73,18 @@ export async function findContactChat(
 
     if (!otherMatchesY) continue;
 
-    if (isChatExpired(c, nowMs)) {
+    const normalized = {
+      ...c,
+      expires_at: c.expires_at instanceof Date ? c.expires_at.toISOString() : c.expires_at,
+      last_activity_at:
+        c.last_activity_at instanceof Date
+          ? c.last_activity_at.toISOString()
+          : c.last_activity_at,
+      left_a_at: c.left_a_at instanceof Date ? c.left_a_at.toISOString() : c.left_a_at,
+      left_b_at: c.left_b_at instanceof Date ? c.left_b_at.toISOString() : c.left_b_at,
+    };
+
+    if (isChatExpired(normalized, nowMs)) {
       await cleanupChatArtifacts({
         chatId: c.id,
         qrCodeId: c.qr_code_id,
@@ -73,12 +101,12 @@ export async function findContactChat(
 
 async function tokenForDevice(deviceId: string | null | undefined): Promise<string> {
   if (deviceId) {
-    const { data } = await supabaseAdmin
-      .from("devices")
-      .select("legacy_anon_token")
-      .eq("id", deviceId)
-      .maybeSingle();
-    if (data?.legacy_anon_token) return data.legacy_anon_token;
+    const res = await getDbPool().query(
+      `SELECT legacy_anon_token FROM public.devices WHERE id = $1::uuid LIMIT 1`,
+      [deviceId],
+    );
+    const token = res.rows[0]?.legacy_anon_token as string | null | undefined;
+    if (token) return token;
   }
   return crypto.randomUUID();
 }
@@ -88,21 +116,21 @@ async function findDmOpeningNote(
   fromUserId: string | null | undefined,
   requestId: string,
 ): Promise<{ deviceId: string; note: string } | null> {
+  const pool = getDbPool();
   const candidateDevices: Array<{ id: string; label: string | null }> = [];
   if (fromDeviceId) {
-    const { data: dev } = await supabaseAdmin
-      .from("devices")
-      .select("id, label")
-      .eq("id", fromDeviceId)
-      .maybeSingle();
-    if (dev) candidateDevices.push(dev);
+    const devRes = await pool.query(
+      `SELECT id, label FROM public.devices WHERE id = $1::uuid LIMIT 1`,
+      [fromDeviceId],
+    );
+    if (devRes.rows[0]) candidateDevices.push(devRes.rows[0] as { id: string; label: string | null });
   }
   if (fromUserId) {
-    const { data: userDevs } = await supabaseAdmin
-      .from("devices")
-      .select("id, label")
-      .eq("user_id", fromUserId);
-    for (const d of userDevs ?? []) {
+    const userRes = await pool.query(
+      `SELECT id, label FROM public.devices WHERE user_id = $1::uuid`,
+      [fromUserId],
+    );
+    for (const d of userRes.rows as Array<{ id: string; label: string | null }>) {
       if (!candidateDevices.some((x) => x.id === d.id)) {
         candidateDevices.push(d);
       }
@@ -120,41 +148,53 @@ async function findDmOpeningNote(
 }
 
 async function clearDmOpeningNote(deviceId: string, requestId: string): Promise<void> {
-  const { data: dev } = await supabaseAdmin
-    .from("devices")
-    .select("label")
-    .eq("id", deviceId)
-    .maybeSingle();
-  if (!dev?.label) return;
-  const meta = parseDevicePresence(dev.label);
+  const pool = getDbPool();
+  const res = await pool.query(`SELECT label FROM public.devices WHERE id = $1::uuid LIMIT 1`, [
+    deviceId,
+  ]);
+  const rawLabel = res.rows[0]?.label as string | null | undefined;
+  if (!rawLabel) return;
+  const meta = parseDevicePresence(rawLabel);
   if (!meta.dmNotes?.[requestId]) return;
   const remainingNotes = { ...(meta.dmNotes ?? {}) };
   delete remainingNotes[requestId];
-  await supabaseAdmin
-    .from("devices")
-    .update({ label: serializeDevicePresence({ ...meta, dmNotes: remainingNotes }) })
-    .eq("id", deviceId);
+  await pool.query(`UPDATE public.devices SET label = $2 WHERE id = $1::uuid`, [
+    deviceId,
+    serializeDevicePresence({ ...meta, dmNotes: remainingNotes }),
+  ]);
 }
 
 export async function acceptRequest(
   requestId: string,
   options?: { accepterDeviceId?: string | null },
 ): Promise<string> {
+  const pool = getDbPool();
   const nowIso = new Date().toISOString();
-  const { data: req } = await supabaseAdmin
-    .from("contact_requests")
-    .update({ status: "accepted", updated_at: nowIso })
-    .eq("id", requestId)
-    .eq("status", "pending")
-    .select("id, from_device, to_device, from_user, to_user")
-    .maybeSingle();
+  const updRes = await pool.query(
+    `UPDATE public.contact_requests
+     SET status = 'accepted', updated_at = $2::timestamptz
+     WHERE id = $1::uuid AND status = 'pending'
+     RETURNING id, from_device, to_device, from_user, to_user`,
+    [requestId, nowIso],
+  );
+  const req = updRes.rows[0] as
+    | {
+        id: string;
+        from_device: string;
+        to_device: string;
+        from_user: string | null;
+        to_user: string | null;
+      }
+    | undefined;
 
   if (!req) {
-    const { data: existingReq } = await supabaseAdmin
-      .from("contact_requests")
-      .select("id, status, chat_id")
-      .eq("id", requestId)
-      .maybeSingle();
+    const existingRes = await pool.query(
+      `SELECT id, status, chat_id FROM public.contact_requests WHERE id = $1::uuid LIMIT 1`,
+      [requestId],
+    );
+    const existingReq = existingRes.rows[0] as
+      | { id: string; status: string; chat_id: string | null }
+      | undefined;
     if (!existingReq) throw new Error("Request not found.");
     if (existingReq.status === "accepted" && existingReq.chat_id) {
       return existingReq.chat_id;
@@ -172,46 +212,53 @@ export async function acceptRequest(
 
   let chatId = existing;
   if (!chatId) {
-    const { data: chat, error } = await supabaseAdmin
-      .from("chats")
-      .insert({
-        kind: "contact",
-        keep_a: true,
-        keep_b: true,
-        expires_at: null,
-        device_a: req.from_device,
-        device_b: effectiveToDevice,
-        participant_a_id: req.from_user,
-        participant_b_id: req.to_user,
-        anon_token_a: await tokenForDevice(req.from_device),
-        anon_token_b: await tokenForDevice(effectiveToDevice),
-        bound_at: new Date().toISOString(),
-      })
-      .select("id")
-      .single();
-    if (error || !chat) throw new Error(error?.message ?? "Could not open the contact chat.");
+    const [tokA, tokB] = await Promise.all([
+      tokenForDevice(req.from_device),
+      tokenForDevice(effectiveToDevice),
+    ]);
+    const insRes = await pool.query(
+      `INSERT INTO public.chats (
+         kind, keep_a, keep_b, expires_at,
+         device_a, device_b, participant_a_id, participant_b_id,
+         anon_token_a, anon_token_b, bound_at
+       )
+       VALUES ('contact', true, true, NULL, $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7::timestamptz)
+       RETURNING id`,
+      [
+        req.from_device,
+        effectiveToDevice,
+        req.from_user,
+        req.to_user,
+        tokA,
+        tokB,
+        new Date().toISOString(),
+      ],
+    );
+    const chat = insRes.rows[0] as { id: string } | undefined;
+    if (!chat) throw new Error("Could not open the contact chat.");
     chatId = chat.id;
   }
 
-  await supabaseAdmin
-    .from("contact_requests")
-    .update({ chat_id: chatId, updated_at: new Date().toISOString() })
-    .eq("id", req.id);
+  await pool.query(
+    `UPDATE public.contact_requests SET chat_id = $2::uuid, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+    [req.id, chatId, new Date().toISOString()],
+  );
 
   if (openingNoteEntry) {
     const msgIso = new Date().toISOString();
-    const { error: msgErr } = await supabaseAdmin.from("messages").insert({
-      chat_id: chatId,
-      sender_slot: "a",
-      body: openingNoteEntry.note,
-      created_at: msgIso,
-    });
-    if (!msgErr) {
-      await supabaseAdmin
-        .from("chats")
-        .update({ last_activity_at: msgIso })
-        .eq("id", chatId);
+    try {
+      await pool.query(
+        `INSERT INTO public.messages (chat_id, sender_slot, body, created_at)
+         VALUES ($1::uuid, 'a', $2, $3::timestamptz)`,
+        [chatId, openingNoteEntry.note, msgIso],
+      );
+      await pool.query(
+        `UPDATE public.chats SET last_activity_at = $2::timestamptz WHERE id = $1::uuid`,
+        [chatId, msgIso],
+      );
       await clearDmOpeningNote(openingNoteEntry.deviceId, req.id).catch(() => {});
+    } catch {
+      // Non-fatal: chat is already open
     }
   }
 

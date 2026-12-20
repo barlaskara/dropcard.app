@@ -4407,15 +4407,9 @@
                     ]
                   },
                   "photoUrl": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 2048,
-                        "format": "uri"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "gender": {
@@ -4537,7 +4531,7 @@
         "tags": [
           "Profile"
         ],
-        "summary": "Upload a profile avatar photo via Nitro storage proxy",
+        "summary": "Upload a profile avatar photo via Nitro S3 storage proxy",
         "security": [
           {
             "bearerAuth": []
@@ -4552,14 +4546,34 @@
                   "type": "object",
                   "properties": {
                     "remoteUrl": {
-                      "type": "string",
-                      "format": "uri"
+                      "type": "string"
                     }
                   },
                   "required": [
                     "remoteUrl"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/profile/avatar/{userId}/{filename}": {
+      "get": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Serve a profile avatar image from S3-compatible object storage",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }

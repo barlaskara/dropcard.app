@@ -5,9 +5,9 @@ export type {
   NoteRepository,
 } from "./ports/NoteRepository";
 export {
-  SupabaseNoteRepository,
-  type SupabaseNoteRepositoryDeps,
-} from "./infra/SupabaseNoteRepository";
+  PostgresNoteRepository,
+  type PostgresNoteRepositoryDeps,
+} from "./infra/PostgresNoteRepository";
 export {
   InMemoryNoteRepository,
   type InMemoryMessageRecord,
