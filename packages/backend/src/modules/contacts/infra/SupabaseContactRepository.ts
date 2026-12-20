@@ -395,6 +395,7 @@ export class SupabaseContactRepository implements ContactRepository {
     const archiveCol = patch.slot === "a" ? "archived_a_at" : "archived_b_at";
     const updatePayload: Record<string, unknown> = {
       [col]: patch.keep,
+      expires_at: null,
       ...(patch.keep ? { [archiveCol]: null } : {}),
     };
     const { data: updated, error } = await this.deps.supabase

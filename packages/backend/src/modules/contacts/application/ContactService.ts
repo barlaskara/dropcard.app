@@ -1,5 +1,7 @@
 import {
+  DEFAULT_CHAT_RETENTION_CONFIG,
   normalizeNoteLabel,
+  type ChatRetentionConfig,
   type ContactKeepInput,
   type ContactKeepOutput,
   type ContactListRequestsOutput,
@@ -49,6 +51,7 @@ export interface ContactServiceDeps {
   notifications: NotificationService;
   safety?: SafetyService;
   now?: () => number;
+  retention?: ChatRetentionConfig;
   generateShortId?: (len?: number) => string;
 }
 
@@ -57,6 +60,7 @@ export class ContactService {
   private readonly notifications: NotificationService;
   private readonly safety?: SafetyService;
   private readonly now: () => number;
+  private readonly retention: ChatRetentionConfig;
   private readonly generateShortId: (len?: number) => string;
 
   constructor(deps: ContactServiceDeps) {
@@ -64,6 +68,7 @@ export class ContactService {
     this.notifications = deps.notifications;
     this.safety = deps.safety;
     this.now = deps.now ?? (() => Date.now());
+    this.retention = deps.retention ?? DEFAULT_CHAT_RETENTION_CONFIG;
     this.generateShortId = deps.generateShortId ?? ((len) => makeShortId(len));
   }
 
@@ -136,7 +141,7 @@ export class ContactService {
       const isLocationPinned = qr.lat != null && qr.lng != null && qr.radius_m != null;
 
       const chats = await this.repo.findChatsByQrCodeId(qr.id);
-      const activeChats = chats.filter((c) => !isChatRecordExpired(c, nowMs));
+      const activeChats = chats.filter((c) => !isChatRecordExpired(c, nowMs, this.retention));
 
       let existingChatId: string | null = null;
       if (actor.anonToken || actor.deviceId || actor.userId) {
@@ -394,7 +399,7 @@ export class ContactService {
     }
 
     const nowMs = this.now();
-    if (isChatRecordExpired(chat, nowMs)) {
+    if (isChatRecordExpired(chat, nowMs, this.retention)) {
       await this.repo.cleanupChat({
         chatId: chat.id,
         qrCodeId: chat.qr_code_id,

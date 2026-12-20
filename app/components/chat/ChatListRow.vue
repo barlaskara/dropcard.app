@@ -127,7 +127,13 @@ const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
             Pending
           </span>
           <span
-            v-if="chat.peer_left"
+            v-if="chat.peer_deleted"
+            class="rounded-full bg-amber-500/12 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400"
+          >
+            User deleted
+          </span>
+          <span
+            v-else-if="chat.peer_left"
             class="rounded-full bg-amber-500/12 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400"
           >
             Left chat
@@ -246,7 +252,13 @@ const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
               Pending
             </span>
             <span
-              v-if="chat.peer_left"
+              v-if="chat.peer_deleted"
+              class="rounded-full bg-amber-500/12 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400"
+            >
+              User deleted
+            </span>
+            <span
+              v-else-if="chat.peer_left"
               class="rounded-full bg-amber-500/12 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400"
             >
               Left chat
@@ -254,6 +266,12 @@ const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
           </div>
 
           <!-- Contact status note -->
+          <div
+            v-else-if="variant === 'contact' && chat.peer_deleted"
+            class="text-[10px] font-medium text-amber-600 dark:text-amber-400"
+          >
+            User deleted · read-only
+          </div>
           <div
             v-else-if="variant === 'contact' && chat.peer_left"
             class="text-[10px] font-medium text-amber-600 dark:text-amber-400"
@@ -267,7 +285,13 @@ const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
             class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]"
           >
             <span
-              v-if="chat.peer_left"
+              v-if="chat.peer_deleted"
+              class="font-medium text-amber-600 dark:text-amber-400"
+            >
+              User deleted · read-only
+            </span>
+            <span
+              v-else-if="chat.peer_left"
               class="font-medium text-amber-600 dark:text-amber-400"
             >
               Left chat · read-only

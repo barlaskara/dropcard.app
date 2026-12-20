@@ -120,9 +120,9 @@ describe("ChatService.poll", () => {
       keep_a: false,
       keep_b: false,
       bound_at: null,
-      expires_at: "2026-11-30T09:30:00.000Z",
-      last_activity_at: "2026-11-30T09:00:00.000Z",
-      created_at: "2026-11-30T09:00:00.000Z",
+      expires_at: null,
+      last_activity_at: "2026-10-25T09:00:00.000Z",
+      created_at: "2026-10-25T09:00:00.000Z",
     });
 
     await expect(

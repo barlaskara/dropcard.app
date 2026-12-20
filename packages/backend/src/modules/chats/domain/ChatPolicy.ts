@@ -1,10 +1,22 @@
-import type { ChatMessageDto } from "@dropnote/contracts";
+import {
+  DEFAULT_CHAT_RETENTION_CONFIG,
+  toChatRetentionMs,
+  type ChatMessageDto,
+  type ChatRetentionConfig,
+} from "@dropnote/contracts";
 import type { ActorIdentity } from "../../../kernel/context";
+
+export type { ChatRetentionConfig };
+export { DEFAULT_CHAT_RETENTION_CONFIG, toChatRetentionMs };
 
 export const RECEIVER_ANON_REPLY_LIMIT = 4;
 export const ANON_PREVIEW_LIMIT = RECEIVER_ANON_REPLY_LIMIT;
-export const CHAT_ARCHIVE_INACTIVITY_MS = 7 * 24 * 60 * 60 * 1000;
-export const CHAT_DELETE_INACTIVITY_MS = 30 * 24 * 60 * 60 * 1000;
+export const CHAT_ARCHIVE_INACTIVITY_MS = toChatRetentionMs(
+  DEFAULT_CHAT_RETENTION_CONFIG,
+).pendingNoteArchiveMs;
+export const CHAT_DELETE_INACTIVITY_MS = toChatRetentionMs(
+  DEFAULT_CHAT_RETENTION_CONFIG,
+).pendingNoteDeleteMs;
 const SAFE_POSTGREST_VALUE = /^[a-zA-Z0-9._:-]{1,128}$/;
 
 export interface ChatSlots {
@@ -92,13 +104,58 @@ export function resolveChatSlot(
 }
 
 export function isChatPendingUnjoined(
-  chat: Pick<ChatSlots, "anon_token_b" | "device_b" | "participant_b_id">,
+  chat: Pick<ChatSlots, "anon_token_b" | "device_b" | "participant_b_id"> & {
+    kind?: string | null;
+    left_b_at?: string | null;
+  },
 ): boolean {
+  if ((chat.kind ?? "note") !== "note") return false;
+  if (chat.left_b_at != null) return false;
   return (
     chat.anon_token_b == null &&
     chat.device_b == null &&
     chat.participant_b_id == null
   );
+}
+
+export function isSlotAnonymous(
+  chat: Pick<
+    ChatSlots,
+    | "participant_a_id"
+    | "participant_b_id"
+    | "device_a"
+    | "device_b"
+    | "anon_token_a"
+    | "anon_token_b"
+  >,
+  slot: "a" | "b",
+): boolean {
+  const userId = slot === "a" ? chat.participant_a_id : chat.participant_b_id;
+  if (userId != null) return false;
+  const deviceId = slot === "a" ? chat.device_a : chat.device_b;
+  const anonToken = slot === "a" ? chat.anon_token_a : chat.anon_token_b;
+  return deviceId != null || anonToken != null;
+}
+
+export function hasPeerAccountDeleted(
+  chat: Pick<
+    ChatSlots,
+    | "participant_a_id"
+    | "participant_b_id"
+    | "device_a"
+    | "device_b"
+    | "anon_token_a"
+    | "anon_token_b"
+  > &
+    Pick<ChatRowRecord, "left_a_at" | "left_b_at">,
+  slot: "a" | "b",
+): boolean {
+  if (!hasPeerLeft(chat, slot)) return false;
+  const peerSlot = slot === "a" ? "b" : "a";
+  const peerUserId = peerSlot === "a" ? chat.participant_a_id : chat.participant_b_id;
+  const peerDeviceId = peerSlot === "a" ? chat.device_a : chat.device_b;
+  const peerAnonToken = peerSlot === "a" ? chat.anon_token_a : chat.anon_token_b;
+  return peerUserId == null && peerDeviceId == null && peerAnonToken == null;
 }
 
 export function isChatFrozen(chat: Pick<ChatRowRecord, "frozen_at">): boolean {
@@ -230,34 +287,73 @@ export function computeSlotArchiveState(
     keep_b?: boolean | null;
     last_activity_at?: string | null;
     created_at?: string | null;
+    left_a_at?: string | null;
+    left_b_at?: string | null;
     archived_a_at?: string | null;
     archived_b_at?: string | null;
     unarchived_a_at?: string | null;
     unarchived_b_at?: string | null;
+    participant_a_id?: string | null;
+    participant_b_id?: string | null;
+    device_a?: string | null;
+    device_b?: string | null;
+    anon_token_a?: string | null;
+    anon_token_b?: string | null;
   },
   slot: "a" | "b",
   nowMs = Date.now(),
+  config: ChatRetentionConfig = DEFAULT_CHAT_RETENTION_CONFIG,
 ): SlotArchiveState {
-  const kept = isKeptForSlot(chat, slot);
-  const effectiveMs = getEffectiveActivityMs(chat, slot);
+  const ms = toChatRetentionMs(config);
   const manualAt = (slot === "a" ? chat.archived_a_at : chat.archived_b_at) ?? null;
-  const autoArchiveThresholdMs = Number.isFinite(effectiveMs)
-    ? effectiveMs + CHAT_ARCHIVE_INACTIVITY_MS
-    : Number.NaN;
-  const autoArchived =
-    !kept && Number.isFinite(autoArchiveThresholdMs) && nowMs >= autoArchiveThresholdMs;
-  const archived = Boolean(manualAt) || autoArchived;
-  const archived_at =
-    manualAt ?? (autoArchived ? new Date(autoArchiveThresholdMs).toISOString() : null);
+  const effectiveMs = getEffectiveActivityMs(chat, slot);
+
+  // Pending unjoined DropCode/QR notes: auto-archive at 7d, delete at 30d total.
+  const isPending =
+    (chat.kind ?? "note") === "note" &&
+    chat.left_b_at == null &&
+    chat.anon_token_b === null &&
+    chat.device_b === null &&
+    chat.participant_b_id === null;
+
+  if (isPending) {
+    const autoArchiveThresholdMs = Number.isFinite(effectiveMs)
+      ? effectiveMs + ms.pendingNoteArchiveMs
+      : Number.NaN;
+    const autoArchived =
+      Number.isFinite(autoArchiveThresholdMs) && nowMs >= autoArchiveThresholdMs;
+    const archived = Boolean(manualAt) || autoArchived;
+    const archived_at =
+      manualAt ?? (autoArchived ? new Date(autoArchiveThresholdMs).toISOString() : null);
+    const auto_delete_at = Number.isFinite(effectiveMs)
+      ? new Date(effectiveMs + ms.pendingNoteDeleteMs).toISOString()
+      : null;
+
+    return { archived, auto_archived: autoArchived, archived_at, auto_delete_at };
+  }
+
+  // Joined chats & contacts (WhatsApp-style): never auto-archived.
+  // Anonymous users' own side still carries the 30d inactivity deletion timestamp.
+  const isAnonSlot = isSlotAnonymous(
+    {
+      participant_a_id: chat.participant_a_id ?? null,
+      participant_b_id: chat.participant_b_id ?? null,
+      device_a: chat.device_a ?? null,
+      device_b: chat.device_b ?? null,
+      anon_token_a: chat.anon_token_a ?? null,
+      anon_token_b: chat.anon_token_b ?? null,
+    },
+    slot,
+  );
   const auto_delete_at =
-    !kept && Number.isFinite(effectiveMs)
-      ? new Date(effectiveMs + CHAT_DELETE_INACTIVITY_MS).toISOString()
+    isAnonSlot && Number.isFinite(effectiveMs)
+      ? new Date(effectiveMs + ms.anonUserInactivityDeleteMs).toISOString()
       : null;
 
   return {
-    archived,
-    auto_archived: autoArchived,
-    archived_at,
+    archived: Boolean(manualAt),
+    auto_archived: false,
+    archived_at: manualAt,
     auto_delete_at,
   };
 }
@@ -265,7 +361,7 @@ export function computeSlotArchiveState(
 export type ChatRetentionDecision =
   | "active"
   | "hard_delete"
-  | { autoLeaveSlot: "a" | "b" };
+  | { purgeAnonSlot: "a" | "b" };
 
 export function evaluateChatRetention(
   chat: {
@@ -279,29 +375,31 @@ export function evaluateChatRetention(
     left_b_at?: string | null;
     unarchived_a_at?: string | null;
     unarchived_b_at?: string | null;
+    anon_token_a?: string | null;
     anon_token_b?: string | null;
+    device_a?: string | null;
     device_b?: string | null;
+    participant_a_id?: string | null;
     participant_b_id?: string | null;
     qr_codes?: Pick<ChatQrMeta, "expires_at"> | null;
   },
   nowMs = Date.now(),
+  config: ChatRetentionConfig = DEFAULT_CHAT_RETENTION_CONFIG,
 ): ChatRetentionDecision {
-  if (chat.expires_at) {
-    const exp = Date.parse(chat.expires_at);
-    if (Number.isFinite(exp) && exp <= nowMs) return "hard_delete";
-  }
-
-  if ((chat.kind ?? "note") === "contact") {
-    return "active";
-  }
+  const ms = toChatRetentionMs(config);
 
   const isPending =
+    (chat.kind ?? "note") === "note" &&
+    chat.left_b_at == null &&
     chat.anon_token_b === null &&
     chat.device_b === null &&
     chat.participant_b_id === null;
 
   if (isPending) {
-    if (isSlotInactiveExpired(chat, "a", nowMs)) return "hard_delete";
+    const aMs = getEffectiveActivityMs(chat, "a");
+    if (Number.isFinite(aMs) && aMs <= nowMs - ms.pendingNoteDeleteMs) {
+      return "hard_delete";
+    }
     if (chat.qr_codes?.expires_at) {
       const qrExp = Date.parse(chat.qr_codes.expires_at);
       if (Number.isFinite(qrExp) && qrExp <= nowMs) return "hard_delete";
@@ -309,20 +407,37 @@ export function evaluateChatRetention(
     return "active";
   }
 
+  // Joined chats & contacts: registered users are NEVER auto-deleted.
+  // Anonymous users' slots (both `note` AND `contact`) purge after inactivity.
   const aLeft = chat.left_a_at != null;
   const bLeft = chat.left_b_at != null;
-  const aExpired = isSlotInactiveExpired(chat, "a", nowMs);
-  const bExpired = isSlotInactiveExpired(chat, "b", nowMs);
+  if (aLeft && bLeft) return "hard_delete";
 
-  // Only apply joined inactivity rules when participant B fields are known (not undefined)
-  if ((aLeft || aExpired) && (bLeft || bExpired)) {
+  const slots = {
+    participant_a_id: chat.participant_a_id ?? null,
+    participant_b_id: chat.participant_b_id ?? null,
+    device_a: chat.device_a ?? null,
+    device_b: chat.device_b ?? null,
+    anon_token_a: chat.anon_token_a ?? null,
+    anon_token_b: chat.anon_token_b ?? null,
+  };
+
+  const aMs = getEffectiveActivityMs(chat, "a");
+  const bMs = getEffectiveActivityMs(chat, "b");
+  const anonCutoffMs = nowMs - ms.anonUserInactivityDeleteMs;
+  const aAnonExpired =
+    !aLeft && isSlotAnonymous(slots, "a") && Number.isFinite(aMs) && aMs <= anonCutoffMs;
+  const bAnonExpired =
+    !bLeft && isSlotAnonymous(slots, "b") && Number.isFinite(bMs) && bMs <= anonCutoffMs;
+
+  if ((aLeft || aAnonExpired) && (bLeft || bAnonExpired)) {
     return "hard_delete";
   }
-  if (!aLeft && aExpired) {
-    return { autoLeaveSlot: "a" };
+  if (aAnonExpired) {
+    return { purgeAnonSlot: "a" };
   }
-  if (!bLeft && bExpired) {
-    return { autoLeaveSlot: "b" };
+  if (bAnonExpired) {
+    return { purgeAnonSlot: "b" };
   }
   return "active";
 }
@@ -339,14 +454,18 @@ export function isChatRecordExpired(
     left_b_at?: string | null;
     unarchived_a_at?: string | null;
     unarchived_b_at?: string | null;
+    anon_token_a?: string | null;
     anon_token_b?: string | null;
+    device_a?: string | null;
     device_b?: string | null;
+    participant_a_id?: string | null;
     participant_b_id?: string | null;
     qr_codes?: Pick<ChatQrMeta, "expires_at"> | null;
   },
   nowMs = Date.now(),
+  config: ChatRetentionConfig = DEFAULT_CHAT_RETENTION_CONFIG,
 ): boolean {
-  return evaluateChatRetention(chat, nowMs) === "hard_delete";
+  return evaluateChatRetention(chat, nowMs, config) === "hard_delete";
 }
 
 export function normalizeOpeningMessage(

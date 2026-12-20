@@ -1,13 +1,17 @@
+import { resolveChatRetentionConfig, toChatRetentionMs } from "@dropnote/contracts";
 import { supabaseAdmin } from "./supabase";
 import { isSafePostgrestValue } from "./server-utils";
 
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
-const FORTY_EIGHT_HOURS_MS = 48 * 60 * 60 * 1000;
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
+
+function getRetention() {
+  const cfg = resolveChatRetentionConfig(process.env);
+  return { cfg, ms: toChatRetentionMs(cfg) };
+}
 
 let lastCleanupAt = 0;
 let inFlightCleanup: Promise<void> | null = null;
@@ -41,6 +45,24 @@ export function getEffectiveChatActivityMs(
   return best === Number.NEGATIVE_INFINITY ? Number.NaN : best;
 }
 
+function isAnonChatSlot(
+  chat: {
+    participant_a_id?: string | null;
+    participant_b_id?: string | null;
+    device_a?: string | null;
+    device_b?: string | null;
+    anon_token_a?: string | null;
+    anon_token_b?: string | null;
+  },
+  slot: "a" | "b",
+): boolean {
+  const userId = slot === "a" ? chat.participant_a_id : chat.participant_b_id;
+  if (userId != null) return false;
+  const deviceId = slot === "a" ? chat.device_a : chat.device_b;
+  const anonToken = slot === "a" ? chat.anon_token_a : chat.anon_token_b;
+  return deviceId != null || anonToken != null;
+}
+
 export function isChatExpired(
   chat: {
     kind?: string | null;
@@ -53,30 +75,39 @@ export function isChatExpired(
     left_b_at?: string | null;
     unarchived_a_at?: string | null;
     unarchived_b_at?: string | null;
+    anon_token_a?: string | null;
     anon_token_b?: string | null;
+    device_a?: string | null;
     device_b?: string | null;
+    participant_a_id?: string | null;
     participant_b_id?: string | null;
   },
   nowMs = Date.now(),
 ): boolean {
-  if (chat.expires_at && isExpiredIso(chat.expires_at, nowMs)) {
-    return true;
-  }
-  if ((chat.kind ?? "note") === "contact") {
-    return false;
-  }
-  const cutoffMs = nowMs - THIRTY_DAYS_MS;
+  const { ms } = getRetention();
   const isPending =
-    chat.anon_token_b === null && chat.device_b === null && chat.participant_b_id === null;
+    (chat.kind ?? "note") === "note" &&
+    chat.left_b_at == null &&
+    chat.anon_token_b === null &&
+    chat.device_b === null &&
+    chat.participant_b_id === null;
   if (isPending) {
     const aMs = getEffectiveChatActivityMs(chat, "a");
-    return Number.isFinite(aMs) && aMs <= cutoffMs;
+    return Number.isFinite(aMs) && aMs <= nowMs - ms.pendingNoteDeleteMs;
   }
+
+  const aLeft = chat.left_a_at != null;
+  const bLeft = chat.left_b_at != null;
+  if (aLeft && bLeft) return true;
+
+  const anonCutoffMs = nowMs - ms.anonUserInactivityDeleteMs;
   const aMs = getEffectiveChatActivityMs(chat, "a");
   const bMs = getEffectiveChatActivityMs(chat, "b");
-  const aDone = chat.left_a_at != null || (!chat.keep_a && Number.isFinite(aMs) && aMs <= cutoffMs);
-  const bDone = chat.left_b_at != null || (!chat.keep_b && Number.isFinite(bMs) && bMs <= cutoffMs);
-  return aDone && bDone;
+  const aAnonExpired =
+    !aLeft && isAnonChatSlot(chat, "a") && Number.isFinite(aMs) && aMs <= anonCutoffMs;
+  const bAnonExpired =
+    !bLeft && isAnonChatSlot(chat, "b") && Number.isFinite(bMs) && bMs <= anonCutoffMs;
+  return (aLeft || aAnonExpired) && (bLeft || bAnonExpired);
 }
 
 export async function pruneDmNotesForDeletedRequests(
@@ -234,7 +265,7 @@ export async function cleanupExpiredAnonymousDevices(options?: {
   }
 
   if (includeIdleDevices) {
-    const idleCutoffIso = new Date(nowMs - FORTY_EIGHT_HOURS_MS).toISOString();
+    const idleCutoffIso = new Date(nowMs - getRetention().ms.anonUserInactivityDeleteMs).toISOString();
     const { data: idleDevs } = await supabaseAdmin
       .from("devices")
       .select("id, user_id, legacy_anon_token, last_seen_at")
@@ -612,31 +643,28 @@ export async function cleanupPoolArtifacts(
 }
 
 async function cleanupExpiredChatsAndDevicesFallback(nowMs = Date.now()) {
+  const { ms } = getRetention();
   const nowIso = new Date(nowMs).toISOString();
-  const staleNoteIso = new Date(nowMs - THIRTY_DAYS_MS).toISOString();
+  const pendingCutoffMs = nowMs - ms.pendingNoteDeleteMs;
+  const anonCutoffMs = nowMs - ms.anonUserInactivityDeleteMs;
+  const oldestCutoffIso = new Date(Math.min(pendingCutoffMs, anonCutoffMs)).toISOString();
 
   const candidateDeviceIds: Array<string | null | undefined> = [];
   const candidateAnonTokens: Array<string | null | undefined> = [];
 
-  const { data: expiredTimedChats } = await supabaseAdmin
-    .from("chats")
-    .select("id, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_b_id")
-    .lte("expires_at", nowIso)
-    .limit(200);
-
-  const { data: staleNoteChats } = await supabaseAdmin
+  const { data: staleChats } = await supabaseAdmin
     .from("chats")
     .select(
-      "id, kind, qr_code_id, keep_a, keep_b, left_a_at, left_b_at, unarchived_a_at, unarchived_b_at, created_at, anon_token_a, anon_token_b, device_a, device_b, participant_b_id, expires_at, last_activity_at",
+      "id, kind, qr_code_id, keep_a, keep_b, left_a_at, left_b_at, unarchived_a_at, unarchived_b_at, created_at, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, expires_at, last_activity_at",
     )
-    .eq("kind", "note")
-    .lt("last_activity_at", staleNoteIso)
+    .lt("last_activity_at", oldestCutoffIso)
     .limit(200);
 
   const { data: orphanedPendingChats } = await supabaseAdmin
     .from("chats")
     .select("id, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_b_id")
     .eq("kind", "note")
+    .is("left_b_at", null)
     .is("qr_code_id", null)
     .is("anon_token_b", null)
     .is("device_b", null)
@@ -655,37 +683,64 @@ async function cleanupExpiredChatsAndDevicesFallback(nowMs = Date.now()) {
       participant_b_id: string | null;
     }
   >();
-  for (const c of expiredTimedChats ?? []) expiredById.set(c.id, c);
   for (const c of orphanedPendingChats ?? []) expiredById.set(c.id, c);
 
-  const cutoffMs = nowMs - THIRTY_DAYS_MS;
-  for (const c of staleNoteChats ?? []) {
+  for (const c of staleChats ?? []) {
     const isPending =
-      c.anon_token_b == null && c.device_b == null && c.participant_b_id == null;
+      (c.kind ?? "note") === "note" &&
+      c.left_b_at == null &&
+      c.anon_token_b == null &&
+      c.device_b == null &&
+      c.participant_b_id == null;
     if (isPending) {
       const aMs = getEffectiveChatActivityMs(c, "a");
-      if (Number.isFinite(aMs) && aMs <= cutoffMs) {
+      if (Number.isFinite(aMs) && aMs <= pendingCutoffMs) {
         expiredById.set(c.id, c);
       }
       continue;
     }
+
+    const aLeft = c.left_a_at != null;
+    const bLeft = c.left_b_at != null;
     const aMs = getEffectiveChatActivityMs(c, "a");
     const bMs = getEffectiveChatActivityMs(c, "b");
-    const aExpired = !c.keep_a && Number.isFinite(aMs) && aMs <= cutoffMs;
-    const bExpired = !c.keep_b && Number.isFinite(bMs) && bMs <= cutoffMs;
-    const aDone = c.left_a_at != null || aExpired;
-    const bDone = c.left_b_at != null || bExpired;
-    if (aDone && bDone) {
+    const aAnonExpired =
+      !aLeft && isAnonChatSlot(c, "a") && Number.isFinite(aMs) && aMs <= anonCutoffMs;
+    const bAnonExpired =
+      !bLeft && isAnonChatSlot(c, "b") && Number.isFinite(bMs) && bMs <= anonCutoffMs;
+
+    if ((aLeft || aAnonExpired) && (bLeft || bAnonExpired)) {
       expiredById.set(c.id, c);
-    } else if (c.left_a_at == null && c.left_b_at == null && aExpired && c.keep_b) {
+      continue;
+    }
+
+    if (aAnonExpired) {
+      candidateDeviceIds.push(c.device_a);
+      candidateAnonTokens.push(c.anon_token_a);
+      await supabaseAdmin.from("messages").delete().eq("chat_id", c.id).eq("sender_slot", "a");
       await supabaseAdmin
         .from("chats")
-        .update({ left_a_at: nowIso, archived_a_at: null })
+        .update({
+          left_a_at: nowIso,
+          device_a: null,
+          anon_token_a: null,
+          keep_a: false,
+          archived_a_at: null,
+        })
         .eq("id", c.id);
-    } else if (c.left_a_at == null && c.left_b_at == null && bExpired && c.keep_a) {
+    } else if (bAnonExpired) {
+      candidateDeviceIds.push(c.device_b);
+      candidateAnonTokens.push(c.anon_token_b);
+      await supabaseAdmin.from("messages").delete().eq("chat_id", c.id).eq("sender_slot", "b");
       await supabaseAdmin
         .from("chats")
-        .update({ left_b_at: nowIso, archived_b_at: null })
+        .update({
+          left_b_at: nowIso,
+          device_b: null,
+          anon_token_b: null,
+          keep_b: false,
+          archived_b_at: null,
+        })
         .eq("id", c.id);
     }
   }
@@ -747,7 +802,11 @@ export async function cleanupExpiredChatsAndDevices(nowMs = Date.now()): Promise
     serviceRoleKey &&
     !serviceRoleKey.includes("placeholder")
   ) {
-    const { data, error } = await supabaseAdmin.rpc("purge_expired_data");
+    const { cfg } = getRetention();
+    const { data, error } = await supabaseAdmin.rpc("purge_expired_data", {
+      p_pending_note_delete_days: cfg.pendingNoteDeleteDays,
+      p_anon_inactivity_delete_days: cfg.anonUserInactivityDeleteDays,
+    });
     const hasAnonymousDeviceCleanup =
       !error &&
       data != null &&

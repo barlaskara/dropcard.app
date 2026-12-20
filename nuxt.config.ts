@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { UNSUPPORTED_BROWSER_GUARD_SCRIPT } from "./shared/browser-guard";
 import { buildThemeInitScript } from "./packages/ui/src/tokens/themes";
+import { resolveChatRetentionConfig } from "./packages/contracts/src/chats/retentionConfig";
 import { resolveDropNoteRuntimeEnv } from "./server/utils/runtime-env";
 
 const THEME_INIT_SCRIPT = buildThemeInitScript();
@@ -123,6 +124,7 @@ export default defineNuxtConfig({
         "",
       mapAttribution:
         process.env.NUXT_PUBLIC_MAP_ATTRIBUTION || process.env.MAP_ATTRIBUTION || "",
+      chatRetention: resolveChatRetentionConfig(process.env),
     },
   },
 

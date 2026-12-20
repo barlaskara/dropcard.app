@@ -23,7 +23,7 @@ export class SupabaseChatRepository implements ChatRepository {
 
   async findCandidateChatsForActor(
     actor: ActorIdentity,
-    nowIso: string,
+    _nowIso: string,
   ): Promise<ChatRowRecord[]> {
     const ors: string[] = [];
     if (isSafeFilterValue(actor.deviceId)) {
@@ -43,7 +43,6 @@ export class SupabaseChatRepository implements ChatRepository {
         "id, kind, qr_code_id, keep_a, keep_b, last_activity_at, expires_at, created_at, bound_at, frozen_at, frozen_reason, left_a_at, left_b_at, archived_a_at, archived_b_at, unarchived_a_at, unarchived_b_at, title_a, title_b, device_a, device_b, anon_token_a, anon_token_b, participant_a_id, participant_b_id, qr_codes(message, short_id, label, claim_limit, claims_used, doodle_hex, lat, lng, radius_m, location_label, expires_at)",
       )
       .or(ors.join(","))
-      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
       .order("created_at", { ascending: false });
 
     return (rows ?? []) as ChatRowRecord[];
@@ -288,6 +287,39 @@ export class SupabaseChatRepository implements ChatRepository {
       .eq("id", chatId);
     if (error) {
       throw new InternalError("Could not update chat leave status.");
+    }
+  }
+
+  async purgeAnonymousSlot(chatId: string, slot: "a" | "b", nowIso: string): Promise<void> {
+    await this.deps.supabase
+      .from("messages")
+      .delete()
+      .eq("chat_id", chatId)
+      .eq("sender_slot", slot);
+
+    const patch =
+      slot === "a"
+        ? {
+            left_a_at: nowIso,
+            device_a: null,
+            anon_token_a: null,
+            keep_a: false,
+            archived_a_at: null,
+          }
+        : {
+            left_b_at: nowIso,
+            device_b: null,
+            anon_token_b: null,
+            keep_b: false,
+            archived_b_at: null,
+          };
+
+    const { error } = await this.deps.supabase
+      .from("chats")
+      .update(patch)
+      .eq("id", chatId);
+    if (error) {
+      throw new InternalError("Could not purge inactive anonymous chat slot.");
     }
   }
 

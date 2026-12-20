@@ -44,6 +44,7 @@ export interface ChatRepository {
   ): Promise<ChatMessageRecord>;
   touchChatActivity(chatId: string, nowIso: string): Promise<void>;
   markSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void>;
+  purgeAnonymousSlot(chatId: string, slot: "a" | "b", nowIso: string): Promise<void>;
   updateSlotTitle(chatId: string, slot: "a" | "b", title: string | null): Promise<void>;
   updateSlotArchiveState(
     chatId: string,

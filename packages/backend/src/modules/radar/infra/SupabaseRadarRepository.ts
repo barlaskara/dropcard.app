@@ -801,6 +801,7 @@ export class SupabaseRadarRepository implements RadarRepository {
       .from("chats")
       .insert({
         kind: "note",
+        expires_at: null,
         ...input,
       })
       .select("id")

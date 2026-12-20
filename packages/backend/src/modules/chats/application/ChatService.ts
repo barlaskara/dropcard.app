@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import {
+  DEFAULT_CHAT_RETENTION_CONFIG,
   LINK_NOT_ALLOWED_CODE,
   normalizeNoteLabel,
+  toChatRetentionMs,
   validateTextNoLinks,
   type ChatArchiveInput,
   type ChatArchiveOutput,
@@ -21,6 +23,7 @@ import {
   type ChatPollOutput,
   type ChatRenameInput,
   type ChatRenameOutput,
+  type ChatRetentionConfig,
   type ChatSendInput,
   type ChatSendOutput,
   type ChatSummaryDto,
@@ -35,12 +38,12 @@ import {
 import type { NotificationService } from "../../notifications";
 import type { SafetyService } from "../../safety";
 import {
-  CHAT_DELETE_INACTIVITY_MS,
   RECEIVER_ANON_REPLY_LIMIT,
   computeSlotArchiveState,
   countAnonReceiverReplies,
   evaluateChatRetention,
   getSlotCustomTitle,
+  hasPeerAccountDeleted,
   hasPeerLeft,
   hasSlotLeft,
   isChatFrozen,
@@ -59,6 +62,7 @@ export interface ChatServiceDeps {
   notifications: NotificationService;
   safety?: SafetyService;
   now?: () => number;
+  retention?: ChatRetentionConfig;
   onBackgroundCleanup?: () => void;
 }
 
@@ -94,6 +98,7 @@ function computeChatListFingerprint(chats: ChatSummaryDto[]): string {
         c.peer_name,
         c.frozen,
         c.peer_left,
+        Boolean(c.peer_deleted),
         c.custom_title,
         c.archived,
         c.auto_archived,
@@ -111,6 +116,7 @@ export class ChatService {
   private readonly notifications: NotificationService;
   private readonly safety?: SafetyService;
   private readonly now: () => number;
+  private readonly retention: ChatRetentionConfig;
   private readonly onBackgroundCleanup?: () => void;
 
   constructor(deps: ChatServiceDeps) {
@@ -118,6 +124,7 @@ export class ChatService {
     this.notifications = deps.notifications;
     this.safety = deps.safety;
     this.now = deps.now ?? (() => Date.now());
+    this.retention = deps.retention ?? DEFAULT_CHAT_RETENTION_CONFIG;
     this.onBackgroundCleanup = deps.onBackgroundCleanup;
   }
 
@@ -132,20 +139,26 @@ export class ChatService {
   private async applyLazyRetention(
     chat: ChatRowRecord,
     nowMs: number,
-  ): Promise<"active" | "hard_delete" | "auto_left"> {
-    const decision = evaluateChatRetention(chat, nowMs);
+  ): Promise<"active" | "hard_delete" | "anon_purged"> {
+    const decision = evaluateChatRetention(chat, nowMs, this.retention);
     if (decision === "hard_delete") {
       return "hard_delete";
     }
-    if (typeof decision === "object" && "autoLeaveSlot" in decision) {
-      const slot = decision.autoLeaveSlot;
+    if (typeof decision === "object" && "purgeAnonSlot" in decision) {
+      const slot = decision.purgeAnonSlot;
       const nowIso = new Date(nowMs).toISOString();
-      await this.repo.markSlotLeft(chat.id, slot, nowIso).catch(() => {});
+      await this.repo.purgeAnonymousSlot(chat.id, slot, nowIso).catch(() => {});
       if (slot === "a") {
         chat.left_a_at = nowIso;
+        chat.device_a = null;
+        chat.anon_token_a = null;
+        chat.keep_a = false;
         chat.archived_a_at = null;
       } else {
         chat.left_b_at = nowIso;
+        chat.device_b = null;
+        chat.anon_token_b = null;
+        chat.keep_b = false;
         chat.archived_b_at = null;
       }
       if (
@@ -159,7 +172,7 @@ export class ChatService {
       ) {
         await this.repo.deleteNoteQr(chat.qr_code_id).catch(() => {});
       }
-      return "auto_left";
+      return "anon_purged";
     }
     return "active";
   }
@@ -281,7 +294,7 @@ export class ChatService {
         : [];
       const peerUserId = mine === "a" ? c.participant_b_id : c.participant_a_id;
       const peerName = peerUserId ? (peerNames.get(peerUserId) ?? null) : null;
-      const archiveState = computeSlotArchiveState(c, mine, nowMs);
+      const archiveState = computeSlotArchiveState(c, mine, nowMs, this.retention);
 
       return {
         id: c.id,
@@ -309,6 +322,7 @@ export class ChatService {
         peer_name: peerName,
         frozen: isChatFrozen(c),
         peer_left: hasPeerLeft(c, mine),
+        peer_deleted: hasPeerAccountDeleted(c, mine),
         custom_title: getSlotCustomTitle(c, mine),
         ...archiveState,
       };
@@ -357,7 +371,7 @@ export class ChatService {
       anonSlotCount !== null ? anonSlotCount : countAnonReceiverReplies(dbMessages);
     const anonRepliesLimit = isAnonReceiver ? RECEIVER_ANON_REPLY_LIMIT : null;
     const paywall = isAnonReceiver && anonRepliesUsed >= RECEIVER_ANON_REPLY_LIMIT;
-    const archiveState = computeSlotArchiveState(chat, role, this.now());
+    const archiveState = computeSlotArchiveState(chat, role, this.now(), this.retention);
 
     return {
       chat: {
@@ -380,6 +394,7 @@ export class ChatService {
         peer_name: peerName,
         frozen,
         peer_left: hasPeerLeft(chat, role),
+        peer_deleted: hasPeerAccountDeleted(chat, role),
         custom_title: getSlotCustomTitle(chat, role),
         ...archiveState,
         anon_replies_used: anonRepliesUsed,
@@ -512,7 +527,7 @@ export class ChatService {
     const anonRepliesUsed =
       anonSlotCount !== null ? anonSlotCount : countAnonReceiverReplies(messages);
     const anonRepliesLimit = isAnonReceiver ? RECEIVER_ANON_REPLY_LIMIT : null;
-    const archiveState = computeSlotArchiveState(chat, role, this.now());
+    const archiveState = computeSlotArchiveState(chat, role, this.now(), this.retention);
 
     return {
       chat: {
@@ -525,6 +540,7 @@ export class ChatService {
         last_activity_at: chat.last_activity_at,
         frozen: isChatFrozen(chat),
         peer_left: hasPeerLeft(chat, role),
+        peer_deleted: hasPeerAccountDeleted(chat, role),
         custom_title: getSlotCustomTitle(chat, role),
         ...archiveState,
         anon_replies_used: anonRepliesUsed,
@@ -731,7 +747,9 @@ export class ChatService {
           isChatPendingUnjoined(chat) &&
           chat.qr_code_id
         ) {
-          const minExpiresAtIso = new Date(nowMs + CHAT_DELETE_INACTIVITY_MS).toISOString();
+          const minExpiresAtIso = new Date(
+            nowMs + toChatRetentionMs(this.retention).pendingNoteDeleteMs,
+          ).toISOString();
           await this.repo.extendNoteQrExpiry(chat.qr_code_id, minExpiresAtIso).catch(() => {});
         }
       }

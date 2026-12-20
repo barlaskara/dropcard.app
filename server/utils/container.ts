@@ -22,6 +22,7 @@ import {
 } from "@dropnote/backend";
 import { getDbPool, hasConfiguredDatabase } from "./db";
 import { getEmailSender } from "./email";
+import { resolveDropNoteRuntimeEnv } from "./runtime-env";
 import {
   cleanupChatArtifacts,
   cleanupPoolArtifacts,
@@ -224,6 +225,7 @@ export function getBackendServices(): BackendServices {
       deviceCrypto,
       emailSender: getEmailSender(),
       appUrl: process.env.BETTER_AUTH_URL || process.env.NUXT_PUBLIC_APP_URL || "https://dropnote.ch",
+      chatRetention: resolveDropNoteRuntimeEnv().chatRetention,
       onBackgroundCleanup: () => {
         void maybeRunScheduledCleanup().catch(() => {});
       },

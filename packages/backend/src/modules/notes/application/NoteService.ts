@@ -1,7 +1,10 @@
 import {
+  DEFAULT_CHAT_RETENTION_CONFIG,
   LINK_NOT_ALLOWED_CODE,
   normalizeNoteLabel,
+  toChatRetentionMs,
   validateTextNoLinks,
+  type ChatRetentionConfig,
   type NoteClaimInput,
   type NoteClaimOutput,
   type NoteCreateInput,
@@ -31,7 +34,6 @@ import {
 import type { NotificationService } from "../../notifications";
 import type { SafetyService } from "../../safety";
 import {
-  NOTE_UNCLAIMED_TTL_MS,
   evaluateGeoGate,
   hasSlotLeft,
   isChatPendingUnjoined,
@@ -51,6 +53,7 @@ export interface NoteServiceDeps {
   notifications: NotificationService;
   safety?: SafetyService;
   now?: () => number;
+  retention?: ChatRetentionConfig;
   generateShortId?: () => string;
   onBackgroundCleanup?: () => void;
 }
@@ -60,6 +63,7 @@ export class NoteService {
   private readonly notifications: NotificationService;
   private readonly safety?: SafetyService;
   private readonly now: () => number;
+  private readonly retention: ChatRetentionConfig;
   private readonly generateShortId: () => string;
   private readonly onBackgroundCleanup?: () => void;
 
@@ -68,6 +72,7 @@ export class NoteService {
     this.notifications = deps.notifications;
     this.safety = deps.safety;
     this.now = deps.now ?? (() => Date.now());
+    this.retention = deps.retention ?? DEFAULT_CHAT_RETENTION_CONFIG;
     this.generateShortId = deps.generateShortId ?? make6DigitCode;
     this.onBackgroundCleanup = deps.onBackgroundCleanup;
   }
@@ -138,7 +143,9 @@ export class NoteService {
     }
 
     const nowMs = this.now();
-    const unclaimedExpiresAtIso = new Date(nowMs + NOTE_UNCLAIMED_TTL_MS).toISOString();
+    const unclaimedExpiresAtIso = new Date(
+      nowMs + toChatRetentionMs(this.retention).pendingNoteDeleteMs,
+    ).toISOString();
 
     let shortId = this.generateShortId();
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -287,7 +294,7 @@ export class NoteService {
     }
 
     const chats = await this.repo.findChatsForNote(row.id);
-    const activeChats = chats.filter((c) => !isChatRecordExpired(c, nowMs));
+    const activeChats = chats.filter((c) => !isChatRecordExpired(c, nowMs, this.retention));
     const mineChat = actor
       ? activeChats.find((c) => {
           const slot = resolveChatSlot(c, actor);
@@ -421,7 +428,7 @@ export class NoteService {
     const existingChats = await this.repo.findChatsForNote(qr.id);
     const activeExisting: NoteChatRecord[] = [];
     for (const c of existingChats) {
-      if (isChatRecordExpired(c, nowMs)) {
+      if (isChatRecordExpired(c, nowMs, this.retention)) {
         await this.repo.cleanupExpiredChat(c).catch(() => {});
       } else {
         activeExisting.push(c);
@@ -489,7 +496,9 @@ export class NoteService {
 
       // Lost race for slot B: re-check current chats & claim_limit before proceeding
       const refreshedChats = await this.repo.findChatsForNote(qr.id);
-      const refreshedActive = refreshedChats.filter((c) => !isChatRecordExpired(c, nowMs));
+      const refreshedActive = refreshedChats.filter(
+        (c) => !isChatRecordExpired(c, nowMs, this.retention),
+      );
       joinedChatsBeforeCreate = refreshedActive.filter((c) => !isChatPendingUnjoined(c)).length;
       const refreshedMine = refreshedActive.find((c) => {
         const slot = resolveChatSlot(c, actor);

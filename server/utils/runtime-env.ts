@@ -1,4 +1,8 @@
 import process from "node:process";
+import {
+  resolveChatRetentionConfig,
+  type ChatRetentionConfig,
+} from "@dropnote/contracts";
 
 export type DropNoteRuntimeMode = "local" | "production";
 
@@ -22,6 +26,7 @@ export interface DropNoteRuntimeEnv {
   adminEmails: string[];
   radarSpacesEnabled: boolean;
   radarSpacesAllowlistEmails: string[];
+  chatRetention: ChatRetentionConfig;
 }
 
 interface PickEnvOptions {
@@ -308,5 +313,6 @@ export function resolveDropNoteRuntimeEnv(
     adminEmails,
     radarSpacesEnabled,
     radarSpacesAllowlistEmails,
+    chatRetention: resolveChatRetentionConfig(env),
   };
 }

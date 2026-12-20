@@ -79,7 +79,7 @@ describe("ChatService & ChatPolicy", () => {
   it("lists accessible chats, triggers lazy cleanup for expired chats, and filters incoming_ats", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, service } = setupChats(nowMs);
-    const actor = makeActor({ deviceId: "dev-a", anonToken: "tok-a" });
+    const actor = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
 
     repo.seedChat({
       id: "chat-live",
@@ -108,8 +108,8 @@ describe("ChatService & ChatPolicy", () => {
       device_b: "dev-c",
       anon_token_a: "tok-a",
       anon_token_b: "tok-c",
-      participant_a_id: null,
-      participant_b_id: null,
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-c",
       bound_at: new Date(nowMs - 40 * 86_400_000).toISOString(),
       expires_at: null,
       last_activity_at: new Date(nowMs - 31 * 86_400_000).toISOString(),
@@ -202,12 +202,46 @@ describe("ChatService & ChatPolicy", () => {
     expect(push.deliveries).toHaveLength(1);
     expect(push.deliveries[0]!.userIds).toEqual(["usr-b"]);
 
-    // Expire chat and verify cleanup + ExpiredError
+    // Legacy past expires_at does NOT expire or delete the chat
     repo.chats.get("chat-1")!.expires_at = new Date(nowMs - 1000).toISOString();
-    await expect(service.send({ chatId: "chat-1", body: "Too late" }, alice)).rejects.toBeInstanceOf(
-      ExpiredError,
+    const afterLegacyExpiry = await service.send(
+      { chatId: "chat-1", body: "Still alive" },
+      alice,
     );
-    expect(repo.cleanedUpChatIds).toContain("chat-1");
+    expect(afterLegacyExpiry.ok).toBe(true);
+    expect(repo.cleanedUpChatIds).not.toContain("chat-1");
+
+    // Registered users' joined note chat stays alive even after 31 days of inactivity (WhatsApp-style)
+    const staleIso = new Date(nowMs - 31 * 86_400_000).toISOString();
+    repo.chats.get("chat-1")!.last_activity_at = staleIso;
+    repo.chats.get("chat-1")!.created_at = staleIso;
+    const stillActiveForRegistered = await service.send(
+      { chatId: "chat-1", body: "Still active after 31d" },
+      alice,
+    );
+    expect(stillActiveForRegistered.ok).toBe(true);
+    expect(repo.cleanedUpChatIds).not.toContain("chat-1");
+
+    // Unjoined pending note inactive past 30 days triggers cleanup + ExpiredError
+    repo.seedChat({
+      id: "chat-pending-expired",
+      kind: "note",
+      qr_code_id: "qr-pending-expired",
+      device_a: "dev-a",
+      device_b: null,
+      anon_token_a: "tok-a",
+      anon_token_b: null,
+      participant_a_id: "usr-a",
+      participant_b_id: null,
+      bound_at: null,
+      expires_at: null,
+      last_activity_at: staleIso,
+      created_at: staleIso,
+    });
+    await expect(
+      service.send({ chatId: "chat-pending-expired", body: "Too late" }, alice),
+    ).rejects.toBeInstanceOf(ExpiredError);
+    expect(repo.cleanedUpChatIds).toContain("chat-pending-expired");
   });
 
   it("preserves incoming_ats after >40 own messages and resolves peer_name", async () => {
@@ -646,7 +680,7 @@ describe("ChatService & ChatPolicy", () => {
     const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
     const bob = makeActor({ deviceId: "dev-b", userId: "usr-b", anonToken: "tok-b" });
 
-    // 1. Unkept joined note idle for 8 days -> auto-archived with auto_delete_at = +22d
+    // 1. Registered users' joined note idle for 8 days -> NEVER auto-archived, auto_delete_at = null
     repo.seedChat({
       id: "chat-idle-8d",
       kind: "note",
@@ -691,42 +725,61 @@ describe("ChatService & ChatPolicy", () => {
       },
     });
 
-    // 3. One-sided keep (Alice kept, Bob did not) idle for 8 days
+    // 3. Registered Alice + anonymous Bob contact chat idle for 8 days
     repo.seedChat({
-      id: "chat-one-keep",
-      kind: "note",
+      id: "chat-reg-anon-contact",
+      kind: "contact",
       qr_code_id: null,
       keep_a: true,
-      keep_b: false,
+      keep_b: true,
       device_a: "dev-a",
-      device_b: "dev-b",
+      device_b: "dev-anon-b",
       anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
+      anon_token_b: "tok-anon-b",
       participant_a_id: "usr-a",
-      participant_b_id: "usr-b",
+      participant_b_id: null,
       bound_at: new Date(currentNow - 8 * DAY).toISOString(),
       expires_at: null,
       last_activity_at: new Date(currentNow - 8 * DAY).toISOString(),
       created_at: new Date(currentNow - 8 * DAY).toISOString(),
     });
+    repo.seedMessage({
+      id: "m-alice-contact",
+      chat_id: "chat-reg-anon-contact",
+      sender_slot: "a",
+      body: "Alice contact msg",
+      created_at: new Date(currentNow - 8 * DAY).toISOString(),
+    });
+    repo.seedMessage({
+      id: "m-anon-contact",
+      chat_id: "chat-reg-anon-contact",
+      sender_slot: "b",
+      body: "Anon secret msg",
+      created_at: new Date(currentNow - 8 * DAY).toISOString(),
+    });
+
+    const anonBob = makeActor({ deviceId: "dev-anon-b", userId: null, anonToken: "tok-anon-b" });
 
     const aliceList = await service.list(alice);
     const idleA = aliceList.chats.find((c) => c.id === "chat-idle-8d")!;
     const pendA = aliceList.chats.find((c) => c.id === "chat-pending-8d")!;
-    const oneKeepA = aliceList.chats.find((c) => c.id === "chat-one-keep")!;
+    const regAnonA = aliceList.chats.find((c) => c.id === "chat-reg-anon-contact")!;
 
-    expect(idleA.archived).toBe(true);
-    expect(idleA.auto_archived).toBe(true);
-    expect(idleA.auto_delete_at).toBe(new Date(currentNow + 22 * DAY).toISOString());
+    expect(idleA.archived).toBe(false);
+    expect(idleA.auto_archived).toBe(false);
+    expect(idleA.auto_delete_at).toBeNull();
     expect(pendA.archived).toBe(true);
     expect(pendA.auto_archived).toBe(true);
-    expect(oneKeepA.archived).toBe(false);
-    expect(oneKeepA.auto_delete_at).toBeNull();
+    expect(pendA.auto_delete_at).toBe(new Date(currentNow + 22 * DAY).toISOString());
+    expect(regAnonA.archived).toBe(false);
+    expect(regAnonA.auto_delete_at).toBeNull();
 
-    const bobList = await service.list(bob);
-    const oneKeepB = bobList.chats.find((c) => c.id === "chat-one-keep")!;
-    expect(oneKeepB.archived).toBe(true);
-    expect(oneKeepB.auto_archived).toBe(true);
+    // Anonymous Bob never gets auto-archived on a joined contact, but sees 30d auto_delete_at
+    const anonBobList = await service.list(anonBob);
+    const regAnonB = anonBobList.chats.find((c) => c.id === "chat-reg-anon-contact")!;
+    expect(regAnonB.archived).toBe(false);
+    expect(regAnonB.auto_archived).toBe(false);
+    expect(regAnonB.auto_delete_at).toBe(new Date(currentNow + 22 * DAY).toISOString());
 
     // Manual restore of pending note resets 7d/30d clock & extends QR expiry to +30d
     await service.archive({ chatIds: ["chat-pending-8d"], archived: false }, alice);
@@ -738,22 +791,40 @@ describe("ChatService & ChatPolicy", () => {
     );
 
     // Manual archive + new message auto-unarchives both sides
-    await service.archive({ chatIds: ["chat-one-keep"], archived: true }, alice);
-    expect((await service.get({ chatId: "chat-one-keep" }, alice)).chat.archived).toBe(true);
-    await service.send({ chatId: "chat-one-keep", body: "Hey again!" }, bob);
-    expect((await service.get({ chatId: "chat-one-keep" }, alice)).chat.archived).toBe(false);
-    expect((await service.get({ chatId: "chat-one-keep" }, bob)).chat.archived).toBe(false);
+    await service.archive({ chatIds: ["chat-idle-8d"], archived: true }, alice);
+    expect((await service.get({ chatId: "chat-idle-8d" }, alice)).chat.archived).toBe(true);
+    await service.send({ chatId: "chat-idle-8d", body: "Hey again!" }, bob);
+    expect((await service.get({ chatId: "chat-idle-8d" }, alice)).chat.archived).toBe(false);
+    expect((await service.get({ chatId: "chat-idle-8d" }, bob)).chat.archived).toBe(false);
 
-    // Advance 31 days: chat-idle-8d & chat-pending-8d hard-deleted; chat-one-keep auto-leaves Bob while Alice keeps peer_left=true
+    // Advance 31 days:
+    // - chat-pending-8d hard-deleted
+    // - chat-idle-8d (registered-to-registered) remains completely intact
+    // - chat-reg-anon-contact purges ONLY anonymous Bob's slot & messages; Alice sees peer_deleted=true and keeps her messages!
     currentNow += 31 * DAY;
     const aliceAfter31 = await service.list(alice);
-    expect(repo.cleanedUpChatIds).toContain("chat-idle-8d");
     expect(repo.cleanedUpChatIds).toContain("chat-pending-8d");
-    const oneKeepAfter31 = aliceAfter31.chats.find((c) => c.id === "chat-one-keep")!;
-    expect(oneKeepAfter31).toBeTruthy();
-    expect(oneKeepAfter31.peer_left).toBe(true);
-    expect(repo.chats.get("chat-one-keep")?.left_b_at).toBeTruthy();
-    await expect(service.get({ chatId: "chat-one-keep" }, bob)).rejects.toBeInstanceOf(NotFoundError);
+    expect(repo.cleanedUpChatIds).not.toContain("chat-idle-8d");
+    expect(repo.cleanedUpChatIds).not.toContain("chat-reg-anon-contact");
+
+    const idleAfter31 = aliceAfter31.chats.find((c) => c.id === "chat-idle-8d")!;
+    expect(idleAfter31).toBeTruthy();
+    expect(idleAfter31.peer_left).toBe(false);
+    expect(idleAfter31.auto_delete_at).toBeNull();
+
+    const regAnonAfter31 = aliceAfter31.chats.find((c) => c.id === "chat-reg-anon-contact")!;
+    expect(regAnonAfter31).toBeTruthy();
+    expect(regAnonAfter31.waiting_for_join).toBe(false);
+    expect(regAnonAfter31.peer_left).toBe(true);
+    expect(regAnonAfter31.peer_deleted).toBe(true);
+
+    const regAnonThread = await service.get({ chatId: "chat-reg-anon-contact" }, alice);
+    expect(regAnonThread.chat.peer_deleted).toBe(true);
+    expect(regAnonThread.messages.map((m) => m.id)).toEqual(["m-alice-contact"]);
+    expect(repo.messages.some((m) => m.id === "m-anon-contact")).toBe(false);
+    await expect(service.get({ chatId: "chat-reg-anon-contact" }, anonBob)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
 
     // Seed a fresh pending note with QR, then batchLeave removes both remaining chats and cleans up the note QR
     repo.seedChat({
@@ -781,13 +852,69 @@ describe("ChatService & ChatPolicy", () => {
       },
     });
     const batch = await service.batchLeave(
-      { chatIds: ["chat-batch-pending", "chat-one-keep"] },
+      { chatIds: ["chat-batch-pending", "chat-reg-anon-contact"] },
       alice,
     );
     expect(batch.ok).toBe(true);
-    expect(batch.removedIds).toEqual(["chat-batch-pending", "chat-one-keep"]);
+    expect(batch.removedIds).toEqual(["chat-batch-pending", "chat-reg-anon-contact"]);
     expect(repo.deletedQrCodeIds).toContain("qr-batch-pending");
-    expect((await service.list(alice)).chats).toHaveLength(0);
+    expect((await service.list(alice)).chats.map((c) => c.id)).toEqual(["chat-idle-8d"]);
+  });
+
+  it("honors custom centralized ChatRetentionConfig timers", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    let currentNow = 1_700_000_000_000;
+    const repo = new InMemoryChatRepository();
+    const notifications = new NotificationService({
+      realtime: new InMemoryRealtimeAdapter(),
+      pushChannels: [],
+      now: () => currentNow,
+    });
+    const service = new ChatService({
+      repo,
+      notifications,
+      now: () => currentNow,
+      retention: {
+        pendingNoteArchiveDays: 3,
+        pendingNoteDeleteDays: 10,
+        anonUserInactivityDeleteDays: 14,
+      },
+    });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+
+    repo.seedChat({
+      id: "chat-custom-pending",
+      kind: "note",
+      qr_code_id: "qr-custom",
+      keep_a: false,
+      keep_b: false,
+      device_a: "dev-a",
+      device_b: null,
+      anon_token_a: "tok-a",
+      anon_token_b: null,
+      participant_a_id: "usr-a",
+      participant_b_id: null,
+      bound_at: null,
+      expires_at: null,
+      last_activity_at: new Date(currentNow - 4 * DAY).toISOString(),
+      created_at: new Date(currentNow - 4 * DAY).toISOString(),
+      qr_codes: {
+        message: "Custom pending",
+        short_id: "112233",
+        claim_limit: 1,
+        claims_used: 0,
+        expires_at: new Date(currentNow + 6 * DAY).toISOString(),
+      },
+    });
+
+    const listed = await service.list(alice);
+    expect(listed.chats[0]?.archived).toBe(true);
+    expect(listed.chats[0]?.auto_archived).toBe(true);
+    expect(listed.chats[0]?.auto_delete_at).toBe(new Date(currentNow + 6 * DAY).toISOString());
+
+    currentNow += 7 * DAY; // 11 days total > 10d custom delete limit
+    await service.list(alice);
+    expect(repo.cleanedUpChatIds).toContain("chat-custom-pending");
   });
 
   it("paginates chat messages with limit/before/hasMore while preserving accurate anonymous receiver quota", async () => {
@@ -871,19 +998,26 @@ describe("ChatService & ChatPolicy", () => {
     repo.seedChat({
       id: "chat-fp",
       kind: "note",
-      qr_code_id: null,
+      qr_code_id: "qr-fp",
       keep_a: false,
       keep_b: false,
       device_a: "dev-a",
-      device_b: "dev-b",
+      device_b: null,
       anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
+      anon_token_b: null,
       participant_a_id: "usr-a",
-      participant_b_id: "usr-b",
+      participant_b_id: null,
       bound_at: null,
       expires_at: null,
       last_activity_at: new Date(currentNow).toISOString(),
       created_at: new Date(currentNow).toISOString(),
+      qr_codes: {
+        message: "Pending fp",
+        short_id: "445566",
+        claim_limit: 1,
+        claims_used: 0,
+        expires_at: new Date(currentNow + 30 * DAY).toISOString(),
+      },
     });
 
     const first = await service.list(alice);
@@ -925,5 +1059,65 @@ describe("ChatService & ChatPolicy", () => {
     expect(empty1.unchanged).toBe(false);
     const empty2 = await service.list(makeActor(), { fingerprint: empty1.fingerprint });
     expect(empty2).toEqual({ chats: [], fingerprint: empty1.fingerprint, unchanged: true });
+  });
+
+  it("never hides, expires, or deletes contacts or kept notes with past legacy expires_at and >30d inactivity", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { repo, service } = setupChats(nowMs);
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const oldIso = new Date(nowMs - 60 * 86_400_000).toISOString();
+    const pastExpiryIso = new Date(nowMs - 58 * 86_400_000).toISOString();
+
+    repo.seedChat({
+      id: "contact-legacy",
+      kind: "contact",
+      qr_code_id: null,
+      keep_a: true,
+      keep_b: true,
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-b",
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-b",
+      bound_at: oldIso,
+      expires_at: pastExpiryIso,
+      last_activity_at: oldIso,
+      created_at: oldIso,
+    });
+
+    repo.seedChat({
+      id: "note-kept-legacy",
+      kind: "note",
+      qr_code_id: null,
+      keep_a: true,
+      keep_b: true,
+      device_a: "dev-a",
+      device_b: "dev-c",
+      anon_token_a: "tok-a",
+      anon_token_b: "tok-c",
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-c",
+      bound_at: oldIso,
+      expires_at: pastExpiryIso,
+      last_activity_at: oldIso,
+      created_at: oldIso,
+    });
+
+    const listed = await service.list(alice);
+    expect(listed.chats.map((c) => c.id)).toEqual(["contact-legacy", "note-kept-legacy"]);
+    expect(repo.cleanedUpChatIds).toEqual([]);
+
+    const fetchedContact = await service.get({ chatId: "contact-legacy" }, alice);
+    expect(fetchedContact.chat.id).toBe("contact-legacy");
+    const sentContact = await service.send({ chatId: "contact-legacy", body: "Hey!" }, alice);
+    expect(sentContact.ok).toBe(true);
+
+    const fetchedNote = await service.get({ chatId: "note-kept-legacy" }, alice);
+    expect(fetchedNote.chat.id).toBe("note-kept-legacy");
+    const sentNote = await service.send({ chatId: "note-kept-legacy", body: "Still here" }, alice);
+    expect(sentNote.ok).toBe(true);
+
+    expect(repo.cleanedUpChatIds).toEqual([]);
   });
 });

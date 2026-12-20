@@ -15,7 +15,12 @@ import {
   X,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
-import { validateTextNoLinks, type ChatGetOutput } from "@dropnote/contracts";
+import {
+  DEFAULT_CHAT_RETENTION_CONFIG,
+  validateTextNoLinks,
+  type ChatGetOutput,
+  type ChatRetentionConfig,
+} from "@dropnote/contracts";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import BackButton from "~/components/matchbox/BackButton.vue";
 import MatchOfferBanner from "~/components/matchbox/MatchOfferBanner.vue";
@@ -71,6 +76,20 @@ type OutboxMessage = {
   status: "sending" | "failed";
   error?: string;
 };
+
+const runtimeConfig = useRuntimeConfig();
+const retention = computed<ChatRetentionConfig>(() => {
+  const cfg = runtimeConfig.public?.chatRetention as Partial<ChatRetentionConfig> | undefined;
+  return {
+    pendingNoteArchiveDays:
+      cfg?.pendingNoteArchiveDays ?? DEFAULT_CHAT_RETENTION_CONFIG.pendingNoteArchiveDays,
+    pendingNoteDeleteDays:
+      cfg?.pendingNoteDeleteDays ?? DEFAULT_CHAT_RETENTION_CONFIG.pendingNoteDeleteDays,
+    anonUserInactivityDeleteDays:
+      cfg?.anonUserInactivityDeleteDays ??
+      DEFAULT_CHAT_RETENTION_CONFIG.anonUserInactivityDeleteDays,
+  };
+});
 
 const route = useRoute();
 const chatId = computed(() => String(route.params.chatId || ""));
@@ -381,6 +400,7 @@ function applyCachedChatRecord(
         peer_name: cached.meta.peer_name,
         frozen: cached.meta.frozen ?? false,
         peer_left: cached.meta.peer_left ?? false,
+        peer_deleted: cached.meta.peer_deleted ?? false,
         custom_title: cached.meta.custom_title ?? null,
         archived: cached.meta.archived ?? false,
         auto_archived: cached.meta.auto_archived ?? false,
@@ -419,6 +439,7 @@ function applyCachedChatRecord(
         peer_name: snapshotRow.peer_name,
         frozen: snapshotRow.frozen ?? false,
         peer_left: snapshotRow.peer_left ?? false,
+        peer_deleted: snapshotRow.peer_deleted ?? false,
         custom_title: snapshotRow.custom_title ?? null,
         archived: snapshotRow.archived ?? false,
         auto_archived: snapshotRow.auto_archived ?? false,
@@ -1241,9 +1262,12 @@ const headerSubtitle = computed(() => {
   const c = state.value?.chat;
   if (!c) return "";
   if (c.kind === "contact") {
+    if (c.peer_deleted) return "User deleted · read-only";
+    if (c.peer_left) return "Peer left · read-only";
     if (c.archived) return "Kept contact · Archived";
     return realtimeActive.value ? "Kept contact · Live" : "Kept contact";
   }
+  if (c.peer_deleted) return "User deleted · read-only";
   if (c.peer_left) return "Peer left · read-only";
   if (c.archived) {
     return c.auto_archived ? "Archived · inactive" : "Archived";
@@ -1413,8 +1437,8 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           <p class="leading-relaxed text-muted-foreground">
             {{
               doodleBitmap
-                ? "Hand out your physical DropCode or show it below. Your chat opens as soon as someone scans it (valid for 30 days)."
-                : "Show the QR code or share the link. Your chat opens as soon as someone scans it (valid for 30 days)."
+                ? `Hand out your physical DropCode or show it below. Your chat opens as soon as someone scans it (valid for ${retention.pendingNoteDeleteDays} days).`
+                : `Show the QR code or share the link. Your chat opens as soon as someone scans it (valid for ${retention.pendingNoteDeleteDays} days).`
             }}
           </p>
           <div v-if="doodleBitmap" class="py-1">
@@ -1570,7 +1594,11 @@ function isSecretNoteMessage(m: Msg, idx: number) {
         class="surface-card mx-auto flex max-w-md flex-col items-center gap-2.5 border-amber-500/35 bg-card/95 p-3.5 text-center shadow-soft"
       >
         <p class="text-xs leading-relaxed text-muted-foreground">
-          The other person left this conversation. You can still read past messages or delete this chat.
+          {{
+            state.chat.peer_deleted
+              ? "This user and their messages were deleted. You can delete this chat whenever you want."
+              : "The other person left this conversation. You can still read past messages or delete this chat."
+          }}
         </p>
         <button
           type="button"

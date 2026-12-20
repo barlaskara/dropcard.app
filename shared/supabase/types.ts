@@ -149,7 +149,7 @@ export type Database = {
       }
       chats: {
         Row: {
-          anon_token_a: string
+          anon_token_a: string | null
           anon_token_b: string | null
           archived_a_at: string | null
           archived_b_at: string | null
@@ -176,7 +176,7 @@ export type Database = {
           unarchived_b_at: string | null
         }
         Insert: {
-          anon_token_a: string
+          anon_token_a?: string | null
           anon_token_b?: string | null
           archived_a_at?: string | null
           archived_b_at?: string | null
@@ -203,7 +203,7 @@ export type Database = {
           unarchived_b_at?: string | null
         }
         Update: {
-          anon_token_a?: string
+          anon_token_a?: string | null
           anon_token_b?: string | null
           archived_a_at?: string | null
           archived_b_at?: string | null
@@ -1095,6 +1095,7 @@ export type Database = {
           p_candidate_anon_tokens?: string[]
           p_candidate_device_ids?: string[]
           p_include_idle?: boolean
+          p_idle_days?: number
         }
         Returns: number
       }
@@ -1127,7 +1128,13 @@ export type Database = {
         }
         Returns: number
       }
-      purge_expired_data: { Args: never; Returns: Json }
+      purge_expired_data: {
+        Args: {
+          p_pending_note_delete_days?: number
+          p_anon_inactivity_delete_days?: number
+        }
+        Returns: Json
+      }
       purge_stale_chats: { Args: never; Returns: undefined }
       redeem_space_offer_atomic: {
         Args: {

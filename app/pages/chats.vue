@@ -40,7 +40,12 @@ import { MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
 import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { hexToBytes, unpackBitmap } from "@dropnote/vision-core";
-import { normalizeNoteLabel, validateTextNoLinks } from "@dropnote/contracts";
+import {
+  DEFAULT_CHAT_RETENTION_CONFIG,
+  normalizeNoteLabel,
+  validateTextNoLinks,
+  type ChatRetentionConfig,
+} from "@dropnote/contracts";
 import { countdown, timeAgo } from "~~/shared/matchbox/time";
 
 useSeoMeta({
@@ -51,8 +56,22 @@ useSeoMeta({
 type ChatRow = ChatSummaryRow;
 type ActiveTab = "chats" | "contacts";
 
+const runtimeConfig = useRuntimeConfig();
+const retention = computed<ChatRetentionConfig>(() => {
+  const cfg = runtimeConfig.public?.chatRetention as Partial<ChatRetentionConfig> | undefined;
+  return {
+    pendingNoteArchiveDays:
+      cfg?.pendingNoteArchiveDays ?? DEFAULT_CHAT_RETENTION_CONFIG.pendingNoteArchiveDays,
+    pendingNoteDeleteDays:
+      cfg?.pendingNoteDeleteDays ?? DEFAULT_CHAT_RETENTION_CONFIG.pendingNoteDeleteDays,
+    anonUserInactivityDeleteDays:
+      cfg?.anonUserInactivityDeleteDays ??
+      DEFAULT_CHAT_RETENTION_CONFIG.anonUserInactivityDeleteDays,
+  };
+});
+
 function autoDeleteLabel(c: ChatRow): string | null {
-  if (c.kind === "contact" || c.my_keep || !c.auto_delete_at) return null;
+  if (!c.auto_delete_at) return null;
   const diffMs = Date.parse(c.auto_delete_at) - Date.now();
   if (!Number.isFinite(diffMs)) return null;
   const daysLeft = Math.ceil(diffMs / 86_400_000);
@@ -700,9 +719,11 @@ const activeChatSections = computed(() => [
         <div class="surface-card flex items-start gap-2.5 border-amber-500/30 bg-amber-500/5 p-3 text-xs text-muted-foreground">
           <Info class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
           <p class="leading-relaxed">
-            Inactive chats and pending notes are automatically deleted after
-            <strong class="font-semibold text-foreground">30 days</strong> of inactivity.
-            Kept contacts stay until you delete them.
+            Pending notes move to Archive after
+            <strong class="font-semibold text-foreground">{{ retention.pendingNoteArchiveDays }} days</strong>
+            and are deleted after
+            <strong class="font-semibold text-foreground">{{ retention.pendingNoteDeleteDays }} days</strong>.
+            Your joined chats and contacts stay until you delete them.
           </p>
         </div>
 
@@ -756,7 +777,8 @@ const activeChatSections = computed(() => [
           <Archive class="mx-auto size-6 text-muted-foreground" aria-hidden="true" />
           <p class="text-sm font-semibold text-foreground">Archive is empty</p>
           <p class="text-xs text-muted-foreground">
-            Chats inactive for 7 days or archived by you appear here.
+            Pending notes inactive for {{ retention.pendingNoteArchiveDays }} days or chats
+            archived by you appear here.
           </p>
         </div>
 
@@ -835,7 +857,7 @@ const activeChatSections = computed(() => [
                 </span>
               </p>
               <p class="truncate text-[11px] text-muted-foreground">
-                Auto-deletes inactive chats after 30 days
+                Pending notes delete after {{ retention.pendingNoteDeleteDays }} days
               </p>
             </div>
           </div>

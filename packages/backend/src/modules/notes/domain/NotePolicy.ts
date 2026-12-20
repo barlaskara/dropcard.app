@@ -1,6 +1,10 @@
 import { normalizeNoteLabel } from "@dropnote/contracts";
 import { haversineDistanceMeters, hexToBytes, type StoredDrawCode } from "@dropnote/vision-core";
 import type { ActorIdentity } from "../../../kernel/context";
+import {
+  DEFAULT_CHAT_RETENTION_CONFIG,
+  toChatRetentionMs,
+} from "../../chats/domain/ChatPolicy";
 export {
   hasSlotLeft,
   isChatPendingUnjoined,
@@ -10,7 +14,9 @@ export {
 } from "../../chats/domain/ChatPolicy";
 
 export const GPS_UNLOCK_TOLERANCE_M = 50;
-export const NOTE_UNCLAIMED_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const NOTE_UNCLAIMED_TTL_MS = toChatRetentionMs(
+  DEFAULT_CHAT_RETENTION_CONFIG,
+).pendingNoteDeleteMs;
 
 export interface NoteRecord {
   id: string;

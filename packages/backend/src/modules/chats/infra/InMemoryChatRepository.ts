@@ -28,12 +28,10 @@ export class InMemoryChatRepository implements ChatRepository {
 
   async findCandidateChatsForActor(
     actor: ActorIdentity,
-    nowIso: string,
+    _nowIso: string,
   ): Promise<ChatRowRecord[]> {
-    const nowMs = Date.parse(nowIso);
     return Array.from(this.chats.values())
       .filter((c) => {
-        if (c.expires_at && Date.parse(c.expires_at) <= nowMs) return false;
         return (
           resolveChatSlot(c, actor) !== null ||
           (actor.anonToken &&
@@ -267,6 +265,30 @@ export class InMemoryChatRepository implements ChatRepository {
       chat.archived_a_at = null;
     } else {
       chat.left_b_at = nowIso;
+      chat.archived_b_at = null;
+    }
+  }
+
+  async purgeAnonymousSlot(chatId: string, slot: "a" | "b", nowIso: string): Promise<void> {
+    for (let i = this.messages.length - 1; i >= 0; i -= 1) {
+      const m = this.messages[i]!;
+      if (m.chat_id === chatId && m.sender_slot === slot) {
+        this.messages.splice(i, 1);
+      }
+    }
+    const chat = this.chats.get(chatId);
+    if (!chat) return;
+    if (slot === "a") {
+      chat.left_a_at = nowIso;
+      chat.device_a = null;
+      chat.anon_token_a = null;
+      chat.keep_a = false;
+      chat.archived_a_at = null;
+    } else {
+      chat.left_b_at = nowIso;
+      chat.device_b = null;
+      chat.anon_token_b = null;
+      chat.keep_b = false;
       chat.archived_b_at = null;
     }
   }

@@ -32,6 +32,7 @@ export type CachedChatMeta = {
   peer_name?: string | null;
   frozen?: boolean;
   peer_left?: boolean;
+  peer_deleted?: boolean;
   custom_title?: string | null;
   archived?: boolean;
   auto_archived?: boolean;

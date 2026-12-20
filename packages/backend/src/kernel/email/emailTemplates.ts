@@ -149,7 +149,7 @@ export function renderWelcomeEmail(input: { appUrl?: string } = {}): RenderedEma
     <ul style="margin:0 0 18px 0;padding-left:18px;font-size:13px;line-height:1.65;color:#3f3f46;">
       <li><strong>1-Tap Passkey:</strong> Use Face ID, Touch ID, or device unlock to sign in without waiting for codes.</li>
       <li><strong>Strictly text-only:</strong> Notes and chats block external URLs and media uploads for everyone's safety.</li>
-      <li><strong>Auto-cleanup promise:</strong> Unkept inactive chats archive after 7 days and delete after 30 days.</li>
+      <li><strong>Auto-cleanup promise:</strong> Pending unjoined notes archive after 7 days and delete after 30 days; your joined chats and contacts stay until you delete them.</li>
     </ul>
     <p style="margin:0;font-size:12px;line-height:1.55;color:#52525b;">
       Learn more at <a href="${escapeHtml(safeAppUrl)}/about" style="color:#d97706;text-decoration:underline;">dropnote.ch/about</a>.
