@@ -39,7 +39,15 @@ The baseline targets **standard PostgreSQL 17+** (zero `auth.users`, `auth.uid()
 
 ## Applying Migrations & Portable Dump/Restore
 
-Apply to any PostgreSQL 17+ database via `psql` or Supabase CLI:
+Use the built-in scripts (they read `MIGRATION_DATABASE_URL` exclusively — the runtime app reads only `DATABASE_URL` as least-privilege `dropnote_app`):
+
+```sh
+npm run db:backup   # Timestamped read-only pg_dump -> db-backups/
+npm run db:migrate  # Apply pending supabase/migrations/*.sql via MIGRATION_DATABASE_URL
+npm run db:check    # Verify schema, RLS, RPCs, and dropnote_app least-privilege blocks
+```
+
+Manual `psql` / Supabase CLI commands:
 
 ```sh
 # Vanilla PostgreSQL / Neon / RDS / self-hosted
@@ -59,3 +67,5 @@ ALTER TABLE public.users DISABLE TRIGGER on_public_user_created;
 -- \i data_dump.sql
 ALTER TABLE public.users ENABLE TRIGGER on_public_user_created;
 ```
+
+For the full step-by-step migration guide, updating an existing Supabase DB vs. starting a new project, and the `SUPABASE_SERVICE_ROLE_KEY` replacement matrix, see [docs/DATABASE_MIGRATION_GUIDE.md](../docs/DATABASE_MIGRATION_GUIDE.md).

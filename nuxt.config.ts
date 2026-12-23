@@ -83,7 +83,7 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     dropnoteEnv: resolvedRuntimeEnv.mode,
-    databaseUrl: process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || "",
+    databaseUrl: process.env.DATABASE_URL || "",
     betterAuthSecret: process.env.BETTER_AUTH_SECRET || process.env.AUTH_SECRET || "",
     betterAuthUrl: resolvedRuntimeEnv.betterAuthUrl,
     webauthnRpId: resolvedRuntimeEnv.webauthnRpId,

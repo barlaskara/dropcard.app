@@ -4,7 +4,7 @@ import { Pool } from "pg";
 let _pool: Pool | undefined;
 
 export function getDatabaseUrl(): string | null {
-  const url = (process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || "").trim();
+  const url = (process.env.DATABASE_URL || "").trim();
   if (!url || url.includes("placeholder")) return null;
   return url;
 }

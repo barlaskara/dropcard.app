@@ -974,3 +974,72 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
   NULL;
 END $$;
+
+-- ----------------------------------------------------------------------------
+-- 7. Guarded Least-Privilege Runtime Role Setup (dropnote_app)
+--    No-op unless a non-owner `dropnote_app` role exists in the cluster.
+--    Blocks DDL (CREATE/ALTER/DROP/TRUNCATE) and audit-log UPDATE/DELETE while
+--    allowing runtime DML and EXECUTE on the 7 RPCs + helpers.
+-- ----------------------------------------------------------------------------
+DO $$
+DECLARE
+  t TEXT;
+  fn_sig TEXT;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dropnote_app') THEN
+    RETURN;
+  END IF;
+
+  REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+  REVOKE CREATE ON SCHEMA public FROM dropnote_app;
+  GRANT USAGE ON SCHEMA public TO dropnote_app;
+
+  REVOKE ALL ON ALL TABLES IN SCHEMA public FROM dropnote_app;
+  GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO dropnote_app;
+
+  -- 39 read/write runtime tables (excludes append-only admin_audit_logs)
+  FOREACH t IN ARRAY ARRAY[
+    'users', 'auth_sessions', 'auth_accounts', 'auth_verifications', 'user_passkeys',
+    'banned_email_hashes', 'profiles', 'devices', 'device_challenges', 'pairing_codes',
+    'qr_codes', 'chats', 'messages', 'contact_requests', 'push_subscriptions',
+    'user_blocks', 'abuse_reports',
+    'host_users', 'host_sessions', 'host_accounts', 'host_verifications', 'host_passkeys',
+    'host_organizations',
+    'console_users', 'console_sessions', 'console_accounts', 'console_verifications',
+    'console_passkeys',
+    'spaces', 'pool_checkins', 'space_offers', 'offer_redemptions',
+    'space_posts', 'space_post_comments', 'space_post_votes', 'space_member_mutes',
+    'air_notes', 'air_note_comments', 'air_note_votes'
+  ] LOOP
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I TO dropnote_app', t);
+    EXECUTE format('DROP POLICY IF EXISTS dropnote_app_rw ON public.%I', t);
+    EXECUTE format(
+      'CREATE POLICY dropnote_app_rw ON public.%I FOR ALL TO dropnote_app USING (true) WITH CHECK (true)',
+      t
+    );
+  END LOOP;
+
+  -- Append-only admin_audit_logs (SELECT + INSERT only; no UPDATE/DELETE/TRUNCATE)
+  GRANT SELECT, INSERT ON TABLE public.admin_audit_logs TO dropnote_app;
+  DROP POLICY IF EXISTS dropnote_app_audit_select ON public.admin_audit_logs;
+  CREATE POLICY dropnote_app_audit_select
+    ON public.admin_audit_logs FOR SELECT TO dropnote_app USING (true);
+  DROP POLICY IF EXISTS dropnote_app_audit_insert ON public.admin_audit_logs;
+  CREATE POLICY dropnote_app_audit_insert
+    ON public.admin_audit_logs FOR INSERT TO dropnote_app WITH CHECK (true);
+
+  -- Helper & runtime RPC execute grants (trigger functions remain ungranted)
+  FOREACH fn_sig IN ARRAY ARRAY[
+    'public.haversine_m(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION)',
+    'public.touch_updated_at()',
+    'public.increment_qr_claims_atomic(UUID)',
+    'public.toggle_chat_keep_atomic(UUID, TEXT, BOOLEAN, TIMESTAMPTZ)',
+    'public.redeem_space_offer_atomic(UUID, UUID, TEXT, UUID, UUID)',
+    'public.list_chat_summaries(UUID[], INT)',
+    'public.migrate_devices_into_target_atomic(UUID, UUID, UUID[], TEXT)',
+    'public.cleanup_expired_anonymous_devices(UUID[], TEXT[], BOOLEAN, INT)',
+    'public.purge_expired_data(INT, INT)'
+  ] LOOP
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO dropnote_app', fn_sig);
+  END LOOP;
+END $$;

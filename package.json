@@ -16,6 +16,9 @@
     "typecheck": "vue-tsc --noEmit",
     "verify:packages": "npm run typecheck --workspaces",
     "openapi:generate": "node scripts/generate-openapi.mjs",
+    "db:migrate": "node scripts/db-migrate.mjs",
+    "db:check": "node scripts/db-check.mjs",
+    "db:backup": "node scripts/db-backup.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },
