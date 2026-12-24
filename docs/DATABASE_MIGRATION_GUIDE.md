@@ -1,4 +1,4 @@
-ee# DropNote Portable Database & Storage Migration Guide
+# DropNote Portable Database & Storage Migration Guide
 
 This guide documents:
 1. **What `SUPABASE_SERVICE_ROLE_KEY` used to do** and exactly what replaces it in the provider-independent architecture.
@@ -13,7 +13,7 @@ Previously, `SUPABASE_SERVICE_ROLE_KEY` was a single all-in-one admin credential
 
 | Previous Role of `SUPABASE_SERVICE_ROLE_KEY` | Replacement in Current Implementation | Env Var(s) |
 | :--- | :--- | :--- |
-| **Database queries & RPCs bypassing RLS** (`supabaseAdmin.from(...)`, `supabaseAdmin.rpc(...)`) | Direct PostgreSQL connection pool (`pg.Pool` in `server/utils/db.ts`) backing all 12 `Postgres*Repository` classes and `server/utils/*`. Connects as the database/table owner (or a dedicated app role), which inherently bypasses RLS on standard PostgreSQL. | `DATABASE_URL` *(legacy alias: `SUPABASE_DB_URL`)* |
+| **Database queries & RPCs bypassing RLS** (`supabaseAdmin.from(...)`, `supabaseAdmin.rpc(...)`) | Direct PostgreSQL connection pool (`pg.Pool` in `server/utils/db.ts`) backing all 12 `Postgres*Repository` classes and `server/utils/*`. Uses strict **two-role separation**: runtime connects as least-privilege `dropnote_app` over the pooled endpoint (with `TO dropnote_app` RLS policies and runtime timeouts), while schema migrations and backups use the direct owner role (`neondb_owner`). | Runtime: `DATABASE_URL` (`dropnote_app`, pooled). CLI/CI only: `MIGRATION_DATABASE_URL` (owner, direct). |
 | **Object Storage uploads, signed URLs & deletes** (`supabaseAdmin.storage.from("profile-photos")`) | Zero-dependency AWS Signature V4 S3 client (`S3ObjectStorageAdapter` in `packages/backend/src/kernel/storage/` + `server/utils/storage.ts`), proxied through `POST /api/profile/avatar` and `GET /api/profile/avatar/{userId}/{filename}`. Works with Neon Object Storage, Cloudflare R2, AWS S3, Infomaniak S3, or MinIO. | `ENDPOINT_URL_S3`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_BUCKET` *(fallbacks: `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_S3_BUCKET`)* |
 | **Account deletion** (`supabaseAdmin.auth.admin.deleteUser()`) | Better Auth owns identity directly in `public.users`. Account deletion runs `DELETE FROM public.users WHERE id = $1::uuid` (`PostgresIdentityRepository`) and calls `objectStorage.deletePrefix("${userId}/")`. | `DATABASE_URL` + S3 vars |
 | **Fallback secret derivation** for `mb_device` cookies and Better Auth signing keys | Removed. Explicit, dedicated server secrets are used so rotating storage or DB credentials never invalidates user sessions. | `BETTER_AUTH_SECRET`, `DEVICE_SESSION_SECRET`, `EMAIL_HMAC_PEPPER` |
@@ -245,11 +245,13 @@ Expect `TRIGGER_ENABLED=O` and **0** row-count mismatches across all 40 active t
 
 ### Step 7: Storage, `.env` Cutover & Post-Migration Checklist
 1. **Configure S3 Object Storage:** Set `ENDPOINT_URL_S3`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, and `S3_BUCKET` (Neon's `AWS_*` names are also accepted automatically). The adapter uses path-style SigV4 and auto-creates `S3_BUCKET` on first `NoSuchBucket` upload.
-2. **Migrate any legacy Supabase avatar URLs:** Check for old URLs with:
-   ```sql
-   SELECT id, photo_url FROM public.profiles WHERE photo_url LIKE '%supabase%';
+2. **Migrate any legacy Supabase avatar URLs:** Run the built-in migration script to download legacy URLs, upload them to S3 (`<userId>/avatar-<timestamp>.<ext>`), verify read-back byte length, and update DB links to `/api/profile/avatar/<userId>/<filename>`:
+   ```sh
+   npm run db:migrate-avatars -- --dry-run      # Preview matching profiles/users rows
+   npm run db:migrate-avatars                   # Download, upload to S3, verify, and update DB
+   npm run db:migrate-avatars -- --clear-broken # Only if an old URL is unreachable/4xx (resets avatar_mode='cartoon')
    ```
-   Copy those objects into the new S3 bucket under `<userId>/avatar-<timestamp>.<ext>` and update `photo_url` to `/api/profile/avatar/<userId>/avatar-<timestamp>.<ext>` (or simply re-upload from `/profile`).
+   Confirm `0` legacy references remain (`npm run db:check` audits both `public.profiles.photo_url` and `public.users.image`).
 3. **Switch `.env` / hosting secrets:**
    - Point `DATABASE_URL` to the new database URL.
    - Ensure `BETTER_AUTH_SECRET`, `DEVICE_SESSION_SECRET`, and `EMAIL_HMAC_PEPPER` are explicitly set (keep `EMAIL_HMAC_PEPPER` unchanged from the source DB).
@@ -257,3 +259,66 @@ Expect `TRIGGER_ENABLED=O` and **0** row-count mismatches across all 40 active t
 4. **Clean lockfile (if not already done):** Run `npm install` to drop `@supabase/supabase-js` from `package-lock.json` and `node_modules/`.
 5. **Scheduled cleanup on non-`pg_cron` hosts (e.g., Neon):** DropNote's Nitro server already triggers `public.purge_expired_data()` automatically in the background (`maybeRunScheduledCleanup()`). For guaranteed off-traffic cleanup when the server is idle, optionally schedule a periodic job running `SELECT public.purge_expired_data();`.
 6. **App smoke test:** Verify Email OTP / Passkey sign-in, avatar upload & display, creating & claiming a DropCode, chat send/edit/delete, push notifications, and `/airnotes`.
+
+---
+
+## 4. Industry-Standard Security & Operational Hygiene
+
+### Two-Role Separation & Least-Privilege Runtime (`dropnote_app`)
+- **Runtime (`DATABASE_URL`):** Must use the pooled (`-pooler`) endpoint and the SQL-created `dropnote_app` role (no `CREATE` on `public`, no `DROP`/`TRUNCATE`, no `UPDATE`/`DELETE` on `admin_audit_logs`, `rolsuper = false`, `rolbypassrls = false`, `rolcreatedb = false`, `rolcreaterole = false`).
+- **Migrations / Backups (`MIGRATION_DATABASE_URL`):** Must use the direct non-pooler owner role (`neondb_owner`) for CLI and CI jobs **only**. **Never** set `MIGRATION_DATABASE_URL` in the production Nitro/Vercel runtime (`npm run db:check` enforces this when `NODE_ENV=production`).
+- **Neon Console UI Pitfall:** Roles created through the Neon Console UI automatically inherit `neon_superuser` (allowing DDL and bypassing RLS). Always create `dropnote_app` via SQL (`CREATE ROLE dropnote_app LOGIN PASSWORD '...'`). `npm run db:check` verifies `pg_has_role('dropnote_app', 'neon_superuser', 'MEMBER') = false`.
+- **Defensive Runtime Timeouts:** Migration `07` applies role-level timeouts on `dropnote_app` to stop runaway queries and lock pileups from exhausting serverless connections:
+  - `statement_timeout = '15s'`
+  - `lock_timeout = '5s'`
+  - `idle_in_transaction_session_timeout = '30s'`
+
+### Scheduled Ephemeral Data Purge (Replacing `pg_cron`)
+- Because Neon does not run Supabase's `pg_cron`, DropNote's 48h/30d ephemerality and retention guarantees must not rely solely on opportunistic traffic (`maybeRunScheduledCleanup()`).
+- Schedule an external cron (Vercel Cron or GitHub Actions cron every 15–30 minutes) to call `public.purge_expired_data()` — either through a secret-authenticated internal endpoint or using a dedicated `dropnote_maintenance` role whose **only** privilege is `EXECUTE ON FUNCTION public.purge_expired_data()`.
+- Include 90-day stale `push_subscriptions` pruning inside `purge_expired_data()` in an upcoming migration.
+
+### CI Migration Gate & Neon Branch Previews
+- In GitHub Actions on every PR touching `supabase/migrations/`, spin up a disposable `postgres:17-alpine` (or `18-alpine`) service, create `dropnote_app`, and run:
+  ```sh
+  npm run db:migrate && npm run db:check
+  ```
+- Before deploying a new migration (`08+`) to production, test it against an ephemeral copy-on-write **Neon branch** cloned from production data, verify `npm run db:check`, then apply to production.
+
+### Off-Provider Backups & Restore Drills
+- Neon point-in-time recovery (PITR) protects against operator mistakes inside Neon, but production requires an **off-provider** backup.
+- Schedule a nightly encrypted `npm run db:backup` upload to an independent S3-compatible bucket (preferring Swiss/EU residency such as Infomaniak S3 or EU R2/S3 for `dropnote.ch`).
+- Perform a monthly restore drill into a fresh Docker `postgres:17-alpine` container or disposable Neon branch to validate backup integrity and row-count parity.
+
+### Migration Authoring Rules (`08+` Onward)
+- Treat migrations `01`–`07` as the **frozen baseline history** (verified via SHA-256 checksums in `app_migrations.applied_migrations`). Never edit an already-applied baseline migration — always create a new numbered file (`08+`).
+- Every new table added in `08+` (starting with Milestone 2B `consent_acceptances`, and later `compliance_vault_events`) **must** in the same migration:
+  1. `ALTER TABLE public.<table> ENABLE ROW LEVEL SECURITY;`
+  2. `REVOKE ALL ON TABLE public.<table> FROM PUBLIC;`
+  3. Grant only the minimum required privileges and define a scoped `CREATE POLICY ... TO dropnote_app` (for example, `compliance_vault_events` gets `INSERT`-only grant for `dropnote_app` with zero `SELECT`/`UPDATE`/`DELETE`, paired with KMS envelope encryption so even compromised runtime credentials cannot read vaulted records).
+- Note: `scripts/db-check.mjs` tracks exact table/function counts; when adding tables or functions in `08+`, update the expected counts in `scripts/db-check.mjs` in the same PR.
+
+---
+
+## 5. Future Scalability Guidelines (PostgreSQL + Neon)
+
+### Serverless Connection Pooling
+- Always point `DATABASE_URL` at Neon's PgBouncer `-pooler` endpoint for Nitro/serverless runtimes; keep `MIGRATION_DATABASE_URL` on the direct non-pooler host (DDL and migrations need session-level semantics).
+- Tune `PG_POOL_MAX` in `server/utils/db.ts` (default `10`, clamped `1..50`) conservatively per serverless worker (e.g., `5`–`10`) so concurrent deployments do not exhaust database connection limits during traffic spikes.
+
+### Zero-Downtime Schema Evolution (Expand → Backfill → Contract)
+Once production traffic is live, avoid locking DDL (`ALTER TABLE ... ADD COLUMN ... NOT NULL` with volatile defaults or blocking `CREATE INDEX`). Follow the 3-step pattern:
+1. **Expand:** Add nullable columns or new tables, and create large indexes with `CREATE INDEX CONCURRENTLY` using `-- no-transaction` within the first 5 non-empty lines of the migration file (supported by `scripts/db-migrate.mjs`, which runs the file outside `BEGIN/COMMIT`).
+2. **Backfill:** Deploy app code writing both old and new shapes, and backfill existing rows in small bounded batches.
+3. **Contract:** Switch reads to the new shape, verify stability, and drop legacy columns/indexes in a subsequent migration.
+
+### Query & Index Observability (`pg_stat_statements`)
+- Enable and review `pg_stat_statements` in Neon to track slowest queries, highest call volumes, and index bloat across hot paths:
+  - `messages(chat_id, updated_at)`
+  - `chats` participant/activity lookups
+  - `air_notes` and `space_posts` proximity queries
+  - `qr_scan_events` / `qr_codes` claim paths
+
+### Geospatial & Large-Table Scaling Triggers
+- **Geospatial (`air_notes`, `space_posts`):** Current bounding-box + `haversine_m()` indexing performs well through tens of thousands of active rows. Once geospatial row density scales significantly beyond that threshold, migrate those two tables to PostGIS `geography(Point, 4326)` with a `GIST` index.
+- **High-Growth Tables (`admin_audit_logs`, `messages`):** If either table grows into multi-million rows, introduce monthly range partitioning (`PARTITION BY RANGE (created_at)`) so expired or archived partitions can be dropped in milliseconds rather than vacuuming large `DELETE` batches.

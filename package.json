@@ -19,6 +19,7 @@
     "db:migrate": "node scripts/db-migrate.mjs",
     "db:check": "node scripts/db-check.mjs",
     "db:backup": "node scripts/db-backup.mjs",
+    "db:migrate-avatars": "node scripts/db-migrate-avatars.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

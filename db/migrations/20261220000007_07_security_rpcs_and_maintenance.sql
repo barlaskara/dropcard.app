@@ -1042,4 +1042,13 @@ BEGIN
   ] LOOP
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO dropnote_app', fn_sig);
   END LOOP;
+
+  -- Defensive runtime timeouts on dropnote_app (prevent runaway queries/locks)
+  BEGIN
+    ALTER ROLE dropnote_app SET statement_timeout = '15s';
+    ALTER ROLE dropnote_app SET lock_timeout = '5s';
+    ALTER ROLE dropnote_app SET idle_in_transaction_session_timeout = '30s';
+  EXCEPTION WHEN insufficient_privilege THEN
+    RAISE NOTICE 'Skipping ALTER ROLE dropnote_app timeout defaults (insufficient_privilege)';
+  END;
 END $$;

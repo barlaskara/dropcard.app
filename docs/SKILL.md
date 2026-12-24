@@ -1,6 +1,6 @@
 ---
 name: dropnote-agent
-description: Operational runbook and AI Agent skill for DropNote (dropnote.ch). Covers the Layered Vertical Split monorepo architecture (13 vertical slices, 111 Nitro routes / 108 OpenAPI 3.1 endpoints), strict ESLint/Nitro package boundaries, 3-plane subdomain auth & isolation (`dropnote.ch` / `host.dropnote.ch` / `console.dropnote.ch`), portable Better Auth + Passkeys + Nodemailer SMTP + Turnstile/hCaptcha (`docs/PORTABLE_AUTH_AND_EMAIL.md`), Wi-Fi-safe disposable email policy (41 personal domains + business validation), 7 categorized provider-independent PostgreSQL migrations (`01`–`07`, 40 active tables, 7 final RPCs, squashed from historical `01`–`21`), Dropper auth & 4-reply Receiver quota, no 48h timer (30d unclaimed DropCode/QR window, 7d auto-archive, 30d inactivity delete, mutual Contacts exempt, message edit/delete, immediate DropCode/QR cleanup on claim/leave/block), unified client location service (`useUserLocation`, `LocationContextBar`, `geo.ts`, `map_pin`), Spaces 2.0 (geofenced QR+GPS check-in, Wave matching, Verified Venue map, area-scoped Open Space Feed + inline editing), AirNotes (`/airnotes`, `/drop/airnote`, `75 m` GPS grace, `5 km` default / `1–50 km` radius, inline editing), light-mode Leaflet tile config (`tileConfig.ts`, `isolate z-0`, `interactivePin`), adaptive Nitro polling (`RealtimeClientPort`, conditional `list` fingerprint, dead Supabase broadcast opt-in), IndexedDB chat cache (`dropnote-chat-cache` v1), VAPID Web Push + `notificationclick` SPA ACK + OS tray auto-clear & installed-PWA caching (`sw-push.js` v7), Print Kit Mini Tarot specs, current baseline, and prioritized remaining roadmap.
+description: Operational runbook and AI Agent skill for DropNote (dropnote.ch). Covers the Layered Vertical Split monorepo architecture (13 vertical slices, 111+ Nitro routes / 109 OpenAPI 3.1 endpoints), strict ESLint/Nitro package boundaries, 3-plane subdomain auth & isolation (`dropnote.ch` / `host.dropnote.ch` / `console.dropnote.ch`), portable Better Auth + Passkeys + Nodemailer SMTP + Turnstile/hCaptcha (`docs/PORTABLE_AUTH_AND_EMAIL.md`), Wi-Fi-safe disposable email policy (41 personal domains + business validation), 7 categorized provider-independent PostgreSQL migrations (`01`–`07`, 40 active tables, 7 final RPCs, squashed from historical `01`–`21`), two-role least-privilege DB security (`dropnote_app` + timeouts vs `MIGRATION_DATABASE_URL`), S3 object storage (`ENDPOINT_URL_S3` / `AWS_*`), Dropper auth & 4-reply Receiver quota, no 48h timer (30d unclaimed DropCode/QR window, 7d auto-archive, 30d inactivity delete, mutual Contacts exempt, message edit/delete, immediate DropCode/QR cleanup on claim/leave/block), unified client location service (`useUserLocation`, `LocationContextBar`, `geo.ts`, `map_pin`), Spaces 2.0 (geofenced QR+GPS check-in, Wave matching, Verified Venue map, area-scoped Open Space Feed + inline editing), AirNotes (`/airnotes`, `/drop/airnote`, `75 m` GPS grace, `5 km` default / `1–50 km` radius, inline editing), light-mode Leaflet tile config (`tileConfig.ts`, `isolate z-0`, `interactivePin`), adaptive Nitro polling (`RealtimeClientPort`, conditional `list` fingerprint, dead Supabase broadcast opt-in), IndexedDB chat cache (`dropnote-chat-cache` v1), VAPID Web Push + `notificationclick` SPA ACK + OS tray auto-clear & installed-PWA caching (`sw-push.js` v7), Print Kit Mini Tarot specs, current baseline, and prioritized remaining roadmap.
 ---
 
 # DropNote Agent Skill & Runbook
@@ -11,13 +11,13 @@ This skill defines the architectural boundaries, domain/security invariants, Pri
 
 ## 1. Current Architecture (Layered Vertical Split)
 
-DropNote is a Nuxt 4 + Vue 3 + Nitro + PostgreSQL (`pg` + Supabase adapters) PWA structured as an **npm workspaces monorepo** across `packages/*`, paired with thin Nuxt (`app/`) and Nitro (`server/`) adapters.
+DropNote is a Nuxt 4 + Vue 3 + Nitro + PostgreSQL (`pg.Pool` + S3-compatible object storage) PWA structured as an **npm workspaces monorepo** across `packages/*`, paired with thin Nuxt (`app/`) and Nitro (`server/`) adapters.
 
 ### Workspace Packages & Enforced Boundaries (`eslint.config.js`)
 
 | Package | Role | Must NEVER Import (`no-restricted-imports`) |
 | :--- | :--- | :--- |
-| **`@dropnote/contracts`** | Pure Zod schemas, DTOs, `auth/emailPolicy` (41-domain personal allowlist + `normalizeAndValidateBusinessEmail`), `safety/textPolicy` (`validateTextNoLinks`), `location` (`geoSourceSchema`: `gps \| search \| map_pin`), `airnotes` (`accuracyM`, `discoveryRadiusKm` up to `50`, edit schemas), `host-portal`, `admin-console`, `space-feed` (coarse geo list/create + edit schemas), `radar`, `chats` (`poll`, `leave`, `batch-leave`, `archive`, `rename`, `edit-message`, `delete-message`, `get` pagination w/ `limit`/`before`/`hasMore`, `list` conditional `fingerprint`/`unchanged`), OpenAPI 3.1 generator (`buildOpenApiDocument()` → `docs/openapi.json`, **108 paths**). | `vue`, `nuxt`, `h3`, `@supabase/*`, `@dropnote/ui`, `@dropnote/backend`, `@dropnote/app-core`, `~/`, `~~/` |
+| **`@dropnote/contracts`** | Pure Zod schemas, DTOs, `auth/emailPolicy` (41-domain personal allowlist + `normalizeAndValidateBusinessEmail`), `safety/textPolicy` (`validateTextNoLinks`), `location` (`geoSourceSchema`: `gps \| search \| map_pin`), `airnotes` (`accuracyM`, `discoveryRadiusKm` up to `50`, edit schemas), `host-portal`, `admin-console`, `space-feed` (coarse geo list/create + edit schemas), `radar`, `chats` (`poll`, `leave`, `batch-leave`, `archive`, `rename`, `edit-message`, `delete-message`, `get` pagination w/ `limit`/`before`/`hasMore`, `list` conditional `fingerprint`/`unchanged`), OpenAPI 3.1 generator (`buildOpenApiDocument()` → `docs/openapi.json`, **109 paths**). | `vue`, `nuxt`, `h3`, `@supabase/*`, `@dropnote/ui`, `@dropnote/backend`, `@dropnote/app-core`, `~/`, `~~/` |
 | **`@dropnote/app-core`** | Platform-agnostic typed `createApiClient` (`notes`, `airnotes` + `edit`/`editComment`, `hostPortal`, `console`, `chats` + `poll`/`leave`/`batchLeave`/`archive`/`rename`/`editMessage`/`deleteMessage`, `contacts`, `radar`, `spaceFeed` + `editPost`/`editComment`, `safety`, `identity`, `profile`, `location`, `push`, `health`), `StoragePort`, `AsyncChatCachePort`, `createAsyncChatCacheStore()` (`dropnote-chat-cache` IDB store w/ atomic legacy `localStorage` migration, fallback & post-`init` write bypass). | `vue`, `nuxt`, `nuxt/*`, `#imports`, `#app`, `h3`, `@dropnote/ui`, `@dropnote/backend`, `~/`, `~~/` |
 | **`@dropnote/backend`** | **13 vertical slices** (`admin-console`, `airnotes`, `chats`, `contacts`, `host-portal`, `identity` w/ Consumer + Host + Console Better Auth & `AuthAbusePolicy` + `EmailHmac`, `location`, `notes`, `notifications`, `profile`, `radar`, `safety` w/ `PostgresSafetyRepository`, `space-feed`), `composition/`, `kernel/` (inc. `PresenceRepository`, `kernel/email/` `EmailSenderPort` + Nodemailer + Console + templates). | `h3`, `nitropack`, `nitropack/*`, `nuxt`, `nuxt/*`, `#imports`, `vue`, `@dropnote/ui`, `~/` |
 | **`@dropnote/ui`** | Pure Vue 3 primitives (`UiAlert`, `UiBadge`, `UiButton`, `UiCard`, `UiInput`, `UiModal`), widgets (`CartoonAvatar`, `CountdownBadge`, `LocationPickerCard`, `OfflineFallbackCard`, `QrCodeView`, `UiAppShell`, `UiBottomNav`), plus subpaths `@dropnote/ui/tokens` and `@dropnote/ui/avatar`. | `nuxt`, `nuxt/*`, `#imports`, `#app`, `h3`, `@supabase/*`, `vue-sonner`, `@dropnote/backend`, `@dropnote/app-core`, `~/`, `~~/` |
@@ -89,6 +89,13 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + PostgreSQL (`pg` + Supabase adapters) PWA
 3. **Atomic RPCs (`07_security_rpcs_and_maintenance.sql`):** `increment_qr_claims_atomic`, `toggle_chat_keep_atomic`, `redeem_space_offer_atomic`, `list_chat_summaries`, `migrate_devices_into_target_atomic`, `cleanup_expired_anonymous_devices(UUID[], TEXT[], BOOLEAN, INT)`, and `purge_expired_data(INT, INT)`. Legacy `purge_stale_chats()` is removed.
 4. **Explicit `edited_at` vs. Trigger `updated_at`:** User-editable content tables (`space_posts`, `space_post_comments`, `air_notes`, `air_note_comments`, `messages`) track an explicit `edited_at` timestamp for edit badges (`· edited`); never repurpose `updated_at`, because database triggers bump `updated_at` on votes, comment counts, and renewals.
 5. **Portable Data Restore Pitfall:** Disable and re-enable `on_public_user_created` around `--data-only` restores so auto-provisioned blank `profiles` rows do not collide with restored `public.profiles` rows (works for non-superusers on managed providers).
+6. **Two-Role Security, Migration Authoring (`08+`) & Scalability Rules (see [docs/DATABASE_MIGRATION_GUIDE.md](./DATABASE_MIGRATION_GUIDE.md) Sections 4–5):**
+   - **Never** grant `neon_superuser`, `rolsuper`, `rolbypassrls`, `rolcreatedb`, `rolcreaterole`, or `CREATE ON SCHEMA public` to runtime roles (`dropnote_app`). Never create `dropnote_app` in the Neon Console UI (it inherits `neon_superuser`); always create it via SQL.
+   - **Never** expose `MIGRATION_DATABASE_URL` in production Nitro/Vercel runtime env (`db:check` enforces this when `NODE_ENV=production`). Keep `DATABASE_URL` on `-pooler` (tuning `PG_POOL_MAX`, default `10`) and `MIGRATION_DATABASE_URL` on the direct non-pooler host.
+   - Keep role-level timeouts on `dropnote_app`: `statement_timeout = '15s'`, `lock_timeout = '5s'`, `idle_in_transaction_session_timeout = '30s'`.
+   - Freeze baseline migrations `01`–`07` (verified via SHA-256 in `app_migrations.applied_migrations`). Every new migration (`08+`) creating a table **must** enable RLS, `REVOKE ALL FROM PUBLIC`, grant minimal privileges, and add scoped `TO dropnote_app` policies in the same file (e.g., `INSERT`-only for `compliance_vault_events` + KMS encryption).
+   - For zero-downtime live changes use **Expand → Backfill → Contract**, putting `-- no-transaction` in the first 5 non-empty lines of a migration when running `CREATE INDEX CONCURRENTLY`.
+   - Monitor hot paths via `pg_stat_statements`; plan PostGIS `geography(Point, 4326)` + `GIST` for `air_notes`/`space_posts` only past tens of thousands of active rows and monthly range partitioning for `admin_audit_logs`/`messages` at multi-million-row scale.
 
 ### E. Portable Client Realtime, VAPID Web Push & Installed-PWA Caching (`sw-push.js` `v7`)
 - **Zero Direct Browser Realtime Subscriptions:** `app/adapters/web/realtimeClient.ts` polls `POST /api/chats/poll` adaptively (`2.5s -> 5s -> 8s`, pausing when hidden/offline) and `POST /api/chats/list` conditionally (`fingerprint`/`unchanged`, 1.5s `visibilitychange` dedup), paired with VAPID Web Push, singleton `app/utils/broadcast-channel.ts` (`dropnote-notifications`), `navigator.setAppBadge`, and `syncPending` coalescing. Dead Supabase Realtime REST broadcasts in `server/utils/realtime.ts` are **disabled by default** unless `ENABLE_SUPABASE_REALTIME_BROADCAST === "true"`.
@@ -103,8 +110,9 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + PostgreSQL (`pg` + Supabase adapters) PWA
 
 ## 3. Current State & Remaining Tasks (Pickup Blueprint)
 
-### Current State (Completed Through 2026-12-19)
+### Current State (Completed Through 2026-12-24)
 - **Completed:**
+  - **Portable PostgreSQL + S3 Cutover & Two-Role Hardening (Neon):** Squashed 21 historical migrations into 7 portable PostgreSQL 17+ migrations (`01`–`07`, 40 tables, 13 functions, 0 non-public FKs), removed `@supabase/supabase-js` runtime dependencies entirely, migrated all repositories to `pg.Pool` (with configurable `PG_POOL_MAX`), wired zero-dependency AWS SigV4 `S3ObjectStorageAdapter` (`ENDPOINT_URL_S3` / `AWS_*`), migrated legacy Supabase avatar URLs to Neon S3 (`npm run db:migrate-avatars`), enforced SQL-created least-privilege `dropnote_app` with `15s`/`5s`/`30s` timeouts vs direct owner `MIGRATION_DATABASE_URL`, added `app_migrations.applied_migrations` checksum tracking + `-- no-transaction` support, and verified all checks via `npm run db:check` (**109** OpenAPI paths, **44** test files / **209** tests).
   - **Milestone 1:** Portable Better Auth (`public.users`), WebAuthn Passkeys, `EmailSenderPort` (Nodemailer + Console), Turnstile/hCaptcha, `/api/profile/avatar` proxy, `RealtimeClientPort` polling, zero `@supabase/*` in `app/`.
   - **Milestone 2A:** Zero-link enforcement, `modules/safety` (Report/Block/Unblock/3-reporter auto-suspend), `DropAuthGate`, 4-reply Receiver quota, per-side soft chat deletion, private custom titles (`/api/chats/rename`), Passkey speed/progress UI.
   - **Spaces 2.0 (Phase 1) + Auth Hardening:** Geofenced QR+GPS Space check-in, `Wave` rename, moderated Space Feed (`modules/space-feed`), `NearbySpacesMap`, multi-promo offers, Wi-Fi-safe device-scoped abuse blocking, business email domain normalization, `DROPNOTE_ADMIN_EMAILS`, Migration `12` `auth_verifications` purge.
@@ -131,6 +139,10 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + PostgreSQL (`pg` + Supabase adapters) PWA
    - Evolve `claim_limit > 1` notes from separate 1-to-1 threads into a shared multi-participant `chat_participants` room with WhatsApp-style inline leave logs (allowing remaining members to keep chatting) and keeping the DropCode until the group chat is deleted.
 7. **Future Exploration · Rich Avatar Studio (Transient Photo-to-Primitives):**
    - Expand `AvatarCustomConfig` vector primitives in `@dropnote/ui` (`AvatarEditorSheet.vue` / `profile-photos` remain untouched for now) and explore transient selfie-to-primitive cartoonization to eventually retire stored profile photos.
+8. **Database Ops Automation (see [docs/DATABASE_MIGRATION_GUIDE.md](./DATABASE_MIGRATION_GUIDE.md) Sections 4–5):**
+   - Wire scheduled external `public.purge_expired_data()` cron (every 15–30 min via Vercel Cron / GitHub Actions + dedicated `dropnote_maintenance` role or secret-protected endpoint) and add 90-day stale `push_subscriptions` pruning.
+   - Add GitHub Actions PR gate running `npm run db:migrate && npm run db:check` against ephemeral `postgres:17-alpine` / `18-alpine`, plus Neon copy-on-write branch previews before prod migrations.
+   - Automate nightly encrypted `npm run db:backup` uploads to an independent Swiss/EU S3/R2/Infomaniak bucket with monthly restore drills.
 
 ---
 
@@ -164,14 +176,19 @@ server/
 ```sh
 npm run openapi:generate   # Regenerate docs/openapi.json from @dropnote/contracts
 npm run verify:packages    # Standalone tsc / vue-tsc across all 6 workspaces
-npm run test               # Vitest suite (42 files, 198 tests)
+npm run test               # Vitest suite (44 files, 209 tests)
 npm run typecheck          # Full Nuxt/App vue-tsc --noEmit
 npm run lint               # ESLint across app, server, shared, packages
 npm run build              # Production Nuxt + Nitro build (requires ~/.nuxtrc read outside sandbox)
+npm run db:migrate         # Apply pending supabase/migrations/*.sql via MIGRATION_DATABASE_URL
+npm run db:check           # Verify schema, RLS, checksums, hardened dropnote_app, timeouts, and env hygiene
+npm run db:backup          # Timestamped read-only pg_dump -> db-backups/
+npm run db:migrate-avatars # Migrate legacy Supabase avatar URLs into S3 object storage
 ```
 
 **Boundary Sanity Greps:**
 - `grep -rn "getSupabaseClient\|@supabase/" app/` → must return **0** matches.
+- `grep -rn "@supabase/supabase-js" package.json server/ packages/` → must return **0** matches.
 - `grep -rn "apiPost\|apiGet" app/` → must match **only** `app/utils/api.ts` and `app/adapters/web/apiClient.ts`.
 - `grep -rn "import.meta.client" packages/ui/src/` → must return **0** matches.
 - `grep -rn "mock-db\|memoryStore" app/ server/ shared/ packages/` → must return **0** matches.

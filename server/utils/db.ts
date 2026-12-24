@@ -42,6 +42,14 @@ function sanitizeConnectionStringForPg(connectionString: string): string {
   }
 }
 
+function resolvePoolMax(): number {
+  const raw = (process.env.PG_POOL_MAX || "").trim();
+  if (!raw) return 10;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 10;
+  return Math.min(50, Math.max(1, parsed));
+}
+
 export function getDbPool(): Pool {
   if (!_pool) {
     const rawUrl = getDatabaseUrl();
@@ -51,7 +59,7 @@ export function getDbPool(): Pool {
     _pool = new Pool({
       connectionString: sanitizeConnectionStringForPg(rawUrl),
       ssl: shouldUseSsl(rawUrl),
-      max: 10,
+      max: resolvePoolMax(),
       idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: 5_000,
       keepAlive: true,

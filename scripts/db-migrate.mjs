@@ -76,21 +76,44 @@ try {
         continue;
       }
 
-      console.log(`  apply  ${filename}`);
-      await client.query("BEGIN");
-      try {
-        await client.query(sql);
-        await client.query(
-          `INSERT INTO app_migrations.applied_migrations (filename, sha256, applied_at)
-           VALUES ($1, $2, now())
-           ON CONFLICT (filename) DO UPDATE SET sha256 = EXCLUDED.sha256, applied_at = now()`,
-          [filename, sha256],
-        );
-        await client.query("COMMIT");
-        ran += 1;
-      } catch (err) {
-        await client.query("ROLLBACK").catch(() => {});
-        throw new Error(`Migration ${filename} failed: ${err instanceof Error ? err.message : String(err)}`);
+      const noTransaction = sql
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0)
+        .slice(0, 5)
+        .some((line) => /^--\s*no-transaction\b/i.test(line));
+
+      if (noTransaction) {
+        console.log(`  apply  ${filename} (no-transaction)`);
+        try {
+          await client.query(sql);
+          await client.query(
+            `INSERT INTO app_migrations.applied_migrations (filename, sha256, applied_at)
+             VALUES ($1, $2, now())
+             ON CONFLICT (filename) DO UPDATE SET sha256 = EXCLUDED.sha256, applied_at = now()`,
+            [filename, sha256],
+          );
+          ran += 1;
+        } catch (err) {
+          throw new Error(`Migration ${filename} failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      } else {
+        console.log(`  apply  ${filename}`);
+        await client.query("BEGIN");
+        try {
+          await client.query(sql);
+          await client.query(
+            `INSERT INTO app_migrations.applied_migrations (filename, sha256, applied_at)
+             VALUES ($1, $2, now())
+             ON CONFLICT (filename) DO UPDATE SET sha256 = EXCLUDED.sha256, applied_at = now()`,
+            [filename, sha256],
+          );
+          await client.query("COMMIT");
+          ran += 1;
+        } catch (err) {
+          await client.query("ROLLBACK").catch(() => {});
+          throw new Error(`Migration ${filename} failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
     }
 

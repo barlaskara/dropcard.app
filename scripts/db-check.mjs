@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import process from "node:process";
 import {
   createPgPool,
@@ -85,6 +88,120 @@ if (migrationUrl) {
       } finally {
         await client.query("ROLLBACK");
       }
+
+      // Migration history parity (app_migrations.applied_migrations)
+      const migrationsDir = path.resolve("supabase/migrations");
+      const localFiles = fs.existsSync(migrationsDir)
+        ? fs
+            .readdirSync(migrationsDir)
+            .filter((name) => name.endsWith(".sql"))
+            .sort()
+        : [];
+      const tableCheck = await client.query(
+        `SELECT to_regclass('app_migrations.applied_migrations') IS NOT NULL AS exists`,
+      );
+      if (!tableCheck.rows[0]?.exists) {
+        fail("migration history", 'app_migrations.applied_migrations missing — run "npm run db:migrate -- --force-all"');
+      } else {
+        const appliedRes = await client.query(
+          `SELECT filename, sha256 FROM app_migrations.applied_migrations`,
+        );
+        const appliedMap = new Map(appliedRes.rows.map((r) => [r.filename, r.sha256]));
+        const missing = [];
+        const drifted = [];
+        for (const filename of localFiles) {
+          const sql = fs.readFileSync(path.join(migrationsDir, filename), "utf8");
+          const sha256 = createHash("sha256").update(sql, "utf8").digest("hex");
+          if (!appliedMap.has(filename)) {
+            missing.push(filename);
+          } else if (appliedMap.get(filename) !== sha256) {
+            drifted.push(filename);
+          }
+        }
+        if (missing.length > 0 || drifted.length > 0) {
+          const parts = [];
+          if (missing.length > 0) parts.push(`missing: ${missing.join(", ")}`);
+          if (drifted.length > 0) parts.push(`checksum drift: ${drifted.join(", ")}`);
+          fail("migration history", parts.join("; "));
+        } else {
+          pass("migration history", `${localFiles.length}/${localFiles.length} checksums match`);
+        }
+      }
+
+      // Runtime role hardening & timeout defaults
+      let targetRuntimeRole = "dropnote_app";
+      if (runtimeUrl) {
+        try {
+          const u = new URL(runtimeUrl);
+          if (u.username) targetRuntimeRole = decodeURIComponent(u.username);
+        } catch {
+          // keep fallback
+        }
+      }
+      const roleRes = await client.query(
+        `
+        SELECT
+          rolsuper,
+          rolbypassrls,
+          rolcreatedb,
+          rolcreaterole,
+          rolconfig,
+          CASE
+            WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'neon_superuser')
+              THEN pg_has_role($1, 'neon_superuser', 'MEMBER')
+            ELSE false
+          END AS is_neon_superuser
+        FROM pg_roles
+        WHERE rolname = $1
+        `,
+        [targetRuntimeRole],
+      );
+      if (roleRes.rows.length === 0) {
+        fail("runtime role hardened", `role "${targetRuntimeRole}" not found`);
+      } else {
+        const r = roleRes.rows[0];
+        const badFlags = [];
+        if (r.rolsuper) badFlags.push("rolsuper");
+        if (r.rolbypassrls) badFlags.push("rolbypassrls");
+        if (r.rolcreatedb) badFlags.push("rolcreatedb");
+        if (r.rolcreaterole) badFlags.push("rolcreaterole");
+        if (r.is_neon_superuser) badFlags.push("neon_superuser");
+        if (badFlags.length > 0) {
+          fail("runtime role hardened", `${targetRuntimeRole} has forbidden privileges: ${badFlags.join(", ")}`);
+        } else {
+          pass("runtime role hardened", `${targetRuntimeRole}: non-superuser, RLS enforced`);
+        }
+
+        const rolConfig = Array.isArray(r.rolconfig) ? r.rolconfig : [];
+        const expectedDefaults = [
+          "statement_timeout=15s",
+          "lock_timeout=5s",
+          "idle_in_transaction_session_timeout=30s",
+        ];
+        const missingDefaults = expectedDefaults.filter((entry) => !rolConfig.includes(entry));
+        if (missingDefaults.length > 0) {
+          fail("runtime role timeout defaults", `missing on ${targetRuntimeRole}: ${missingDefaults.join(", ")}`);
+        } else {
+          pass("runtime role timeout defaults", expectedDefaults.join(", "));
+        }
+      }
+
+      // Legacy Supabase avatar URL audit
+      const legacyRes = await client.query(`
+        SELECT
+          (SELECT count(*)::int FROM public.profiles WHERE photo_url ILIKE '%supabase%') AS profiles_legacy,
+          (SELECT count(*)::int FROM public.users WHERE image ILIKE '%supabase%') AS users_legacy
+      `);
+      const { profiles_legacy: profilesLegacy, users_legacy: usersLegacy } = legacyRes.rows[0];
+      const totalLegacy = profilesLegacy + usersLegacy;
+      if (totalLegacy > 0) {
+        fail(
+          "no legacy Supabase avatar URLs",
+          `profiles=${profilesLegacy}, users=${usersLegacy} — run "npm run db:migrate-avatars"`,
+        );
+      } else {
+        pass("no legacy Supabase avatar URLs", "0 found");
+      }
     } finally {
       client.release();
     }
@@ -117,6 +234,29 @@ if (runtimeUrl) {
         await expectDenied(client, "DDL blocked: CREATE TABLE", `CREATE TABLE public._ddl_check (id INT)`);
         await expectDenied(client, "DDL blocked: DROP TABLE users", `DROP TABLE public.users`);
         await expectDenied(client, "Audit immutable: DELETE admin_audit_logs", `DELETE FROM public.admin_audit_logs`);
+        await expectDenied(
+          client,
+          "Audit immutable: UPDATE admin_audit_logs",
+          `UPDATE public.admin_audit_logs SET action = action`,
+        );
+
+        const stmtRes = await client.query(`SHOW statement_timeout`);
+        const lockRes = await client.query(`SHOW lock_timeout`);
+        const idleTxRes = await client.query(`SHOW idle_in_transaction_session_timeout`);
+        const stmtTimeout = stmtRes.rows[0]?.statement_timeout ?? "0";
+        const lockTimeout = lockRes.rows[0]?.lock_timeout ?? "0";
+        const idleTxTimeout = idleTxRes.rows[0]?.idle_in_transaction_session_timeout ?? "0";
+        if (stmtTimeout === "0" || lockTimeout === "0" || idleTxTimeout === "0") {
+          fail(
+            "runtime session timeouts",
+            `stmt=${stmtTimeout}, lock=${lockTimeout}, idle_tx=${idleTxTimeout}`,
+          );
+        } else {
+          pass(
+            "runtime session timeouts",
+            `stmt=${stmtTimeout}, lock=${lockTimeout}, idle_tx=${idleTxTimeout}`,
+          );
+        }
       } finally {
         await client.query("ROLLBACK");
       }
@@ -136,6 +276,47 @@ if (migrationRole && runtimeRole) {
   } else {
     pass("role separation", `migration=${migrationRole}, runtime=${runtimeRole}`);
   }
+}
+
+console.log("\n[ENVIRONMENT HYGIENE]");
+function pickEnv(...keys) {
+  for (const key of keys) {
+    const val = (process.env[key] || "").trim();
+    if (val) return val;
+  }
+  return "";
+}
+
+for (const secretName of ["BETTER_AUTH_SECRET", "DEVICE_SESSION_SECRET", "EMAIL_HMAC_PEPPER"]) {
+  const val = (process.env[secretName] || "").trim();
+  if (!val || val.includes("placeholder") || val.length < 16) {
+    fail(`secret ${secretName}`, val ? "too short (<16 chars) or placeholder" : "not set");
+  } else {
+    pass(`secret ${secretName}`, "set (>=16 chars)");
+  }
+}
+
+const s3Endpoint = pickEnv("ENDPOINT_URL_S3", "AWS_ENDPOINT_URL_S3", "S3_ENDPOINT");
+const s3AccessKey = pickEnv("S3_ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID");
+const s3SecretKey = pickEnv("S3_SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY");
+if (!s3Endpoint || !s3AccessKey || !s3SecretKey) {
+  const missing = [];
+  if (!s3Endpoint) missing.push("endpoint");
+  if (!s3AccessKey) missing.push("access key");
+  if (!s3SecretKey) missing.push("secret key");
+  fail("S3 object storage env", `missing ${missing.join(", ")}`);
+} else {
+  pass("S3 object storage env", "endpoint and credentials set");
+}
+
+if (process.env.NODE_ENV === "production") {
+  if ((process.env.MIGRATION_DATABASE_URL || "").trim()) {
+    fail("production runtime env", "MIGRATION_DATABASE_URL must not be set in production runtime");
+  } else {
+    pass("production runtime env", "MIGRATION_DATABASE_URL absent");
+  }
+} else {
+  pass("production runtime env", `non-production context (NODE_ENV=${process.env.NODE_ENV || "unset"})`);
 }
 
 console.log(failures === 0 ? "\nAll database checks passed." : `\n${failures} check(s) failed.`);

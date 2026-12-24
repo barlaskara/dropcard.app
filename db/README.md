@@ -42,10 +42,19 @@ The baseline targets **standard PostgreSQL 17+** (zero `auth.users`, `auth.uid()
 Use the built-in scripts (they read `MIGRATION_DATABASE_URL` exclusively — the runtime app reads only `DATABASE_URL` as least-privilege `dropnote_app`):
 
 ```sh
-npm run db:backup   # Timestamped read-only pg_dump -> db-backups/
-npm run db:migrate  # Apply pending supabase/migrations/*.sql via MIGRATION_DATABASE_URL
-npm run db:check    # Verify schema, RLS, RPCs, and dropnote_app least-privilege blocks
+npm run db:backup          # Timestamped read-only pg_dump -> db-backups/
+npm run db:migrate         # Apply pending supabase/migrations/*.sql via MIGRATION_DATABASE_URL
+npm run db:check           # Verify schema, RLS, checksums, hardened dropnote_app, timeouts & env hygiene
+npm run db:migrate-avatars # Migrate legacy Supabase avatar URLs into S3 object storage
 ```
+
+## Authoring New Migrations (`08+`) & Scalability Rules
+
+- **Baseline Freeze:** Migrations `01`–`07` are frozen and checksum-verified in `app_migrations.applied_migrations`. Never edit an applied baseline file — create a new numbered migration (`08+`).
+- **Mandatory Security Per New Table:** Every new table must enable RLS (`ENABLE ROW LEVEL SECURITY`), run `REVOKE ALL ON TABLE ... FROM PUBLIC`, grant only minimal privileges, and add scoped `CREATE POLICY ... TO dropnote_app` rules in the same migration (e.g., `INSERT`-only for `compliance_vault_events`). Update expected object counts in `scripts/db-check.mjs` when adding tables/functions.
+- **Zero-Downtime Changes (Expand → Backfill → Contract):** Avoid blocking `NOT NULL` defaults or locks on live tables. Place `-- no-transaction` within the first 5 non-empty lines of a migration when using `CREATE INDEX CONCURRENTLY` (`scripts/db-migrate.mjs` executes it outside `BEGIN/COMMIT`).
+- **Preview & Verify Workflow:** Test new production migrations on a copy-on-write **Neon branch** (or ephemeral CI `postgres:17-alpine` / `18-alpine`) with `npm run db:migrate && npm run db:check` before applying to production.
+- See Sections 4–5 of [docs/DATABASE_MIGRATION_GUIDE.md](../docs/DATABASE_MIGRATION_GUIDE.md) for the full security, scheduled purge, off-provider backup, and scaling guidelines.
 
 Manual `psql` / Supabase CLI commands:
 
