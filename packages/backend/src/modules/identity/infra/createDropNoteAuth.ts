@@ -7,7 +7,9 @@ import {
   renderOtpLoginEmail,
   renderPasskeyChangedEmail,
   renderWelcomeEmail,
+  resolveManagedEmailTemplate,
   type EmailSenderPort,
+  type EmailTemplateOverrideProvider,
 } from "../../../kernel/email";
 import {
   buildAbuseIdentifiers,
@@ -21,6 +23,7 @@ import { computeEmailHmac } from "../domain/EmailHmac";
 export interface DropNoteAuthConfig {
   pool: Pool;
   emailSender: EmailSenderPort;
+  emailTemplateStore?: EmailTemplateOverrideProvider;
   secret: string;
   baseURL: string;
   trustedOrigins: string[];
@@ -94,6 +97,7 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
   const {
     pool,
     emailSender,
+    emailTemplateStore,
     secret,
     baseURL,
     trustedOrigins,
@@ -120,16 +124,23 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
         max: 5,
       },
       async sendVerificationOTP({ email, otp }) {
-        const rendered = renderOtpLoginEmail({
-          code: otp,
-          expiresMinutes: 10,
-          appUrl: baseURL,
+        const rendered = await resolveManagedEmailTemplate({
+          key: "otp_login",
+          variables: { code: otp.trim(), expiresMinutes: "10", appUrl: baseURL },
+          templateStore: emailTemplateStore,
+          fallback: () =>
+            renderOtpLoginEmail({
+              code: otp,
+              expiresMinutes: 10,
+              appUrl: baseURL,
+            }),
         });
         await emailSender.send({
           to: email,
           subject: rendered.subject,
           html: rendered.html,
           text: rendered.text,
+          category: "otp",
         });
       },
     }),
@@ -373,11 +384,23 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
         const body = ctx.body as Record<string, unknown> | undefined;
         const passkeyName = typeof body?.name === "string" ? body.name : null;
 
-        const rendered = renderPasskeyChangedEmail({
-          action,
-          passkeyName,
-          timestampIso: new Date().toISOString(),
-          appUrl: baseURL,
+        const timestampIso = new Date().toISOString();
+        const rendered = await resolveManagedEmailTemplate({
+          key: "passkey_changed",
+          variables: {
+            action,
+            passkeyName: passkeyName?.trim() || "Device Passkey",
+            timestampIso,
+            appUrl: baseURL,
+          },
+          templateStore: emailTemplateStore,
+          fallback: () =>
+            renderPasskeyChangedEmail({
+              action,
+              passkeyName,
+              timestampIso,
+              appUrl: baseURL,
+            }),
         });
         try {
           await emailSender.send({
@@ -385,6 +408,7 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
             subject: rendered.subject,
             html: rendered.html,
             text: rendered.text,
+            category: "passkey",
           });
         } catch {
           /* non-fatal: keep passkey action resilient */
@@ -430,13 +454,19 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
           },
           after: async (user) => {
             if (!user.email) return;
-            const rendered = renderWelcomeEmail({ appUrl: baseURL });
+            const rendered = await resolveManagedEmailTemplate({
+              key: "welcome",
+              variables: { appUrl: baseURL },
+              templateStore: emailTemplateStore,
+              fallback: () => renderWelcomeEmail({ appUrl: baseURL }),
+            });
             try {
               await emailSender.send({
                 to: user.email,
                 subject: rendered.subject,
                 html: rendered.html,
                 text: rendered.text,
+                category: "welcome",
               });
             } catch {
               /* non-fatal: keep signup resilient */

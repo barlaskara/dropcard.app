@@ -10,8 +10,8 @@ describe("OpenAPI document generation", () => {
     };
 
     expect(doc.openapi).toBe("3.1.0");
-    expect(API_ENDPOINTS).toHaveLength(110);
-    expect(Object.keys(doc.paths)).toHaveLength(110);
+    expect(API_ENDPOINTS).toHaveLength(119);
+    expect(Object.keys(doc.paths)).toHaveLength(119);
 
     expect(doc.components.securitySchemes).toHaveProperty("bearerAuth");
     expect(doc.components.securitySchemes).toHaveProperty("deviceSessionHeader");

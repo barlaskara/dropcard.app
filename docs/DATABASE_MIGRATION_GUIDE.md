@@ -39,7 +39,7 @@ Keep your current Supabase project (`vhkbjhmhkdlebmumiliy`) untouched as a live 
 | Criterion | Option A: New Project / Database *(Recommended)* | Option B: Update Existing Supabase DB In-Place |
 | :--- | :--- | :--- |
 | **Risk & rollback** | **Zero risk** — old DB stays 100% intact; rollback is simply switching `DATABASE_URL` back. | Higher risk — destructive DDL drops legacy tables/columns/policies on the live DB. |
-| **Cleanliness** | Starts with **exactly** 42 tables, 14 functions, 0 legacy `auth.uid()` policies, and clean migration history (`01`–`09`). | Requires manual cleanup SQL to drop old drifted tables, columns, and 27 legacy `auth.uid()` policies. |
+| **Cleanliness** | Starts with **exactly** 44 tables, 14 functions, 0 legacy `auth.uid()` policies, and clean migration history (`01`–`11`). | Requires manual cleanup SQL to drop old drifted tables, columns, and 27 legacy `auth.uid()` policies. |
 | **Migration history** | Fresh `app_migrations.applied_migrations` table (or clean `psql` baseline `01`–`09`). | Requires `supabase migration repair` for all 21 old + new timestamps. |
 | **Downtime** | Near-zero (migrate, verify parity, then swap env vars). | Brief lock/maintenance window while dropping columns and re-applying lockdown. |
 | **Provider lock-in** | Moves cleanly to Neon (or any Postgres + S3 host). | Stays on the same Supabase project ref. |
@@ -162,7 +162,7 @@ Use this checklist whenever creating a **fresh** Neon, AWS RDS, Infomaniak, Hetz
    npm run db:check
    npm run db:purge -- --dry-run
    ```
-   Expect **42** public tables, **14** public functions, **0** tables with RLS disabled, `dropnote_app` restricted to DML (DDL and audit `UPDATE`/`DELETE` denied), and `dropnote_maintenance` restricted to `EXECUTE public.purge_expired_data()` (**0** table grants).
+   Expect **44** public tables, **14** public functions, **0** tables with RLS disabled, `dropnote_app` restricted to DML (DDL and audit `UPDATE`/`DELETE` denied), and `dropnote_maintenance` restricted to `EXECUTE public.purge_expired_data()` (**0** table grants).
 
 4. **Wire scheduled maintenance & hosting env:**
    - Add `MAINTENANCE_DATABASE_URL` as a GitHub Actions **repository secret** for `.github/workflows/db-purge.yml` (nightly at `03:17 UTC` via direct `psql`), or schedule `psql "$MAINTENANCE_DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT public.purge_expired_data();"` via VPS `crontab`.
@@ -174,7 +174,7 @@ Use this checklist whenever creating a **fresh** Neon, AWS RDS, Infomaniak, Hetz
 The repo ships five scripts that enforce three-role separation (`MIGRATION_DATABASE_URL` for owner DDL/dumps, `DATABASE_URL` for runtime least-privilege `dropnote_app`, `MAINTENANCE_DATABASE_URL` for zero-table-privilege `dropnote_maintenance`):
 - `npm run db:backup` — takes a timestamped read-only `pg_dump` into gitignored `db-backups/` (uses local `pg_dump` or Docker `postgres:17-alpine`).
 - `npm run db:migrate` — applies pending `db/migrations/*.sql` using `MIGRATION_DATABASE_URL` exclusively (tracks SHA-256 hashes in `app_migrations.applied_migrations`).
-- `npm run db:check` — verifies schema counts (`42` tables, `14` functions), RLS, RPCs, `on_public_user_created`, three-role separation, that `dropnote_app` is blocked from DDL and `admin_audit_logs` deletes, that `dropnote_maintenance` has zero table grants, and that neither privileged URL is present when `NODE_ENV=production`.
+- `npm run db:check` — verifies schema counts (`44` tables, `14` functions), RLS, RPCs, `on_public_user_created`, three-role separation, that `dropnote_app` is blocked from DDL and `admin_audit_logs` deletes, that `dropnote_maintenance` has zero table grants, and that neither privileged URL is present when `NODE_ENV=production`.
 - `npm run db:purge` — executes `public.purge_expired_data()` via `MAINTENANCE_DATABASE_URL` (supports `--dry-run`).
 - `npm run db:migrate-avatars` — migrates legacy Supabase avatar URLs to S3-compatible storage.
 
@@ -228,7 +228,7 @@ CREATE ROLE dropnote_app LOGIN PASSWORD 'strong-app-password';
 CREATE ROLE dropnote_maintenance LOGIN PASSWORD 'strong-maintenance-password';
 ```
 
-### Step 4: Apply All Portable Migrations (`01`–`09`)
+### Step 4: Apply All Portable Migrations (`01`–`11`)
 - **Recommended (`npm run db:migrate`, tracks checksums in `app_migrations.applied_migrations`):**
   ```sh
   npm run db:migrate
@@ -266,7 +266,7 @@ The canonical verifier checks schema counts, RLS, checksums, all three roles, an
 npm run db:check
 ```
 
-Manual SQL equivalent (expect: `TABLES=42`, `FUNCTIONS=14`, `RLS_DISABLED=0`, `NON_PUBLIC_FKS=0`, `TRIGGER_ENABLED=O`; `RLS_POLICIES` will contain only the scoped `dropnote_app` policies and **0** legacy `auth.uid()` policies):
+Manual SQL equivalent (expect: `TABLES=44`, `FUNCTIONS=14`, `RLS_DISABLED=0`, `NON_PUBLIC_FKS=0`, `TRIGGER_ENABLED=O`; `RLS_POLICIES` will contain only the scoped `dropnote_app` policies and **0** legacy `auth.uid()` policies):
 ```sh
 psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -Atc "
 SELECT 'TABLES=' || count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';
@@ -351,14 +351,16 @@ Expect `TRIGGER_ENABLED=O` and **0** row-count mismatches across all data-restor
 - Schedule a nightly encrypted `npm run db:backup` upload to an independent S3-compatible bucket (preferring Swiss/EU residency such as Infomaniak S3 or EU R2/S3 for `dropnote.ch`).
 - Perform a monthly restore drill into a fresh Docker `postgres:17-alpine` container or disposable Neon branch to validate backup integrity and row-count parity.
 
-### Migration Authoring Rules (`10+` Onward)
-- Treat migrations `01`–`09` as the **frozen applied history** (verified via SHA-256 checksums in `app_migrations.applied_migrations`). Never edit an already-applied migration — always create a new numbered file (`10+`).
-- Every new table added in `10+` (starting with Milestone 2B `consent_acceptances`, and later `compliance_vault_events`) **must** in the same migration:
+### Migration Authoring Rules (`12+` Onward)
+- Treat migrations `01`–`11` as the **frozen applied history** (verified via SHA-256 checksums in `app_migrations.applied_migrations`). Never edit an already-applied migration — always create a new numbered file (`12+`).
+  - Migration `10` (`20261224000010_10_email_reminders_and_scheduled_jobs.sql`) adds `chats.last_read_{a,b}_at` (backfilled from `last_activity_at`), `users.{email_reminders_enabled,last_unread_reminder_at,last_active_at}`, and `public.scheduled_job_configs` (RLS + `dropnote_app` DML only; **0** grants to `dropnote_maintenance`). Driven hourly by `.github/workflows/scheduled-jobs.yml` calling `POST /api/internal/jobs/tick` (Bearer `CRON_SECRET`).
+  - Migration `11` (`20261224000011_11_email_templates.sql`) adds `public.email_templates` (structured template overrides, RLS + `dropnote_app` DML only; **0** grants to `dropnote_maintenance`).
+- Every new table added in `12+` (starting with Milestone 2B `consent_acceptances`, and later `compliance_vault_events`) **must** in the same migration:
   1. `ALTER TABLE public.<table> ENABLE ROW LEVEL SECURITY;`
   2. `REVOKE ALL ON TABLE public.<table> FROM PUBLIC;`
   3. Grant only the minimum required privileges and define a scoped `CREATE POLICY ... TO dropnote_app` (for example, `compliance_vault_events` gets `INSERT`-only grant for `dropnote_app` with zero `SELECT`/`UPDATE`/`DELETE`, paired with KMS envelope encryption so even compromised runtime credentials cannot read vaulted records).
   4. Never grant table privileges to `dropnote_maintenance` (it only ever gets `EXECUTE ON FUNCTION public.purge_expired_data(INT, INT)`).
-- Note: `scripts/db-check.mjs` tracks exact table/function counts (currently `42` tables, `14` functions); when adding tables or functions in `10+`, update the expected counts in `scripts/db-check.mjs` in the same PR.
+- Note: `scripts/db-check.mjs` tracks exact table/function counts (currently `44` tables, `14` functions); when adding tables or functions in `12+`, update the expected counts in `scripts/db-check.mjs` in the same PR.
 
 ---
 

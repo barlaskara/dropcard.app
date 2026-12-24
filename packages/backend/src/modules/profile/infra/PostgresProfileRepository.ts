@@ -74,7 +74,17 @@ export class PostgresProfileRepository implements ProfileRepository {
   }
 
   async getAccountContext(userId: string): Promise<ProfileAccountContext> {
-    const account = await this.deps.computeAccountBalances(userId);
+    const [account, userRes] = await Promise.all([
+      this.deps.computeAccountBalances(userId),
+      this.deps
+        .getPool()
+        .query(`SELECT email_reminders_enabled FROM public.users WHERE id = $1::uuid LIMIT 1`, [
+          userId,
+        ]),
+    ]);
+    const emailRemindersEnabled =
+      (userRes.rows[0] as { email_reminders_enabled?: boolean } | undefined)
+        ?.email_reminders_enabled ?? true;
     const meta = account.latestMeta;
     const location =
       typeof meta.lat === "number" && typeof meta.lng === "number"
@@ -98,7 +108,21 @@ export class PostgresProfileRepository implements ProfileRepository {
       },
       avatarConfig: meta.avatarConfig ?? null,
       anonymity: meta.anonymity ?? 0.2,
+      emailRemindersEnabled,
     };
+  }
+
+  async updateEmailRemindersEnabled(userId: string, enabled: boolean): Promise<void> {
+    try {
+      await this.deps
+        .getPool()
+        .query(`UPDATE public.users SET email_reminders_enabled = $2 WHERE id = $1::uuid`, [
+          userId,
+          enabled,
+        ]);
+    } catch {
+      throw new InternalError("Could not update email reminder preference.");
+    }
   }
 
   async upsertProfile(patch: ProfileUpsertPatch): Promise<void> {

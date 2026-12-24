@@ -48,6 +48,7 @@ export class ProfileService {
       joinedSpaceIds: account.joinedSpaceIds,
       activeSpaceIds: account.activeSpaceIds,
       filters: account.filters,
+      email_reminders_enabled: account.emailRemindersEnabled ?? true,
     };
   }
 
@@ -71,6 +72,10 @@ export class ProfileService {
     const hasProfileFields = Object.keys(patch).length > 1;
     if (hasProfileFields) {
       await this.repo.upsertProfile(patch);
+    }
+
+    if (input.emailRemindersEnabled !== undefined && this.repo.updateEmailRemindersEnabled) {
+      await this.repo.updateEmailRemindersEnabled(userId, input.emailRemindersEnabled);
     }
 
     if (input.photoUrl !== undefined && this.objectStorage && this.objectStorage.isConfigured?.() !== false) {

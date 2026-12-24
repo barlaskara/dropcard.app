@@ -257,6 +257,18 @@ export class InMemoryChatRepository implements ChatRepository {
     }
   }
 
+  async markSlotRead(chatId: string, slot: "a" | "b", readAtIso: string): Promise<void> {
+    const chat = this.chats.get(chatId);
+    if (!chat) return;
+    const key = slot === "a" ? "last_read_a_at" : "last_read_b_at";
+    const prev = chat[key] ? Date.parse(chat[key]!) : Number.NEGATIVE_INFINITY;
+    const next = Date.parse(readAtIso);
+    if (!Number.isFinite(next)) return;
+    if (!Number.isFinite(prev) || next > prev) {
+      chat[key] = new Date(next).toISOString();
+    }
+  }
+
   async markSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void> {
     const chat = this.chats.get(chatId);
     if (!chat) return;

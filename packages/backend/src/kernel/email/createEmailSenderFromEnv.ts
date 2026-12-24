@@ -11,6 +11,7 @@ export interface EmailSenderEnvConfig {
   smtpPass?: string;
   emailFrom?: string;
   emailReplyTo?: string;
+  auditBcc?: string;
 }
 
 /**
@@ -54,6 +55,7 @@ export function createEmailSenderFromConfig(config: EmailSenderEnvConfig): Email
       pass,
       from,
       replyTo: config.emailReplyTo?.trim() || undefined,
+      auditBcc: config.auditBcc?.trim() || undefined,
     });
   }
 

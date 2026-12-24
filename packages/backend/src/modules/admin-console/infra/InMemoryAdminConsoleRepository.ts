@@ -19,6 +19,7 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
   publicAirNotes: AirNoteRow[] = [];
   abuseReports: ConsoleAbuseReportItemDto[] = [];
   bannedUsers = new Set<string>();
+  consumerEmails = new Map<string, string>();
   pausedOrgIds = new Set<string>();
   auditLogs: ConsoleAuditLogDto[] = [];
 
@@ -206,6 +207,25 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
       }
     }
     return true;
+  }
+
+  async findConsumerUserEmailById(
+    userId: string,
+  ): Promise<{ id: string; email: string } | null> {
+    const email = this.consumerEmails.get(userId);
+    return email ? { id: userId, email } : null;
+  }
+
+  async findHostOrgOwnerEmailById(
+    orgId: string,
+  ): Promise<{ orgId: string; businessName: string; email: string } | null> {
+    const entry = this.hostOrgs.get(orgId);
+    if (!entry) return null;
+    return {
+      orgId: entry.org.id,
+      businessName: entry.org.business_name,
+      email: entry.ownerEmail,
+    };
   }
 
   async insertAuditLog(input: {

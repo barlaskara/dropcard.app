@@ -9,7 +9,7 @@ import {
   type DropNoteHostAuth,
 } from "@dropnote/backend";
 import { getDbPool } from "./db";
-import { getEmailSender } from "./email";
+import { getEmailSender, getEmailTemplatesRepository } from "./email";
 import { resolveDropNoteRuntimeEnv } from "./runtime-env";
 
 let _auth: DropNoteAuth | undefined;
@@ -88,6 +88,7 @@ export function getDropNoteAuth(): DropNoteAuth {
     _auth = createDropNoteAuth({
       pool: getDbPool(),
       emailSender: getEmailSender(),
+      emailTemplateStore: getEmailTemplatesRepository(),
       secret,
       baseURL,
       trustedOrigins,
@@ -139,6 +140,7 @@ export function getHostPortalAuth(): DropNoteHostAuth {
     _hostAuth = createHostPortalAuth({
       pool: getDbPool(),
       emailSender: getEmailSender(),
+      emailTemplateStore: getEmailTemplatesRepository(),
       secret,
       baseURL,
       trustedOrigins,
@@ -195,6 +197,7 @@ export function getConsoleAdminAuth(): DropNoteConsoleAuth {
     _consoleAuth = createConsoleAdminAuth({
       pool: getDbPool(),
       emailSender: getEmailSender(),
+      emailTemplateStore: getEmailTemplatesRepository(),
       secret,
       baseURL,
       trustedOrigins,

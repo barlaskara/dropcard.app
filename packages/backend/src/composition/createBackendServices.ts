@@ -52,7 +52,12 @@ import {
 import {
   AdminConsoleService,
   InMemoryAdminConsoleRepository,
+  InMemoryEmailTemplatesRepository,
+  InMemoryScheduledJobsRepository,
+  ScheduledJobsService,
   type AdminConsoleRepository,
+  type EmailTemplatesRepository,
+  type ScheduledJobsRepository,
 } from "../modules/admin-console";
 import {
   HostPortalService,
@@ -81,12 +86,15 @@ export interface BackendDependencies {
   airNotesRepo?: AirNotesRepository;
   hostPortalRepo?: HostPortalRepository;
   adminConsoleRepo?: AdminConsoleRepository;
+  scheduledJobsRepo?: ScheduledJobsRepository;
+  emailTemplatesRepo?: EmailTemplatesRepository;
   deviceCrypto?: DeviceCryptoPort;
   doodleMatcher?: DoodleMatcherPort;
   doodleCacheTtlMs?: number;
   objectStorage?: ObjectStoragePort;
   emailSender?: EmailSenderPort;
   appUrl?: string;
+  unsubscribeSecret?: string;
   chatRetention?: ChatRetentionConfig;
   onBackgroundCleanup?: () => void;
 }
@@ -105,6 +113,7 @@ export interface BackendServices {
   airNotes: AirNotesService;
   hostPortal: HostPortalService;
   adminConsole: AdminConsoleService;
+  scheduledJobs: ScheduledJobsService;
 }
 
 export function createBackendServices(deps: BackendDependencies = {}): BackendServices {
@@ -126,11 +135,14 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
   const airNotesRepo = deps.airNotesRepo ?? new InMemoryAirNotesRepository();
   const hostPortalRepo = deps.hostPortalRepo ?? new InMemoryHostPortalRepository();
   const adminConsoleRepo = deps.adminConsoleRepo ?? new InMemoryAdminConsoleRepository();
+  const scheduledJobsRepo = deps.scheduledJobsRepo ?? new InMemoryScheduledJobsRepository();
+  const emailTemplatesRepo = deps.emailTemplatesRepo ?? new InMemoryEmailTemplatesRepository();
   const deviceCrypto = deps.deviceCrypto ?? new InMemoryDeviceCryptoAdapter();
 
   const safety = new SafetyService({
     repo: safetyRepo,
     emailSender: deps.emailSender,
+    emailTemplateStore: emailTemplatesRepo,
     appUrl: deps.appUrl,
   });
 
@@ -153,6 +165,19 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
     repo: adminConsoleRepo,
     spaceFeedRepo,
     airNotesRepo,
+    emailSender: deps.emailSender,
+    emailTemplatesRepo,
+    appUrl: deps.appUrl,
+  });
+
+  const scheduledJobs = new ScheduledJobsService({
+    repo: scheduledJobsRepo,
+    adminConsoleRepo,
+    emailSender: deps.emailSender,
+    emailTemplateStore: emailTemplatesRepo,
+    appUrl: deps.appUrl,
+    unsubscribeSecret: deps.unsubscribeSecret,
+    chatRetention: deps.chatRetention,
   });
 
   return {
@@ -180,6 +205,8 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
       crypto: deviceCrypto,
       notifications,
       emailSender: deps.emailSender,
+      emailTemplateStore: emailTemplatesRepo,
+      appUrl: deps.appUrl,
       onBackgroundCleanup: deps.onBackgroundCleanup,
     }),
     contacts: new ContactService({
@@ -204,5 +231,6 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
     airNotes,
     hostPortal,
     adminConsole,
+    scheduledJobs,
   };
 }

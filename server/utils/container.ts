@@ -12,6 +12,7 @@ import {
   PostgresProfileRepository,
   PostgresRadarRepository,
   PostgresSafetyRepository,
+  PostgresScheduledJobsRepository,
   PostgresSpaceFeedRepository,
   WorkerPoolDoodleMatcher,
   createBackendServices,
@@ -22,7 +23,7 @@ import {
   type RealtimePort,
 } from "@dropnote/backend";
 import { getDbPool, hasConfiguredDatabase } from "./db";
-import { getEmailSender } from "./email";
+import { getEmailSender, getEmailTemplatesRepository } from "./email";
 import { resolveDropNoteRuntimeEnv } from "./runtime-env";
 import { getObjectStorage } from "./storage";
 import {
@@ -170,6 +171,7 @@ export function getBackendServices(): BackendServices {
     const airNotesRepo = new PostgresAirNotesRepository(poolProvider);
     const hostPortalRepo = new PostgresHostPortalRepository(poolProvider);
     const adminConsoleRepo = new PostgresAdminConsoleRepository(poolProvider);
+    const scheduledJobsRepo = new PostgresScheduledJobsRepository(poolProvider);
 
     const deviceCrypto: DeviceCryptoPort = {
       verifySessionToken: (token) => verifyDeviceSession(token ?? undefined),
@@ -193,12 +195,19 @@ export function getBackendServices(): BackendServices {
       airNotesRepo,
       hostPortalRepo,
       adminConsoleRepo,
+      scheduledJobsRepo,
+      emailTemplatesRepo: getEmailTemplatesRepository(),
       deviceCrypto,
       doodleMatcher: new WorkerPoolDoodleMatcher(),
       doodleCacheTtlMs: 5_000,
       objectStorage: getObjectStorage(),
       emailSender: getEmailSender(),
       appUrl: process.env.BETTER_AUTH_URL || process.env.NUXT_PUBLIC_APP_URL || "https://dropnote.ch",
+      unsubscribeSecret:
+        process.env.EMAIL_HMAC_PEPPER ||
+        process.env.BETTER_AUTH_SECRET ||
+        process.env.AUTH_SECRET ||
+        "dropnote-dev-unsub-secret",
       chatRetention: resolveDropNoteRuntimeEnv().chatRetention,
       onBackgroundCleanup: () => {
         void maybeRunScheduledCleanup().catch(() => {});

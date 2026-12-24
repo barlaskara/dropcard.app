@@ -80,7 +80,7 @@ if (migrationUrl) {
           (SELECT tgenabled::text FROM pg_trigger WHERE tgname = 'on_public_user_created' LIMIT 1) AS user_trigger
       `);
       const c = counts.rows[0];
-      c.tables === 42 ? pass("public tables", `${c.tables}`) : fail("public tables", `got ${c.tables}, expected 42`);
+      c.tables === 44 ? pass("public tables", `${c.tables}`) : fail("public tables", `got ${c.tables}, expected 44`);
       c.functions === 14 ? pass("public functions", `${c.functions}`) : fail("public functions", `got ${c.functions}, expected 14`);
       c.rls_disabled === 0 ? pass("RLS enabled on all tables", "0 disabled") : fail("RLS enabled", `${c.rls_disabled} disabled`);
       c.non_public_fks === 0 ? pass("portable FKs only", "0 non-public") : fail("portable FKs", `${c.non_public_fks} non-public`);

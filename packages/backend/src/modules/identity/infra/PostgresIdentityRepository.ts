@@ -44,15 +44,25 @@ export class PostgresIdentityRepository implements IdentityRepository {
   }
 
   async touchDeviceLastSeen(deviceId: string, nowIso: string): Promise<void> {
-    await this.deps
-      .getPool()
-      .query(
-        `UPDATE public.devices
-         SET last_seen_at = $2::timestamptz
+    const pool = this.deps.getPool();
+    const res = await pool.query(
+      `UPDATE public.devices
+       SET last_seen_at = $2::timestamptz
+       WHERE id = $1::uuid
+         AND (last_seen_at IS NULL OR last_seen_at < $2::timestamptz - INTERVAL '5 minutes')
+       RETURNING user_id`,
+      [deviceId, nowIso],
+    );
+    const userId = (res.rows[0] as { user_id?: string | null } | undefined)?.user_id;
+    if (userId) {
+      await pool.query(
+        `UPDATE public.users
+         SET last_active_at = $2::timestamptz
          WHERE id = $1::uuid
-           AND (last_seen_at IS NULL OR last_seen_at < $2::timestamptz - INTERVAL '5 minutes')`,
-        [deviceId, nowIso],
+           AND (last_active_at IS NULL OR last_active_at < $2::timestamptz - INTERVAL '15 minutes')`,
+        [userId, nowIso],
       );
+    }
   }
 
   async createDeviceAndChallenge(input: {

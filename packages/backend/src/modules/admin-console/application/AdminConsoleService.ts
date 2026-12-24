@@ -5,6 +5,13 @@ import {
   type ConsoleAirNotesListOutput,
   type ConsoleAirNotesModerateInput,
   type ConsoleAuditLogsOutput,
+  type ConsoleEmailTemplateItemDto,
+  type ConsoleEmailTemplatePreviewInput,
+  type ConsoleEmailTemplatePreviewOutput,
+  type ConsoleEmailTemplateResetInput,
+  type ConsoleEmailTemplateUpdateInput,
+  type ConsoleEmailTemplateUpdateOutput,
+  type ConsoleEmailTemplatesListOutput,
   type ConsoleHostReviewInput,
   type ConsoleHostReviewOutput,
   type ConsoleHostsListInput,
@@ -13,6 +20,8 @@ import {
   type ConsoleOpenFeedModerateInput,
   type ConsoleOverviewOutput,
   type ConsoleSafetyReportsOutput,
+  type ConsoleSendEmailInput,
+  type ConsoleSendEmailOutput,
   type ConsoleSpaceUpdateInput,
   type ConsoleSpaceUpdateOutput,
   type ConsoleSpacesListInput,
@@ -22,6 +31,19 @@ import {
   type HostVerificationStatusDto,
   type SpaceFeedPostDto,
 } from "@dropnote/contracts";
+import {
+  EMAIL_TEMPLATE_SPECS,
+  MANAGED_EMAIL_TEMPLATE_KEYS,
+  renderAdminNoticeEmail,
+  renderEnforcementNoticeEmail,
+  renderManagedEmailTemplate,
+  resolveManagedEmailTemplate,
+  validateEmailTemplateFields,
+  type EmailSenderPort,
+  type EmailTemplateFields,
+  type EmailTemplateOverrideRecord,
+  type ManagedEmailTemplateKey,
+} from "../../../kernel/email";
 import { ForbiddenError, NotFoundError, ValidationError } from "../../../kernel/errors";
 import type { AirNoteRow, AirNotesRepository } from "../../airnotes";
 import type { HostOrganizationRow } from "../../host-portal";
@@ -31,11 +53,15 @@ import type {
   AdminConsoleActor,
   AdminConsoleRepository,
 } from "../ports/AdminConsoleRepository";
+import type { EmailTemplatesRepository } from "../ports/EmailTemplatesRepository";
 
 export interface AdminConsoleServiceDeps {
   repo: AdminConsoleRepository;
   spaceFeedRepo?: SpaceFeedRepository;
   airNotesRepo?: AirNotesRepository;
+  emailSender?: EmailSenderPort;
+  emailTemplatesRepo?: EmailTemplatesRepository;
+  appUrl?: string;
   now?: () => number;
 }
 
@@ -120,12 +146,18 @@ export class AdminConsoleService {
   private readonly repo: AdminConsoleRepository;
   private readonly spaceFeedRepo?: SpaceFeedRepository;
   private readonly airNotesRepo?: AirNotesRepository;
+  private readonly emailSender?: EmailSenderPort;
+  private readonly emailTemplatesRepo?: EmailTemplatesRepository;
+  private readonly appUrl: string;
   private readonly now: () => number;
 
   constructor(deps: AdminConsoleServiceDeps) {
     this.repo = deps.repo;
     this.spaceFeedRepo = deps.spaceFeedRepo;
     this.airNotesRepo = deps.airNotesRepo;
+    this.emailSender = deps.emailSender;
+    this.emailTemplatesRepo = deps.emailTemplatesRepo;
+    this.appUrl = deps.appUrl ?? "https://dropnote.ch";
     this.now = deps.now ?? (() => Date.now());
   }
 
@@ -398,6 +430,34 @@ export class AdminConsoleService {
       throw new NotFoundError("Consumer user not found.");
     }
 
+    if (suspend && this.emailSender && this.repo.findConsumerUserEmailById) {
+      try {
+        const user = await this.repo.findConsumerUserEmailById(input.userId);
+        if (user?.email) {
+          const reason = input.reason?.trim() || "Account suspended by DropNote moderation.";
+          const rendered = await resolveManagedEmailTemplate({
+            key: "enforcement_notice",
+            variables: { reason, appealEmail: "safety@dropnote.ch", appUrl: this.appUrl },
+            templateStore: this.emailTemplatesRepo,
+            fallback: () =>
+              renderEnforcementNoticeEmail({
+                reason,
+                appUrl: this.appUrl,
+              }),
+          });
+          await this.emailSender.send({
+            to: user.email,
+            subject: rendered.subject,
+            text: rendered.text,
+            html: rendered.html,
+            category: "enforcement",
+          });
+        }
+      } catch {
+        // Non-fatal: ban state and audit log are already persisted.
+      }
+    }
+
     await this.repo.insertAuditLog({
       adminUserId: admin.adminUserId,
       adminEmail: admin.email,
@@ -408,6 +468,229 @@ export class AdminConsoleService {
     });
 
     return { ok: true };
+  }
+
+  async sendEmail(
+    admin: AdminConsoleActor,
+    input: ConsoleSendEmailInput,
+  ): Promise<ConsoleSendEmailOutput> {
+    if (!this.emailSender) {
+      throw new ValidationError("Email sender is not configured.");
+    }
+
+    let recipientEmail: string;
+    let defaultHeading = "Message from DropNote";
+    let defaultSubject = "Message from DropNote";
+    let eyebrow = "DropNote Team";
+
+    if (input.targetType === "user") {
+      const user = await this.repo.findConsumerUserEmailById?.(input.targetId);
+      if (!user?.email) {
+        throw new NotFoundError("Consumer user email not found.");
+      }
+      recipientEmail = user.email;
+    } else {
+      const org = await this.repo.findHostOrgOwnerEmailById?.(input.targetId);
+      if (!org?.email) {
+        throw new NotFoundError("Host organization owner email not found.");
+      }
+      recipientEmail = org.email;
+      defaultHeading = `Regarding ${org.businessName}`;
+      defaultSubject = `DropNote Host Portal · ${org.businessName}`;
+      eyebrow = "DropNote Host Portal";
+    }
+
+    const rendered =
+      input.templateKey === "enforcement_notice"
+        ? await resolveManagedEmailTemplate({
+            key: "enforcement_notice",
+            variables: {
+              reason: input.message,
+              appealEmail: "safety@dropnote.ch",
+              appUrl: this.appUrl,
+            },
+            templateStore: this.emailTemplatesRepo,
+            fallback: () =>
+              renderEnforcementNoticeEmail({
+                reason: input.message,
+                appUrl: this.appUrl,
+              }),
+          })
+        : renderAdminNoticeEmail({
+            subject:
+              input.subject?.trim() ||
+              (input.templateKey === "host_followup"
+                ? defaultSubject
+                : "Notice from DropNote"),
+            heading: input.heading?.trim() || defaultHeading,
+            message: input.message,
+            eyebrow,
+            appUrl: this.appUrl,
+          });
+
+    const sendRes = await this.emailSender.send({
+      to: recipientEmail,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      category: "admin_manual",
+    });
+
+    const messageId =
+      sendRes && typeof sendRes === "object" && typeof sendRes.messageId === "string"
+        ? sendRes.messageId
+        : null;
+
+    // Metadata only — NEVER store email body/HTML in PostgreSQL.
+    await this.repo.insertAuditLog({
+      adminUserId: admin.adminUserId,
+      adminEmail: admin.email,
+      action: "email_sent",
+      targetType: input.targetType,
+      targetId: input.targetId,
+      reason: input.reason?.trim() || input.templateKey,
+      metadata: {
+        templateKey: input.templateKey,
+        provider: this.emailSender.providerName,
+        messageId,
+      },
+    });
+
+    return { ok: true, messageId };
+  }
+
+  private buildEmailTemplateItem(
+    key: ManagedEmailTemplateKey,
+    override: EmailTemplateOverrideRecord | null,
+  ): ConsoleEmailTemplateItemDto {
+    const spec = EMAIL_TEMPLATE_SPECS[key];
+    const fields: EmailTemplateFields = override
+      ? {
+          subject: override.subject,
+          eyebrow: override.eyebrow,
+          heading: override.heading,
+          bodyText: override.bodyText,
+          footerNote: override.footerNote,
+        }
+      : spec.defaults;
+    const preview = renderManagedEmailTemplate(key, fields, {
+      ...spec.sampleVariables,
+      appUrl: this.appUrl,
+    });
+    return {
+      key,
+      label: spec.label,
+      description: spec.description,
+      isCustomized: Boolean(override),
+      requiredTokens: [...spec.requiredTokens],
+      allowedTokens: [...spec.allowedTokens],
+      forbiddenTokens: [...spec.forbiddenTokens],
+      subject: fields.subject,
+      eyebrow: fields.eyebrow,
+      heading: fields.heading,
+      bodyText: fields.bodyText,
+      footerNote: fields.footerNote,
+      updatedByEmail: override?.updatedByEmail ?? null,
+      updatedAt: override?.updatedAt ?? null,
+      previewSubject: preview.subject,
+      previewHtml: preview.html,
+    };
+  }
+
+  async listEmailTemplates(): Promise<ConsoleEmailTemplatesListOutput> {
+    const overrides = this.emailTemplatesRepo
+      ? await this.emailTemplatesRepo.listOverrides()
+      : [];
+    const byKey = new Map(overrides.map((o) => [o.templateKey, o]));
+    return {
+      templates: MANAGED_EMAIL_TEMPLATE_KEYS.map((key) =>
+        this.buildEmailTemplateItem(key, byKey.get(key) ?? null),
+      ),
+    };
+  }
+
+  async updateEmailTemplate(
+    admin: AdminConsoleActor,
+    input: ConsoleEmailTemplateUpdateInput,
+  ): Promise<ConsoleEmailTemplateUpdateOutput> {
+    if (!this.emailTemplatesRepo) {
+      throw new NotFoundError("Email templates repository is unavailable.");
+    }
+    const fields: EmailTemplateFields = {
+      subject: input.subject.trim(),
+      eyebrow: input.eyebrow.trim(),
+      heading: input.heading.trim(),
+      bodyText: input.bodyText.trim(),
+      footerNote: input.footerNote?.trim() || null,
+    };
+    const validation = validateEmailTemplateFields(input.key, fields);
+    if (!validation.ok) {
+      throw new ValidationError(validation.message, { code: "INVALID_EMAIL_TEMPLATE" });
+    }
+    const saved = await this.emailTemplatesRepo.upsertOverride(input.key, fields, admin.email);
+    await this.repo.insertAuditLog({
+      adminUserId: admin.adminUserId,
+      adminEmail: admin.email,
+      action: "email_template_updated",
+      targetType: "email_template",
+      targetId: input.key,
+      reason: "Updated template override",
+      metadata: { key: input.key },
+    });
+    return {
+      ok: true,
+      template: this.buildEmailTemplateItem(input.key, saved),
+    };
+  }
+
+  async resetEmailTemplate(
+    admin: AdminConsoleActor,
+    input: ConsoleEmailTemplateResetInput,
+  ): Promise<ConsoleEmailTemplateUpdateOutput> {
+    if (!this.emailTemplatesRepo) {
+      throw new NotFoundError("Email templates repository is unavailable.");
+    }
+    await this.emailTemplatesRepo.deleteOverride(input.key);
+    await this.repo.insertAuditLog({
+      adminUserId: admin.adminUserId,
+      adminEmail: admin.email,
+      action: "email_template_reset",
+      targetType: "email_template",
+      targetId: input.key,
+      reason: "Reset template to built-in default",
+      metadata: { key: input.key },
+    });
+    return {
+      ok: true,
+      template: this.buildEmailTemplateItem(input.key, null),
+    };
+  }
+
+  async previewEmailTemplate(
+    input: ConsoleEmailTemplatePreviewInput,
+  ): Promise<ConsoleEmailTemplatePreviewOutput> {
+    const fields: EmailTemplateFields = {
+      subject: input.subject.trim(),
+      eyebrow: input.eyebrow.trim(),
+      heading: input.heading.trim(),
+      bodyText: input.bodyText.trim(),
+      footerNote: input.footerNote?.trim() || null,
+    };
+    const validation = validateEmailTemplateFields(input.key, fields);
+    if (!validation.ok) {
+      throw new ValidationError(validation.message, { code: "INVALID_EMAIL_TEMPLATE" });
+    }
+    const spec = EMAIL_TEMPLATE_SPECS[input.key];
+    const preview = renderManagedEmailTemplate(input.key, fields, {
+      ...spec.sampleVariables,
+      appUrl: this.appUrl,
+    });
+    return {
+      ok: true,
+      subject: preview.subject,
+      html: preview.html,
+      text: preview.text,
+    };
   }
 
   async listAuditLogs(): Promise<ConsoleAuditLogsOutput> {

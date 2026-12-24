@@ -1,9 +1,11 @@
 import { LINK_NOT_ALLOWED_CODE } from "@dropnote/contracts";
 import { describe, expect, it } from "vitest";
+import { ConsoleEmailAdapter } from "../../../kernel/email";
 import { InMemoryAirNotesRepository } from "../../airnotes";
 import { InMemorySpaceFeedRepository } from "../../space-feed";
 import { AdminConsoleService } from "../application/AdminConsoleService";
 import { InMemoryAdminConsoleRepository } from "../infra/InMemoryAdminConsoleRepository";
+import { InMemoryEmailTemplatesRepository } from "../infra/InMemoryEmailTemplatesRepository";
 
 const ADMIN = { adminUserId: "99999999-9999-4999-8999-999999999999", email: "admin@dropnote.ch" };
 
@@ -168,5 +170,128 @@ describe("AdminConsoleService", () => {
     expect(logs.logs[0]?.targetType).toBe("space");
     expect(logs.logs[0]?.targetId).toBe(spaceId);
     expect(logs.logs[0]?.reason).toBe("Corrected venue pin");
+  });
+
+  it("sends on-demand email to users/hosts and sends enforcement email on manual suspend without storing email body in audit logs", async () => {
+    const repo = new InMemoryAdminConsoleRepository();
+    const emailSender = new ConsoleEmailAdapter();
+    const service = new AdminConsoleService({
+      repo,
+      emailSender,
+      appUrl: "https://dropnote.ch",
+    });
+
+    const userId = "66666666-6666-4666-8666-666666666666";
+    repo.consumerEmails.set(userId, "alice@gmail.com");
+
+    const orgId = "77777777-7777-4777-8777-777777777777";
+    repo.seedHostOrg(
+      {
+        id: orgId,
+        owner_host_user_id: "88888888-8888-4888-8888-888888888888",
+        business_name: "Cafe Aurora",
+        business_type: "cafe",
+        address_line: null,
+        city: "Bern",
+        country: "CH",
+        website_url: null,
+        contact_phone: null,
+        tax_or_reg_id: null,
+        plan_tier: "starter",
+        subscription_status: "trialing",
+        verification_status: "unverified",
+        verified_at: null,
+        verified_by_email: null,
+        verification_note: null,
+        pos_provider: null,
+        erp_external_ref: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      "owner@aurora.ch",
+      1,
+    );
+
+    const sendRes = await service.sendEmail(ADMIN, {
+      targetType: "host_org",
+      targetId: orgId,
+      templateKey: "host_followup",
+      subject: "Quick verification question",
+      message: "Could you confirm your street number?",
+      reason: "Verification follow-up",
+    });
+    expect(sendRes.ok).toBe(true);
+    expect(sendRes.messageId).toBeTruthy();
+    expect(emailSender.sentMessages[0]?.to).toBe("owner@aurora.ch");
+    expect(emailSender.sentMessages[0]?.category).toBe("admin_manual");
+
+    await service.setUserBan(ADMIN, {
+      userId,
+      action: "suspend",
+      reason: "Repeated harassment reports",
+    });
+    expect(emailSender.sentMessages[1]?.to).toBe("alice@gmail.com");
+    expect(emailSender.sentMessages[1]?.category).toBe("enforcement");
+
+    const logs = await service.listAuditLogs();
+    expect(logs.logs.map((l) => l.action)).toEqual(["user_suspend", "email_sent"]);
+    expect(JSON.stringify(logs.logs)).not.toContain("confirm your street number");
+  });
+
+  it("lists, validates, previews, saves, and resets structured email templates with audit logs", async () => {
+    const repo = new InMemoryAdminConsoleRepository();
+    const emailTemplatesRepo = new InMemoryEmailTemplatesRepository();
+    const service = new AdminConsoleService({
+      repo,
+      emailTemplatesRepo,
+      appUrl: "https://dropnote.ch",
+    });
+
+    const initial = await service.listEmailTemplates();
+    expect(initial.templates).toHaveLength(6);
+    expect(initial.templates.every((t) => !t.isCustomized)).toBe(true);
+
+    await expect(
+      service.updateEmailTemplate(ADMIN, {
+        key: "unread_reminder",
+        subject: "Reminder {{summaryPhrase}}",
+        eyebrow: "DropNote",
+        heading: "Unread",
+        bodyText: "Peek: {{messageBody}} — {{unsubscribeUrl}}",
+        footerNote: null,
+      }),
+    ).rejects.toThrow(/peer-blind/i);
+
+    const preview = await service.previewEmailTemplate({
+      key: "otp_login",
+      subject: "Your code: {{code}}",
+      eyebrow: "Verify",
+      heading: "Sign in to DropNote",
+      bodyText: "Use {{code}} within {{expiresMinutes}} minutes.",
+      footerNote: "Keep it secret.",
+    });
+    expect(preview.ok).toBe(true);
+    expect(preview.subject).toBe("Your code: 482910");
+    expect(preview.html).toContain("482910");
+
+    const saved = await service.updateEmailTemplate(ADMIN, {
+      key: "otp_login",
+      subject: "Your code: {{code}}",
+      eyebrow: "Verify",
+      heading: "Sign in to DropNote",
+      bodyText: "Use {{code}} within {{expiresMinutes}} minutes.",
+      footerNote: "Keep it secret.",
+    });
+    expect(saved.template.isCustomized).toBe(true);
+    expect(saved.template.updatedByEmail).toBe(ADMIN.email);
+
+    const reset = await service.resetEmailTemplate(ADMIN, { key: "otp_login" });
+    expect(reset.template.isCustomized).toBe(false);
+
+    const logs = await service.listAuditLogs();
+    expect(logs.logs.map((l) => l.action)).toEqual([
+      "email_template_reset",
+      "email_template_updated",
+    ]);
   });
 });

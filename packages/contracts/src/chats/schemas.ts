@@ -43,6 +43,7 @@ export const chatSummarySchema = z.object({
   auto_archived: z.boolean(),
   archived_at: z.string().nullable(),
   auto_delete_at: z.string().nullable(),
+  my_last_read_at: z.string().nullable().optional(),
 });
 
 export const chatListInputSchema = z.object({
@@ -202,6 +203,17 @@ export const chatBatchLeaveOutputSchema = z.object({
   removedIds: z.array(z.string()),
 });
 
+export const chatMarkReadInputSchema = z.object({
+  chatId: z.string().uuid(),
+  readAt: z.string().datetime({ offset: true }).optional(),
+  anonToken: safeAnonTokenSchema.optional(),
+});
+
+export const chatMarkReadOutputSchema = z.object({
+  ok: z.literal(true),
+  lastReadAt: z.string(),
+});
+
 export type ChatMessageDto = z.infer<typeof chatMessageSchema>;
 export type ChatSummaryDto = z.infer<typeof chatSummarySchema>;
 export type ChatListInput = z.infer<typeof chatListInputSchema>;
@@ -224,3 +236,5 @@ export type ChatArchiveInput = z.infer<typeof chatArchiveInputSchema>;
 export type ChatArchiveOutput = z.infer<typeof chatArchiveOutputSchema>;
 export type ChatBatchLeaveInput = z.infer<typeof chatBatchLeaveInputSchema>;
 export type ChatBatchLeaveOutput = z.infer<typeof chatBatchLeaveOutputSchema>;
+export type ChatMarkReadInput = z.infer<typeof chatMarkReadInputSchema>;
+export type ChatMarkReadOutput = z.infer<typeof chatMarkReadOutputSchema>;

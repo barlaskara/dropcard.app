@@ -8,7 +8,12 @@ import type {
   SafetyUnblockOutput,
 } from "@dropnote/contracts";
 import type { ActorIdentity } from "../../../kernel/context";
-import { renderEnforcementNoticeEmail, type EmailSenderPort } from "../../../kernel/email";
+import {
+  renderEnforcementNoticeEmail,
+  resolveManagedEmailTemplate,
+  type EmailSenderPort,
+  type EmailTemplateOverrideProvider,
+} from "../../../kernel/email";
 import { NotFoundError, UnauthorizedError, ValidationError } from "../../../kernel/errors";
 import type { SafetyRepository } from "../ports/SafetyRepository";
 
@@ -19,6 +24,7 @@ export const AUTO_SUSPEND_BAN_REASON =
 export interface SafetyServiceDeps {
   repo: SafetyRepository;
   emailSender?: EmailSenderPort | null;
+  emailTemplateStore?: EmailTemplateOverrideProvider | null;
   appUrl?: string;
 }
 
@@ -41,11 +47,13 @@ function isSameActor(
 export class SafetyService {
   private readonly repo: SafetyRepository;
   private readonly emailSender: EmailSenderPort | null;
+  private readonly emailTemplateStore: EmailTemplateOverrideProvider | null;
   private readonly appUrl: string;
 
   constructor(deps: SafetyServiceDeps) {
     this.repo = deps.repo;
     this.emailSender = deps.emailSender ?? null;
+    this.emailTemplateStore = deps.emailTemplateStore ?? null;
     this.appUrl = deps.appUrl ?? "https://dropnote.ch";
   }
 
@@ -110,15 +118,26 @@ export class SafetyService {
 
       if (outcome.suspendedNow && outcome.email && this.emailSender) {
         try {
-          const emailContent = renderEnforcementNoticeEmail({
-            reason: AUTO_SUSPEND_BAN_REASON,
-            appUrl: this.appUrl,
+          const emailContent = await resolveManagedEmailTemplate({
+            key: "enforcement_notice",
+            variables: {
+              reason: AUTO_SUSPEND_BAN_REASON,
+              appealEmail: "safety@dropnote.ch",
+              appUrl: this.appUrl,
+            },
+            templateStore: this.emailTemplateStore ?? undefined,
+            fallback: () =>
+              renderEnforcementNoticeEmail({
+                reason: AUTO_SUSPEND_BAN_REASON,
+                appUrl: this.appUrl,
+              }),
           });
           await this.emailSender.send({
             to: outcome.email,
             subject: emailContent.subject,
             text: emailContent.text,
             html: emailContent.html,
+            category: "enforcement",
           });
         } catch {
           // Non-fatal: enforcement state is already persisted cleanly.

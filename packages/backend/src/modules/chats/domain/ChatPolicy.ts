@@ -60,6 +60,8 @@ export interface ChatRowRecord extends ChatSlots {
   unarchived_b_at?: string | null;
   title_a?: string | null;
   title_b?: string | null;
+  last_read_a_at?: string | null;
+  last_read_b_at?: string | null;
   qr_codes?: ChatQrMeta | null;
 }
 

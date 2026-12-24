@@ -1,14 +1,18 @@
-import type { EmailMessage, EmailSenderPort } from "./EmailPorts";
+import type { EmailMessage, EmailSendResult, EmailSenderPort } from "./EmailPorts";
 
 export class ConsoleEmailAdapter implements EmailSenderPort {
   readonly providerName = "console";
   readonly sentMessages: EmailMessage[] = [];
 
-  async send(message: EmailMessage): Promise<void> {
+  async send(message: EmailMessage): Promise<EmailSendResult> {
     this.sentMessages.push(message);
-    if (process.env.NODE_ENV === "test") return;
-    console.info(
-      `[dropnote:email:console] to=${message.to} subject="${message.subject}"\n${message.text}`,
-    );
+    const messageId = `console-${Date.now()}-${this.sentMessages.length}`;
+    if (process.env.NODE_ENV !== "test") {
+      const cat = message.category ? ` category=${message.category}` : "";
+      console.info(
+        `[dropnote:email:console] to=${message.to}${cat} subject="${message.subject}"\n${message.text}`,
+      );
+    }
+    return { messageId };
   }
 }

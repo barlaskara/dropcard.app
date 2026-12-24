@@ -4,7 +4,7 @@ export interface RenderedEmailTemplate {
   text: string;
 }
 
-function escapeHtml(raw: string): string {
+export function escapeHtml(raw: string): string {
   return raw
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -13,7 +13,7 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function sanitizeUrl(rawUrl: string): string {
+export function sanitizeUrl(rawUrl: string): string {
   try {
     const u = new URL(rawUrl);
     if (u.protocol === "https:" || u.protocol === "http:") {
@@ -25,7 +25,7 @@ function sanitizeUrl(rawUrl: string): string {
   return "https://dropnote.ch";
 }
 
-function wrapBrandedEmail(options: {
+export function wrapBrandedEmail(options: {
   eyebrow: string;
   heading: string;
   bodyHtml: string;
@@ -288,6 +288,120 @@ export function renderEnforcementNoticeEmail(input: {
       heading: "Statement of Reasons",
       bodyHtml,
       appUrl: input.appUrl,
+    }),
+  };
+}
+
+/**
+ * Peer-blind unread reminder digest.
+ * Privacy invariant: NEVER include message bodies, sender names, or peer handles.
+ */
+export function renderUnreadReminderEmail(input: {
+  unreadChatCount: number;
+  pendingRequestCount: number;
+  appUrl?: string;
+  unsubscribeUrl: string;
+}): RenderedEmailTemplate {
+  const safeAppUrl = sanitizeUrl(input.appUrl ?? "https://dropnote.ch");
+  const safeUnsubUrl = sanitizeUrl(input.unsubscribeUrl);
+  const chats = Math.max(0, Math.floor(input.unreadChatCount));
+  const requests = Math.max(0, Math.floor(input.pendingRequestCount));
+
+  const parts: string[] = [];
+  if (chats > 0) {
+    parts.push(`${chats} unread chat${chats === 1 ? "" : "s"}`);
+  }
+  if (requests > 0) {
+    parts.push(`${requests} pending request${requests === 1 ? "" : "s"}`);
+  }
+  const summaryPhrase = parts.length > 0 ? parts.join(" and ") : "unread activity";
+
+  const subject = `You have ${summaryPhrase} waiting on DropNote`;
+  const text = [
+    `You have ${summaryPhrase} waiting on DropNote.`,
+    "",
+    "For your privacy, message content and sender details are never included in emails.",
+    `Open your inbox: ${safeAppUrl}/chats`,
+    "",
+    `Stop receiving unread reminder emails: ${safeUnsubUrl}`,
+  ].join("\n");
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#3f3f46;">
+      You have <strong>${escapeHtml(summaryPhrase)}</strong> waiting in your DropNote inbox.
+    </p>
+    <p style="margin:0 0 18px 0;font-size:13px;line-height:1.55;color:#52525b;">
+      For your privacy, message text and sender identities are never included in emails.
+    </p>
+    <div style="margin:0 0 18px 0;">
+      <a href="${escapeHtml(safeAppUrl)}/chats" style="display:inline-block;padding:11px 20px;border-radius:10px;background-color:#d97706;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">
+        Open DropNote Inbox
+      </a>
+    </div>
+    <p style="margin:0;font-size:12px;line-height:1.5;color:#71717a;">
+      Don't want these reminders?
+      <a href="${escapeHtml(safeUnsubUrl)}" style="color:#d97706;text-decoration:underline;">Unsubscribe in one click</a>.
+    </p>
+  `;
+
+  return {
+    subject,
+    text,
+    html: wrapBrandedEmail({
+      eyebrow: "DropNote Reminder",
+      heading: "Waiting in your inbox",
+      bodyHtml,
+      footerNote: "Sent only when you have been inactive with unread activity. You can turn these off anytime in Account Settings.",
+      appUrl: safeAppUrl,
+    }),
+  };
+}
+
+export function renderAdminNoticeEmail(input: {
+  subject: string;
+  heading: string;
+  message: string;
+  eyebrow?: string;
+  appUrl?: string;
+  replyToEmail?: string;
+}): RenderedEmailTemplate {
+  const safeAppUrl = sanitizeUrl(input.appUrl ?? "https://dropnote.ch");
+  const cleanSubject = input.subject.trim() || "Message from DropNote";
+  const cleanHeading = input.heading.trim() || cleanSubject;
+  const cleanEyebrow = input.eyebrow?.trim() || "DropNote Team";
+  const replyEmail = input.replyToEmail?.trim() || "info@dropnote.ch";
+
+  const paragraphs = input.message
+    .replace(/\r\n/g, "\n")
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const bodyHtml = paragraphs
+    .map(
+      (p) =>
+        `<p style="margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#3f3f46;">${escapeHtml(p).replace(/\n/g, "<br />")}</p>`,
+    )
+    .join("\n");
+
+  const text = [
+    cleanHeading,
+    "",
+    input.message.trim(),
+    "",
+    `Need help? Reply to ${replyEmail} or visit ${safeAppUrl}.`,
+  ].join("\n");
+
+  return {
+    subject: cleanSubject,
+    text,
+    html: wrapBrandedEmail({
+      eyebrow: cleanEyebrow,
+      heading: cleanHeading,
+      bodyHtml:
+        bodyHtml +
+        `<p style="margin:8px 0 0 0;font-size:12px;line-height:1.5;color:#71717a;">Questions? Contact <a href="mailto:${escapeHtml(replyEmail)}" style="color:#d97706;">${escapeHtml(replyEmail)}</a>.</p>`,
+      appUrl: safeAppUrl,
     }),
   };
 }

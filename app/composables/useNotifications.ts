@@ -240,6 +240,15 @@ export function useNotifications() {
         unreadByChat: nextUnread,
       };
       persist();
+      if (typeof navigator !== "undefined" && navigator.onLine !== false && deviceReady.value) {
+        void apiClient.chats
+          .markRead({
+            chatId,
+            readAt: nextIso,
+            anonToken: getAnonToken() || undefined,
+          })
+          .catch(() => {});
+      }
     }
     if (activeChatId.value === chatId) {
       clearChatSystemNotifications(chatId);
@@ -283,6 +292,14 @@ export function useNotifications() {
         nextReadMap[c.id] = c.last_at || new Date().toISOString();
         delete nextUnread[c.id];
         continue;
+      }
+
+      const serverReadIso = c.my_last_read_at ?? null;
+      if (serverReadIso) {
+        const localIso = nextReadMap[c.id];
+        if (!localIso || Date.parse(serverReadIso) > Date.parse(localIso)) {
+          nextReadMap[c.id] = serverReadIso;
+        }
       }
 
       const lastReadIso = nextReadMap[c.id];

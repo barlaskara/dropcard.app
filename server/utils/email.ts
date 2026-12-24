@@ -1,8 +1,14 @@
 import process from "node:process";
-import { createEmailSenderFromConfig, type EmailSenderPort } from "@dropnote/backend";
+import {
+  PostgresEmailTemplatesRepository,
+  createEmailSenderFromConfig,
+  type EmailSenderPort,
+} from "@dropnote/backend";
+import { getDbPool } from "./db";
 import { resolveDropNoteRuntimeEnv } from "./runtime-env";
 
 let _emailSender: EmailSenderPort | undefined;
+let _emailTemplatesRepo: PostgresEmailTemplatesRepository | undefined;
 
 export function getEmailSender(): EmailSenderPort {
   if (!_emailSender) {
@@ -21,7 +27,15 @@ export function getEmailSender(): EmailSenderPort {
       smtpPass: process.env.SMTP_PASS,
       emailFrom: process.env.EMAIL_FROM,
       emailReplyTo: process.env.EMAIL_REPLY_TO,
+      auditBcc: process.env.EMAIL_AUDIT_BCC,
     });
   }
   return _emailSender;
+}
+
+export function getEmailTemplatesRepository(): PostgresEmailTemplatesRepository {
+  if (!_emailTemplatesRepo) {
+    _emailTemplatesRepo = new PostgresEmailTemplatesRepository(() => getDbPool());
+  }
+  return _emailTemplatesRepo;
 }

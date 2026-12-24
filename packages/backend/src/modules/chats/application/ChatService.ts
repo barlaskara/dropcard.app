@@ -19,6 +19,8 @@ import {
   type ChatLeaveOutput,
   type ChatListInput,
   type ChatListOutput,
+  type ChatMarkReadInput,
+  type ChatMarkReadOutput,
   type ChatPollInput,
   type ChatPollOutput,
   type ChatRenameInput,
@@ -104,6 +106,7 @@ function computeChatListFingerprint(chats: ChatSummaryDto[]): string {
         c.auto_archived,
         c.archived_at,
         c.auto_delete_at,
+        c.my_last_read_at ?? null,
       ]),
     );
     hash.update("\n");
@@ -324,6 +327,7 @@ export class ChatService {
         peer_left: hasPeerLeft(c, mine),
         peer_deleted: hasPeerAccountDeleted(c, mine),
         custom_title: getSlotCustomTitle(c, mine),
+        my_last_read_at: mine === "a" ? (c.last_read_a_at ?? null) : (c.last_read_b_at ?? null),
         ...archiveState,
       };
     });
@@ -372,6 +376,12 @@ export class ChatService {
     const anonRepliesLimit = isAnonReceiver ? RECEIVER_ANON_REPLY_LIMIT : null;
     const paywall = isAnonReceiver && anonRepliesUsed >= RECEIVER_ANON_REPLY_LIMIT;
     const archiveState = computeSlotArchiveState(chat, role, this.now(), this.retention);
+
+    if (!input.before) {
+      void this.repo
+        .markSlotRead(chat.id, role, new Date(this.now()).toISOString())
+        .catch(() => {});
+    }
 
     return {
       chat: {
@@ -460,7 +470,9 @@ export class ChatService {
     }
 
     const inserted = await this.repo.insertMessage(chat.id, role, input.body);
-    await this.repo.touchChatActivity(chat.id, new Date(this.now()).toISOString());
+    const sentAtIso = new Date(this.now()).toISOString();
+    await this.repo.touchChatActivity(chat.id, sentAtIso);
+    void this.repo.markSlotRead(chat.id, role, sentAtIso).catch(() => {});
 
     const sentMessage = {
       id: inserted.id,
@@ -860,6 +872,26 @@ export class ChatService {
     return {
       ok: true,
       removedIds,
+    };
+  }
+
+  async markRead(
+    input: ChatMarkReadInput,
+    actor: ActorIdentity,
+  ): Promise<ChatMarkReadOutput> {
+    const { chat, role } = await this.getAccessibleActiveChat(
+      input.chatId,
+      actor,
+      "Chat not found or expired.",
+    );
+    const nowMs = this.now();
+    const requestedMs = input.readAt ? Date.parse(input.readAt) : nowMs;
+    const safeMs = Number.isFinite(requestedMs) ? Math.min(requestedMs, nowMs) : nowMs;
+    const lastReadAt = new Date(safeMs).toISOString();
+    await this.repo.markSlotRead(chat.id, role, lastReadAt);
+    return {
+      ok: true,
+      lastReadAt,
     };
   }
 }

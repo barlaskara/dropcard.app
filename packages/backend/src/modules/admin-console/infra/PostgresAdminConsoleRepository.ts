@@ -568,6 +568,40 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
     }
   }
 
+  async findConsumerUserEmailById(
+    userId: string,
+  ): Promise<{ id: string; email: string } | null> {
+    const res = await this.getPool().query(
+      `SELECT id, email FROM public.users WHERE id = $1::uuid LIMIT 1`,
+      [userId],
+    );
+    const row = res.rows[0] as { id?: string; email?: string | null } | undefined;
+    if (!row?.id || !row.email) return null;
+    return { id: row.id, email: row.email };
+  }
+
+  async findHostOrgOwnerEmailById(
+    orgId: string,
+  ): Promise<{ orgId: string; businessName: string; email: string } | null> {
+    const res = await this.getPool().query(
+      `SELECT o.id AS org_id, o.business_name, u.email
+       FROM public.host_organizations o
+       JOIN public.host_users u ON u.id = o.owner_host_user_id
+       WHERE o.id = $1::uuid
+       LIMIT 1`,
+      [orgId],
+    );
+    const row = res.rows[0] as
+      | { org_id?: string; business_name?: string; email?: string | null }
+      | undefined;
+    if (!row?.org_id || !row.email) return null;
+    return {
+      orgId: row.org_id,
+      businessName: String(row.business_name ?? "Host Organization"),
+      email: row.email,
+    };
+  }
+
   async insertAuditLog(input: {
     adminUserId: string;
     adminEmail: string;

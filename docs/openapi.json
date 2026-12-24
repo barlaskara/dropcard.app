@@ -1271,6 +1271,12 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "my_last_read_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -4352,6 +4358,9 @@
                         "maxAge"
                       ],
                       "additionalProperties": false
+                    },
+                    "email_reminders_enabled": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -4555,6 +4564,9 @@
                     "minLength": 16,
                     "maxLength": 128,
                     "pattern": "^[a-zA-Z0-9._:-]+$"
+                  },
+                  "emailRemindersEnabled": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -16917,6 +16929,1281 @@
               "schema": {
                 "type": "object",
                 "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chats/mark-read": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "summary": "Advance the caller's server-side read cursor for a chat without affecting retention timestamps",
+        "security": [
+          {
+            "deviceSessionHeader": []
+          },
+          {
+            "deviceSessionCookie": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "lastReadAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "lastReadAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "readAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "anonToken": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9._:-]+$"
+                  }
+                },
+                "required": [
+                  "chatId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/jobs/list": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "List admin-controlled scheduled background job configurations and last run summaries",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "jobKey": {
+                            "type": "string",
+                            "enum": [
+                              "email_unread_reminders",
+                              "db_purge"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "scheduleKind": {
+                            "type": "string",
+                            "enum": [
+                              "interval_minutes",
+                              "daily_utc"
+                            ]
+                          },
+                          "intervalMinutes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "runHourUtc": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 23
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "batchSize": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 50
+                          },
+                          "params": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          "lastRunAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "lastStatus": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "ok",
+                                  "partial",
+                                  "error",
+                                  "skipped"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "lastSummary": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "nextRunAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "updatedByEmail": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "jobKey",
+                          "label",
+                          "description",
+                          "enabled",
+                          "scheduleKind",
+                          "intervalMinutes",
+                          "runHourUtc",
+                          "batchSize",
+                          "params",
+                          "lastRunAt",
+                          "lastStatus",
+                          "lastSummary",
+                          "nextRunAt",
+                          "updatedByEmail",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "jobs"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/jobs/update": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Enable/disable or reconfigure a scheduled background job",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "job": {
+                      "type": "object",
+                      "properties": {
+                        "jobKey": {
+                          "type": "string",
+                          "enum": [
+                            "email_unread_reminders",
+                            "db_purge"
+                          ]
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "scheduleKind": {
+                          "type": "string",
+                          "enum": [
+                            "interval_minutes",
+                            "daily_utc"
+                          ]
+                        },
+                        "intervalMinutes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "runHourUtc": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 23
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "batchSize": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 50
+                        },
+                        "params": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "lastRunAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "lastStatus": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "partial",
+                                "error",
+                                "skipped"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lastSummary": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "nextRunAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "updatedByEmail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "jobKey",
+                        "label",
+                        "description",
+                        "enabled",
+                        "scheduleKind",
+                        "intervalMinutes",
+                        "runHourUtc",
+                        "batchSize",
+                        "params",
+                        "lastRunAt",
+                        "lastStatus",
+                        "lastSummary",
+                        "nextRunAt",
+                        "updatedByEmail",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "job"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jobKey": {
+                    "type": "string",
+                    "enum": [
+                      "email_unread_reminders",
+                      "db_purge"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "scheduleKind": {
+                    "type": "string",
+                    "enum": [
+                      "interval_minutes",
+                      "daily_utc"
+                    ]
+                  },
+                  "intervalMinutes": {
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 10080
+                  },
+                  "runHourUtc": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 23
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "batchSize": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                  },
+                  "inactiveDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90
+                  },
+                  "cooldownDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90
+                  }
+                },
+                "required": [
+                  "jobKey"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/jobs/run": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Manually trigger a scheduled background job (supports dryRun preview)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "jobKey": {
+                      "type": "string",
+                      "enum": [
+                        "email_unread_reminders",
+                        "db_purge"
+                      ]
+                    },
+                    "dryRun": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "partial",
+                        "error",
+                        "skipped"
+                      ]
+                    },
+                    "summary": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "jobKey",
+                    "dryRun",
+                    "status",
+                    "summary"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jobKey": {
+                    "type": "string",
+                    "enum": [
+                      "email_unread_reminders",
+                      "db_purge"
+                    ]
+                  },
+                  "dryRun": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "jobKey"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/email/send": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Send an on-demand templated email to a consumer user or host organization (metadata audited only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "messageId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "messageId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetType": {
+                    "type": "string",
+                    "enum": [
+                      "user",
+                      "host_org"
+                    ]
+                  },
+                  "targetId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "templateKey": {
+                    "type": "string",
+                    "enum": [
+                      "admin_notice",
+                      "enforcement_notice",
+                      "host_followup"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 140
+                  },
+                  "heading": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 120
+                  },
+                  "message": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 2000
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "targetType",
+                  "targetId",
+                  "templateKey",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/email-templates/list": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "List managed email templates with override status and sample HTML previews",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "templates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "otp_login",
+                              "welcome",
+                              "passkey_changed",
+                              "account_deleted",
+                              "enforcement_notice",
+                              "unread_reminder"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "isCustomized": {
+                            "type": "boolean"
+                          },
+                          "requiredTokens": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "allowedTokens": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "forbiddenTokens": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "subject": {
+                            "type": "string"
+                          },
+                          "eyebrow": {
+                            "type": "string"
+                          },
+                          "heading": {
+                            "type": "string"
+                          },
+                          "bodyText": {
+                            "type": "string"
+                          },
+                          "footerNote": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "updatedByEmail": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "updatedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "previewSubject": {
+                            "type": "string"
+                          },
+                          "previewHtml": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "description",
+                          "isCustomized",
+                          "requiredTokens",
+                          "allowedTokens",
+                          "forbiddenTokens",
+                          "subject",
+                          "eyebrow",
+                          "heading",
+                          "bodyText",
+                          "footerNote",
+                          "updatedByEmail",
+                          "updatedAt",
+                          "previewSubject",
+                          "previewHtml"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "templates"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/email-templates/update": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Save a validated structured override for a managed email template",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "template": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "enum": [
+                            "otp_login",
+                            "welcome",
+                            "passkey_changed",
+                            "account_deleted",
+                            "enforcement_notice",
+                            "unread_reminder"
+                          ]
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "isCustomized": {
+                          "type": "boolean"
+                        },
+                        "requiredTokens": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "allowedTokens": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "forbiddenTokens": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "subject": {
+                          "type": "string"
+                        },
+                        "eyebrow": {
+                          "type": "string"
+                        },
+                        "heading": {
+                          "type": "string"
+                        },
+                        "bodyText": {
+                          "type": "string"
+                        },
+                        "footerNote": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "updatedByEmail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "updatedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "previewSubject": {
+                          "type": "string"
+                        },
+                        "previewHtml": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "label",
+                        "description",
+                        "isCustomized",
+                        "requiredTokens",
+                        "allowedTokens",
+                        "forbiddenTokens",
+                        "subject",
+                        "eyebrow",
+                        "heading",
+                        "bodyText",
+                        "footerNote",
+                        "updatedByEmail",
+                        "updatedAt",
+                        "previewSubject",
+                        "previewHtml"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "template"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "enum": [
+                      "otp_login",
+                      "welcome",
+                      "passkey_changed",
+                      "account_deleted",
+                      "enforcement_notice",
+                      "unread_reminder"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 160
+                  },
+                  "eyebrow": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 60
+                  },
+                  "heading": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 120
+                  },
+                  "bodyText": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 4000
+                  },
+                  "footerNote": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "subject",
+                  "eyebrow",
+                  "heading",
+                  "bodyText"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/email-templates/reset": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Remove a database template override and restore the built-in default",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "template": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "enum": [
+                            "otp_login",
+                            "welcome",
+                            "passkey_changed",
+                            "account_deleted",
+                            "enforcement_notice",
+                            "unread_reminder"
+                          ]
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "isCustomized": {
+                          "type": "boolean"
+                        },
+                        "requiredTokens": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "allowedTokens": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "forbiddenTokens": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "subject": {
+                          "type": "string"
+                        },
+                        "eyebrow": {
+                          "type": "string"
+                        },
+                        "heading": {
+                          "type": "string"
+                        },
+                        "bodyText": {
+                          "type": "string"
+                        },
+                        "footerNote": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "updatedByEmail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "updatedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "previewSubject": {
+                          "type": "string"
+                        },
+                        "previewHtml": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "label",
+                        "description",
+                        "isCustomized",
+                        "requiredTokens",
+                        "allowedTokens",
+                        "forbiddenTokens",
+                        "subject",
+                        "eyebrow",
+                        "heading",
+                        "bodyText",
+                        "footerNote",
+                        "updatedByEmail",
+                        "updatedAt",
+                        "previewSubject",
+                        "previewHtml"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "template"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "enum": [
+                      "otp_login",
+                      "welcome",
+                      "passkey_changed",
+                      "account_deleted",
+                      "enforcement_notice",
+                      "unread_reminder"
+                    ]
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/email-templates/preview": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Validate and render a sandbox preview for a managed email template without saving",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "subject": {
+                      "type": "string"
+                    },
+                    "html": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "subject",
+                    "html",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "enum": [
+                      "otp_login",
+                      "welcome",
+                      "passkey_changed",
+                      "account_deleted",
+                      "enforcement_notice",
+                      "unread_reminder"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "eyebrow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "heading": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "bodyText": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "footerNote": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "subject",
+                  "eyebrow",
+                  "heading",
+                  "bodyText"
+                ],
                 "additionalProperties": false
               }
             }

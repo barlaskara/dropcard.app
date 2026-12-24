@@ -40,6 +40,7 @@ npx web-push generate-vapid-keys
 | `MIGRATION_DATABASE_URL` | **CLI / Migration CI only** *(never on app servers)* | CLI only | Direct (non-pooler) connection URI for the DB owner role used by `npm run db:migrate`. |
 | `MAINTENANCE_DATABASE_URL` | **Cron / CLI only** *(never on app servers)* | Cron only | Direct (non-pooler) connection URI for the zero-table-grant `dropnote_maintenance` role (store in GitHub Actions secret for `.github/workflows/db-purge.yml`). |
 | `PG_POOL_MAX` | **Can vary per server** | Optional (default `10`, clamped `1..50`) | Max PostgreSQL pool connections per Node worker. Budget so `N_servers × PG_POOL_MAX` stays safely below your PgBouncer/DB pool limit (e.g., `5` across 10 servers). |
+| `CRON_SECRET` | **Must be identical** *(and in GitHub Actions secret)* | Required for scheduled jobs ticker | `openssl rand -hex 32`. Bearer token authenticating `POST /api/internal/jobs/tick` (called hourly by `.github/workflows/scheduled-jobs.yml`). |
 | `DISABLE_IN_REQUEST_CLEANUP` | Same on all servers | Recommended (`true`) | Set `true` once an external nightly cron owns `purge_expired_data()` so runtime requests stop triggering cleanup. |
 | `UV_THREADPOOL_SIZE` | **Can vary per server** *(Node.js runtime var)* | Optional (default `4`) | Set to `8`–`16` on multi-vCPU VPS nodes to improve throughput for concurrent `scrypt` (Host Portal passwords), crypto, and DNS lookups. |
 
@@ -65,6 +66,7 @@ npx web-push generate-vapid-keys
 | `EMAIL_PROVIDER` | Same on all servers | Optional | Leave blank to auto-use SMTP whenever `SMTP_HOST` is set. Set `console` (or `EMAIL_PROVIDER_LOCAL=console`) locally to log OTPs instead of sending real mail. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Same on all servers | Yes *(for real OTP delivery)* | Credentials from your SMTP provider (e.g., Infomaniak: port `465` with `SMTP_SECURE=true`, or port `587` with `SMTP_SECURE=false`). |
 | `EMAIL_FROM`, `EMAIL_REPLY_TO` | Same on all servers | Yes | Sender and reply-to addresses, e.g., `"DropNote <info@dropnote.ch>"` and `info@dropnote.ch`. |
+| `EMAIL_AUDIT_BCC` | Same on all servers | Optional *(interim SMTP only)* | Optional BCC mailbox for non-OTP operational emails while on plain SMTP. **Never** BCCs `category: "otp"` login codes. Unset when switching `SMTP_HOST` to Brevo/Resend/Postmark. |
 
 > **Email signing note:** Cryptographic signing for email deliverability (**DKIM, SPF, DMARC**) is configured once at your SMTP provider and DNS records — **not** via per-server keys inside DropNote.
 

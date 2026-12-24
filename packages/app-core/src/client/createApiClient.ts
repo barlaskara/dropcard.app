@@ -38,6 +38,8 @@ import type {
   ChatLeaveOutput,
   ChatListInput,
   ChatListOutput,
+  ChatMarkReadInput,
+  ChatMarkReadOutput,
   ChatPollInput,
   ChatPollOutput,
   ChatRenameInput,
@@ -48,14 +50,27 @@ import type {
   ConsoleAirNotesModerateInput,
   ConsoleAuditLogsOutput,
   ConsoleAuthSessionOutput,
+  ConsoleEmailTemplatePreviewInput,
+  ConsoleEmailTemplatePreviewOutput,
+  ConsoleEmailTemplateResetInput,
+  ConsoleEmailTemplateUpdateInput,
+  ConsoleEmailTemplateUpdateOutput,
+  ConsoleEmailTemplatesListOutput,
   ConsoleHostReviewInput,
   ConsoleHostReviewOutput,
   ConsoleHostsListInput,
   ConsoleHostsListOutput,
+  ConsoleJobRunInput,
+  ConsoleJobRunOutput,
+  ConsoleJobUpdateInput,
+  ConsoleJobUpdateOutput,
+  ConsoleJobsListOutput,
   ConsoleOpenFeedListOutput,
   ConsoleOpenFeedModerateInput,
   ConsoleOverviewOutput,
   ConsoleSafetyReportsOutput,
+  ConsoleSendEmailInput,
+  ConsoleSendEmailOutput,
   ConsoleSpaceUpdateInput,
   ConsoleSpaceUpdateOutput,
   ConsoleSpacesListInput,
@@ -316,6 +331,12 @@ export function createApiClient(options: ApiClientOptions) {
       batchLeave(input: ChatBatchLeaveInput): Promise<ChatBatchLeaveOutput> {
         return transport.post<ChatBatchLeaveOutput>(
           joinUrl(baseUrl, "/api/chats/batch-leave"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      markRead(input: ChatMarkReadInput): Promise<ChatMarkReadOutput> {
+        return transport.post<ChatMarkReadOutput>(
+          joinUrl(baseUrl, "/api/chats/mark-read"),
           input as unknown as Record<string, unknown>,
         );
       },
@@ -838,6 +859,60 @@ export function createApiClient(options: ApiClientOptions) {
         return transport.post<ConsoleAuditLogsOutput>(
           joinUrl(baseUrl, "/api/console/audit/list"),
           {},
+        );
+      },
+      listJobs(): Promise<ConsoleJobsListOutput> {
+        return transport.post<ConsoleJobsListOutput>(
+          joinUrl(baseUrl, "/api/console/jobs/list"),
+          {},
+        );
+      },
+      updateJob(input: ConsoleJobUpdateInput): Promise<ConsoleJobUpdateOutput> {
+        return transport.post<ConsoleJobUpdateOutput>(
+          joinUrl(baseUrl, "/api/console/jobs/update"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      runJob(input: ConsoleJobRunInput): Promise<ConsoleJobRunOutput> {
+        return transport.post<ConsoleJobRunOutput>(
+          joinUrl(baseUrl, "/api/console/jobs/run"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      sendEmail(input: ConsoleSendEmailInput): Promise<ConsoleSendEmailOutput> {
+        return transport.post<ConsoleSendEmailOutput>(
+          joinUrl(baseUrl, "/api/console/email/send"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listEmailTemplates(): Promise<ConsoleEmailTemplatesListOutput> {
+        return transport.post<ConsoleEmailTemplatesListOutput>(
+          joinUrl(baseUrl, "/api/console/email-templates/list"),
+          {},
+        );
+      },
+      updateEmailTemplate(
+        input: ConsoleEmailTemplateUpdateInput,
+      ): Promise<ConsoleEmailTemplateUpdateOutput> {
+        return transport.post<ConsoleEmailTemplateUpdateOutput>(
+          joinUrl(baseUrl, "/api/console/email-templates/update"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      resetEmailTemplate(
+        input: ConsoleEmailTemplateResetInput,
+      ): Promise<ConsoleEmailTemplateUpdateOutput> {
+        return transport.post<ConsoleEmailTemplateUpdateOutput>(
+          joinUrl(baseUrl, "/api/console/email-templates/reset"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      previewEmailTemplate(
+        input: ConsoleEmailTemplatePreviewInput,
+      ): Promise<ConsoleEmailTemplatePreviewOutput> {
+        return transport.post<ConsoleEmailTemplatePreviewOutput>(
+          joinUrl(baseUrl, "/api/console/email-templates/preview"),
+          input as unknown as Record<string, unknown>,
         );
       },
     },

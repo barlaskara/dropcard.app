@@ -6,7 +6,9 @@ import type { Pool } from "pg";
 import { normalizeAndValidateBusinessEmail } from "@dropnote/contracts";
 import {
   renderOtpLoginEmail,
+  resolveManagedEmailTemplate,
   type EmailSenderPort,
+  type EmailTemplateOverrideProvider,
 } from "../../../kernel/email";
 import {
   buildAbuseIdentifiers,
@@ -18,6 +20,7 @@ import { computeEmailHmac } from "../domain/EmailHmac";
 export interface HostPortalAuthConfig {
   pool: Pool;
   emailSender: EmailSenderPort;
+  emailTemplateStore?: EmailTemplateOverrideProvider;
   secret: string;
   baseURL: string;
   trustedOrigins: string[];
@@ -79,6 +82,7 @@ export function createHostPortalAuth(config: HostPortalAuthConfig) {
   const {
     pool,
     emailSender,
+    emailTemplateStore,
     secret,
     baseURL,
     trustedOrigins,
@@ -101,16 +105,23 @@ export function createHostPortalAuth(config: HostPortalAuthConfig) {
         max: 5,
       },
       async sendVerificationOTP({ email, otp }) {
-        const rendered = renderOtpLoginEmail({
-          code: otp,
-          expiresMinutes: 10,
-          appUrl: baseURL,
+        const rendered = await resolveManagedEmailTemplate({
+          key: "otp_login",
+          variables: { code: otp.trim(), expiresMinutes: "10", appUrl: baseURL },
+          templateStore: emailTemplateStore,
+          fallback: () =>
+            renderOtpLoginEmail({
+              code: otp,
+              expiresMinutes: 10,
+              appUrl: baseURL,
+            }),
         });
         await emailSender.send({
           to: email,
           subject: `DropNote Host Portal · ${rendered.subject}`,
           html: rendered.html,
           text: rendered.text,
+          category: "otp",
         });
       },
     }),

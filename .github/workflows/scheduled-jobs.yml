@@ -1,0 +1,42 @@
+name: Scheduled Jobs Ticker
+
+on:
+  schedule:
+    # Runs hourly at :17 UTC; backend decides which enabled DB jobs are due.
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-jobs-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    name: Call /api/internal/jobs/tick
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Trigger due scheduled jobs via HTTPS API
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL || 'https://dropnote.ch' }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${CRON_SECRET:-}" ]; then
+            echo "::error::CRON_SECRET repository secret is not set."
+            exit 1
+          fi
+
+          BASE_URL="${APP_URL%/}"
+          echo "Ticking scheduled jobs at ${BASE_URL}/api/internal/jobs/tick"
+
+          curl -fsS -X POST "${BASE_URL}/api/internal/jobs/tick" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json" \
+            -d '{}'
+          echo ""

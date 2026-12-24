@@ -1120,4 +1120,47 @@ describe("ChatService & ChatPolicy", () => {
 
     expect(repo.cleanedUpChatIds).toEqual([]);
   });
+
+  it("advances last_read_<slot>_at on markRead and get without touching last_activity_at", async () => {
+    const nowMs = Date.parse("2026-12-24T12:00:00.000Z");
+    const { repo, service } = setupChats(nowMs);
+    const oldActivityIso = new Date(nowMs - 10 * 86_400_000).toISOString();
+    const alice = makeActor({ userId: "usr-a", deviceId: "dev-a" });
+
+    repo.seedChat({
+      id: "chat-read-test",
+      kind: "contact",
+      qr_code_id: null,
+      device_a: "dev-a",
+      device_b: "dev-b",
+      anon_token_a: null,
+      anon_token_b: null,
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-b",
+      bound_at: oldActivityIso,
+      expires_at: null,
+      last_activity_at: oldActivityIso,
+      created_at: oldActivityIso,
+      last_read_a_at: oldActivityIso,
+    });
+
+    const markRes = await service.markRead(
+      { chatId: "chat-read-test", readAt: new Date(nowMs - 60_000).toISOString() },
+      alice,
+    );
+    expect(markRes.ok).toBe(true);
+    const chatAfterMark = await repo.findChatById("chat-read-test");
+    expect(chatAfterMark?.last_activity_at).toBe(oldActivityIso);
+    expect(chatAfterMark?.last_read_a_at).toBe(new Date(nowMs - 60_000).toISOString());
+
+    await service.get({ chatId: "chat-read-test" }, alice);
+    // Allow fire-and-forget microtask to flush
+    await Promise.resolve();
+    const chatAfterGet = await repo.findChatById("chat-read-test");
+    expect(chatAfterGet?.last_activity_at).toBe(oldActivityIso);
+    expect(chatAfterGet?.last_read_a_at).toBe(new Date(nowMs).toISOString());
+
+    const listed = await service.list(alice);
+    expect(listed.chats[0]?.my_last_read_at).toBe(new Date(nowMs).toISOString());
+  });
 });

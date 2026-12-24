@@ -16,7 +16,12 @@ import {
   UnauthorizedError,
   ValidationError,
 } from "../../../kernel/errors";
-import { renderAccountDeletedEmail, type EmailSenderPort } from "../../../kernel/email";
+import {
+  renderAccountDeletedEmail,
+  resolveManagedEmailTemplate,
+  type EmailSenderPort,
+  type EmailTemplateOverrideProvider,
+} from "../../../kernel/email";
 import type { NotificationService } from "../../notifications";
 import { evaluateDeviceAccess, selectDevicesToRetire } from "../domain/IdentityPolicy";
 import type { DeviceCryptoPort, IdentityRepository } from "../ports/IdentityPorts";
@@ -26,6 +31,8 @@ export interface IdentityServiceDeps {
   crypto: DeviceCryptoPort;
   notifications: NotificationService;
   emailSender?: EmailSenderPort;
+  emailTemplateStore?: EmailTemplateOverrideProvider;
+  appUrl?: string;
   now?: () => number;
   onBackgroundCleanup?: () => void;
 }
@@ -35,6 +42,8 @@ export class IdentityService {
   private readonly crypto: DeviceCryptoPort;
   private readonly notifications: NotificationService;
   private readonly emailSender?: EmailSenderPort;
+  private readonly emailTemplateStore?: EmailTemplateOverrideProvider;
+  private readonly appUrl: string;
   private readonly now: () => number;
   private readonly onBackgroundCleanup?: () => void;
 
@@ -43,6 +52,8 @@ export class IdentityService {
     this.crypto = deps.crypto;
     this.notifications = deps.notifications;
     this.emailSender = deps.emailSender;
+    this.emailTemplateStore = deps.emailTemplateStore;
+    this.appUrl = deps.appUrl ?? "https://dropnote.ch";
     this.now = deps.now ?? (() => Date.now());
     this.onBackgroundCleanup = deps.onBackgroundCleanup;
   }
@@ -403,15 +414,20 @@ export class IdentityService {
       }),
       ...(res.deletedEmail && this.emailSender
         ? [
-            (() => {
-              const rendered = renderAccountDeletedEmail({
-                timestampIso: new Date(nowMs).toISOString(),
+            (async () => {
+              const timestampIso = new Date(nowMs).toISOString();
+              const rendered = await resolveManagedEmailTemplate({
+                key: "account_deleted",
+                variables: { timestampIso, appUrl: this.appUrl },
+                templateStore: this.emailTemplateStore,
+                fallback: () => renderAccountDeletedEmail({ timestampIso, appUrl: this.appUrl }),
               });
-              return this.emailSender.send({
+              return this.emailSender!.send({
                 to: res.deletedEmail!,
                 subject: rendered.subject,
                 html: rendered.html,
                 text: rendered.text,
+                category: "account_deleted",
               });
             })(),
           ]

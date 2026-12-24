@@ -43,6 +43,7 @@ export interface ChatRepository {
     deletedAtIso: string,
   ): Promise<ChatMessageRecord>;
   touchChatActivity(chatId: string, nowIso: string): Promise<void>;
+  markSlotRead(chatId: string, slot: "a" | "b", readAtIso: string): Promise<void>;
   markSlotLeft(chatId: string, slot: "a" | "b", nowIso: string): Promise<void>;
   purgeAnonymousSlot(chatId: string, slot: "a" | "b", nowIso: string): Promise<void>;
   updateSlotTitle(chatId: string, slot: "a" | "b", title: string | null): Promise<void>;

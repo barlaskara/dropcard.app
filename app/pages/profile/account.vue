@@ -56,6 +56,9 @@ const passkeyBusy = ref(false);
 const passkeyError = ref<string | null>(null);
 const passkeySupported = ref(false);
 const hasPasskeyOnThisDevice = ref(false);
+const emailRemindersEnabled = ref(true);
+const emailRemindersLoading = ref(false);
+const emailRemindersBusy = ref(false);
 
 const deleteAccountOpen = ref(false);
 const deleteConfirmText = ref("");
@@ -120,6 +123,38 @@ async function loadPasskeys() {
   }
 }
 
+async function loadEmailRemindersPref() {
+  if (!authed.value || !isOnline.value) return;
+  emailRemindersLoading.value = true;
+  try {
+    const profile = await apiClient.profile.get();
+    emailRemindersEnabled.value = profile.email_reminders_enabled !== false;
+  } catch {
+    // non-fatal
+  } finally {
+    emailRemindersLoading.value = false;
+  }
+}
+
+async function handleToggleEmailReminders() {
+  if (emailRemindersBusy.value || !isOnline.value) return;
+  const nextVal = !emailRemindersEnabled.value;
+  emailRemindersBusy.value = true;
+  try {
+    await apiClient.profile.update({ emailRemindersEnabled: nextVal });
+    emailRemindersEnabled.value = nextVal;
+    toast.success(
+      nextVal
+        ? "Unread email reminders enabled."
+        : "Unread email reminders paused.",
+    );
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not update email reminder setting."));
+  } finally {
+    emailRemindersBusy.value = false;
+  }
+}
+
 watch(
   [authed, signingOut, () => session.value?.user?.email ?? ""],
   async ([isAuthed, isSigningOut, sessEmail]) => {
@@ -127,11 +162,12 @@ watch(
       if (isSigningOut) return;
       email.value = "";
       passkeys.value = [];
+      emailRemindersEnabled.value = true;
       return;
     }
     email.value = sessEmail;
     passkeySupported.value = await isPlatformPasskeyAvailable();
-    await loadPasskeys();
+    await Promise.all([loadPasskeys(), loadEmailRemindersPref()]);
   },
   { immediate: true },
 );
@@ -459,6 +495,45 @@ async function handleDeleteAccount() {
               </button>
             </li>
           </ul>
+        </section>
+
+        <!-- 2b. Unread Email Reminders -->
+        <section
+          :class="[
+            'surface-card flex flex-wrap items-center justify-between gap-3 p-5 transition-opacity',
+            signingOut ? 'pointer-events-none opacity-60' : '',
+          ]"
+        >
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex items-center gap-2">
+              <Mail class="size-4 shrink-0 text-primary" aria-hidden="true" />
+              <h2 class="text-sm font-semibold text-foreground">Unread email reminders</h2>
+            </div>
+            <p class="text-xs leading-relaxed text-muted-foreground">
+              Get a rare, peer-blind heads-up if you've been inactive for 7 days with unread messages or pending requests. Never includes message text.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            :aria-checked="emailRemindersEnabled"
+            :disabled="emailRemindersBusy || emailRemindersLoading || !isOnline"
+            class="theme-motion inline-flex min-h-10 shrink-0 items-center rounded-xl border border-border px-3.5 text-xs font-semibold disabled:opacity-50"
+            :class="
+              emailRemindersEnabled
+                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : 'bg-surface-2 text-muted-foreground'
+            "
+            @click="handleToggleEmailReminders"
+          >
+            {{
+              emailRemindersBusy
+                ? "Saving…"
+                : emailRemindersEnabled
+                  ? "Enabled"
+                  : "Off"
+            }}
+          </button>
         </section>
       </template>
 

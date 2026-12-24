@@ -14,7 +14,7 @@
     "preview": "nuxt preview",
     "lint": "eslint app server shared packages",
     "format": "prettier --write .",
-    "typecheck": "vue-tsc --noEmit",
+    "typecheck": "nuxt typecheck",
     "verify:packages": "npm run typecheck --workspaces",
     "openapi:generate": "node scripts/generate-openapi.mjs",
     "db:migrate": "node scripts/db-migrate.mjs",

@@ -25,6 +25,7 @@ const CHAT_WITH_QR_SELECT = `
     c.created_at, c.bound_at, c.frozen_at, c.frozen_reason,
     c.left_a_at, c.left_b_at, c.archived_a_at, c.archived_b_at,
     c.unarchived_a_at, c.unarchived_b_at, c.title_a, c.title_b,
+    c.last_read_a_at, c.last_read_b_at,
     c.device_a, c.device_b, c.anon_token_a, c.anon_token_b,
     c.participant_a_id, c.participant_b_id,
     q.message AS qr_message,
@@ -64,6 +65,8 @@ function mapChatRow(row: Record<string, any>): ChatRowRecord {
     unarchived_b_at: toIsoOrNull(row.unarchived_b_at),
     title_a: row.title_a ?? null,
     title_b: row.title_b ?? null,
+    last_read_a_at: toIsoOrNull(row.last_read_a_at),
+    last_read_b_at: toIsoOrNull(row.last_read_b_at),
     device_a: row.device_a ?? null,
     device_b: row.device_b ?? null,
     anon_token_a: row.anon_token_a ?? null,
@@ -347,6 +350,20 @@ export class PostgresChatRepository implements ChatRepository {
            archived_b_at = NULL
        WHERE id = $1::uuid`,
       [chatId, nowIso],
+    );
+  }
+
+  /**
+   * Advances only the caller's read cursor.
+   * Retention invariant: NEVER touches last_activity_at.
+   */
+  async markSlotRead(chatId: string, slot: "a" | "b", readAtIso: string): Promise<void> {
+    const col = slot === "a" ? "last_read_a_at" : "last_read_b_at";
+    await this.deps.getPool().query(
+      `UPDATE public.chats
+       SET ${col} = GREATEST(COALESCE(${col}, '-infinity'::timestamptz), $2::timestamptz)
+       WHERE id = $1::uuid`,
+      [chatId, readAtIso],
     );
   }
 

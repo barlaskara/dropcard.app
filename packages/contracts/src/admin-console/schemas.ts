@@ -159,6 +159,148 @@ export const consoleSpaceUpdateOutputSchema = z.object({
   space: consoleSpaceItemSchema,
 });
 
+export const consoleJobKeySchema = z.enum(["email_unread_reminders", "db_purge"]);
+export const consoleJobScheduleKindSchema = z.enum(["interval_minutes", "daily_utc"]);
+export const consoleJobStatusSchema = z.enum(["ok", "partial", "error", "skipped"]);
+
+export const consoleJobConfigDtoSchema = z.object({
+  jobKey: consoleJobKeySchema,
+  label: z.string(),
+  description: z.string(),
+  enabled: z.boolean(),
+  scheduleKind: consoleJobScheduleKindSchema,
+  intervalMinutes: z.number().int(),
+  runHourUtc: z.number().int().min(0).max(23).nullable(),
+  batchSize: z.number().int().min(1).max(50),
+  params: z.record(z.string(), z.unknown()),
+  lastRunAt: z.string().nullable(),
+  lastStatus: consoleJobStatusSchema.nullable(),
+  lastSummary: z.record(z.string(), z.unknown()).nullable(),
+  nextRunAt: z.string().nullable(),
+  updatedByEmail: z.string().nullable(),
+  updatedAt: z.string(),
+});
+
+export const consoleJobsListOutputSchema = z.object({
+  jobs: z.array(consoleJobConfigDtoSchema),
+});
+
+export const consoleJobUpdateInputSchema = z.object({
+  jobKey: consoleJobKeySchema,
+  enabled: z.boolean().optional(),
+  scheduleKind: consoleJobScheduleKindSchema.optional(),
+  intervalMinutes: z.number().int().min(15).max(10080).optional(),
+  runHourUtc: z.number().int().min(0).max(23).nullable().optional(),
+  batchSize: z.number().int().min(1).max(50).optional(),
+  inactiveDays: z.number().int().min(1).max(90).optional(),
+  cooldownDays: z.number().int().min(1).max(90).optional(),
+});
+
+export const consoleJobUpdateOutputSchema = z.object({
+  ok: z.literal(true),
+  job: consoleJobConfigDtoSchema,
+});
+
+export const consoleJobRunInputSchema = z.object({
+  jobKey: consoleJobKeySchema,
+  dryRun: z.boolean().optional(),
+});
+
+export const consoleJobRunOutputSchema = z.object({
+  ok: z.literal(true),
+  jobKey: consoleJobKeySchema,
+  dryRun: z.boolean(),
+  status: consoleJobStatusSchema,
+  summary: z.record(z.string(), z.unknown()),
+});
+
+export const consoleSendEmailTemplateKeySchema = z.enum([
+  "admin_notice",
+  "enforcement_notice",
+  "host_followup",
+]);
+
+export const consoleSendEmailInputSchema = z.object({
+  targetType: z.enum(["user", "host_org"]),
+  targetId: z.string().uuid(),
+  templateKey: consoleSendEmailTemplateKeySchema,
+  subject: z.string().trim().min(3).max(140).optional(),
+  heading: z.string().trim().min(3).max(120).optional(),
+  message: z.string().trim().min(5).max(2000),
+  reason: z.string().trim().max(200).optional(),
+});
+
+export const consoleSendEmailOutputSchema = z.object({
+  ok: z.literal(true),
+  messageId: z.string().nullable(),
+});
+
+export const consoleEmailTemplateKeySchema = z.enum([
+  "otp_login",
+  "welcome",
+  "passkey_changed",
+  "account_deleted",
+  "enforcement_notice",
+  "unread_reminder",
+]);
+
+export const consoleEmailTemplateItemSchema = z.object({
+  key: consoleEmailTemplateKeySchema,
+  label: z.string(),
+  description: z.string(),
+  isCustomized: z.boolean(),
+  requiredTokens: z.array(z.string()),
+  allowedTokens: z.array(z.string()),
+  forbiddenTokens: z.array(z.string()),
+  subject: z.string(),
+  eyebrow: z.string(),
+  heading: z.string(),
+  bodyText: z.string(),
+  footerNote: z.string().nullable(),
+  updatedByEmail: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+  previewSubject: z.string(),
+  previewHtml: z.string(),
+});
+
+export const consoleEmailTemplatesListOutputSchema = z.object({
+  templates: z.array(consoleEmailTemplateItemSchema),
+});
+
+export const consoleEmailTemplateUpdateInputSchema = z.object({
+  key: consoleEmailTemplateKeySchema,
+  subject: z.string().trim().min(3).max(160),
+  eyebrow: z.string().trim().min(2).max(60),
+  heading: z.string().trim().min(3).max(120),
+  bodyText: z.string().trim().min(10).max(4000),
+  footerNote: z.string().trim().max(300).nullable().optional(),
+});
+
+export const consoleEmailTemplateUpdateOutputSchema = z.object({
+  ok: z.literal(true),
+  template: consoleEmailTemplateItemSchema,
+});
+
+export const consoleEmailTemplateResetInputSchema = z.object({
+  key: consoleEmailTemplateKeySchema,
+});
+
+export const consoleEmailTemplatePreviewInputSchema = z.object({
+  key: consoleEmailTemplateKeySchema,
+  subject: z.string().trim().min(1).max(160),
+  eyebrow: z.string().trim().min(1).max(60),
+  heading: z.string().trim().min(1).max(120),
+  bodyText: z.string().trim().min(1).max(4000),
+  footerNote: z.string().trim().max(300).nullable().optional(),
+});
+
+export const consoleEmailTemplatePreviewOutputSchema = z.object({
+  ok: z.literal(true),
+  subject: z.string(),
+  html: z.string(),
+  text: z.string(),
+});
+
 export type ConsoleAdminUserDto = z.infer<typeof consoleAdminUserDtoSchema>;
 export type ConsoleAuthSessionOutput = z.infer<typeof consoleAuthSessionOutputSchema>;
 export type ConsoleOverviewOutput = z.infer<typeof consoleOverviewOutputSchema>;
@@ -182,3 +324,23 @@ export type ConsoleSpacesListInput = z.infer<typeof consoleSpacesListInputSchema
 export type ConsoleSpacesListOutput = z.infer<typeof consoleSpacesListOutputSchema>;
 export type ConsoleSpaceUpdateInput = z.infer<typeof consoleSpaceUpdateInputSchema>;
 export type ConsoleSpaceUpdateOutput = z.infer<typeof consoleSpaceUpdateOutputSchema>;
+export type ConsoleJobKey = z.infer<typeof consoleJobKeySchema>;
+export type ConsoleJobScheduleKind = z.infer<typeof consoleJobScheduleKindSchema>;
+export type ConsoleJobStatus = z.infer<typeof consoleJobStatusSchema>;
+export type ConsoleJobConfigDto = z.infer<typeof consoleJobConfigDtoSchema>;
+export type ConsoleJobsListOutput = z.infer<typeof consoleJobsListOutputSchema>;
+export type ConsoleJobUpdateInput = z.infer<typeof consoleJobUpdateInputSchema>;
+export type ConsoleJobUpdateOutput = z.infer<typeof consoleJobUpdateOutputSchema>;
+export type ConsoleJobRunInput = z.infer<typeof consoleJobRunInputSchema>;
+export type ConsoleJobRunOutput = z.infer<typeof consoleJobRunOutputSchema>;
+export type ConsoleSendEmailTemplateKey = z.infer<typeof consoleSendEmailTemplateKeySchema>;
+export type ConsoleSendEmailInput = z.infer<typeof consoleSendEmailInputSchema>;
+export type ConsoleSendEmailOutput = z.infer<typeof consoleSendEmailOutputSchema>;
+export type ConsoleEmailTemplateKey = z.infer<typeof consoleEmailTemplateKeySchema>;
+export type ConsoleEmailTemplateItemDto = z.infer<typeof consoleEmailTemplateItemSchema>;
+export type ConsoleEmailTemplatesListOutput = z.infer<typeof consoleEmailTemplatesListOutputSchema>;
+export type ConsoleEmailTemplateUpdateInput = z.infer<typeof consoleEmailTemplateUpdateInputSchema>;
+export type ConsoleEmailTemplateUpdateOutput = z.infer<typeof consoleEmailTemplateUpdateOutputSchema>;
+export type ConsoleEmailTemplateResetInput = z.infer<typeof consoleEmailTemplateResetInputSchema>;
+export type ConsoleEmailTemplatePreviewInput = z.infer<typeof consoleEmailTemplatePreviewInputSchema>;
+export type ConsoleEmailTemplatePreviewOutput = z.infer<typeof consoleEmailTemplatePreviewOutputSchema>;

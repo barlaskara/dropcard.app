@@ -61,6 +61,10 @@ export interface AdminConsoleRepository {
     suspend: boolean;
     reason: string | null;
   }): Promise<boolean>;
+  findConsumerUserEmailById?(userId: string): Promise<{ id: string; email: string } | null>;
+  findHostOrgOwnerEmailById?(
+    orgId: string,
+  ): Promise<{ orgId: string; businessName: string; email: string } | null>;
   insertAuditLog(input: {
     adminUserId: string;
     adminEmail: string;
