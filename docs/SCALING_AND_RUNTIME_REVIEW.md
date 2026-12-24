@@ -84,7 +84,7 @@ DropNote is **ready to scale horizontally across multiple stateless Node.js/Nitr
 1. Provision the `dropnote_maintenance` role on the production database (see [`DATABASE_MIGRATION_GUIDE.md`](./DATABASE_MIGRATION_GUIDE.md)).
 2. Run `npm run db:migrate && npm run db:check` to apply Migration `09` and verify all 3 roles (`42` tables, `14` functions).
 3. Add `MAINTENANCE_DATABASE_URL` to GitHub Secrets, confirm `.github/workflows/db-purge.yml` succeeds, and set `DISABLE_IN_REQUEST_CLEANUP=true` in the production app environment.
-4. Verify identical shared secrets and sizing across every server: `BETTER_AUTH_SECRET`, `DEVICE_SESSION_SECRET`, `EMAIL_HMAC_PEPPER`, `VAPID_*`, `TRUST_PROXY=true`, and `PG_POOL_MAX` budgeted safely below PgBouncer limits (`N × PG_POOL_MAX`).
+4. Verify identical shared secrets and sizing across every server: `BETTER_AUTH_SECRET`, `DEVICE_SESSION_SECRET`, `EMAIL_HMAC_PEPPER`, `VAPID_*`, `TRUST_PROXY=true`, and `PG_POOL_MAX` budgeted safely below PgBouncer limits (`N × PG_POOL_MAX`). See [`ENVIRONMENT_VARIABLES.md`](./ENVIRONMENT_VARIABLES.md).
 
 ### Future High-Scale Backlog (Defer Until Traffic Warrants)
 
