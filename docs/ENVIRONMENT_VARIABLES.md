@@ -101,6 +101,26 @@ npx web-push generate-vapid-keys
 
 ---
 
+## Running Multiple Domains or Subdomains Against One Database
+
+When two origins share the same PostgreSQL database (for example during a domain migration or alias), keep **database, crypto, and VAPID secrets identical** and only update domain-bound settings:
+
+| Area / Env Vars | Subdomain *(e.g. `app.dropnote.ch`)* | Different Domain *(e.g. `otherdomain.com`)* | Risk If Misconfigured |
+| :--- | :--- | :--- | :--- |
+| **Database, S3 & Cleanup** (`DATABASE_URL`, `S3_*`, `DISABLE_IN_REQUEST_CLEANUP`) | **Keep identical** | **Keep identical** | Split data, missing avatars, or competing retention cleanups. |
+| **Crypto Secrets** (`EMAIL_HMAC_PEPPER`, `BETTER_AUTH_SECRET`, `DEVICE_SESSION_SECRET`) | **Keep identical** | **Keep identical** | Different `EMAIL_HMAC_PEPPER` breaks `users.email_hmac` / `banned_email_hashes` lookups in the shared DB, letting banned emails bypass checks. |
+| **Web Push / VAPID** (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) | **Keep identical** (`VAPID_SUBJECT` does not need to match the page domain) | **Keep identical** (`VAPID_SUBJECT` does not need to match the page domain) | `push_subscriptions` is shared; mismatched keys cause `VapidPkHashMismatch`, and `server/utils/push.ts` deletes the other domain's valid subscriptions as stale. |
+| **Auth URLs & Origins** (`BETTER_AUTH_URL`, `WEBAUTHN_ORIGINS`, `HOST_AUTH_URL`, `CONSOLE_AUTH_URL`) | Update to `https://app.dropnote.ch` (or include it in `WEBAUTHN_ORIGINS`). | Update all to `https://otherdomain.com` (plus `host.*` / `console.*` if used). | `server/utils/runtime-env.ts` defaults to `https://dropnote.ch`, causing Better Auth `trustedOrigins` / CSRF `403` errors and wrong `appUrl` links. |
+| **Passkeys** (`WEBAUTHN_RP_ID`) | Keep `dropnote.ch` and add `https://app.dropnote.ch` to `WEBAUTHN_ORIGINS` — existing passkeys keep working. | Change to `otherdomain.com`. Existing `dropnote.ch` passkeys will **not** work cross-domain (users sign in via OTP and register a new passkey). | Browser throws WebAuthn `SecurityError` on passkey login or registration. |
+| **Cloudflare Turnstile / hCaptcha** (`TURNSTILE_HOSTNAMES_PROD`, widget dashboard) | Add the subdomain in the widget dashboard (unless covered by apex `dropnote.ch`) and in `TURNSTILE_HOSTNAMES_PROD` (or leave unset to auto-derive from `BETTER_AUTH_URL`). | Add `otherdomain.com` (and `host.otherdomain.com`) in **both** the widget dashboard and `TURNSTILE_HOSTNAMES_PROD` (or leave unset to auto-derive). | Login/OTP fails server-side CAPTCHA verification with a hostname mismatch even when the widget renders. |
+| **Email / SMTP** (`SMTP_*`, `EMAIL_FROM`, `EMAIL_REPLY_TO`) | **No change needed** if keeping `EMAIL_FROM="DropNote <info@dropnote.ch>"`. | **No change needed** if keeping `info@dropnote.ch`; if switching `EMAIL_FROM` to `@otherdomain.com`, authorize that domain and SPF/DKIM/DMARC at the SMTP provider first. | SMTP rejects the `FROM` address or OTP emails land in spam. |
+| **Map Tiles** (`NUXT_PUBLIC_MAP_API_KEY`) | Ensure the provider's HTTP Referer allowlist includes `*.dropnote.ch` (not only `dropnote.ch`). | Add `otherdomain.com` / `*.otherdomain.com` to the HTTP Referer allowlist. | Leaflet map tiles return `403 Forbidden`. |
+| **Cookies & Sessions** | Host-only cookies — users sign in separately on `app.dropnote.ch` vs. `dropnote.ch` (same DB account, separate browser cookie). | Host-only cookies — separate browser session per domain, same DB user and chats. | Expected browser behavior; nothing breaks. |
+
+> **Safety note:** Only share one database across domains when **every** domain serves production users. Never point a staging or preview subdomain (such as `staging.dropnote.ch`) at the production database.
+
+---
+
 ## Secret Rotation Impact
 
 | Secret | Effect of Rotating | Rollout Note |
