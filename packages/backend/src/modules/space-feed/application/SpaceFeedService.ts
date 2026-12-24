@@ -166,6 +166,31 @@ export class SpaceFeedService {
     const canPost =
       canModerate || (checkinStatus === "active" && !space.feed_paused && !muted);
 
+    const viewerHasCoords =
+      space.short_id === "open" &&
+      typeof input.lat === "number" &&
+      typeof input.lng === "number";
+    const radiusKm = input.radiusKm ?? DEFAULT_OPEN_FEED_RADIUS_KM;
+    let geoBounds:
+      | { minLat: number; maxLat: number; minLng: number; maxLng: number }
+      | undefined;
+    if (viewerHasCoords) {
+      const paddedKm = radiusKm + 1;
+      const latDelta = paddedKm / 111.32;
+      const cosLat = Math.max(0.1, Math.cos((input.lat! * Math.PI) / 180));
+      const lngDelta = paddedKm / (111.32 * cosLat);
+      const minLng = input.lng! - lngDelta;
+      const maxLng = input.lng! + lngDelta;
+      if (minLng >= -180 && maxLng <= 180) {
+        geoBounds = {
+          minLat: Math.max(-90, input.lat! - latDelta),
+          maxLat: Math.min(90, input.lat! + latDelta),
+          minLng,
+          maxLng,
+        };
+      }
+    }
+
     const [rows, blockedUsers] = await Promise.all([
       this.repo.listPosts({
         spaceId: space.id,
@@ -174,15 +199,10 @@ export class SpaceFeedService {
         sort: input.sort ?? "recent",
         limit: input.limit ?? 50,
         nowIso,
+        geoBounds,
       }),
       this.getBlockedUsers(actor),
     ]);
-
-    const viewerHasCoords =
-      space.short_id === "open" &&
-      typeof input.lat === "number" &&
-      typeof input.lng === "number";
-    const radiusKm = input.radiusKm ?? DEFAULT_OPEN_FEED_RADIUS_KM;
 
     const visiblePosts: SpaceFeedPostDto[] = [];
     for (const r of rows) {

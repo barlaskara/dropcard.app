@@ -2,7 +2,7 @@ import { noteCreateInputSchema, type NoteCreateOutput } from "@dropnote/contract
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event): Promise<NoteCreateOutput> => {
-  enforceRateLimit(event, "sparks:create", 20, 60_000);
+  await enforceRateLimit(event, "sparks:create", 20, 60_000);
   const data = await readValidatedBodySafe(event, noteCreateInputSchema, {
     fallbackMessage: "Invalid note payload.",
   });

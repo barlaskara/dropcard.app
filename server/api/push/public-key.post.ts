@@ -2,7 +2,7 @@ import { createError } from "h3";
 import { getVapidConfig, VapidConfigError } from "../../utils/push";
 
 export default defineEventHandler(async (event) => {
-  enforceRateLimit(event, "push:public-key", 60, 60_000);
+  await enforceRateLimit(event, "push:public-key", 60, 60_000);
   try {
     const { publicKey } = await getVapidConfig();
     return { publicKey };

@@ -5,7 +5,7 @@ import { enforceRateLimit, readValidatedBodySafe } from "../../../utils/validate
 
 export default defineEventHandler(async (event) => {
   const admin = await requireConsoleAuth(event);
-  enforceRateLimit(event, "console:open-feed:moderate", 40, 60_000);
+  await enforceRateLimit(event, "console:open-feed:moderate", 40, 60_000);
   const data = await readValidatedBodySafe(event, consoleOpenFeedModerateInputSchema);
   try {
     return await getBackendServices().adminConsole.moderateOpenFeed(admin, data);

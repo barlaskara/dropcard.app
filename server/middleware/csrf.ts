@@ -1,3 +1,4 @@
+import process from "node:process";
 import {
   createError,
   defineEventHandler,
@@ -9,6 +10,7 @@ import {
 import { DEVICE_SESSION_HEADER, extractBearerToken } from "@dropnote/backend";
 import { AUTH_SESSION_COOKIE_NAMES, evaluateCsrfPolicy } from "../utils/csrf";
 import { DEVICE_COOKIE } from "../utils/device-session";
+import { resolveDropNoteRuntimeEnv } from "../utils/runtime-env";
 
 /**
  * Enforces same-origin verification on cookie-authenticated state-changing API requests.
@@ -22,8 +24,9 @@ export default defineEventHandler((event) => {
     authCookieValues[name] = getCookie(event, name);
   }
 
-  const proto = getRequestProtocol(event, { xForwardedProto: true });
-  const host = getRequestHost(event, { xForwardedHost: true });
+  const { trustProxy } = resolveDropNoteRuntimeEnv(process.env);
+  const proto = getRequestProtocol(event, { xForwardedProto: trustProxy });
+  const host = getRequestHost(event, { xForwardedHost: trustProxy });
   const expectedOrigin = host ? `${proto}://${host}` : null;
 
   const result = evaluateCsrfPolicy({

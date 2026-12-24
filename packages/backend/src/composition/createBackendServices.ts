@@ -14,7 +14,12 @@ import {
   type IdentityRepository,
 } from "../modules/identity";
 import { LocationService, OsmGeocoderAdapter, type GeocoderPort } from "../modules/location";
-import { InMemoryNoteRepository, NoteService, type NoteRepository } from "../modules/notes";
+import {
+  InMemoryNoteRepository,
+  NoteService,
+  type DoodleMatcherPort,
+  type NoteRepository,
+} from "../modules/notes";
 import {
   InMemoryRealtimeAdapter,
   NotificationService,
@@ -76,6 +81,8 @@ export interface BackendDependencies {
   hostPortalRepo?: HostPortalRepository;
   adminConsoleRepo?: AdminConsoleRepository;
   deviceCrypto?: DeviceCryptoPort;
+  doodleMatcher?: DoodleMatcherPort;
+  doodleCacheTtlMs?: number;
   emailSender?: EmailSenderPort;
   appUrl?: string;
   chatRetention?: ChatRetentionConfig;
@@ -154,6 +161,8 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
       repo: noteRepo,
       notifications,
       safety,
+      matcher: deps.doodleMatcher,
+      doodleCacheTtlMs: deps.doodleCacheTtlMs,
       retention: deps.chatRetention,
       onBackgroundCleanup: deps.onBackgroundCleanup,
     }),

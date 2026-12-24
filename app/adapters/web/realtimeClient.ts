@@ -24,6 +24,11 @@ const CHAT_WARM_POLL_MS = 5_000;
 const CHAT_IDLE_POLL_MS = 8_000;
 const INBOX_FOREGROUND_POLL_MS = 25_000;
 
+function withJitter(baseMs: number, ratio = 0.15): number {
+  const factor = 1 + (Math.random() * 2 - 1) * ratio;
+  return Math.max(500, Math.round(baseMs * factor));
+}
+
 function isTabVisible(): boolean {
   if (typeof document === "undefined") return true;
   return document.visibilityState === "visible";
@@ -57,7 +62,7 @@ export function createAdaptivePollingRealtimeClient(): RealtimeClientPort {
         timer = setTimeout(() => {
           timer = null;
           void tick();
-        }, nextIntervalMs());
+        }, withJitter(nextIntervalMs()));
       };
 
       const tick = async () => {
@@ -156,12 +161,12 @@ export function createAdaptivePollingRealtimeClient(): RealtimeClientPort {
 
     subscribeInbox({ isOnline, onSync, onConnectedChange }) {
       let disposed = false;
-      let timer: ReturnType<typeof setInterval> | null = null;
+      let timer: ReturnType<typeof setTimeout> | null = null;
       let lastSyncTriggeredAt = 0;
 
       const clearInboxTimer = () => {
         if (timer) {
-          clearInterval(timer);
+          clearTimeout(timer);
           timer = null;
         }
       };
@@ -177,7 +182,11 @@ export function createAdaptivePollingRealtimeClient(): RealtimeClientPort {
       const startTimer = () => {
         clearInboxTimer();
         if (disposed || !isOnline.value || !isTabVisible()) return;
-        timer = setInterval(() => runSync(true), INBOX_FOREGROUND_POLL_MS);
+        timer = setTimeout(() => {
+          timer = null;
+          runSync(true);
+          startTimer();
+        }, withJitter(INBOX_FOREGROUND_POLL_MS));
       };
 
       const onVisibilityChange = () => {

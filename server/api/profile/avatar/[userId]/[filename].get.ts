@@ -1,5 +1,6 @@
 import { getRouterParam, setResponseHeader } from "h3";
 import { getObjectStorage } from "../../../../utils/storage";
+import { enforceRateLimit } from "../../../../utils/validate";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AVATAR_FILE_RE = /^avatar-\d+\.(jpg|png|webp)$/i;
@@ -11,6 +12,7 @@ const EXT_MIME: Record<string, string> = {
 };
 
 export default defineEventHandler(async (event) => {
+  await enforceRateLimit(event, "profile:avatar:get", 120, 60_000);
   const userId = getRouterParam(event, "userId") ?? "";
   const filename = getRouterParam(event, "filename") ?? "";
 

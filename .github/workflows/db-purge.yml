@@ -1,0 +1,66 @@
+name: Nightly Database Purge
+
+on:
+  schedule:
+    # Runs once daily at 03:17 UTC (off-peak, minimal Neon wake-ups)
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run purge_expired_data() inside BEGIN ... ROLLBACK without committing changes"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-purge
+  cancel-in-progress: false
+
+jobs:
+  purge:
+    name: Run purge_expired_data()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Ensure PostgreSQL client (psql) is available
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          psql --version
+
+      - name: Execute public.purge_expired_data() via dropnote_maintenance
+        env:
+          MAINTENANCE_DATABASE_URL: ${{ secrets.MAINTENANCE_DATABASE_URL }}
+          CHAT_PENDING_NOTE_DELETE_DAYS: ${{ vars.CHAT_PENDING_NOTE_DELETE_DAYS }}
+          CHAT_ANON_INACTIVITY_DELETE_DAYS: ${{ vars.CHAT_ANON_INACTIVITY_DELETE_DAYS }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${MAINTENANCE_DATABASE_URL:-}" ]; then
+            echo "::error::MAINTENANCE_DATABASE_URL repository secret is not set."
+            exit 1
+          fi
+
+          PENDING_DAYS="${CHAT_PENDING_NOTE_DELETE_DAYS:-30}"
+          ANON_DAYS="${CHAT_ANON_INACTIVITY_DELETE_DAYS:-30}"
+          [[ "$PENDING_DAYS" =~ ^[1-9][0-9]*$ ]] || PENDING_DAYS=30
+          [[ "$ANON_DAYS" =~ ^[1-9][0-9]*$ ]] || ANON_DAYS=30
+
+          echo "Running purge_expired_data(pending=${PENDING_DAYS}d, anon=${ANON_DAYS}d, dry_run=${DRY_RUN})"
+
+          if [ "$DRY_RUN" = "true" ]; then
+            psql "$MAINTENANCE_DATABASE_URL" -v ON_ERROR_STOP=1 -X -P pager=off \
+              -c "BEGIN;" \
+              -c "SELECT public.purge_expired_data(${PENDING_DAYS}::int, ${ANON_DAYS}::int) AS purge_summary;" \
+              -c "ROLLBACK;"
+          else
+            psql "$MAINTENANCE_DATABASE_URL" -v ON_ERROR_STOP=1 -X -P pager=off \
+              -c "SELECT public.purge_expired_data(${PENDING_DAYS}::int, ${ANON_DAYS}::int) AS purge_summary;"
+          fi

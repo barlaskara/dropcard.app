@@ -3,7 +3,7 @@
 This guide documents:
 1. **What `SUPABASE_SERVICE_ROLE_KEY` used to do** and exactly what replaces it in the provider-independent architecture.
 2. **Whether to update the existing Supabase DB in-place or start a new project** (with exact steps for both).
-3. **Step-by-step portable PostgreSQL migration** (`pg_dump` → 7 categorized migrations → non-superuser data restore → verification → storage/env cutover) that works identically on **Neon, Supabase, AWS RDS, Infomaniak, Hetzner, or self-hosted PostgreSQL 17+**.
+3. **Provisioning a brand-new database from scratch & step-by-step portable PostgreSQL migration** (three-role setup → `pg_dump` → 9 migrations `01`–`09` → non-superuser data restore → verification → storage/cron/env cutover) that works identically on **Neon, Supabase, AWS RDS, Infomaniak, Hetzner, or self-hosted PostgreSQL 17+**.
 
 ---
 
@@ -13,7 +13,7 @@ Previously, `SUPABASE_SERVICE_ROLE_KEY` was a single all-in-one admin credential
 
 | Previous Role of `SUPABASE_SERVICE_ROLE_KEY` | Replacement in Current Implementation | Env Var(s) |
 | :--- | :--- | :--- |
-| **Database queries & RPCs bypassing RLS** (`supabaseAdmin.from(...)`, `supabaseAdmin.rpc(...)`) | Direct PostgreSQL connection pool (`pg.Pool` in `server/utils/db.ts`) backing all 12 `Postgres*Repository` classes and `server/utils/*`. Uses strict **two-role separation**: runtime connects as least-privilege `dropnote_app` over the pooled endpoint (with `TO dropnote_app` RLS policies and runtime timeouts), while schema migrations and backups use the direct owner role (`neondb_owner`). | Runtime: `DATABASE_URL` (`dropnote_app`, pooled). CLI/CI only: `MIGRATION_DATABASE_URL` (owner, direct). |
+| **Database queries & RPCs bypassing RLS** (`supabaseAdmin.from(...)`, `supabaseAdmin.rpc(...)`) | Direct PostgreSQL connection pool (`pg.Pool` in `server/utils/db.ts`) backing all 12 `Postgres*Repository` classes and `server/utils/*`. Uses strict **three-role separation**: runtime connects as least-privilege `dropnote_app` over the pooled endpoint (with `TO dropnote_app` RLS policies and `15s`/`5s`/`30s` timeouts), schema migrations/backups use the direct owner role (`neondb_owner`), and scheduled global purges use zero-table-privilege `dropnote_maintenance` (`60s`/`10s`/`60s` timeouts). | Runtime: `DATABASE_URL` (`dropnote_app`, pooled). CLI/CI only: `MIGRATION_DATABASE_URL` (owner, direct). Cron/CLI only: `MAINTENANCE_DATABASE_URL` (`dropnote_maintenance`, direct). |
 | **Object Storage uploads, signed URLs & deletes** (`supabaseAdmin.storage.from("profile-photos")`) | Zero-dependency AWS Signature V4 S3 client (`S3ObjectStorageAdapter` in `packages/backend/src/kernel/storage/` + `server/utils/storage.ts`), proxied through `POST /api/profile/avatar` and `GET /api/profile/avatar/{userId}/{filename}`. Works with Neon Object Storage, Cloudflare R2, AWS S3, Infomaniak S3, or MinIO. | `ENDPOINT_URL_S3`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_BUCKET` *(fallbacks: `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_S3_BUCKET`)* |
 | **Account deletion** (`supabaseAdmin.auth.admin.deleteUser()`) | Better Auth owns identity directly in `public.users`. Account deletion runs `DELETE FROM public.users WHERE id = $1::uuid` (`PostgresIdentityRepository`) and calls `objectStorage.deletePrefix("${userId}/")`. | `DATABASE_URL` + S3 vars |
 | **Fallback secret derivation** for `mb_device` cookies and Better Auth signing keys | Removed. Explicit, dedicated server secrets are used so rotating storage or DB credentials never invalidates user sessions. | `BETTER_AUTH_SECRET`, `DEVICE_SESSION_SECRET`, `EMAIL_HMAC_PEPPER` |
@@ -22,9 +22,11 @@ Previously, `SUPABASE_SERVICE_ROLE_KEY` was a single all-in-one admin credential
 ### Production Secret Checklist (Before Removing `SUPABASE_SERVICE_ROLE_KEY`)
 Because `SUPABASE_SERVICE_ROLE_KEY` is no longer a fallback for session signing:
 - [ ] `BETTER_AUTH_SECRET` — set explicitly to a strong random 32+ char secret (required in production).
-- [ ] `DEVICE_SESSION_SECRET` — set explicitly (if unset, `server/utils/device-session.ts` derives a subkey from `BETTER_AUTH_SECRET` instead).
+- [ ] `DEVICE_SESSION_SECRET` — set explicitly (in production, `server/utils/device-session.ts` fails fast if none of `DEVICE_SESSION_SECRET`, `BETTER_AUTH_SECRET`, or `AUTH_SECRET` is configured).
 - [ ] `EMAIL_HMAC_PEPPER` — set explicitly (keep identical across DB moves so `banned_email_hashes` and `email_hmac` values remain consistent!).
-- [ ] `DATABASE_URL` — pointing at the target PostgreSQL 17+ database.
+- [ ] `DATABASE_URL` — pointing at the target PostgreSQL 17+ database using the pooled `dropnote_app` role (optionally tune `PG_POOL_MAX`, default `10`).
+- [ ] `DISABLE_IN_REQUEST_CLEANUP=true` — set **only after** external cron (`.github/workflows/db-purge.yml` or VPS `crontab`) is verified active.
+- [ ] Confirm **neither** `MIGRATION_DATABASE_URL` **nor** `MAINTENANCE_DATABASE_URL` is set in the production web/Vercel runtime (`npm run db:check` enforces this when `NODE_ENV=production`).
 - [ ] `ENDPOINT_URL_S3` / `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` / `S3_REGION` / `S3_BUCKET` (or `AWS_*` equivalents).
 
 ---
@@ -32,13 +34,13 @@ Because `SUPABASE_SERVICE_ROLE_KEY` is no longer a fallback for session signing:
 ## 2. Update Existing Supabase DB vs. Start a New Project
 
 ### Recommendation: **Start a New Project / Database**
-Keep your current Supabase project (`vhkbjhmhkdlebmumiliy`) untouched as a live rollback backup, and run the 7 squashed migrations + clean data restore onto a fresh target (Neon + Neon S3, or a fresh Supabase project).
+Keep your current Supabase project (`vhkbjhmhkdlebmumiliy`) untouched as a live rollback backup, and run the 9 portable migrations (`01`–`09`) + clean data restore onto a fresh target (Neon + Neon S3, or a fresh Supabase project).
 
 | Criterion | Option A: New Project / Database *(Recommended)* | Option B: Update Existing Supabase DB In-Place |
 | :--- | :--- | :--- |
 | **Risk & rollback** | **Zero risk** — old DB stays 100% intact; rollback is simply switching `DATABASE_URL` back. | Higher risk — destructive DDL drops legacy tables/columns/policies on the live DB. |
-| **Cleanliness** | Starts with **exactly** 40 tables, 13 functions, 0 legacy `auth.uid()` policies, and clean migration history. | Requires manual cleanup SQL to drop old drifted tables, columns, and 27 legacy `auth.uid()` policies. |
-| **Migration history** | Fresh `supabase_migrations` table (or clean `psql` baseline `01`–`07`). | Requires `supabase migration repair` for all 21 old + 7 new timestamps. |
+| **Cleanliness** | Starts with **exactly** 42 tables, 14 functions, 0 legacy `auth.uid()` policies, and clean migration history (`01`–`09`). | Requires manual cleanup SQL to drop old drifted tables, columns, and 27 legacy `auth.uid()` policies. |
+| **Migration history** | Fresh `app_migrations.applied_migrations` table (or clean `psql` baseline `01`–`09`). | Requires `supabase migration repair` for all 21 old + new timestamps. |
 | **Downtime** | Near-zero (migrate, verify parity, then swap env vars). | Brief lock/maintenance window while dropping columns and re-applying lockdown. |
 | **Provider lock-in** | Moves cleanly to Neon (or any Postgres + S3 host). | Stays on the same Supabase project ref. |
 
@@ -137,13 +139,44 @@ Use this **only** if you explicitly want to stay on the current Supabase project
 
 ---
 
-## 3. Step-by-Step Portable Database Migration (Any Postgres → Any Postgres)
+## 3. Provisioning a Brand-New DB & Step-by-Step Portable Migration
 
-### Step 0: Built-In npm Scripts & Prerequisites
-The repo ships three scripts that enforce two-role separation (`MIGRATION_DATABASE_URL` for owner DDL/dumps, `DATABASE_URL` for runtime least-privilege `dropnote_app`):
+### Quick Start: Provisioning a Brand-New Database From Scratch
+Use this checklist whenever creating a **fresh** Neon, AWS RDS, Infomaniak, Hetzner, or local PostgreSQL 17+ database with no existing data to copy:
+
+1. **Create both least-privilege roles via SQL** on the direct owner connection (`MIGRATION_DATABASE_URL` — never via the Neon Console UI, otherwise they inherit `neon_superuser`):
+   ```sql
+   CREATE ROLE dropnote_app LOGIN PASSWORD 'strong-app-password';
+   CREATE ROLE dropnote_maintenance LOGIN PASSWORD 'strong-maintenance-password';
+   ```
+   > Creating both roles **before** running migrations lets Migrations `07`, `08`, and `09` automatically apply all RLS policies, grants, and role timeouts in one pass.
+
+2. **Set the three connection URLs** (keep `MIGRATION_DATABASE_URL` and `MAINTENANCE_DATABASE_URL` out of the production web runtime):
+   - `DATABASE_URL` → `dropnote_app` (pooled `-pooler` endpoint on Neon; set in Vercel / app server).
+   - `MIGRATION_DATABASE_URL` → owner role (direct non-pooler endpoint; local `.env` / CI only).
+   - `MAINTENANCE_DATABASE_URL` → `dropnote_maintenance` (direct non-pooler endpoint; local `.env` / GitHub Actions secret only).
+
+3. **Apply all migrations (`01`–`09`), verify, and dry-run the purge:**
+   ```sh
+   npm run db:migrate
+   npm run db:check
+   npm run db:purge -- --dry-run
+   ```
+   Expect **42** public tables, **14** public functions, **0** tables with RLS disabled, `dropnote_app` restricted to DML (DDL and audit `UPDATE`/`DELETE` denied), and `dropnote_maintenance` restricted to `EXECUTE public.purge_expired_data()` (**0** table grants).
+
+4. **Wire scheduled maintenance & hosting env:**
+   - Add `MAINTENANCE_DATABASE_URL` as a GitHub Actions **repository secret** for `.github/workflows/db-purge.yml` (nightly at `03:17 UTC` via direct `psql`), or schedule `psql "$MAINTENANCE_DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT public.purge_expired_data();"` via VPS `crontab`.
+   - Once verified (trigger `workflow_dispatch` with `dry_run: true` first), set `DISABLE_IN_REQUEST_CLEANUP=true` in Vercel / production web runtime so HTTP requests never run the global sweep.
+
+---
+
+### Step 0: Built-In npm Scripts & Prerequisites (Migrating Existing Data)
+The repo ships five scripts that enforce three-role separation (`MIGRATION_DATABASE_URL` for owner DDL/dumps, `DATABASE_URL` for runtime least-privilege `dropnote_app`, `MAINTENANCE_DATABASE_URL` for zero-table-privilege `dropnote_maintenance`):
 - `npm run db:backup` — takes a timestamped read-only `pg_dump` into gitignored `db-backups/` (uses local `pg_dump` or Docker `postgres:17-alpine`).
-- `npm run db:migrate` — applies pending `db/migrations/*.sql` using `MIGRATION_DATABASE_URL` exclusively (tracks hashes in `app_migrations.applied_migrations`).
-- `npm run db:check` — verifies schema counts, RLS, RPCs, `on_public_user_created`, role separation, and that `dropnote_app` is blocked from DDL and `admin_audit_logs` deletes.
+- `npm run db:migrate` — applies pending `db/migrations/*.sql` using `MIGRATION_DATABASE_URL` exclusively (tracks SHA-256 hashes in `app_migrations.applied_migrations`).
+- `npm run db:check` — verifies schema counts (`42` tables, `14` functions), RLS, RPCs, `on_public_user_created`, three-role separation, that `dropnote_app` is blocked from DDL and `admin_audit_logs` deletes, that `dropnote_maintenance` has zero table grants, and that neither privileged URL is present when `NODE_ENV=production`.
+- `npm run db:purge` — executes `public.purge_expired_data()` via `MAINTENANCE_DATABASE_URL` (supports `--dry-run`).
+- `npm run db:migrate-avatars` — migrates legacy Supabase avatar URLs to S3-compatible storage.
 
 Manual prerequisites:
 - `db-backups/` is already in `.gitignore` — **never** commit database dumps.
@@ -179,9 +212,9 @@ If you are migrating from the **pre-squash Supabase DB** (44 tables), produce `0
 - Strip empty legacy columns: `chats.demo_person_id` and `qr_codes.activated_at`.
 - Rename `push_subscriptions.last_used_at` → `updated_at` (filling `\N` with the row's `created_at`).
 
-*(For all **future** migrations between two post-squash 40-table databases, skip Step 2 and use `02_public_data.sql` directly.)*
+*(For all **future** migrations between two post-squash databases, skip Step 2 and use `02_public_data.sql` directly.)*
 
-### Step 3: Target Pre-Flight Safety Check
+### Step 3: Target Pre-Flight Safety Check & Role Creation
 Confirm the target URL is **distinct** from the source and its `public` schema is **empty**:
 ```sh
 psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -Atc "SELECT current_database() || ' | ' || version();"
@@ -189,10 +222,20 @@ psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM information_
 ```
 Stop immediately if the count is not `0`.
 
-### Step 4: Apply the 7 Categorized Portable Migrations
-- **Vanilla PostgreSQL / Neon / RDS / Infomaniak / Self-hosted:**
+Then create both least-privilege roles via SQL (never via the Neon Console UI):
+```sql
+CREATE ROLE dropnote_app LOGIN PASSWORD 'strong-app-password';
+CREATE ROLE dropnote_maintenance LOGIN PASSWORD 'strong-maintenance-password';
+```
+
+### Step 4: Apply All Portable Migrations (`01`–`09`)
+- **Recommended (`npm run db:migrate`, tracks checksums in `app_migrations.applied_migrations`):**
   ```sh
-  for f in db/migrations/2026122000000*.sql; do
+  npm run db:migrate
+  ```
+- **Manual `psql` alternative (Vanilla PostgreSQL / Neon / RDS / Infomaniak / Self-hosted):**
+  ```sh
+  for f in db/migrations/*.sql; do
     echo "Applying $f"
     psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -f "$f"
   done
@@ -217,9 +260,14 @@ Load it:
 psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -f "$BACKUP_DIR/02b_public_data_clean.sql"
 ```
 
-### Step 6: Verify Schema, Security, Trigger State, Row Counts & Maintenance RPC
+### Step 6: Verify Schema, Security, Roles, Trigger State & Row Counts
+The canonical verifier checks schema counts, RLS, checksums, all three roles, and timeout defaults:
 ```sh
-# 1. Schema & security counts (expect: TABLES=40, FUNCTIONS=13, RLS_DISABLED=0, RLS_POLICIES=0, NON_PUBLIC_FKS=0)
+npm run db:check
+```
+
+Manual SQL equivalent (expect: `TABLES=42`, `FUNCTIONS=14`, `RLS_DISABLED=0`, `NON_PUBLIC_FKS=0`, `TRIGGER_ENABLED=O`; `RLS_POLICIES` will contain only the scoped `dropnote_app` policies and **0** legacy `auth.uid()` policies):
+```sh
 psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -Atc "
 SELECT 'TABLES=' || count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';
 SELECT 'FUNCTIONS=' || count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public';
@@ -234,14 +282,14 @@ SELECT 'NON_PUBLIC_FKS=' || count(*) FROM pg_constraint c
 SELECT 'TRIGGER_ENABLED=' || tgenabled::text FROM pg_trigger WHERE tgname = 'on_public_user_created';
 "
 
-# 2. Export target row counts and compare against source 03_row_counts.txt
+# Export target row counts and compare against source 03_row_counts.txt
 psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -P pager=off -f row_counts.sql > "$BACKUP_DIR/04_new_db_row_counts.txt"
 diff -u "$BACKUP_DIR/03_row_counts.txt" "$BACKUP_DIR/04_new_db_row_counts.txt"
 
-# 3. Smoke-test purge_expired_data() safely inside ROLLBACK
-psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -c "BEGIN; SELECT public.purge_expired_data(); ROLLBACK;"
+# Dry-run purge_expired_data() safely via dropnote_maintenance inside ROLLBACK
+npm run db:purge -- --dry-run
 ```
-Expect `TRIGGER_ENABLED=O` and **0** row-count mismatches across all 40 active tables.
+Expect `TRIGGER_ENABLED=O` and **0** row-count mismatches across all data-restored tables (`auth_rate_limits` and `rate_limit_buckets` start empty on migrations from pre-`08` databases).
 
 ### Step 7: Storage, `.env` Cutover & Post-Migration Checklist
 1. **Configure S3 Object Storage:** Set `ENDPOINT_URL_S3`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, and `S3_BUCKET` (Neon's `AWS_*` names are also accepted automatically). The adapter uses path-style SigV4 and auto-creates `S3_BUCKET` on first `NoSuchBucket` upload.
@@ -253,50 +301,64 @@ Expect `TRIGGER_ENABLED=O` and **0** row-count mismatches across all 40 active t
    ```
    Confirm `0` legacy references remain (`npm run db:check` audits both `public.profiles.photo_url` and `public.users.image`).
 3. **Switch `.env` / hosting secrets:**
-   - Point `DATABASE_URL` to the new database URL.
+   - Point `DATABASE_URL` to the pooled `dropnote_app` URL (optionally set `PG_POOL_MAX`, default `10`).
+   - Keep `MIGRATION_DATABASE_URL` (owner, direct) and `MAINTENANCE_DATABASE_URL` (`dropnote_maintenance`, direct) strictly in local `.env` / CI secrets — **never** in Vercel / production web runtime.
    - Ensure `BETTER_AUTH_SECRET`, `DEVICE_SESSION_SECRET`, and `EMAIL_HMAC_PEPPER` are explicitly set (keep `EMAIL_HMAC_PEPPER` unchanged from the source DB).
    - Remove `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, and `VITE_SUPABASE_*` once verified.
 4. **Clean lockfile (if not already done):** Run `npm install` to drop `@supabase/supabase-js` from `package-lock.json` and `node_modules/`.
-5. **Scheduled cleanup on non-`pg_cron` hosts (e.g., Neon):** DropNote's Nitro server already triggers `public.purge_expired_data()` automatically in the background (`maybeRunScheduledCleanup()`). For guaranteed off-traffic cleanup when the server is idle, optionally schedule a periodic job running `SELECT public.purge_expired_data();`.
+5. **Scheduled cleanup on non-`pg_cron` hosts (e.g., Neon):** Add `MAINTENANCE_DATABASE_URL` as a GitHub Actions secret for `.github/workflows/db-purge.yml` (nightly at `03:17 UTC` via direct `psql`) and test once with `workflow_dispatch` (`dry_run: true`) or locally with `npm run db:purge -- --dry-run`. Once active, set `DISABLE_IN_REQUEST_CLEANUP=true` on your production web runtime so HTTP requests never run the global sweep.
 6. **App smoke test:** Verify Email OTP / Passkey sign-in, avatar upload & display, creating & claiming a DropCode, chat send/edit/delete, push notifications, and `/airnotes`.
 
 ---
 
 ## 4. Industry-Standard Security & Operational Hygiene
 
-### Two-Role Separation & Least-Privilege Runtime (`dropnote_app`)
-- **Runtime (`DATABASE_URL`):** Must use the pooled (`-pooler`) endpoint and the SQL-created `dropnote_app` role (no `CREATE` on `public`, no `DROP`/`TRUNCATE`, no `UPDATE`/`DELETE` on `admin_audit_logs`, `rolsuper = false`, `rolbypassrls = false`, `rolcreatedb = false`, `rolcreaterole = false`).
-- **Migrations / Backups (`MIGRATION_DATABASE_URL`):** Must use the direct non-pooler owner role (`neondb_owner`) for CLI and CI jobs **only**. **Never** set `MIGRATION_DATABASE_URL` in the production Nitro/Vercel runtime (`npm run db:check` enforces this when `NODE_ENV=production`).
-- **Neon Console UI Pitfall:** Roles created through the Neon Console UI automatically inherit `neon_superuser` (allowing DDL and bypassing RLS). Always create `dropnote_app` via SQL (`CREATE ROLE dropnote_app LOGIN PASSWORD '...'`). `npm run db:check` verifies `pg_has_role('dropnote_app', 'neon_superuser', 'MEMBER') = false`.
-- **Defensive Runtime Timeouts:** Migration `07` applies role-level timeouts on `dropnote_app` to stop runaway queries and lock pileups from exhausting serverless connections:
-  - `statement_timeout = '15s'`
-  - `lock_timeout = '5s'`
-  - `idle_in_transaction_session_timeout = '30s'`
+### Three-Role Separation (Owner / `dropnote_app` / `dropnote_maintenance`)
+
+| Role | Env Var | Endpoint | DDL | Table Privileges | RPCs | Timeouts (`stmt` / `lock` / `idle_tx`) | Allowed In |
+| :--- | :--- | :--- | :---: | :--- | :--- | :---: | :--- |
+| **Owner** (`neondb_owner` / `postgres`) | `MIGRATION_DATABASE_URL` | Direct (non-pooler) | Full | Full | Full | Provider default | Local CLI & CI migrations/backups **only** |
+| **Runtime** (`dropnote_app`) | `DATABASE_URL` | Pooled (`-pooler`) | **None** | `SELECT`/`INSERT`/`UPDATE`/`DELETE` on 41 tables; `SELECT`/`INSERT` only on `admin_audit_logs` (RLS enforced) | All runtime RPCs + `purge_expired_data` | `15s` / `5s` / `30s` | Vercel / Nitro app runtime |
+| **Maintenance** (`dropnote_maintenance`) | `MAINTENANCE_DATABASE_URL` | Direct (non-pooler) | **None** | **Zero** table grants in `public` | `EXECUTE` on `purge_expired_data(INT, INT)` **only** | `60s` / `10s` / `60s` | Local CLI (`db:purge`), GitHub Actions cron, or VPS `crontab` **only** |
+
+- **Never set privileged URLs in production app runtime:** `MIGRATION_DATABASE_URL` and `MAINTENANCE_DATABASE_URL` must never be added to Vercel or Nitro app env (`npm run db:check` enforces this when `NODE_ENV=production`).
+- **Neon Console UI Pitfall:** Roles created through the Neon Console UI automatically inherit `neon_superuser` (allowing DDL and bypassing RLS). Always create **both** `dropnote_app` and `dropnote_maintenance` via SQL (`CREATE ROLE ... LOGIN PASSWORD '...'`). `npm run db:check` verifies `pg_has_role(..., 'neon_superuser', 'MEMBER') = false` for both.
 
 ### Scheduled Ephemeral Data Purge (Replacing `pg_cron`)
-- Because Neon does not run Supabase's `pg_cron`, DropNote's 48h/30d ephemerality and retention guarantees must not rely solely on opportunistic traffic (`maybeRunScheduledCleanup()`).
-- Schedule an external cron (Vercel Cron or GitHub Actions cron every 15–30 minutes) to call `public.purge_expired_data()` — either through a secret-authenticated internal endpoint or using a dedicated `dropnote_maintenance` role whose **only** privilege is `EXECUTE ON FUNCTION public.purge_expired_data()`.
-- Include 90-day stale `push_subscriptions` pruning inside `purge_expired_data()` in an upcoming migration.
+- Because Neon does not run Supabase's `pg_cron`, DropNote separates global sweeps from user traffic using a dedicated zero-table-privilege `dropnote_maintenance` role (grants & `60s`/`10s`/`60s` timeouts managed by Migration `09`, `db/migrations/20261224000009_09_maintenance_role_grants.sql`).
+- Create the role once via SQL on your owner connection (`MIGRATION_DATABASE_URL`, never via the Neon Console UI):
+  ```sql
+  CREATE ROLE dropnote_maintenance LOGIN PASSWORD 'strong-random-password';
+  ```
+  Then apply Migration `09` (`npm run db:migrate`) and verify zero table privileges with `npm run db:check` (with `MAINTENANCE_DATABASE_URL` set in `.env` locally — never in the production web runtime).
+- Run locally on demand via:
+  ```sh
+  npm run db:purge -- --dry-run   # Preview inside BEGIN ... ROLLBACK
+  npm run db:purge                # Execute SELECT public.purge_expired_data(...)
+  ```
+- For automated scheduling while on Vercel (or any host), configure the `MAINTENANCE_DATABASE_URL` GitHub Actions secret for `.github/workflows/db-purge.yml` (nightly at `03:17 UTC` via direct `psql`, minimizing Neon auto-suspend wake-ups). Once active, set `DISABLE_IN_REQUEST_CLEANUP=true` on your Nitro/Vercel runtime so HTTP requests never run the global sweep.
+- Stale 90-day `push_subscriptions` pruning, expired `rate_limit_buckets`/`auth_rate_limits` cleanup, and the `pg_try_advisory_xact_lock` guard are all included in Migration `08`.
 
 ### CI Migration Gate & Neon Branch Previews
-- In GitHub Actions on every PR touching `db/migrations/`, spin up a disposable `postgres:17-alpine` (or `18-alpine`) service, create `dropnote_app`, and run:
+- In GitHub Actions on every PR touching `db/migrations/`, spin up a disposable `postgres:17-alpine` (or `18-alpine`) service, create both `dropnote_app` and `dropnote_maintenance`, and run:
   ```sh
   npm run db:migrate && npm run db:check
   ```
-- Before deploying a new migration (`08+`) to production, test it against an ephemeral copy-on-write **Neon branch** cloned from production data, verify `npm run db:check`, then apply to production.
+- Before deploying a new migration (`10+`) to production, test it against an ephemeral copy-on-write **Neon branch** cloned from production data, verify `npm run db:check`, then apply to production.
 
 ### Off-Provider Backups & Restore Drills
 - Neon point-in-time recovery (PITR) protects against operator mistakes inside Neon, but production requires an **off-provider** backup.
 - Schedule a nightly encrypted `npm run db:backup` upload to an independent S3-compatible bucket (preferring Swiss/EU residency such as Infomaniak S3 or EU R2/S3 for `dropnote.ch`).
 - Perform a monthly restore drill into a fresh Docker `postgres:17-alpine` container or disposable Neon branch to validate backup integrity and row-count parity.
 
-### Migration Authoring Rules (`08+` Onward)
-- Treat migrations `01`–`07` as the **frozen baseline history** (verified via SHA-256 checksums in `app_migrations.applied_migrations`). Never edit an already-applied baseline migration — always create a new numbered file (`08+`).
-- Every new table added in `08+` (starting with Milestone 2B `consent_acceptances`, and later `compliance_vault_events`) **must** in the same migration:
+### Migration Authoring Rules (`10+` Onward)
+- Treat migrations `01`–`09` as the **frozen applied history** (verified via SHA-256 checksums in `app_migrations.applied_migrations`). Never edit an already-applied migration — always create a new numbered file (`10+`).
+- Every new table added in `10+` (starting with Milestone 2B `consent_acceptances`, and later `compliance_vault_events`) **must** in the same migration:
   1. `ALTER TABLE public.<table> ENABLE ROW LEVEL SECURITY;`
   2. `REVOKE ALL ON TABLE public.<table> FROM PUBLIC;`
   3. Grant only the minimum required privileges and define a scoped `CREATE POLICY ... TO dropnote_app` (for example, `compliance_vault_events` gets `INSERT`-only grant for `dropnote_app` with zero `SELECT`/`UPDATE`/`DELETE`, paired with KMS envelope encryption so even compromised runtime credentials cannot read vaulted records).
-- Note: `scripts/db-check.mjs` tracks exact table/function counts; when adding tables or functions in `08+`, update the expected counts in `scripts/db-check.mjs` in the same PR.
+  4. Never grant table privileges to `dropnote_maintenance` (it only ever gets `EXECUTE ON FUNCTION public.purge_expired_data(INT, INT)`).
+- Note: `scripts/db-check.mjs` tracks exact table/function counts (currently `42` tables, `14` functions); when adding tables or functions in `10+`, update the expected counts in `scripts/db-check.mjs` in the same PR.
 
 ---
 

@@ -2,7 +2,7 @@ import { safetyUnblockInputSchema, type SafetyUnblockOutput } from "@dropnote/co
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event): Promise<SafetyUnblockOutput> => {
-  enforceRateLimit(event, "safety:unblock", 20, 60_000);
+  await enforceRateLimit(event, "safety:unblock", 20, 60_000);
   const data = await readValidatedBodySafe(event, safetyUnblockInputSchema, {
     fallbackMessage: "Invalid unblock request.",
   });

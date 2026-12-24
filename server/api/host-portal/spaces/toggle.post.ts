@@ -5,7 +5,7 @@ import { enforceRateLimit, readValidatedBodySafe } from "../../../utils/validate
 
 export default defineEventHandler(async (event) => {
   const host = await requireHostAuth(event);
-  enforceRateLimit(event, "host-portal:spaces:toggle", 20, 60_000);
+  await enforceRateLimit(event, "host-portal:spaces:toggle", 20, 60_000);
   const data = await readValidatedBodySafe(event, hostPortalSpaceToggleInputSchema);
   try {
     return await getBackendServices().hostPortal.toggleSpace(host.hostUserId, data);

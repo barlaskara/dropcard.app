@@ -21,6 +21,7 @@ export interface ConsoleAdminAuthConfig {
   webauthnOrigins: string[];
   emailHmacPepper: string;
   adminEmails: string[];
+  isProduction?: boolean;
 }
 
 const CONSOLE_EMAIL_PATHS = new Set([
@@ -67,6 +68,7 @@ export function createConsoleAdminAuth(config: ConsoleAdminAuthConfig) {
     webauthnOrigins,
     emailHmacPepper,
     adminEmails,
+    isProduction = false,
   } = config;
 
   const normalizedAdminEmails = buildNormalizedAdminEmailSet(adminEmails);
@@ -87,6 +89,16 @@ export function createConsoleAdminAuth(config: ConsoleAdminAuthConfig) {
         generateId: "uuid",
       },
       useSecureCookies: baseURL.startsWith("https://"),
+    },
+    rateLimit: {
+      enabled: isProduction,
+      window: 60,
+      max: 100,
+      storage: "database",
+      modelName: "auth_rate_limits",
+      fields: {
+        lastRequest: "last_request",
+      },
     },
     user: {
       modelName: "console_users",

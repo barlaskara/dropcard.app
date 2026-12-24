@@ -579,4 +579,51 @@ describe("NoteService", () => {
     expect(secondClaim.chatId).not.toBe(raceMulti.chatId);
     expect(repo.notes.has(raceMulti.id)).toBe(false);
   });
+
+  it("caches active doodle candidates for doodleCacheTtlMs and invalidates on create", async () => {
+    let nowMs = 1_700_000_000_000;
+    let queryCount = 0;
+    const repo = new InMemoryNoteRepository();
+    const origFind = repo.findActiveDoodleNotes.bind(repo);
+    repo.findActiveDoodleNotes = async (nowIso, limit) => {
+      queryCount += 1;
+      return origFind(nowIso, limit);
+    };
+
+    const notifications = new NotificationService({
+      realtime: new InMemoryRealtimeAdapter(),
+      pushChannels: [new InMemoryPushChannelAdapter()],
+    });
+    const service = new NoteService({
+      repo,
+      notifications,
+      doodleCacheTtlMs: 5_000,
+      now: () => nowMs,
+    });
+
+    const owner = makeActor({
+      deviceId: "dev-cache-owner",
+      userId: "user-cache-owner",
+      anonToken: "anon_cache_owner_1234",
+    });
+    const doodleHex = makePatternHex(7);
+
+    // Populate empty cache via two consecutive match calls within TTL
+    await service.match({ queryHex: doodleHex }, owner);
+    await service.match({ queryHex: doodleHex }, owner);
+    expect(queryCount).toBe(1);
+
+    // Creating a doodle checks duplicates (cache hit -> still 1) and invalidates cache afterwards
+    await service.create({ message: "Cached doodle", claimLimit: 1, doodleHex }, owner);
+    expect(queryCount).toBe(1);
+
+    // Next match reloads after invalidation
+    await service.match({ queryHex: doodleHex }, owner);
+    expect(queryCount).toBe(2);
+
+    // After TTL elapses, next match reloads again
+    nowMs += 5_001;
+    await service.match({ queryHex: doodleHex }, owner);
+    expect(queryCount).toBe(3);
+  });
 });

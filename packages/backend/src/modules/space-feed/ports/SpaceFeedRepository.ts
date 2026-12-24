@@ -89,6 +89,12 @@ export interface SpaceFeedRepository {
     sort: "recent" | "top";
     limit: number;
     nowIso: string;
+    geoBounds?: {
+      minLat: number;
+      maxLat: number;
+      minLng: number;
+      maxLng: number;
+    };
   }): Promise<SpaceFeedPostRow[]>;
   findPostById(postId: string, viewerUserId: string): Promise<SpaceFeedPostRow | null>;
   createPost(input: {

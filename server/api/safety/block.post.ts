@@ -2,7 +2,7 @@ import { safetyBlockInputSchema, type SafetyBlockOutput } from "@dropnote/contra
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event): Promise<SafetyBlockOutput> => {
-  enforceRateLimit(event, "safety:block", 20, 60_000);
+  await enforceRateLimit(event, "safety:block", 20, 60_000);
   const data = await readValidatedBodySafe(event, safetyBlockInputSchema, {
     fallbackMessage: "Invalid block request.",
   });

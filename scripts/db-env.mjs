@@ -37,6 +37,12 @@ export function getMigrationDatabaseUrl() {
   return url;
 }
 
+export function getMaintenanceDatabaseUrl() {
+  const url = (process.env.MAINTENANCE_DATABASE_URL || "").trim();
+  if (!url || url.includes("placeholder")) return null;
+  return url;
+}
+
 function shouldUseSsl(connectionString) {
   try {
     const u = new URL(connectionString);
@@ -65,13 +71,17 @@ export function createPgPool(connectionString) {
     }
   })();
 
-  return new pg.Pool({
+  const pool = new pg.Pool({
     connectionString: sanitized,
     ssl: shouldUseSsl(connectionString),
     max: 3,
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 5_000,
   });
+  pool.on("error", (err) => {
+    console.error("[db:pool] idle client error:", err instanceof Error ? err.message : String(err));
+  });
+  return pool;
 }
 
 export function describeSafeUrl(connectionString) {

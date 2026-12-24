@@ -2,7 +2,7 @@ import { chatLeaveInputSchema, type ChatLeaveOutput } from "@dropnote/contracts"
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event): Promise<ChatLeaveOutput> => {
-  enforceRateLimit(event, "chats:leave", 20, 60_000);
+  await enforceRateLimit(event, "chats:leave", 20, 60_000);
   const data = await readValidatedBodySafe(event, chatLeaveInputSchema, {
     fallbackMessage: "Invalid leave chat request.",
   });

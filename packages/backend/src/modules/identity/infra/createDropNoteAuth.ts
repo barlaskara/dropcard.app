@@ -193,6 +193,16 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
       },
       useSecureCookies: baseURL.startsWith("https://"),
     },
+    rateLimit: {
+      enabled: isProduction,
+      window: 60,
+      max: 100,
+      storage: "database",
+      modelName: "auth_rate_limits",
+      fields: {
+        lastRequest: "last_request",
+      },
+    },
     user: {
       modelName: "users",
       fields: {

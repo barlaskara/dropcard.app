@@ -202,6 +202,7 @@ export function getConsoleAdminAuth(): DropNoteConsoleAuth {
       webauthnOrigins,
       emailHmacPepper,
       adminEmails: runtimeEnv.adminEmails,
+      isProduction,
     });
   }
 

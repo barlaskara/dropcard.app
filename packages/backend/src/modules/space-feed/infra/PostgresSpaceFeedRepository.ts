@@ -259,12 +259,39 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
     sort: "recent" | "top";
     limit: number;
     nowIso: string;
+    geoBounds?: {
+      minLat: number;
+      maxLat: number;
+      minLng: number;
+      maxLng: number;
+    };
   }): Promise<SpaceFeedPostRow[]> {
     const pool = this.getPool();
     const orderClause =
       input.sort === "top"
         ? "sp.pinned DESC, sp.score DESC, sp.created_at DESC"
         : "sp.pinned DESC, sp.created_at DESC";
+
+    const params: unknown[] = [
+      input.spaceId,
+      input.viewerUserId,
+      input.nowIso,
+      input.includePendingAll,
+    ];
+    let geoClause = "";
+    if (input.geoBounds) {
+      const { minLat, maxLat, minLng, maxLng } = input.geoBounds;
+      params.push(minLat, maxLat, minLng, maxLng);
+      geoClause = `AND (
+           sp.pinned = true
+           OR sp.author_user_id = $2
+           OR sp.lat IS NULL
+           OR sp.lng IS NULL
+           OR (sp.lat BETWEEN $5 AND $6 AND sp.lng BETWEEN $7 AND $8)
+         )`;
+    }
+    params.push(input.limit);
+    const limitParam = `$${params.length}`;
 
     const res = await pool.query(
       `SELECT
@@ -301,9 +328,10 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
            sp.status = 'approved'
            OR (sp.status = 'pending' AND ($4::boolean = true OR sp.author_user_id = $2))
          )
+         ${geoClause}
        ORDER BY ${orderClause}
-       LIMIT $5`,
-      [input.spaceId, input.viewerUserId, input.nowIso, input.includePendingAll, input.limit],
+       LIMIT ${limitParam}`,
+      params,
     );
 
     return res.rows.map((r) => this.mapPostQueryRow(r));

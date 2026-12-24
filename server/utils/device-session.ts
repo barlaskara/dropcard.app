@@ -1,6 +1,7 @@
 import process from "node:process";
 import type { H3Event } from "h3";
 import { deleteCookie, getRequestProtocol, setCookie } from "h3";
+import { resolveDropNoteRuntimeEnv } from "./runtime-env";
 
 export const DEVICE_COOKIE = "mb_device";
 export const DEVICE_SESSION_MAX_AGE = 60 * 60 * 24 * 180; // 180 days
@@ -47,27 +48,55 @@ function fromB64url(input: string) {
 }
 
 let cachedHmacKey: CryptoKey | null = null;
+let cachedHmacKeyFingerprint: string | null = null;
+
+export function _resetDeviceSessionKeyCacheForTests(): void {
+  cachedHmacKey = null;
+  cachedHmacKeyFingerprint = null;
+}
 
 async function hmacKey(): Promise<CryptoKey> {
-  if (cachedHmacKey) return cachedHmacKey;
+  const configuredSecret = process.env.DEVICE_SESSION_SECRET?.trim() || "";
+  const authSecret =
+    process.env.BETTER_AUTH_SECRET?.trim() || process.env.AUTH_SECRET?.trim() || "";
+  const isProd =
+    process.env.NODE_ENV === "production" || resolveDropNoteRuntimeEnv(process.env).isProduction;
+
+  const usableConfigured =
+    configuredSecret && !configuredSecret.includes("placeholder") ? configuredSecret : "";
+  const usableAuth = authSecret && !authSecret.includes("placeholder") ? authSecret : "";
+  const fingerprint = usableConfigured
+    ? `dev:${usableConfigured}`
+    : usableAuth
+      ? `auth:${usableAuth}`
+      : isProd
+        ? "prod-missing"
+        : "dev-fallback";
+
+  if (cachedHmacKey && cachedHmacKeyFingerprint === fingerprint) {
+    return cachedHmacKey;
+  }
 
   let rawBytes: Uint8Array;
-  const configuredSecret = process.env.DEVICE_SESSION_SECRET?.trim();
-  const authSecret = process.env.BETTER_AUTH_SECRET?.trim();
 
-  if (configuredSecret) {
-    rawBytes = new TextEncoder().encode(configuredSecret);
-  } else if (authSecret && !authSecret.includes("placeholder")) {
+  if (usableConfigured) {
+    rawBytes = new TextEncoder().encode(usableConfigured);
+  } else if (usableAuth) {
     // Derive a dedicated subkey from the server-only auth secret
     const digest = await crypto.subtle.digest(
       "SHA-256",
-      new TextEncoder().encode(`matchbox:device-session:v1:${authSecret}`),
+      new TextEncoder().encode(`matchbox:device-session:v1:${usableAuth}`),
     );
     rawBytes = new Uint8Array(digest);
+  } else if (isProd) {
+    throw new Error("DEVICE_SESSION_SECRET or BETTER_AUTH_SECRET must be configured in production.");
   } else {
-    // Never fall back to a hardcoded source-code secret: generate an ephemeral CSPRNG key
-    rawBytes = new Uint8Array(32);
-    crypto.getRandomValues(rawBytes);
+    // Deterministic dev-only fallback so local restarts keep device cookies valid across reloads
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode("dropnote-dev-only-device-session-secret-32chars"),
+    );
+    rawBytes = new Uint8Array(digest);
   }
 
   cachedHmacKey = await crypto.subtle.importKey(
@@ -77,6 +106,7 @@ async function hmacKey(): Promise<CryptoKey> {
     false,
     ["sign", "verify"],
   );
+  cachedHmacKeyFingerprint = fingerprint;
   return cachedHmacKey;
 }
 

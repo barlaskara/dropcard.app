@@ -2,7 +2,7 @@ import { chatRenameInputSchema, type ChatRenameOutput } from "@dropnote/contract
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event): Promise<ChatRenameOutput> => {
-  enforceRateLimit(event, "chats:rename", 30, 60_000);
+  await enforceRateLimit(event, "chats:rename", 30, 60_000);
   const data = await readValidatedBodySafe(event, chatRenameInputSchema, {
     fallbackMessage: "Invalid chat title.",
   });

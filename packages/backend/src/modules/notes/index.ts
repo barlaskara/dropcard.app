@@ -5,6 +5,15 @@ export type {
   NoteRepository,
 } from "./ports/NoteRepository";
 export {
+  SyncDoodleMatcher,
+  type DoodleMatcherPort,
+  type DuplicateCheckResult,
+} from "./ports/DoodleMatcherPort";
+export {
+  WorkerPoolDoodleMatcher,
+  type WorkerPoolDoodleMatcherOptions,
+} from "./infra/WorkerPoolDoodleMatcher";
+export {
   PostgresNoteRepository,
   type PostgresNoteRepositoryDeps,
 } from "./infra/PostgresNoteRepository";

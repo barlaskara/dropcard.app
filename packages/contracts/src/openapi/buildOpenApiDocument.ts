@@ -145,6 +145,7 @@ import {
 } from "../notes/schemas";
 import {
   healthOutputSchema,
+  healthReadyOutputSchema,
   pushPublicKeyOutputSchema,
   pushSubscribeInputSchema,
   pushSubscribeOutputSchema,
@@ -235,6 +236,14 @@ export const API_ENDPOINTS: OpenApiEndpointDef[] = [
     summary: "Health check endpoint",
     auth: "none",
     responseSchema: healthOutputSchema,
+  },
+  {
+    method: "get",
+    path: "/api/health/ready",
+    tag: "Health",
+    summary: "Readiness probe checking database connectivity",
+    auth: "none",
+    responseSchema: healthReadyOutputSchema,
   },
   {
     method: "get",

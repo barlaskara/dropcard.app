@@ -3,7 +3,7 @@ import { getBackendServices, handleDomainError } from "../../../utils/container"
 
 export default defineEventHandler(async (event) => {
   const auth = await requireAuth(event);
-  enforceRateLimit(event, "spaces:feed:post-edit", 30, 60_000);
+  await enforceRateLimit(event, "spaces:feed:post-edit", 30, 60_000);
   const data = await readValidatedBodySafe(event, spacePostEditInputSchema);
   const identity = await resolveIdentity(event);
   try {

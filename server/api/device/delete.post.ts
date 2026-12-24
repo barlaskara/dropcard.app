@@ -4,7 +4,7 @@ import { clearDeviceCookie } from "../../utils/device-session";
 import { resolveIdentity } from "../../utils/identity";
 
 export default defineEventHandler(async (event): Promise<DeviceDeleteOutput> => {
-  enforceRateLimit(event, "device:delete", 5, 60_000);
+  await enforceRateLimit(event, "device:delete", 5, 60_000);
   const data = await readValidatedBodySafe(event, deviceDeleteInputSchema, {
     fallbackMessage: "Type DELETE to confirm deleting anonymous device data.",
   });

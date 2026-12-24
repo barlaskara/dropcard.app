@@ -5,7 +5,7 @@ import { enforceRateLimit, readValidatedBodySafe } from "../../../utils/validate
 
 export default defineEventHandler(async (event) => {
   const admin = await requireConsoleAuth(event);
-  enforceRateLimit(event, "console:safety:ban", 25, 60_000);
+  await enforceRateLimit(event, "console:safety:ban", 25, 60_000);
   const data = await readValidatedBodySafe(event, consoleUserBanInputSchema);
   try {
     return await getBackendServices().adminConsole.setUserBan(admin, data);

@@ -2,7 +2,7 @@ import { chatSendInputSchema, type ChatSendOutput } from "@dropnote/contracts";
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event): Promise<ChatSendOutput> => {
-  enforceRateLimit(event, "chats:send", 40, 60_000);
+  await enforceRateLimit(event, "chats:send", 40, 60_000);
   const data = await readValidatedBodySafe(event, chatSendInputSchema, {
     fallbackMessage: "Invalid message.",
   });

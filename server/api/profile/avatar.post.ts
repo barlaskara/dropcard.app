@@ -1,18 +1,23 @@
 import { readMultipartFormData } from "h3";
 import type { ProfileAvatarUploadOutput } from "@dropnote/contracts";
 import { requireAuth } from "../../utils/auth";
-import { getObjectStorage, hasConfiguredObjectStorage } from "../../utils/storage";
+import {
+  detectImageMimeFromBytes,
+  getObjectStorage,
+  hasConfiguredObjectStorage,
+  type SupportedAvatarMime,
+} from "../../utils/storage";
 import { enforceRateLimit } from "../../utils/validate";
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
-const ALLOWED_MIME_EXT: Record<string, string> = {
+const ALLOWED_MIME_EXT: Record<SupportedAvatarMime, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
 };
 
 export default defineEventHandler(async (event): Promise<ProfileAvatarUploadOutput> => {
-  enforceRateLimit(event, "profile:avatar", 10, 60_000);
+  await enforceRateLimit(event, "profile:avatar", 10, 60_000);
   const auth = await requireAuth(event);
 
   if (!hasConfiguredObjectStorage()) {
@@ -38,14 +43,22 @@ export default defineEventHandler(async (event): Promise<ProfileAvatarUploadOutp
     });
   }
 
-  const contentType = (filePart.type || "image/jpeg").toLowerCase();
-  const ext = ALLOWED_MIME_EXT[contentType];
-  if (!ext) {
+  const detectedMime = detectImageMimeFromBytes(filePart.data);
+  if (!detectedMime) {
     throw createError({
       statusCode: 400,
-      statusMessage: "Unsupported image format. Use JPEG, PNG, or WebP.",
+      statusMessage: "Unsupported or corrupted image file. Use JPEG, PNG, or WebP.",
     });
   }
+  const declaredMime = (filePart.type || "").toLowerCase().trim();
+  if (declaredMime && declaredMime !== detectedMime) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: "Image format does not match its declared content type.",
+    });
+  }
+  const contentType = detectedMime;
+  const ext = ALLOWED_MIME_EXT[detectedMime];
 
   const filename = `avatar-${Date.now()}.${ext}`;
   const objectKey = `${auth.userId}/${filename}`;

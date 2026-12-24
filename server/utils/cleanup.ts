@@ -488,6 +488,12 @@ export async function cleanupExpiredChatsAndDevices(_nowMs = Date.now()): Promis
 }
 
 export async function maybeRunScheduledCleanup(force = false): Promise<void> {
+  if (
+    !force &&
+    process.env.DISABLE_IN_REQUEST_CLEANUP?.trim().toLowerCase() === "true"
+  ) {
+    return;
+  }
   const now = Date.now();
   if (!force && now - lastCleanupAt < CLEANUP_INTERVAL_MS) {
     return;
@@ -500,8 +506,11 @@ export async function maybeRunScheduledCleanup(force = false): Promise<void> {
     try {
       lastCleanupAt = Date.now();
       await cleanupExpiredChatsAndDevices(lastCleanupAt);
-    } catch {
-      // Non-critical background purge
+    } catch (err) {
+      console.warn(
+        "[cleanup] purge_expired_data failed:",
+        err instanceof Error ? err.message : String(err),
+      );
     } finally {
       inFlightCleanup = null;
     }

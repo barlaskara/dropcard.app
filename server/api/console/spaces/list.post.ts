@@ -5,7 +5,7 @@ import { enforceRateLimit, readValidatedBodySafe } from "../../../utils/validate
 
 export default defineEventHandler(async (event) => {
   await requireConsoleAuth(event);
-  enforceRateLimit(event, "console:spaces:list", 60, 60_000);
+  await enforceRateLimit(event, "console:spaces:list", 60, 60_000);
   const data = await readValidatedBodySafe(event, consoleSpacesListInputSchema);
   try {
     return await getBackendServices().adminConsole.listSpaces(data);

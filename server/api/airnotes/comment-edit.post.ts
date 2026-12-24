@@ -3,7 +3,7 @@ import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event) => {
   const auth = await requireAuth(event);
-  enforceRateLimit(event, "airnotes:comment-edit", 40, 60_000);
+  await enforceRateLimit(event, "airnotes:comment-edit", 40, 60_000);
   const data = await readValidatedBodySafe(event, airNoteCommentEditInputSchema);
   const identity = await resolveIdentity(event);
   try {

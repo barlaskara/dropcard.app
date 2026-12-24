@@ -68,6 +68,11 @@ export const healthOutputSchema = z.object({
   timestamp: z.string().optional(),
 });
 
+export const healthReadyOutputSchema = z.object({
+  ok: z.boolean(),
+  db: z.enum(["ok", "unconfigured"]),
+});
+
 export const pushPublicKeyOutputSchema = z.object({
   publicKey: z.string(),
 });
@@ -103,6 +108,7 @@ export const pushTestOutputSchema = z.object({
 });
 
 export type HealthOutput = z.infer<typeof healthOutputSchema>;
+export type HealthReadyOutput = z.infer<typeof healthReadyOutputSchema>;
 export type PushPublicKeyOutput = z.infer<typeof pushPublicKeyOutputSchema>;
 export type PushSubscribeInput = z.infer<typeof pushSubscribeInputSchema>;
 export type PushSubscribeOutput = z.infer<typeof pushSubscribeOutputSchema>;

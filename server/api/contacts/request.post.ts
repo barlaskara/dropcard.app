@@ -2,7 +2,7 @@ import { contactRequestInputSchema } from "@dropnote/contracts";
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event) => {
-  enforceRateLimit(event, "contacts:request", 20, 60_000);
+  await enforceRateLimit(event, "contacts:request", 20, 60_000);
   const data = await readValidatedBodySafe(event, contactRequestInputSchema);
   const identity = await requireIdentity(event, data.anonToken);
   try {

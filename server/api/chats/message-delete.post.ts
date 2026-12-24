@@ -2,7 +2,7 @@ import { chatDeleteMessageInputSchema, type ChatDeleteMessageOutput } from "@dro
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event): Promise<ChatDeleteMessageOutput> => {
-  enforceRateLimit(event, "chats:message-delete", 30, 60_000);
+  await enforceRateLimit(event, "chats:message-delete", 30, 60_000);
   const data = await readValidatedBodySafe(event, chatDeleteMessageInputSchema, {
     fallbackMessage: "Invalid message delete request.",
   });

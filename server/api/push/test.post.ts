@@ -3,7 +3,7 @@ import { pushTestInputSchema } from "@dropnote/contracts";
 import { notifyDevicesPush, VapidConfigError } from "../../utils/push";
 
 export default defineEventHandler(async (event) => {
-  enforceRateLimit(event, "push:test", 10, 60_000);
+  await enforceRateLimit(event, "push:test", 10, 60_000);
   const data = await readValidatedBodySafe(event, pushTestInputSchema, { allowEmpty: true });
   const identity = await resolveIdentity(event, data.anonToken);
   if (!identity.deviceId && !identity.userId) {

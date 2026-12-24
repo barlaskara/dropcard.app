@@ -5,7 +5,7 @@ import { enforceRateLimit, readValidatedBodySafe } from "../../../utils/validate
 
 export default defineEventHandler(async (event) => {
   const host = await requireHostAuth(event);
-  enforceRateLimit(event, "host-portal:feed:moderate", 30, 60_000);
+  await enforceRateLimit(event, "host-portal:feed:moderate", 30, 60_000);
   const data = await readValidatedBodySafe(event, hostPortalFeedModerateInputSchema);
   try {
     return await getBackendServices().hostPortal.moderateSpaceFeed(host.hostUserId, data);

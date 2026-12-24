@@ -16,11 +16,10 @@ import {
 } from "@dropnote/contracts";
 import {
   checkComplexity,
-  checkDuplicateWithLocation,
-  findBestMatch,
   hexToBytes,
   unpackBitmap,
 } from "@dropnote/vision-core";
+import { SyncDoodleMatcher, type DoodleMatcherPort } from "../ports/DoodleMatcherPort";
 import type { ActorIdentity } from "../../../kernel/context";
 import {
   ConflictError,
@@ -52,6 +51,8 @@ export interface NoteServiceDeps {
   repo: NoteRepository;
   notifications: NotificationService;
   safety?: SafetyService;
+  matcher?: DoodleMatcherPort;
+  doodleCacheTtlMs?: number;
   now?: () => number;
   retention?: ChatRetentionConfig;
   generateShortId?: () => string;
@@ -62,19 +63,62 @@ export class NoteService {
   private readonly repo: NoteRepository;
   private readonly notifications: NotificationService;
   private readonly safety?: SafetyService;
+  private readonly matcher: DoodleMatcherPort;
+  private readonly doodleCacheTtlMs: number;
   private readonly now: () => number;
   private readonly retention: ChatRetentionConfig;
   private readonly generateShortId: () => string;
   private readonly onBackgroundCleanup?: () => void;
+  private activeDoodlesCache: { fetchedAt: number; rows: NoteRecord[] } | null = null;
+  private activeDoodlesInflight: Promise<NoteRecord[]> | null = null;
 
   constructor(deps: NoteServiceDeps) {
     this.repo = deps.repo;
     this.notifications = deps.notifications;
     this.safety = deps.safety;
+    this.matcher = deps.matcher ?? new SyncDoodleMatcher();
+    this.doodleCacheTtlMs = Math.max(0, deps.doodleCacheTtlMs ?? 0);
     this.now = deps.now ?? (() => Date.now());
     this.retention = deps.retention ?? DEFAULT_CHAT_RETENTION_CONFIG;
     this.generateShortId = deps.generateShortId ?? make6DigitCode;
     this.onBackgroundCleanup = deps.onBackgroundCleanup;
+  }
+
+  private invalidateDoodleCache(): void {
+    this.activeDoodlesCache = null;
+  }
+
+  private async getActiveDoodleNotes(nowMs: number): Promise<NoteRecord[]> {
+    if (this.doodleCacheTtlMs > 0) {
+      if (
+        this.activeDoodlesCache &&
+        nowMs - this.activeDoodlesCache.fetchedAt < this.doodleCacheTtlMs
+      ) {
+        return this.activeDoodlesCache.rows;
+      }
+      if (this.activeDoodlesInflight) {
+        return this.activeDoodlesInflight;
+      }
+    }
+
+    const fetchPromise = this.repo
+      .findActiveDoodleNotes(new Date(nowMs).toISOString(), 500)
+      .then((rows) => {
+        if (this.doodleCacheTtlMs > 0) {
+          this.activeDoodlesCache = { fetchedAt: nowMs, rows };
+        }
+        return rows;
+      })
+      .finally(() => {
+        if (this.activeDoodlesInflight === fetchPromise) {
+          this.activeDoodlesInflight = null;
+        }
+      });
+
+    if (this.doodleCacheTtlMs > 0) {
+      this.activeDoodlesInflight = fetchPromise;
+    }
+    return fetchPromise;
   }
 
   async create(
@@ -112,15 +156,12 @@ export class NoteService {
         );
       }
 
-      const activeDoodles = await this.repo.findActiveDoodleNotes(
-        new Date(this.now()).toISOString(),
-        500,
-      );
+      const activeDoodles = await this.getActiveDoodleNotes(this.now());
       const existingStored = activeDoodles
         .filter((r) => Boolean(r.doodle_hex) && (r.claims_used ?? 0) < (r.claim_limit ?? 1))
         .map((r) => noteRowToStoredDrawCode(r));
 
-      const dup = checkDuplicateWithLocation(
+      const dup = await this.matcher.checkDuplicateWithLocation(
         candidateBitmap,
         existingStored,
         hasPin
@@ -205,6 +246,10 @@ export class NoteService {
       await this.repo.insertOpeningMessage(pendingChat.id, input.message.trim());
     }
 
+    if (input.doodleHex) {
+      this.invalidateDoodleCache();
+    }
+
     return {
       id: row.id,
       short_id: row.short_id,
@@ -231,7 +276,7 @@ export class NoteService {
     this.onBackgroundCleanup?.();
 
     const nowMs = this.now();
-    const rows = await this.repo.findActiveDoodleNotes(new Date(nowMs).toISOString(), 500);
+    const rows = await this.getActiveDoodleNotes(nowMs);
     const doodleRows = rows.filter((r) => Boolean(r.doodle_hex));
     if (doodleRows.length === 0) {
       return { matched: false, status: "no_match" };
@@ -248,7 +293,7 @@ export class NoteService {
     let matchedPool = openDoodleRows;
     let result =
       openDoodleRows.length > 0
-        ? findBestMatch(
+        ? await this.matcher.findBestMatch(
             queryBitmap,
             openDoodleRows.map((r) => noteRowToStoredDrawCode(r, true)),
             Boolean(input.orientationUncertain),
@@ -260,7 +305,7 @@ export class NoteService {
       exhaustedDoodleRows.length > 0
     ) {
       matchedPool = exhaustedDoodleRows;
-      result = findBestMatch(
+      result = await this.matcher.findBestMatch(
         queryBitmap,
         exhaustedDoodleRows.map((r) => noteRowToStoredDrawCode(r, true)),
         Boolean(input.orientationUncertain),
@@ -477,6 +522,7 @@ export class NoteService {
         } else {
           await this.repo.incrementClaimsUsed(qr.id, nextClaimsUsed);
         }
+        this.invalidateDoodleCache();
 
         await this.notifications
           .notifyNoteClaimed({
@@ -548,6 +594,7 @@ export class NoteService {
       } else {
         await this.repo.incrementClaimsUsed(qr.id, effectiveClaimsUsed);
       }
+      this.invalidateDoodleCache();
 
       await this.notifications
         .notifyNoteClaimed({
@@ -612,6 +659,7 @@ export class NoteService {
 
     await this.repo.updateNoteMessage(qrRow.id, input.message);
     await this.repo.updateActiveChatOpeners(qrRow.id, input.message, nowMs);
+    this.invalidateDoodleCache();
 
     return {
       success: true,

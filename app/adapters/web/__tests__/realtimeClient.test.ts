@@ -24,8 +24,8 @@ describe("createAdaptivePollingRealtimeClient", () => {
       expect(onPoll).not.toHaveBeenCalled();
       expect(onConnectedChange).toHaveBeenCalledWith(true);
 
-      // Scheduled poll fires after active interval (2.5s)
-      await vi.advanceTimersByTimeAsync(2_500);
+      // Scheduled poll fires after active interval (2.5s ± 15% jitter)
+      await vi.advanceTimersByTimeAsync(2_900);
       expect(onPoll).toHaveBeenCalledTimes(1);
 
       // Go offline then back online -> triggers onResumeSync + immediate poll

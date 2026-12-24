@@ -3,7 +3,7 @@ import { getDbPool } from "../../utils/db";
 import { isSafeIdentifierValue } from "../../utils/server-utils";
 
 export default defineEventHandler(async (event) => {
-  enforceRateLimit(event, "push:unsubscribe", 30, 60_000);
+  await enforceRateLimit(event, "push:unsubscribe", 30, 60_000);
   const data = await readValidatedBodySafe(event, pushUnsubscribeInputSchema);
   const identity = await resolveIdentity(event, data.anonToken);
   const clauses: string[] = [];

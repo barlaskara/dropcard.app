@@ -105,17 +105,36 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
     sort: "recent" | "top";
     limit: number;
     nowIso: string;
+    geoBounds?: {
+      minLat: number;
+      maxLat: number;
+      minLng: number;
+      maxLng: number;
+    };
   }): Promise<SpaceFeedPostRow[]> {
     const nowMs = Date.parse(input.nowIso);
     const visible = this.posts
       .filter((p) => {
         if (p.space_id !== input.spaceId) return false;
         if (Date.parse(p.expires_at) <= nowMs) return false;
-        if (p.status === "approved") return true;
-        if (p.status === "pending") {
-          return input.includePendingAll || p.author_user_id === input.viewerUserId;
+        const statusOk =
+          p.status === "approved" ||
+          (p.status === "pending" &&
+            (input.includePendingAll || p.author_user_id === input.viewerUserId));
+        if (!statusOk) return false;
+        if (
+          input.geoBounds &&
+          !p.pinned &&
+          p.author_user_id !== input.viewerUserId &&
+          p.lat !== null &&
+          p.lng !== null
+        ) {
+          const { minLat, maxLat, minLng, maxLng } = input.geoBounds;
+          if (p.lat < minLat || p.lat > maxLat || p.lng < minLng || p.lng > maxLng) {
+            return false;
+          }
         }
-        return false;
+        return true;
       })
       .map((p) => this.hydratePostForViewer(p, input.viewerUserId));
 

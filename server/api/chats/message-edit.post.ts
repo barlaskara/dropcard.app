@@ -2,7 +2,7 @@ import { chatEditMessageInputSchema, type ChatEditMessageOutput } from "@dropnot
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event): Promise<ChatEditMessageOutput> => {
-  enforceRateLimit(event, "chats:message-edit", 30, 60_000);
+  await enforceRateLimit(event, "chats:message-edit", 30, 60_000);
   const data = await readValidatedBodySafe(event, chatEditMessageInputSchema, {
     fallbackMessage: "Invalid message edit request.",
   });

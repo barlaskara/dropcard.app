@@ -283,4 +283,56 @@ describe("SpaceFeedService", () => {
     expect(editedComment.comment.body).toBe("Be there in 5 min!");
     expect(editedComment.comment.editedAt).toEqual(expect.any(Number));
   });
+
+  it("filters Open Space posts by geoBounds in the repository before limit so distant cities cannot crowd out local posts", async () => {
+    const { repo, service } = setupSpaceFeed();
+
+    // Seed 1 local Zurich post
+    const localPost = await service.createPost(
+      { userId: "user-zurich", deviceId: "dev-z" },
+      {
+        shortId: "open",
+        body: "Coffee near Zurich HB",
+        lat: 47.3779,
+        lng: 8.5402,
+        locationLabel: "Zurich HB",
+      },
+    );
+
+    // Seed 55 newer posts far away in Berlin (exceeding default limit 50)
+    for (let i = 0; i < 55; i += 1) {
+      await service.createPost(
+        { userId: `user-berlin-${i}`, deviceId: `dev-b-${i}` },
+        {
+          shortId: "open",
+          body: `Berlin post ${i}`,
+          lat: 52.52,
+          lng: 13.405,
+          locationLabel: "Berlin",
+        },
+      );
+    }
+
+    let capturedBounds: unknown = undefined;
+    const origListPosts = repo.listPosts.bind(repo);
+    repo.listPosts = async (input) => {
+      capturedBounds = input.geoBounds;
+      return origListPosts(input);
+    };
+
+    const feed = await service.listFeed(
+      { userId: "viewer-zurich", deviceId: "dev-v" },
+      {
+        shortId: "open",
+        lat: 47.3779,
+        lng: 8.5402,
+        radiusKm: 10,
+        limit: 50,
+      },
+    );
+
+    expect(capturedBounds).toBeDefined();
+    expect(feed.posts.some((p) => p.id === localPost.post.id)).toBe(true);
+    expect(feed.posts.every((p) => p.locationLabel !== "Berlin")).toBe(true);
+  });
 });

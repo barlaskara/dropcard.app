@@ -2,7 +2,7 @@ import { safetyReportInputSchema, type SafetyReportOutput } from "@dropnote/cont
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event): Promise<SafetyReportOutput> => {
-  enforceRateLimit(event, "safety:report", 12, 60_000);
+  await enforceRateLimit(event, "safety:report", 12, 60_000);
   const data = await readValidatedBodySafe(event, safetyReportInputSchema, {
     fallbackMessage: "Invalid safety report payload.",
   });

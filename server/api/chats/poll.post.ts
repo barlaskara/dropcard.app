@@ -2,7 +2,7 @@ import { chatPollInputSchema, type ChatPollOutput } from "@dropnote/contracts";
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event): Promise<ChatPollOutput> => {
-  enforceRateLimit(event, "chats:poll", 90, 60_000);
+  await enforceRateLimit(event, "chats:poll", 90, 60_000);
   const data = await readValidatedBodySafe(event, chatPollInputSchema, {
     fallbackMessage: "Invalid poll request.",
   });

@@ -3,7 +3,7 @@ import { pushSubscribeInputSchema } from "@dropnote/contracts";
 import { getDbPool } from "../../utils/db";
 
 export default defineEventHandler(async (event) => {
-  enforceRateLimit(event, "push:subscribe", 30, 60_000);
+  await enforceRateLimit(event, "push:subscribe", 30, 60_000);
   const data = await readValidatedBodySafe(event, pushSubscribeInputSchema);
   const pool = getDbPool();
 

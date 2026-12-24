@@ -2,7 +2,7 @@ import { chatBatchLeaveInputSchema, type ChatBatchLeaveOutput } from "@dropnote/
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event): Promise<ChatBatchLeaveOutput> => {
-  enforceRateLimit(event, "chats:batch-leave", 20, 60_000);
+  await enforceRateLimit(event, "chats:batch-leave", 20, 60_000);
   const data = await readValidatedBodySafe(event, chatBatchLeaveInputSchema, {
     fallbackMessage: "Invalid batch delete chat request.",
   });

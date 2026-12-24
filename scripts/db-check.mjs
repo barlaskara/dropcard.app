@@ -5,6 +5,7 @@ import process from "node:process";
 import {
   createPgPool,
   describeSafeUrl,
+  getMaintenanceDatabaseUrl,
   getMigrationDatabaseUrl,
   getRuntimeDatabaseUrl,
   loadDotEnv,
@@ -14,15 +15,19 @@ loadDotEnv();
 
 const migrationUrl = getMigrationDatabaseUrl();
 const runtimeUrl = getRuntimeDatabaseUrl();
+const maintenanceUrl = getMaintenanceDatabaseUrl();
 
-if (!migrationUrl && !runtimeUrl) {
-  console.error("ERROR: Neither MIGRATION_DATABASE_URL nor DATABASE_URL is configured.");
+if (!migrationUrl && !runtimeUrl && !maintenanceUrl) {
+  console.error(
+    "ERROR: None of MIGRATION_DATABASE_URL, DATABASE_URL, or MAINTENANCE_DATABASE_URL is configured.",
+  );
   process.exit(1);
 }
 
 let failures = 0;
 let migrationRole = null;
 let runtimeRole = null;
+let maintenanceRole = null;
 
 function pass(label, detail = "") {
   console.log(`  PASS  ${label}${detail ? ` (${detail})` : ""}`);
@@ -75,8 +80,8 @@ if (migrationUrl) {
           (SELECT tgenabled::text FROM pg_trigger WHERE tgname = 'on_public_user_created' LIMIT 1) AS user_trigger
       `);
       const c = counts.rows[0];
-      c.tables === 40 ? pass("public tables", `${c.tables}`) : fail("public tables", `got ${c.tables}, expected 40`);
-      c.functions === 13 ? pass("public functions", `${c.functions}`) : fail("public functions", `got ${c.functions}, expected 13`);
+      c.tables === 42 ? pass("public tables", `${c.tables}`) : fail("public tables", `got ${c.tables}, expected 42`);
+      c.functions === 14 ? pass("public functions", `${c.functions}`) : fail("public functions", `got ${c.functions}, expected 14`);
       c.rls_disabled === 0 ? pass("RLS enabled on all tables", "0 disabled") : fail("RLS enabled", `${c.rls_disabled} disabled`);
       c.non_public_fks === 0 ? pass("portable FKs only", "0 non-public") : fail("portable FKs", `${c.non_public_fks} non-public`);
       c.user_trigger === "O" ? pass("on_public_user_created trigger", "enabled (O)") : fail("on_public_user_created trigger", `got ${c.user_trigger}`);
@@ -186,6 +191,92 @@ if (migrationUrl) {
         }
       }
 
+      // Maintenance role hardening, zero table privileges & timeout defaults
+      let targetMaintenanceRole = "dropnote_maintenance";
+      if (maintenanceUrl) {
+        try {
+          const u = new URL(maintenanceUrl);
+          if (u.username) targetMaintenanceRole = decodeURIComponent(u.username);
+        } catch {
+          // keep fallback
+        }
+      }
+      const maintRoleRes = await client.query(
+        `
+        SELECT
+          rolsuper,
+          rolbypassrls,
+          rolcreatedb,
+          rolcreaterole,
+          rolconfig,
+          CASE
+            WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'neon_superuser')
+              THEN pg_has_role($1, 'neon_superuser', 'MEMBER')
+            ELSE false
+          END AS is_neon_superuser
+        FROM pg_roles
+        WHERE rolname = $1
+        `,
+        [targetMaintenanceRole],
+      );
+      if (maintRoleRes.rows.length === 0) {
+        if (maintenanceUrl) {
+          fail("maintenance role hardened", `role "${targetMaintenanceRole}" not found`);
+        } else {
+          console.log(`  SKIP  maintenance role (${targetMaintenanceRole} not provisioned yet)`);
+        }
+      } else {
+        const mr = maintRoleRes.rows[0];
+        const badFlags = [];
+        if (mr.rolsuper) badFlags.push("rolsuper");
+        if (mr.rolbypassrls) badFlags.push("rolbypassrls");
+        if (mr.rolcreatedb) badFlags.push("rolcreatedb");
+        if (mr.rolcreaterole) badFlags.push("rolcreaterole");
+        if (mr.is_neon_superuser) badFlags.push("neon_superuser");
+        if (badFlags.length > 0) {
+          fail(
+            "maintenance role hardened",
+            `${targetMaintenanceRole} has forbidden privileges: ${badFlags.join(", ")}`,
+          );
+        } else {
+          pass("maintenance role hardened", `${targetMaintenanceRole}: non-superuser, least-privilege`);
+        }
+
+        const grantRes = await client.query(
+          `SELECT count(*)::int AS cnt
+           FROM information_schema.role_table_grants
+           WHERE grantee = $1 AND table_schema = 'public'`,
+          [targetMaintenanceRole],
+        );
+        const tableGrants = grantRes.rows[0]?.cnt ?? 0;
+        if (tableGrants > 0) {
+          fail(
+            "maintenance role zero table grants",
+            `${targetMaintenanceRole} has ${tableGrants} table grant(s) in public`,
+          );
+        } else {
+          pass("maintenance role zero table grants", "0 grants in public");
+        }
+
+        const mConfig = Array.isArray(mr.rolconfig) ? mr.rolconfig : [];
+        const expectedMaintDefaults = [
+          "statement_timeout=60s",
+          "lock_timeout=10s",
+          "idle_in_transaction_session_timeout=60s",
+        ];
+        const missingMaintDefaults = expectedMaintDefaults.filter(
+          (entry) => !mConfig.includes(entry),
+        );
+        if (missingMaintDefaults.length > 0) {
+          fail(
+            "maintenance role timeout defaults",
+            `missing on ${targetMaintenanceRole}: ${missingMaintDefaults.join(", ")}`,
+          );
+        } else {
+          pass("maintenance role timeout defaults", expectedMaintDefaults.join(", "));
+        }
+      }
+
       // Legacy Supabase avatar URL audit
       const legacyRes = await client.query(`
         SELECT
@@ -270,11 +361,86 @@ if (runtimeUrl) {
   }
 }
 
+if (maintenanceUrl) {
+  console.log(`\n[MAINTENANCE_DATABASE_URL] ${describeSafeUrl(maintenanceUrl)}`);
+  const pool = createPgPool(maintenanceUrl);
+  try {
+    const client = await pool.connect();
+    try {
+      const info = await client.query(`SELECT current_user, current_database()`);
+      maintenanceRole = info.rows[0].current_user;
+      pass("connected", `${maintenanceRole} on ${info.rows[0].current_database}`);
+
+      await client.query("BEGIN");
+      try {
+        await client.query(`SELECT public.purge_expired_data()`);
+        pass("EXECUTE public.purge_expired_data()", "rolled back");
+
+        await expectDenied(
+          client,
+          "Table read blocked: SELECT users",
+          `SELECT id FROM public.users LIMIT 1`,
+        );
+        await expectDenied(
+          client,
+          "Table write blocked: DELETE chats",
+          `DELETE FROM public.chats WHERE false`,
+        );
+        await expectDenied(
+          client,
+          "DDL blocked: CREATE TABLE",
+          `CREATE TABLE public._maint_ddl_check (id INT)`,
+        );
+
+        const stmtRes = await client.query(`SHOW statement_timeout`);
+        const lockRes = await client.query(`SHOW lock_timeout`);
+        const idleTxRes = await client.query(`SHOW idle_in_transaction_session_timeout`);
+        const stmtTimeout = stmtRes.rows[0]?.statement_timeout ?? "0";
+        const lockTimeout = lockRes.rows[0]?.lock_timeout ?? "0";
+        const idleTxTimeout = idleTxRes.rows[0]?.idle_in_transaction_session_timeout ?? "0";
+        if (stmtTimeout === "0" || lockTimeout === "0" || idleTxTimeout === "0") {
+          fail(
+            "maintenance session timeouts",
+            `stmt=${stmtTimeout}, lock=${lockTimeout}, idle_tx=${idleTxTimeout}`,
+          );
+        } else {
+          pass(
+            "maintenance session timeouts",
+            `stmt=${stmtTimeout}, lock=${lockTimeout}, idle_tx=${idleTxTimeout}`,
+          );
+        }
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  } catch (err) {
+    fail("MAINTENANCE_DATABASE_URL check", err instanceof Error ? err.message : String(err));
+  } finally {
+    await pool.end();
+  }
+}
+
 if (migrationRole && runtimeRole) {
   if (migrationRole === runtimeRole) {
-    fail("role separation", `both URLs connect as "${runtimeRole}"`);
+    fail("role separation (migration vs runtime)", `both URLs connect as "${runtimeRole}"`);
   } else {
-    pass("role separation", `migration=${migrationRole}, runtime=${runtimeRole}`);
+    pass("role separation (migration vs runtime)", `migration=${migrationRole}, runtime=${runtimeRole}`);
+  }
+}
+if (maintenanceRole && migrationRole) {
+  if (maintenanceRole === migrationRole) {
+    fail("role separation (maintenance vs migration)", `both URLs connect as "${maintenanceRole}"`);
+  } else {
+    pass("role separation (maintenance vs migration)", `maintenance=${maintenanceRole}, migration=${migrationRole}`);
+  }
+}
+if (maintenanceRole && runtimeRole) {
+  if (maintenanceRole === runtimeRole) {
+    fail("role separation (maintenance vs runtime)", `both URLs connect as "${maintenanceRole}"`);
+  } else {
+    pass("role separation (maintenance vs runtime)", `maintenance=${maintenanceRole}, runtime=${runtimeRole}`);
   }
 }
 
@@ -310,10 +476,20 @@ if (!s3Endpoint || !s3AccessKey || !s3SecretKey) {
 }
 
 if (process.env.NODE_ENV === "production") {
+  const forbiddenProdVars = [];
   if ((process.env.MIGRATION_DATABASE_URL || "").trim()) {
-    fail("production runtime env", "MIGRATION_DATABASE_URL must not be set in production runtime");
+    forbiddenProdVars.push("MIGRATION_DATABASE_URL");
+  }
+  if ((process.env.MAINTENANCE_DATABASE_URL || "").trim()) {
+    forbiddenProdVars.push("MAINTENANCE_DATABASE_URL");
+  }
+  if (forbiddenProdVars.length > 0) {
+    fail(
+      "production runtime env",
+      `${forbiddenProdVars.join(", ")} must not be set in production runtime`,
+    );
   } else {
-    pass("production runtime env", "MIGRATION_DATABASE_URL absent");
+    pass("production runtime env", "MIGRATION_DATABASE_URL and MAINTENANCE_DATABASE_URL absent");
   }
 } else {
   pass("production runtime env", `non-production context (NODE_ENV=${process.env.NODE_ENV || "unset"})`);

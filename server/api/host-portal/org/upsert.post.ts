@@ -5,7 +5,7 @@ import { enforceRateLimit, readValidatedBodySafe } from "../../../utils/validate
 
 export default defineEventHandler(async (event) => {
   const host = await requireHostAuth(event);
-  enforceRateLimit(event, "host-portal:org:upsert", 15, 60_000);
+  await enforceRateLimit(event, "host-portal:org:upsert", 15, 60_000);
   const data = await readValidatedBodySafe(event, hostOrgUpsertInputSchema);
   try {
     return await getBackendServices().hostPortal.upsertOrg(host.hostUserId, data);

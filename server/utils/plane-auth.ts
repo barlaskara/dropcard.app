@@ -2,7 +2,7 @@ import process from "node:process";
 import type { H3Event } from "h3";
 import { createError, getRequestHeaders } from "h3";
 import { getConsoleAdminAuth, getHostPortalAuth } from "./better-auth";
-import { hasConfiguredDatabase } from "./db";
+import { hasConfiguredDatabase, isDatabaseUnavailableError } from "./db";
 
 export interface HostAuthContext {
   hostUserId: string;
@@ -49,13 +49,17 @@ export async function getOptionalHostAuth(event: H3Event): Promise<HostAuthConte
       name: user.name?.trim() || "",
     };
   } catch (err) {
-    if (
-      err &&
-      typeof err === "object" &&
-      "statusCode" in err &&
-      (err as { statusCode?: number }).statusCode === 403
-    ) {
-      throw err;
+    if (err && typeof err === "object" && "statusCode" in err) {
+      const code = (err as { statusCode?: number }).statusCode;
+      if (code === 403 || code === 503) {
+        throw err;
+      }
+    }
+    if (isDatabaseUnavailableError(err)) {
+      throw createError({
+        statusCode: 503,
+        statusMessage: "Service temporarily unavailable. Please try again in a moment.",
+      });
     }
     return null;
   }
@@ -100,13 +104,17 @@ export async function getOptionalConsoleAuth(event: H3Event): Promise<ConsoleAut
       email: user.email,
     };
   } catch (err) {
-    if (
-      err &&
-      typeof err === "object" &&
-      "statusCode" in err &&
-      (err as { statusCode?: number }).statusCode === 403
-    ) {
-      throw err;
+    if (err && typeof err === "object" && "statusCode" in err) {
+      const code = (err as { statusCode?: number }).statusCode;
+      if (code === 403 || code === 503) {
+        throw err;
+      }
+    }
+    if (isDatabaseUnavailableError(err)) {
+      throw createError({
+        statusCode: 503,
+        statusMessage: "Service temporarily unavailable. Please try again in a moment.",
+      });
     }
     return null;
   }

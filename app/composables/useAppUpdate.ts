@@ -169,6 +169,15 @@ export function initAppUpdateWatcher(router: Router): void {
 }
 
 export function useAppUpdate() {
+  // Never share mutable module-level refs across concurrent SSR requests on Node.js.
+  if (typeof window === "undefined") {
+    return {
+      updateAvailable: ref(false),
+      pendingBuildId: ref<string | null>(null),
+      applyAppUpdate,
+      markAppUpdateAvailable,
+    };
+  }
   return {
     updateAvailable,
     pendingBuildId,

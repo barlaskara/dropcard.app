@@ -6,7 +6,7 @@ import { getBackendServices, handleDomainError } from "../../utils/container";
 import { setDeviceCookie } from "../../utils/device-session";
 
 export default defineEventHandler(async (event): Promise<DeviceVerifyOutput> => {
-  enforceRateLimit(event, "device:verify", 20, 60_000);
+  await enforceRateLimit(event, "device:verify", 20, 60_000);
   const data = await readValidatedBodySafe(event, deviceVerifyInputSchema);
   const auth = await getOptionalAuth(event);
 
