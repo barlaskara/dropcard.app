@@ -4,17 +4,24 @@ import type {
   ProfileUpdateOutput,
 } from "@dropnote/contracts";
 import type { ActorIdentity } from "../../../kernel/context";
+import type { ObjectStoragePort } from "../../../kernel/storage";
 import type { ProfileRepository, ProfileUpsertPatch } from "../ports/ProfileRepository";
+
+const AVATAR_PROXY_PATH_RE =
+  /^\/api\/profile\/avatar\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(avatar-\d+\.(?:jpg|png|webp))$/i;
 
 export interface ProfileServiceDeps {
   repo: ProfileRepository;
+  objectStorage?: ObjectStoragePort;
 }
 
 export class ProfileService {
   private readonly repo: ProfileRepository;
+  private readonly objectStorage?: ObjectStoragePort;
 
   constructor(deps: ProfileServiceDeps) {
     this.repo = deps.repo;
+    this.objectStorage = deps.objectStorage;
   }
 
   async get(userId: string): Promise<ProfileGetOutput> {
@@ -64,6 +71,20 @@ export class ProfileService {
     const hasProfileFields = Object.keys(patch).length > 1;
     if (hasProfileFields) {
       await this.repo.upsertProfile(patch);
+    }
+
+    if (input.photoUrl !== undefined && this.objectStorage && this.objectStorage.isConfigured?.() !== false) {
+      const match =
+        typeof input.photoUrl === "string"
+          ? AVATAR_PROXY_PATH_RE.exec(input.photoUrl.trim())
+          : null;
+      const keepKey =
+        match && match[1]?.toLowerCase() === userId.toLowerCase()
+          ? `${match[1]}/${match[2]}`
+          : undefined;
+      void this.objectStorage
+        .deletePrefix(`${userId}/`, keepKey ? { excludeKey: keepKey } : undefined)
+        .catch(() => {});
     }
 
     if (

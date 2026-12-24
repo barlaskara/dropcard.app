@@ -8,6 +8,19 @@ import { resolveDropNoteRuntimeEnv } from "./server/utils/runtime-env";
 const THEME_INIT_SCRIPT = buildThemeInitScript();
 const resolvedRuntimeEnv = resolveDropNoteRuntimeEnv(process.env);
 
+const PUBLIC_SSR_SHELL_RULE = {
+  cache: {
+    swr: true,
+    maxAge: 300,
+    staleMaxAge: 86_400,
+    varies: ["host", "x-forwarded-host"],
+  },
+  headers: {
+    "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+    Vary: "Host",
+  },
+};
+
 const UUID_POLYFILL_SCRIPT = `(function(){try{var w=window;if(!w||w.__dnUnsupportedBrowser)return;if(!w.crypto){w.crypto=w.msCrypto||{};}var c=w.crypto;if(typeof c.randomUUID!=='function'){var p=function(){if(c.getRandomValues){var b=new Uint8Array(16);c.getRandomValues(b);b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;var h=[];for(var i=0;i<16;i++){var s=b[i].toString(16);h.push(s.length===1?'0'+s:s);}return h[0]+h[1]+h[2]+h[3]+'-'+h[4]+h[5]+'-'+h[6]+h[7]+'-'+h[8]+h[9]+'-'+h[10]+h[11]+h[12]+h[13]+h[14]+h[15];}return'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(ch){var r=(Math.random()*16)|0;return(ch==='x'?r:(r&3)|8).toString(16);});};try{c.randomUUID=p;}catch(e1){try{Object.defineProperty(c,'randomUUID',{value:p,writable:true,configurable:true,enumerable:true});}catch(e2){}}if(w.Crypto&&w.Crypto.prototype&&!w.Crypto.prototype.randomUUID){try{w.Crypto.prototype.randomUUID=p;}catch(e3){try{Object.defineProperty(w.Crypto.prototype,'randomUUID',{value:p,writable:true,configurable:true,enumerable:true});}catch(e4){}}}}}catch(e){}})();`;
 
 export default defineNuxtConfig({
@@ -217,71 +230,21 @@ export default defineNuxtConfig({
         "Cache-Control": "no-store",
       },
     },
-    "/": {
-      headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
-        Vary: "Host",
-      },
-    },
-    "/chats": {
-      headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
-        Vary: "Host",
-      },
-    },
+    "/": PUBLIC_SSR_SHELL_RULE,
+    "/chats": PUBLIC_SSR_SHELL_RULE,
     "/chat/**": {
       headers: {
         "Cache-Control": "private, no-cache",
       },
     },
-    "/scan": {
-      headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
-        Vary: "Host",
-      },
-    },
-    "/radar": {
-      headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
-        Vary: "Host",
-      },
-    },
-    "/airnotes": {
-      headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
-        Vary: "Host",
-      },
-    },
-    "/profile": {
-      headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
-        Vary: "Host",
-      },
-    },
-    "/settings": {
-      headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
-        Vary: "Host",
-      },
-    },
-    "/about": {
-      headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
-        Vary: "Host",
-      },
-    },
-    "/offline": {
-      headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
-        Vary: "Host",
-      },
-    },
-    "/drop/**": {
-      headers: {
-        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
-        Vary: "Host",
-      },
-    },
+    "/scan": PUBLIC_SSR_SHELL_RULE,
+    "/radar": PUBLIC_SSR_SHELL_RULE,
+    "/airnotes": PUBLIC_SSR_SHELL_RULE,
+    "/profile": PUBLIC_SSR_SHELL_RULE,
+    "/settings": PUBLIC_SSR_SHELL_RULE,
+    "/about": PUBLIC_SSR_SHELL_RULE,
+    "/offline": PUBLIC_SSR_SHELL_RULE,
+    "/drop/**": PUBLIC_SSR_SHELL_RULE,
     "/sw-push.js": {
       headers: {
         "Cache-Control": "no-cache, no-store, must-revalidate",

@@ -165,4 +165,52 @@ describe("S3ObjectStorageAdapter", () => {
       "https://storage.example.test/profile-photos/u1/avatar-2.jpg",
     ]);
   });
+
+  it("streams objects via getObjectStream and honors excludeKey in deletePrefix", async () => {
+    const deletedUrls: string[] = [];
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "DELETE") {
+        deletedUrls.push(url);
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("list-type=2")) {
+        return new Response(
+          `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>u1/avatar-1.jpg</Key></Contents><Contents><Key>u1/avatar-2.jpg</Key></Contents></ListBucketResult>`,
+          { status: 200 },
+        );
+      }
+      return new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: {
+          "content-type": "image/jpeg",
+          "content-length": "4",
+          etag: '"stream-etag"',
+        },
+      });
+    }) as unknown as typeof fetch;
+
+    const adapter = new S3ObjectStorageAdapter({
+      endpoint: "https://storage.example.test",
+      accessKeyId: "AKIAEXAMPLE",
+      secretAccessKey: "SECRETEXAMPLE",
+      region: "eu-central-1",
+      bucket: "profile-photos",
+      fetchImpl: fetchMock,
+    });
+
+    const streamed = await adapter.getObjectStream("u1/avatar-2.jpg");
+    expect(streamed).not.toBeNull();
+    expect(streamed!.contentType).toBe("image/jpeg");
+    expect(streamed!.contentLength).toBe(4);
+    expect(streamed!.etag).toBe('"stream-etag"');
+    const reader = streamed!.stream.getReader();
+    const { value } = await reader.read();
+    expect(Array.from(value ?? [])).toEqual([1, 2, 3, 4]);
+
+    const deletedCount = await adapter.deletePrefix("u1/", { excludeKey: "u1/avatar-2.jpg" });
+    expect(deletedCount).toBe(1);
+    expect(deletedUrls).toEqual(["https://storage.example.test/profile-photos/u1/avatar-1.jpg"]);
+  });
 });

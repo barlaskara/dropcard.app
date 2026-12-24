@@ -55,11 +55,11 @@ import {
 import {
   HAPTIC_PATTERNS,
   decodeQrFromImageData,
-  decodeQrFromVideo,
   loadImageFileAsImageData,
   playMatchSound,
   triggerHaptic,
 } from "@dropnote/vision-web";
+import { useQrWorker } from "~/composables/useQrWorker";
 import { normalizeNoteLabel, type ContactResolveOutput } from "@dropnote/contracts";
 
 useSeoMeta({
@@ -500,11 +500,13 @@ async function evaluateQueryBitmap(
 }
 
 const visionEnabled = computed(() => isActive.value && scanStatus.value === "scanning");
+const qrLoopReady = computed(() => scanMode.value === "qr" || isWorkerReady.value);
+const { decodeQrFrame } = useQrWorker();
 
 const { videoDims } = useVisionLoop({
   enabled: visionEnabled,
   isVideoReady,
-  isWorkerReady,
+  isWorkerReady: qrLoopReady,
   videoRef,
   grabFrame,
   intervalMs: 1000 / 12,
@@ -512,26 +514,28 @@ const { videoDims } = useVisionLoop({
   onFrame: async (frame, { dims, isStale }) => {
     if (scanMode.value === "qr") {
       const now = Date.now();
-      if (videoRef.value && now - lastQrScanAt >= 180) {
-        lastQrScanAt = now;
-        const qrRaw = decodeQrFromVideo(videoRef.value);
-        if (qrRaw) {
-          const target = parseScannedQrPayload(qrRaw);
-          if (target) {
-            try {
-              if ("close" in frame && typeof frame.close === "function") frame.close();
-            } catch {
-              // ignore
-            }
-            routeToQrTarget(target);
-            return;
+      if (now - lastQrScanAt < 180) {
+        if ("close" in frame && typeof frame.close === "function") {
+          try {
+            frame.close();
+          } catch {
+            // ignore
           }
         }
+        detection.value = null;
+        return;
       }
-      try {
-        if ("close" in frame && typeof frame.close === "function") frame.close();
-      } catch {
-        // ignore
+      lastQrScanAt = now;
+      const qrRaw = await decodeQrFrame(frame);
+      if (isStale() || scanStatus.value !== "scanning" || scanMode.value !== "qr" || handledQr) {
+        return;
+      }
+      if (qrRaw) {
+        const target = parseScannedQrPayload(qrRaw);
+        if (target) {
+          routeToQrTarget(target);
+          return;
+        }
       }
       detection.value = null;
       return;

@@ -22,14 +22,28 @@ function buildHeadersFromEvent(event: H3Event): Headers {
   return headers;
 }
 
-export async function getOptionalAuth(event: H3Event): Promise<AuthContext | null> {
-  if (event.context.__dropnoteAuthResolved) {
+export interface GetAuthOptions {
+  disableCookieCache?: boolean;
+}
+
+export async function getOptionalAuth(
+  event: H3Event,
+  options?: GetAuthOptions,
+): Promise<AuthContext | null> {
+  const bypassCookieCache = Boolean(options?.disableCookieCache);
+  if (
+    event.context.__dropnoteAuthResolved &&
+    (!bypassCookieCache || event.context.__dropnoteAuthFresh)
+  ) {
     return (event.context.__dropnoteAuth as AuthContext | null | undefined) ?? null;
   }
 
   const cacheAndReturn = (resolved: AuthContext | null): AuthContext | null => {
     event.context.__dropnoteAuthResolved = true;
     event.context.__dropnoteAuth = resolved;
+    if (bypassCookieCache) {
+      event.context.__dropnoteAuthFresh = true;
+    }
     return resolved;
   };
 
@@ -56,6 +70,7 @@ export async function getOptionalAuth(event: H3Event): Promise<AuthContext | nul
     const auth = getDropNoteAuth();
     const result = await auth.api.getSession({
       headers: buildHeadersFromEvent(event),
+      ...(bypassCookieCache ? { query: { disableCookieCache: true } } : {}),
     });
     const user = result?.user as
       | { id?: string; email?: string | null; role?: string | null; bannedAt?: unknown }
@@ -90,7 +105,10 @@ export async function getOptionalAuth(event: H3Event): Promise<AuthContext | nul
   }
 }
 
-export async function requireAuth(event: H3Event): Promise<AuthContext> {
+export async function requireAuth(
+  event: H3Event,
+  options?: GetAuthOptions,
+): Promise<AuthContext> {
   if (!hasConfiguredDatabase() && process.env.NODE_ENV === "production") {
     throw createError({
       statusCode: 503,
@@ -98,7 +116,7 @@ export async function requireAuth(event: H3Event): Promise<AuthContext> {
     });
   }
 
-  const ctx = await getOptionalAuth(event);
+  const ctx = await getOptionalAuth(event, options);
   if (!ctx) {
     throw createError({
       statusCode: 401,

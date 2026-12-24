@@ -196,6 +196,7 @@ export function getBackendServices(): BackendServices {
       deviceCrypto,
       doodleMatcher: new WorkerPoolDoodleMatcher(),
       doodleCacheTtlMs: 5_000,
+      objectStorage: getObjectStorage(),
       emailSender: getEmailSender(),
       appUrl: process.env.BETTER_AUTH_URL || process.env.NUXT_PUBLIC_APP_URL || "https://dropnote.ch",
       chatRetention: resolveDropNoteRuntimeEnv().chatRetention,

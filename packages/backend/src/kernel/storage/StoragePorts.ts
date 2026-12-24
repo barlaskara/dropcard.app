@@ -11,9 +11,21 @@ export interface StoredObject {
   etag?: string;
 }
 
+export interface StoredObjectStream {
+  stream: ReadableStream<Uint8Array>;
+  contentType: string;
+  contentLength?: number;
+  etag?: string;
+}
+
+export interface DeletePrefixOptions {
+  excludeKey?: string;
+}
+
 export interface ObjectStoragePort {
   putObject(input: PutObjectInput): Promise<void>;
   getObject(key: string): Promise<StoredObject | null>;
-  deletePrefix(prefix: string): Promise<number>;
+  getObjectStream?(key: string): Promise<StoredObjectStream | null>;
+  deletePrefix(prefix: string, options?: DeletePrefixOptions): Promise<number>;
   isConfigured?(): boolean;
 }

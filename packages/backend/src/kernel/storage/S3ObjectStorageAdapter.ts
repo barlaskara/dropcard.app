@@ -1,5 +1,11 @@
 import { createHash, createHmac } from "node:crypto";
-import type { ObjectStoragePort, PutObjectInput, StoredObject } from "./StoragePorts";
+import type {
+  DeletePrefixOptions,
+  ObjectStoragePort,
+  PutObjectInput,
+  StoredObject,
+  StoredObjectStream,
+} from "./StoragePorts";
 
 export interface S3ObjectStorageConfig {
   endpoint: string;
@@ -295,6 +301,53 @@ export class S3ObjectStorageAdapter implements ObjectStoragePort {
     };
   }
 
+  async getObjectStream(key: string): Promise<StoredObjectStream | null> {
+    const cleanKey = key.replace(/^\/+/, "");
+    const { url, canonicalUri, host } = this.buildTarget(cleanKey);
+    const { headers } = this.signRequest({
+      method: "GET",
+      canonicalUri,
+      host,
+    });
+    const res = await this.fetchImpl(url.toString(), {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    if (res.status === 404) {
+      const text = await res.text().catch(() => "");
+      if (isNoSuchKey(res.status, text)) return null;
+      return null;
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      throw new Error(`S3 getObjectStream failed (${res.status}): ${text.slice(0, 300)}`);
+    }
+    const rawLen = res.headers.get("content-length");
+    const parsedLen = rawLen ? Number.parseInt(rawLen, 10) : NaN;
+    const contentLength = Number.isFinite(parsedLen) && parsedLen >= 0 ? parsedLen : undefined;
+
+    let stream: ReadableStream<Uint8Array>;
+    if (res.body) {
+      stream = res.body;
+    } else {
+      const buf = new Uint8Array(await res.arrayBuffer());
+      stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(buf);
+          controller.close();
+        },
+      });
+    }
+
+    return {
+      stream,
+      contentType: res.headers.get("content-type") || "application/octet-stream",
+      contentLength,
+      etag: res.headers.get("etag") ?? undefined,
+    };
+  }
+
   private async deleteObject(key: string): Promise<void> {
     const cleanKey = key.replace(/^\/+/, "");
     const { url, canonicalUri, host } = this.buildTarget(cleanKey);
@@ -313,8 +366,9 @@ export class S3ObjectStorageAdapter implements ObjectStoragePort {
     throw new Error(`S3 deleteObject failed (${res.status}): ${text.slice(0, 300)}`);
   }
 
-  async deletePrefix(prefix: string): Promise<number> {
+  async deletePrefix(prefix: string, options?: DeletePrefixOptions): Promise<number> {
     const cleanPrefix = prefix.replace(/^\/+/, "");
+    const cleanExcludeKey = options?.excludeKey?.replace(/^\/+/, "") || null;
     let continuationToken: string | null = null;
     let deletedCount = 0;
 
@@ -355,6 +409,7 @@ export class S3ObjectStorageAdapter implements ObjectStoragePort {
       const xml = await res.text();
       const parsed = parseListObjectsXml(xml);
       for (const key of parsed.keys) {
+        if (cleanExcludeKey && key === cleanExcludeKey) continue;
         await this.deleteObject(key);
         deletedCount += 1;
       }

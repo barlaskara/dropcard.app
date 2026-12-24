@@ -5,7 +5,7 @@ import { resolveIdentity } from "../../utils/identity";
 
 export default defineEventHandler(async (event): Promise<AccountDeleteOutput> => {
   await enforceRateLimit(event, "account:delete", 5, 60_000);
-  const auth = await requireAuth(event);
+  const auth = await requireAuth(event, { disableCookieCache: true });
   const data = await readValidatedBodySafe(event, accountDeleteInputSchema, {
     fallbackMessage: "Type DELETE to confirm account deletion.",
   });

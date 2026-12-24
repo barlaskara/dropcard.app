@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { InMemoryObjectStorageAdapter } from "../../../kernel/storage";
 import { InMemoryProfileRepository, ProfileService } from "../index";
 
 describe("ProfileService", () => {
@@ -86,5 +87,41 @@ describe("ProfileService", () => {
     expect(saved?.first_name).toBeNull();
     expect(saved?.age).toBe(30);
     expect(saved?.interests).toEqual(["Art"]);
+  });
+
+  it("prunes superseded avatar objects on photoUrl save while ignoring non-photo edits", async () => {
+    const userId = "11111111-1111-1111-1111-111111111111";
+    const repo = new InMemoryProfileRepository();
+    const storage = new InMemoryObjectStorageAdapter();
+    await storage.putObject({
+      key: `${userId}/avatar-100.jpg`,
+      body: new Uint8Array([1, 2, 3]),
+      contentType: "image/jpeg",
+    });
+    await storage.putObject({
+      key: `${userId}/avatar-200.png`,
+      body: new Uint8Array([4, 5, 6]),
+      contentType: "image/png",
+    });
+
+    const service = new ProfileService({ repo, objectStorage: storage });
+
+    // Bio-only edit must not touch S3
+    await service.update(userId, { bio: "Updated bio" });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(storage.keys()).toHaveLength(2);
+
+    // Saving avatar-200.png prunes avatar-100.jpg while keeping avatar-200.png
+    await service.update(userId, {
+      photoUrl: `/api/profile/avatar/${userId}/avatar-200.png`,
+      avatarMode: "photo",
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(storage.keys()).toEqual([`${userId}/avatar-200.png`]);
+
+    // Clearing photoUrl to null prunes remaining avatar object(s)
+    await service.update(userId, { photoUrl: null, avatarMode: "cartoon" });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(storage.keys()).toEqual([]);
   });
 });

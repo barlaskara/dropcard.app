@@ -233,6 +233,11 @@ export function createHostPortalAuth(config: HostPortalAuthConfig) {
       },
       expiresIn: 60 * 60 * 24 * 14,
       updateAge: 60 * 60 * 12,
+      cookieCache: {
+        enabled: true,
+        maxAge: 120,
+        strategy: "compact",
+      },
     },
     account: {
       modelName: "host_accounts",

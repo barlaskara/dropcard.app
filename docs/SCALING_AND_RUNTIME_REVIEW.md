@@ -21,12 +21,15 @@ DropNote's core identity and messaging design is **structurally well-suited for 
 | **P0-5** (Uncoordinated `purge_expired_data()`) | **Fixed** | Added `pg_try_advisory_xact_lock` in Migration `08`, `DISABLE_IN_REQUEST_CLEANUP=true` opt-out + error logging in `server/utils/cleanup.ts`. |
 | **P0-6** (`mb_device` ephemeral key fallback) | **Fixed** | Unified `DEVICE_SESSION_SECRET` → `BETTER_AUTH_SECRET` → `AUTH_SECRET`, deterministic dev fallback, and production fail-fast in `server/utils/device-session.ts`. |
 | **P1-1** (`devices.last_seen_at` throttling) | **Fixed** | Conditional SQL update (`last_seen_at < now - 5 minutes`) in `PostgresIdentityRepository.ts`. |
-| **P1-3** (Non-blocking push on chat send) | **Fixed** | Changed `ChatService.send()` push notification call from `await` to fire-and-forget `void`. |
+| **P1-2** (Better Auth `session.cookieCache`) | **Fixed** | Enabled compact signed `session.cookieCache` (`maxAge: 120`) on Consumer & Host Portal auth (kept off on Admin Console); added `disableCookieCache` bypass on `getOptionalAuth`/`requireAuth` and enforced it on `/api/account/delete`. |
+| **P1-3** (Push non-blocking & OSM geocoder cache) | **Fixed** | `ChatService.send()` push is fire-and-forget `void`; `OsmGeocoderAdapter` adds bounded LRU+TTL+single-flight caching and compliant `DropNote/1.0 (https://dropnote.ch; info@dropnote.ch)` `User-Agent`. *(SMTP/Push background queue remains optional follow-up.)* |
 | **P1-4** (Open Space SQL geo filter & schema hygiene) | **Fixed** | Added `geoBounds` SQL bounding-box filter in `SpaceFeedService` / `PostgresSpaceFeedRepository`; Migration `08` adds `messages_touch_updated_at` trigger, anon `abuse_reports` dedupe index, and 90-day `push_subscriptions` pruning. |
-| **P1-5** (Avatar magic-byte check) | **Fixed** | Added `detectImageMimeFromBytes()` in `server/utils/storage.ts`, enforced in `server/api/profile/avatar.post.ts`. |
+| **P1-5** (Avatar magic bytes, streaming & cleanup) | **Fixed** | Added `detectImageMimeFromBytes()` on upload, streaming `getObjectStream()` + `If-None-Match` `304` on avatar GET proxy, and safe `deletePrefix(..., { excludeKey })` pruning of superseded avatars on `ProfileService.update()`. |
+| **Frontend 5.1** (Nitro SWR for SSR shells) | **Fixed** | Added multi-plane-safe Nitro `cache: { swr: true, maxAge: 300, staleMaxAge: 86_400, varies: ["host", "x-forwarded-host"] }` on data-free consumer SSR shells (`nuxt.config.ts`). |
 | **Frontend 5.2 & 5.4** (Polling jitter & SSR ref) | **Fixed** | Added `±15%` jitter to chat & inbox polling (`realtimeClient.ts`) and isolated SSR refs in `useAppUpdate.ts`. |
+| **Frontend 5.3** (`jsQR` off main thread) | **Fixed** | Added `useQrWorker.ts` (prefers native `BarcodeDetector`, falls back to lightweight `app/workers/qr.worker.ts` running `jsQR` off the main thread without waiting for OpenCV). |
 | **P2** (DB TLS `verify-full` & `/api/health/ready`) | **Fixed** | `shouldUseSsl()` respects `sslmode=verify-full`/`verify-ca` (`rejectUnauthorized: true`); added `server/api/health/ready.get.ts` + OpenAPI entry. |
-| **Deferred / Follow-up** | **Open** | Better Auth `cookieCache`, SMTP/Push background queue, OSM geocoder cache, avatar streaming/old-key cleanup, CDN/SW warming tuning, main-thread `jsQR` Web Worker, and future SSE/WS pub/sub. |
+| **Deferred / Follow-up** | **Open** | SMTP/Push durable background queue, commercial/self-hosted geocoder option, and future SSE/WS pub/sub via Redis or `LISTEN/NOTIFY`. |
 
 | Severity | Count | Summary |
 | :--- | :---: | :--- |

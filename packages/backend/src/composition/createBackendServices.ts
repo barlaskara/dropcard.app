@@ -1,5 +1,6 @@
 import type { ChatRetentionConfig } from "@dropnote/contracts";
 import type { EmailSenderPort } from "../kernel/email";
+import type { ObjectStoragePort } from "../kernel/storage";
 import { ChatService, InMemoryChatRepository, type ChatRepository } from "../modules/chats";
 import {
   ContactService,
@@ -83,6 +84,7 @@ export interface BackendDependencies {
   deviceCrypto?: DeviceCryptoPort;
   doodleMatcher?: DoodleMatcherPort;
   doodleCacheTtlMs?: number;
+  objectStorage?: ObjectStoragePort;
   emailSender?: EmailSenderPort;
   appUrl?: string;
   chatRetention?: ChatRetentionConfig;
@@ -188,6 +190,7 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
     }),
     profile: new ProfileService({
       repo: profileRepo,
+      objectStorage: deps.objectStorage,
     }),
     radar: new RadarService({
       presence: presenceRepo,
