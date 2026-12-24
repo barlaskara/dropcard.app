@@ -3,7 +3,7 @@
   "info": {
     "title": "DropNote API",
     "version": "1.0.0",
-    "description": "Generated from @dropnote/contracts Zod schemas. Supports dual-transport device auth (mb_device cookie or X-Device-Session header) and Supabase Bearer auth."
+    "description": "Generated from @dropnote/contracts Zod schemas. Supports dual-transport device auth (mb_device cookie or X-Device-Session header) and Better Auth session / Bearer auth."
   },
   "servers": [
     {

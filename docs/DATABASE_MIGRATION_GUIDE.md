@@ -17,7 +17,7 @@ Previously, `SUPABASE_SERVICE_ROLE_KEY` was a single all-in-one admin credential
 | **Object Storage uploads, signed URLs & deletes** (`supabaseAdmin.storage.from("profile-photos")`) | Zero-dependency AWS Signature V4 S3 client (`S3ObjectStorageAdapter` in `packages/backend/src/kernel/storage/` + `server/utils/storage.ts`), proxied through `POST /api/profile/avatar` and `GET /api/profile/avatar/{userId}/{filename}`. Works with Neon Object Storage, Cloudflare R2, AWS S3, Infomaniak S3, or MinIO. | `ENDPOINT_URL_S3`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_BUCKET` *(fallbacks: `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_S3_BUCKET`)* |
 | **Account deletion** (`supabaseAdmin.auth.admin.deleteUser()`) | Better Auth owns identity directly in `public.users`. Account deletion runs `DELETE FROM public.users WHERE id = $1::uuid` (`PostgresIdentityRepository`) and calls `objectStorage.deletePrefix("${userId}/")`. | `DATABASE_URL` + S3 vars |
 | **Fallback secret derivation** for `mb_device` cookies and Better Auth signing keys | Removed. Explicit, dedicated server secrets are used so rotating storage or DB credentials never invalidates user sessions. | `BETTER_AUTH_SECRET`, `DEVICE_SESSION_SECRET`, `EMAIL_HMAC_PEPPER` |
-| **Optional Realtime REST broadcast** (`/realtime/v1/api/broadcast`) | Superseded by Nitro adaptive polling (`POST /api/chats/poll`, conditional `POST /api/chats/list`) + VAPID Web Push (`server/utils/push.ts`). Disabled unless `ENABLE_SUPABASE_REALTIME_BROADCAST === "true"` is explicitly opted in. | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` |
+| **Optional Realtime REST broadcast** (`/realtime/v1/api/broadcast`) | Removed from `server/utils/realtime.ts` (now a clean provider-independent no-op `RealtimePort` swap point). Live updates run via Nitro adaptive polling (`POST /api/chats/poll`, conditional `POST /api/chats/list`) + VAPID Web Push (`server/utils/push.ts`). | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` |
 
 ### Production Secret Checklist (Before Removing `SUPABASE_SERVICE_ROLE_KEY`)
 Because `SUPABASE_SERVICE_ROLE_KEY` is no longer a fallback for session signing:
@@ -109,7 +109,7 @@ Use this **only** if you explicitly want to stay on the current Supabase project
 
 3. **Re-apply Migration `07`** (idempotent — ensures RLS, privileges, triggers, all 7 RPCs, and guarded `pg_cron` match the clean baseline):
    ```sh
-   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000007_07_security_rpcs_and_maintenance.sql
+   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f db/migrations/20261220000007_07_security_rpcs_and_maintenance.sql
    ```
 
 4. **Rebase `supabase_migrations.schema_migrations` history** so future `supabase db push` commands stay aligned with the 7 squashed files:
@@ -142,7 +142,7 @@ Use this **only** if you explicitly want to stay on the current Supabase project
 ### Step 0: Built-In npm Scripts & Prerequisites
 The repo ships three scripts that enforce two-role separation (`MIGRATION_DATABASE_URL` for owner DDL/dumps, `DATABASE_URL` for runtime least-privilege `dropnote_app`):
 - `npm run db:backup` — takes a timestamped read-only `pg_dump` into gitignored `db-backups/` (uses local `pg_dump` or Docker `postgres:17-alpine`).
-- `npm run db:migrate` — applies pending `supabase/migrations/*.sql` using `MIGRATION_DATABASE_URL` exclusively (tracks hashes in `app_migrations.applied_migrations`).
+- `npm run db:migrate` — applies pending `db/migrations/*.sql` using `MIGRATION_DATABASE_URL` exclusively (tracks hashes in `app_migrations.applied_migrations`).
 - `npm run db:check` — verifies schema counts, RLS, RPCs, `on_public_user_created`, role separation, and that `dropnote_app` is blocked from DDL and `admin_audit_logs` deletes.
 
 Manual prerequisites:
@@ -192,7 +192,7 @@ Stop immediately if the count is not `0`.
 ### Step 4: Apply the 7 Categorized Portable Migrations
 - **Vanilla PostgreSQL / Neon / RDS / Infomaniak / Self-hosted:**
   ```sh
-  for f in supabase/migrations/2026122000000*.sql; do
+  for f in db/migrations/2026122000000*.sql; do
     echo "Applying $f"
     psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -f "$f"
   done
@@ -279,7 +279,7 @@ Expect `TRIGGER_ENABLED=O` and **0** row-count mismatches across all 40 active t
 - Include 90-day stale `push_subscriptions` pruning inside `purge_expired_data()` in an upcoming migration.
 
 ### CI Migration Gate & Neon Branch Previews
-- In GitHub Actions on every PR touching `supabase/migrations/`, spin up a disposable `postgres:17-alpine` (or `18-alpine`) service, create `dropnote_app`, and run:
+- In GitHub Actions on every PR touching `db/migrations/`, spin up a disposable `postgres:17-alpine` (or `18-alpine`) service, create `dropnote_app`, and run:
   ```sh
   npm run db:migrate && npm run db:check
   ```

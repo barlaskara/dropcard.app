@@ -1,5 +1,6 @@
 import { pushUnsubscribeInputSchema } from "@dropnote/contracts";
 import { getDbPool } from "../../utils/db";
+import { isSafeIdentifierValue } from "../../utils/server-utils";
 
 export default defineEventHandler(async (event) => {
   enforceRateLimit(event, "push:unsubscribe", 30, 60_000);
@@ -8,11 +9,11 @@ export default defineEventHandler(async (event) => {
   const clauses: string[] = [];
   const params: unknown[] = [data.endpoint];
 
-  if (isSafePostgrestValue(identity.deviceId)) {
+  if (isSafeIdentifierValue(identity.deviceId)) {
     params.push(identity.deviceId);
     clauses.push(`device_id = $${params.length}::uuid`);
   }
-  if (isSafePostgrestValue(identity.userId)) {
+  if (isSafeIdentifierValue(identity.userId)) {
     params.push(identity.userId);
     clauses.push(`user_id = $${params.length}::uuid`);
   }

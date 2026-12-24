@@ -1,6 +1,6 @@
 # PostgreSQL Database Migrations
 
-Schema definitions, security lockdown, indexes, and atomic/maintenance RPCs live across **7 categorized, provider-independent PostgreSQL migrations** under `supabase/migrations/` (squashed from the original 21 historical migrations, which remain preserved in git history).
+Schema definitions, security lockdown, indexes, and atomic/maintenance RPCs live across **7 categorized, provider-independent PostgreSQL migrations** under `db/migrations/` (squashed from the original 21 historical migrations, which remain preserved in git history).
 
 The baseline targets **standard PostgreSQL 17+** (zero `auth.users`, `auth.uid()`, `realtime.messages`, `supabase_realtime`, or `storage.objects` dependencies) so the database can be dumped, restored, and migrated freely across Supabase, Neon, RDS, or self-hosted PostgreSQL. Optional Supabase-specific pieces (`storage.buckets` for `profile-photos`, `anon`/`authenticated`/`service_role` role grants/revokes, and `pg_cron`) are safely guarded and no-op on vanilla PostgreSQL.
 
@@ -43,7 +43,7 @@ Use the built-in scripts (they read `MIGRATION_DATABASE_URL` exclusively — the
 
 ```sh
 npm run db:backup          # Timestamped read-only pg_dump -> db-backups/
-npm run db:migrate         # Apply pending supabase/migrations/*.sql via MIGRATION_DATABASE_URL
+npm run db:migrate         # Apply pending db/migrations/*.sql via MIGRATION_DATABASE_URL
 npm run db:check           # Verify schema, RLS, checksums, hardened dropnote_app, timeouts & env hygiene
 npm run db:migrate-avatars # Migrate legacy Supabase avatar URLs into S3 object storage
 ```
@@ -56,17 +56,13 @@ npm run db:migrate-avatars # Migrate legacy Supabase avatar URLs into S3 object 
 - **Preview & Verify Workflow:** Test new production migrations on a copy-on-write **Neon branch** (or ephemeral CI `postgres:17-alpine` / `18-alpine`) with `npm run db:migrate && npm run db:check` before applying to production.
 - See Sections 4–5 of [docs/DATABASE_MIGRATION_GUIDE.md](../docs/DATABASE_MIGRATION_GUIDE.md) for the full security, scheduled purge, off-provider backup, and scaling guidelines.
 
-Manual `psql` / Supabase CLI commands:
+Manual `psql` command:
 
 ```sh
-# Vanilla PostgreSQL / Neon / RDS / self-hosted
-for f in supabase/migrations/*.sql; do
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+# Standard PostgreSQL / Neon / RDS / Supabase Postgres / self-hosted
+for f in db/migrations/*.sql; do
+  psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
 done
-
-# Supabase CLI (fresh project)
-supabase link --project-ref <your-project-ref>
-supabase db push
 ```
 
 When restoring a `pg_dump --data-only` file into a freshly migrated database, disable and re-enable `on_public_user_created` around the load so auto-provisioned blank `profiles` rows do not collide with restored `public.profiles` rows (works for non-superusers on managed providers):

@@ -24,7 +24,7 @@ let inflightSignOut: Promise<void> | null = null;
  * 1. Unsubscribes browser Web Push on this browser.
  * 2. Calls server per-device logout (clears HttpOnly cookie, leaves email data intact,
  *    and keeps any other signed-in devices of this account logged in).
- * 3. Signs out local Supabase session & wipes email-scoped caches in browser storage.
+ * 3. Signs out Better Auth session & wipes email-scoped caches in browser storage.
  * 4. Mints a fresh anonymous identity + WebCrypto device and navigates home.
  */
 export function signOutAndRotateDevice(options?: SignOutOptions): Promise<void> {
@@ -44,7 +44,7 @@ export function signOutAndRotateDevice(options?: SignOutOptions): Promise<void> 
     try {
       await detachBrowserPushSubscription({ markUserPaused: false });
 
-      // Detach device session server-side while Supabase Bearer is still attached
+      // Detach device session server-side while auth session is still attached
       signOutStage.value = "Detaching device…";
       try {
         await apiClient.identity.logoutSession();

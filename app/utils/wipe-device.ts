@@ -113,7 +113,7 @@ export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean
 /**
  * Permanently wipes all user-owned local data from the browser (localStorage,
  * sessionStorage, Cache Storage, IndexedDB device keys, Web Push subscription,
- * Supabase session, and reactive composables).
+ * Better Auth session, and reactive composables).
  */
 export async function wipeAllDeviceData(): Promise<void> {
   if (typeof window === "undefined") return;

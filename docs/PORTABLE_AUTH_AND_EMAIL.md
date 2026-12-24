@@ -1,7 +1,7 @@
 # Portable Auth, Passkeys, Email & Realtime Boundary
 
-**Last Updated:** 2026-12-04  
-**Scope:** Multi-Plane Better Auth (Consumer / Host Portal / Admin Console), WebAuthn Passkeys, Wi-Fi-Safe Disposable Email Policy, Portable Nodemailer SMTP, Turnstile/hCaptcha (incl. `host.dropnote.ch`), `RealtimeClientPort` Polling, and Zero Browser-to-Supabase Calls.
+**Last Updated:** 2026-12-24  
+**Scope:** Multi-Plane Better Auth (Consumer / Host Portal / Admin Console), WebAuthn Passkeys, Wi-Fi-Safe Disposable Email Policy, Portable Nodemailer SMTP, Turnstile/hCaptcha (incl. `host.dropnote.ch`), `RealtimeClientPort` Polling, and Zero Supabase SDK Dependencies (Client or Server).
 
 ---
 
@@ -17,7 +17,7 @@ DropNote routes every browser interaction through Nuxt/Nitro (`database -> serve
 
 ## 2. Standard PostgreSQL Schema (`Migration 08`)
 
-`supabase/migrations/20261130000008_08_portable_auth_passkeys.sql` decouples auth tables from Supabase's proprietary `auth` schema so the database can move to Neon or self-hosted PostgreSQL without schema rewrites:
+`db/migrations/20261220000001_01_core_identity_and_auth.sql` (squashed from historical Migration `08`) decouples auth tables from Supabase's proprietary `auth` schema so the database can move to Neon or self-hosted PostgreSQL without schema rewrites:
 
 | Table | Purpose |
 | :--- | :--- |

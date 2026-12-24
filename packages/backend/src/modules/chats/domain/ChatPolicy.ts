@@ -17,7 +17,7 @@ export const CHAT_ARCHIVE_INACTIVITY_MS = toChatRetentionMs(
 export const CHAT_DELETE_INACTIVITY_MS = toChatRetentionMs(
   DEFAULT_CHAT_RETENTION_CONFIG,
 ).pendingNoteDeleteMs;
-const SAFE_POSTGREST_VALUE = /^[a-zA-Z0-9._:-]{1,128}$/;
+const SAFE_IDENTIFIER_VALUE = /^[a-zA-Z0-9._:-]{1,128}$/;
 
 export interface ChatSlots {
   device_a: string | null;
@@ -66,7 +66,7 @@ export interface ChatRowRecord extends ChatSlots {
 export type ChatMessageRecord = ChatMessageDto;
 
 export function isSafeFilterValue(val: string | null | undefined): val is string {
-  return typeof val === "string" && SAFE_POSTGREST_VALUE.test(val);
+  return typeof val === "string" && SAFE_IDENTIFIER_VALUE.test(val);
 }
 
 /**

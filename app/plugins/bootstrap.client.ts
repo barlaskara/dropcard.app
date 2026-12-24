@@ -23,7 +23,7 @@ import {
 
 /**
  * Single client-only Nuxt bootstrap plugin.
- * Defers all client-only state hydration (`localStorage`, Supabase auth session,
+ * Defers all client-only state hydration (`localStorage`, Better Auth session,
  * device identity, PWA install prompt) until Nuxt's root `<Suspense>` finishes
  * hydrating async layouts & pages (`app:suspense:resolve`, when
  * `nuxtApp.isHydrating` becomes `false`), guaranteeing identical server &
@@ -143,7 +143,7 @@ export default defineNuxtPlugin((nuxtApp) => {
         { immediate: true },
       );
 
-      // 5. Boot optional Supabase auth session + cryptographic device session + account isolation
+      // 5. Boot optional Better Auth session + cryptographic device session + account isolation
       initAuthed();
       void initDeviceIdentity();
 

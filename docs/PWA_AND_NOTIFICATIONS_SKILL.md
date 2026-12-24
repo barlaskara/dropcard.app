@@ -20,8 +20,8 @@ NotificationService (packages/backend/src/modules/notifications/)
    ├──► 1. Live Client Updates (Vercel-Friendly Adaptive Polling)
    │       • Active chat: app/adapters/web/realtimeClient.ts → POST /api/chats/poll (2.5s → 5s → 8s)
    │       • Inbox list:  POST /api/chats/list (25s, conditional fingerprint/unchanged, 1.5s visibility dedup)
-   │       • Dead Supabase Realtime REST broadcasts (server/utils/realtime.ts) are DISABLED by default
-   │         unless ENABLE_SUPABASE_REALTIME_BROADCAST === "true"
+   │       • server/utils/realtime.ts is a provider-independent no-op RealtimePort
+   │         (legacy Supabase Realtime REST broadcasts removed)
    │
    └──► 2. Background OS Push: server/utils/push.ts
            web-push v4 (ESM-safe loader, https.Agent keepAlive:false, 5s timeout, 1x 300ms retry)
@@ -103,14 +103,14 @@ DropNote separates **OS permission** (`Notification.permission`), **in-app pause
 1. **VAPID Config Hardening (`server/utils/push.ts`, `public-key.post.ts`, `test.post.ts`):** Strict P-256 base64url + key-pair math verification, `deriveVapidPublicKey()` auto-derivation fallback when only `VAPID_PRIVATE_KEY` is set, production `localhost` `VAPID_SUBJECT` guard, handled `503` via `VapidConfigError`, and ESM-safe `loadWebPush()` (`web-push` v4).
 2. **Vercel Serverless Delivery Stability:** Fixed `host=fcm.googleapis.com status=network` socket hang-ups by using a non-`keepAlive` `https.Agent`, raising timeout to `5_000 ms`, adding a `300 ms` transient network retry, and pruning APNs `400 BadDeviceToken` + `410 Unregistered`.
 3. **Seamless Allow / Pause / OS Toggle / Reload Lifecycle:** Added `dn_push_user_paused` vs. OS permission auto-recovery, `visibilitychange` foreground re-sync in `bootstrap.client.ts`, session fingerprint dedup (`dn_push_sync_fp`), early SW `pushsubscriptionchange` permission guard, removed unnecessary `/api/push/public-key` mount prefetches, and fixed paused state UI in `PushNotificationsCard.vue`.
-4. **Private Realtime & Client Engine:** Stateless batched Supabase REST Broadcast (`server/utils/realtime.ts`), RLS-protected `inbox:user:<uid>` channel (Migration `07`), reconnect backoff, multi-tab sync, `syncPending` coalescing, and App Badge sync (`useNotifications.ts`).
-5. **Chat Cache, Lean Polling, Dead Broadcast Removal & Push-Click Hardening (2026-12-19):**
-   - **Opt-in Realtime Broadcasts (`server/utils/realtime.ts`):** Disabled dead outbound Supabase Realtime HTTP broadcasts unless `ENABLE_SUPABASE_REALTIME_BROADCAST === "true"`, saving 50–300 ms (up to 4 s timeout) per chat mutation on Vercel while keeping VAPID Web Push untouched.
+4. **Private Realtime & Client Engine:** Provider-independent `RealtimePort` (`server/utils/realtime.ts`) paired with Nitro adaptive polling, reconnect backoff, multi-tab sync, `syncPending` coalescing, and App Badge sync (`useNotifications.ts`).
+5. **Chat Cache, Lean Polling, Dead Broadcast Removal & Push-Click Hardening (2026-12-19 / 2026-12-24):**
+   - **Legacy Broadcast Removal (`server/utils/realtime.ts`):** Removed legacy outbound Supabase Realtime HTTP broadcast code and env flags completely; `server/utils/realtime.ts` is now a clean provider-independent no-op `RealtimePort` swap point while adaptive polling + VAPID Web Push handle live updates.
    - **Dead Notification Code Removal & Singleton Channel:** Deleted `handleIncomingRealtimeEvent`, `processedEventIds`, `pushEventToInbox`, and `unreadEvents` (`useNotifications.ts` shrunk to `609` lines) and unified cross-tab messaging via `app/utils/broadcast-channel.ts` (`useNotifications.ts`, `useAppUpdate.ts`, `chat-cache.ts`, `wipe-device.ts`, `useChatRealtime.ts`).
    - **IndexedDB Chat Cache (`dropnote-chat-cache` v1):** `createAsyncChatCacheStore()` + `app/adapters/web/indexedDbChatCache.ts` migrates legacy `localStorage` atomically after `tx.oncomplete`, skips redundant `port.isAvailable()` probes after `init()`, and supports `POST /api/chats/get` pagination (`limit`, `before`, `hasMore`) + `POST /api/chats/list` conditional `fingerprint`/`unchanged` (plus `1,500 ms` `visibilitychange` dedup in `realtimeClient.ts`).
    - **Push Arrival & Click Fixes:** `useChatRealtime.ts` subscribes to `BroadcastChannel` `push-received` and SW `notification-clicked` (via `notificationRouting.ts`); `public/sw-push.js` `notificationclick` prefers a matching client, sends `notification-clicked` with a `450 ms` `MessageChannel` ACK, and avoids hard reloads on live SPAs; `useNotifications.ts` ACKs synchronously, routes via live Vue Router `fullPath`, and auto-clears stale OS tray banners via `reg.getNotifications({ tag: "chat-" + chatId })`.
    - **Pagination-Safe Chat Scroll:** `useChatScroll.ts` + `chatScrollPolicy.ts` watch `[chatId, messageCount, latestMessageKey]` with `isPrepending` guard so `"Load older messages"` never snaps back to the bottom.
-6. **Automated Coverage:** `server/utils/__tests__/push.test.ts` (8 tests), `server/utils/__tests__/realtime.test.ts` (4 tests), `app/features/chats/__tests__/notificationRouting.test.ts` (3 tests), `app/features/chats/__tests__/chatScrollPolicy.test.ts` (8 tests), `app/adapters/web/__tests__/realtimeClient.test.ts` (1 test), and `packages/app-core/src/__tests__/chatCache.test.ts` (7 tests) within the **42-file / 197-test** Vitest suite. Also includes in-app `chat_left` delivery (`NotificationService.notifyPeerLeft`) intentionally omitting `pushPayload` to avoid noisy OS pushes when a chat party leaves.
+6. **Automated Coverage:** `server/utils/__tests__/push.test.ts` (8 tests), `server/utils/__tests__/realtime.test.ts` (2 tests), `app/features/chats/__tests__/notificationRouting.test.ts` (3 tests), `app/features/chats/__tests__/chatScrollPolicy.test.ts` (8 tests), `app/adapters/web/__tests__/realtimeClient.test.ts` (1 test), and `packages/app-core/src/__tests__/chatCache.test.ts` (7 tests) within the **44-file / 207-test** Vitest suite. Also includes in-app `chat_left` delivery (`NotificationService.notifyPeerLeft`) intentionally omitting `pushPayload` to avoid noisy OS pushes when a chat party leaves.
 
 ---
 
@@ -148,7 +148,7 @@ app/composables/
 
 1. **Cross-Device Read Sync:** When `markChatRead(chatId)` runs on one device, broadcast a lightweight `chat_read` event over `inbox:user:<uid>` (and call `navigator.clearAppBadge()`) so a paired laptop/tablet clears unread badges immediately.
 2. **Foreground Push Suppression:** In `ChatService` / `NotificationService` (or via a short-lived active-chat presence hint), skip or downgrade OS push alerts if the recipient already has that `chatId` focused in an active Realtime connection, preventing double alert chimes.
-3. **Nuxt/Nitro Server Realtime Evaluation:** Compare keeping stateless Supabase REST Broadcast vs. Nitro SSE/WebSockets (with Redis/Postgres `LISTEN` fan-out for multi-instance serverless deployments). *(Queued next architectural discussion.)*
+3. **Nuxt/Nitro Server Realtime Evaluation:** Evaluate replacing adaptive polling (`RealtimeClientPort`) with Nitro SSE/WebSockets (with Redis/Postgres `LISTEN` fan-out for multi-instance serverless deployments) wired into `server/utils/realtime.ts`. *(Queued next architectural discussion.)*
 4. **Notification Preferences & Privacy:** Per-chat mute (`mutedUntil`), quiet hours, and a toggle between generic push previews (*"New private message"*) vs. snippet previews.
 5. **90-Day Stale Subscription Housekeeping:** Extend `purge_expired_data()` to prune `push_subscriptions` rows untouched for > 90 days whose devices/users are no longer active.
 6. **Declarative Web Push:** *(Hybrid PWA update toast via `useAppUpdate.ts` is already live.)* Evaluate Safari 18.4+ Declarative Web Push as support matures.

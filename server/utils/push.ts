@@ -6,6 +6,7 @@ import path from "node:path";
 import process from "node:process";
 import { decodedBase64UrlLength } from "@dropnote/contracts";
 import { getDbPool } from "./db";
+import { isSafeIdentifierValue } from "./server-utils";
 
 type VapidKeys = { publicKey: string; privateKey: string; subject: string };
 
@@ -282,10 +283,10 @@ export async function notifyDevicesPush({
   payload: PushPayload;
 }) {
   const cleanDevices = Array.from(
-    new Set((deviceIds ?? []).filter((x): x is string => isSafePostgrestValue(x))),
+    new Set((deviceIds ?? []).filter((x): x is string => isSafeIdentifierValue(x))),
   );
   const cleanUsers = Array.from(
-    new Set((userIds ?? []).filter((x): x is string => isSafePostgrestValue(x))),
+    new Set((userIds ?? []).filter((x): x is string => isSafeIdentifierValue(x))),
   );
   if (cleanDevices.length === 0 && cleanUsers.length === 0) return { sent: 0 };
 

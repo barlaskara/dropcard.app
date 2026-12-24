@@ -90,7 +90,7 @@ if (migrationUrl) {
       }
 
       // Migration history parity (app_migrations.applied_migrations)
-      const migrationsDir = path.resolve("supabase/migrations");
+      const migrationsDir = path.resolve("db/migrations");
       const localFiles = fs.existsSync(migrationsDir)
         ? fs
             .readdirSync(migrationsDir)

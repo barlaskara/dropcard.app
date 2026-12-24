@@ -14,7 +14,7 @@ export default tseslint.config(
       ".nitro/**",
       ".vinxi/**",
       "node_modules/**",
-      "supabase/**",
+      "db/**",
     ],
   },
   js.configs.recommended,

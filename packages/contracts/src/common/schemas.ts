@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Strict reusable validation schemas that prevent PostgREST filter injection,
+ * Strict reusable validation schemas that prevent SQL filter/wildcard injection,
  * SQL wildcard (`%` / `_`) abuse, and unsafe URL schemes (`javascript:`, `data:`).
  */
 export const safeAnonTokenSchema = z

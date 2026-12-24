@@ -32,7 +32,7 @@ if (!allowSameUrl && runtimeUrl && runtimeUrl === migrationUrl) {
   process.exit(1);
 }
 
-const migrationsDir = path.resolve("supabase/migrations");
+const migrationsDir = path.resolve("db/migrations");
 const files = fs
   .readdirSync(migrationsDir)
   .filter((name) => name.endsWith(".sql"))

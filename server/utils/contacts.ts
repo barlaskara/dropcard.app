@@ -1,7 +1,7 @@
 import { getDbPool } from "./db";
 import { parseDevicePresence, serializeDevicePresence } from "./spaces";
 import { cleanupChatArtifacts, isChatExpired } from "./cleanup";
-import { isSafePostgrestValue } from "./server-utils";
+import { isSafeIdentifierValue } from "./server-utils";
 
 export async function findContactChat(
   deviceX: string | null | undefined,
@@ -13,12 +13,12 @@ export async function findContactChat(
 
   const clauses: string[] = [];
   const params: unknown[] = [];
-  if (isSafePostgrestValue(deviceX)) {
+  if (isSafeIdentifierValue(deviceX)) {
     params.push(deviceX);
     const idx = params.length;
     clauses.push(`device_a = $${idx}::uuid OR device_b = $${idx}::uuid`);
   }
-  if (isSafePostgrestValue(userX)) {
+  if (isSafeIdentifierValue(userX)) {
     params.push(userX);
     const idx = params.length;
     clauses.push(`participant_a_id = $${idx}::uuid OR participant_b_id = $${idx}::uuid`);
