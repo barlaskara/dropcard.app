@@ -1,6 +1,6 @@
 import { APIError, betterAuth } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
-import { bearer, emailOTP } from "better-auth/plugins";
+import { emailOTP } from "better-auth/plugins";
 import { passkey } from "@better-auth/passkey";
 import type { Pool } from "pg";
 import { normalizeAndValidateBusinessEmail } from "@dropnote/contracts";
@@ -11,7 +11,18 @@ import {
   type EmailTemplateOverrideProvider,
 } from "../../../kernel/email";
 import { buildNormalizedAdminEmailSet } from "../domain/AuthAbusePolicy";
+import { resolveEffectiveConsoleRole } from "../domain/consoleRolePolicy";
 import { computeEmailHmac } from "../domain/EmailHmac";
+
+export interface ConsoleAuthAuditEvent {
+  adminUserId: string | null;
+  adminEmail: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  reason: string | null;
+  metadata?: Record<string, unknown>;
+}
 
 export interface ConsoleAdminAuthConfig {
   pool: Pool;
@@ -24,6 +35,8 @@ export interface ConsoleAdminAuthConfig {
   webauthnOrigins: string[];
   emailHmacPepper: string;
   adminEmails: string[];
+  moderatorEmails?: string[];
+  onAuditEvent?: (event: ConsoleAuthAuditEvent) => Promise<void> | void;
   isProduction?: boolean;
 }
 
@@ -34,16 +47,34 @@ const CONSOLE_EMAIL_PATHS = new Set([
   "/email-otp/check-verification-otp",
 ]);
 
-function assertAllowlistedAdmin(
+const CONSOLE_DENIED_MESSAGE = "Access to Admin Console is restricted to authorized operators.";
+
+const CONSOLE_AUDIT_PATH_ACTIONS: Record<string, { action: string; targetType: string }> = {
+  "/sign-in/email-otp": { action: "console_login", targetType: "console_session" },
+  "/passkey/verify-authentication": { action: "console_login", targetType: "console_session" },
+  "/sign-out": { action: "console_logout", targetType: "console_session" },
+  "/passkey/verify-registration": {
+    action: "console_passkey_added",
+    targetType: "console_passkey",
+  },
+  "/passkey/update-passkey": {
+    action: "console_passkey_updated",
+    targetType: "console_passkey",
+  },
+  "/passkey/delete-passkey": {
+    action: "console_passkey_removed",
+    targetType: "console_passkey",
+  },
+};
+
+async function assertAuthorizedOperatorEmail(
+  pool: Pool,
   rawEmail: string,
+  adminEmails: readonly string[],
+  moderatorEmails: readonly string[],
   normalizedAdminEmails: ReadonlySet<string>,
-): string {
-  if (normalizedAdminEmails.size === 0) {
-    throw new APIError("FORBIDDEN", {
-      code: "ADMIN_ACCESS_DENIED",
-      message: "No console admin emails configured. Set DROPNOTE_ADMIN_EMAILS in .env and restart the server.",
-    });
-  }
+  normalizedModeratorEmails: ReadonlySet<string>,
+): Promise<{ canonicalEmail: string; role: "super_admin" | "moderator" }> {
   const check = normalizeAndValidateBusinessEmail(rawEmail);
   if (!check.ok) {
     throw new APIError("BAD_REQUEST", {
@@ -51,13 +82,46 @@ function assertAllowlistedAdmin(
       message: check.message,
     });
   }
-  if (!normalizedAdminEmails.has(check.canonicalEmail)) {
+
+  const canonical = check.canonicalEmail;
+  if (normalizedAdminEmails.has(canonical)) {
+    return { canonicalEmail: canonical, role: "super_admin" };
+  }
+  if (normalizedModeratorEmails.has(canonical)) {
+    return { canonicalEmail: canonical, role: "moderator" };
+  }
+
+  const existingRes = await pool.query(
+    `SELECT role, banned_at FROM public.console_users WHERE lower(email) = lower($1) LIMIT 1`,
+    [canonical],
+  );
+  const existing = existingRes.rows[0] as
+    | { role?: string | null; banned_at?: string | Date | null }
+    | undefined;
+
+  const effectiveRole = existing
+    ? resolveEffectiveConsoleRole({
+        email: canonical,
+        dbRole: existing.role,
+        bannedAt: existing.banned_at,
+        adminEmails,
+        moderatorEmails,
+      })
+    : null;
+
+  if (!effectiveRole) {
     throw new APIError("FORBIDDEN", {
       code: "ADMIN_ACCESS_DENIED",
-      message: "This email is not authorized to access DropNote Admin Console.",
+      message: CONSOLE_DENIED_MESSAGE,
     });
   }
-  return check.canonicalEmail;
+  return { canonicalEmail: canonical, role: effectiveRole };
+}
+
+function isFailedHookReturn(returned: unknown): boolean {
+  if (returned instanceof Error) return true;
+  if (returned instanceof Response && !returned.ok) return true;
+  return false;
 }
 
 export function createConsoleAdminAuth(config: ConsoleAdminAuthConfig) {
@@ -72,10 +136,13 @@ export function createConsoleAdminAuth(config: ConsoleAdminAuthConfig) {
     webauthnOrigins,
     emailHmacPepper,
     adminEmails,
+    moderatorEmails = [],
+    onAuditEvent,
     isProduction = false,
   } = config;
 
-  const normalizedAdminEmails = buildNormalizedAdminEmailSet(adminEmails);
+  const normalizedAdminEmails = buildNormalizedAdminEmailSet([...adminEmails]);
+  const normalizedModeratorEmails = buildNormalizedAdminEmailSet([...moderatorEmails]);
 
   return betterAuth({
     appName: "DropNote Admin Console",
@@ -117,6 +184,13 @@ export function createConsoleAdminAuth(config: ConsoleAdminAuthConfig) {
           required: false,
           input: false,
           fieldName: "email_hmac",
+        },
+        role: {
+          type: "string",
+          required: false,
+          defaultValue: "moderator",
+          input: false,
+          fieldName: "role",
         },
         bannedAt: {
           type: "date",
@@ -215,7 +289,6 @@ export function createConsoleAdminAuth(config: ConsoleAdminAuthConfig) {
           },
         },
       }),
-      bearer(),
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
@@ -224,27 +297,103 @@ export function createConsoleAdminAuth(config: ConsoleAdminAuthConfig) {
         }
         const body = ctx.body as Record<string, unknown> | undefined;
         const rawEmail = typeof body?.email === "string" ? body.email : "";
-        const canonical = assertAllowlistedAdmin(rawEmail, normalizedAdminEmails);
+        const { canonicalEmail } = await assertAuthorizedOperatorEmail(
+          pool,
+          rawEmail,
+          adminEmails,
+          moderatorEmails,
+          normalizedAdminEmails,
+          normalizedModeratorEmails,
+        );
         return {
           context: {
             body: {
               ...body,
-              email: canonical,
+              email: canonicalEmail,
             },
           },
         };
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        if (!onAuditEvent || !ctx.path) return;
+        const mapping = CONSOLE_AUDIT_PATH_ACTIONS[ctx.path];
+        if (!mapping) return;
+        if (isFailedHookReturn(ctx.context.returned)) return;
+
+        const sessionUser =
+          (ctx.context.newSession?.user as { id?: string; email?: string | null } | undefined) ??
+          (ctx.context.session?.user as { id?: string; email?: string | null } | undefined);
+        const body = ctx.body as Record<string, unknown> | undefined;
+        const returnedObj =
+          ctx.context.returned && typeof ctx.context.returned === "object"
+            ? (ctx.context.returned as Record<string, unknown>)
+            : null;
+        const returnedUser =
+          returnedObj?.user && typeof returnedObj.user === "object"
+            ? (returnedObj.user as { id?: string; email?: string | null })
+            : null;
+
+        const adminUserId = sessionUser?.id ?? returnedUser?.id ?? null;
+        const adminEmail =
+          sessionUser?.email?.trim() ||
+          returnedUser?.email?.trim() ||
+          (typeof body?.email === "string" ? body.email.trim() : "");
+        if (!adminEmail) return;
+
+        const targetId =
+          (typeof returnedObj?.id === "string" ? returnedObj.id : null) ??
+          (returnedObj?.passkey &&
+          typeof returnedObj.passkey === "object" &&
+          typeof (returnedObj.passkey as Record<string, unknown>).id === "string"
+            ? String((returnedObj.passkey as Record<string, unknown>).id)
+            : null) ??
+          (typeof body?.id === "string" ? body.id : null) ??
+          adminUserId ??
+          adminEmail;
+
+        const metadata: Record<string, unknown> = {
+          method: ctx.path === "/passkey/verify-authentication" ? "passkey" : "email_otp",
+        };
+        if (ctx.path !== "/sign-in/email-otp" && ctx.path !== "/passkey/verify-authentication") {
+          delete metadata.method;
+        }
+        if (ctx.path === "/passkey/update-passkey" && typeof body?.name === "string") {
+          metadata.name = body.name.trim().slice(0, 80);
+        }
+
+        try {
+          await onAuditEvent({
+            adminUserId,
+            adminEmail,
+            action: mapping.action,
+            targetType: mapping.targetType,
+            targetId,
+            reason: null,
+            metadata,
+          });
+        } catch {
+          /* non-fatal: keep console auth resilient if audit insert fails transiently */
+        }
       }),
     },
     databaseHooks: {
       user: {
         create: {
           before: async (user) => {
-            const canonical = assertAllowlistedAdmin(user.email, normalizedAdminEmails);
+            const { canonicalEmail, role } = await assertAuthorizedOperatorEmail(
+              pool,
+              user.email,
+              adminEmails,
+              moderatorEmails,
+              normalizedAdminEmails,
+              normalizedModeratorEmails,
+            );
             return {
               data: {
                 ...user,
-                email: canonical,
-                emailHmac: computeEmailHmac(canonical, emailHmacPepper),
+                email: canonicalEmail,
+                emailHmac: computeEmailHmac(canonicalEmail, emailHmacPepper),
+                role,
               },
             };
           },
@@ -254,19 +403,31 @@ export function createConsoleAdminAuth(config: ConsoleAdminAuthConfig) {
         create: {
           before: async (session) => {
             const res = await pool.query(
-              `SELECT email, banned_at FROM public.console_users WHERE id = $1 LIMIT 1`,
+              `SELECT email, role, banned_at FROM public.console_users WHERE id = $1 LIMIT 1`,
               [session.userId],
             );
             const row = res.rows[0] as
-              | { email?: string | null; banned_at?: string | Date | null }
+              | { email?: string | null; role?: string | null; banned_at?: string | Date | null }
               | undefined;
-            if (!row?.email || row.banned_at != null) {
+            const effectiveRole = resolveEffectiveConsoleRole({
+              email: row?.email,
+              dbRole: row?.role,
+              bannedAt: row?.banned_at,
+              adminEmails,
+              moderatorEmails,
+            });
+            if (!effectiveRole) {
               throw new APIError("FORBIDDEN", {
                 code: "ADMIN_ACCESS_DENIED",
-                message: "Console access denied.",
+                message: CONSOLE_DENIED_MESSAGE,
               });
             }
-            assertAllowlistedAdmin(row.email, normalizedAdminEmails);
+            if (row && effectiveRole !== row.role) {
+              await pool.query(`UPDATE public.console_users SET role = $2 WHERE id = $1`, [
+                session.userId,
+                effectiveRole,
+              ]);
+            }
           },
         },
       },

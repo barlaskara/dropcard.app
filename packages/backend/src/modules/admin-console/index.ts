@@ -5,11 +5,13 @@ export {
 export {
   ScheduledJobsService,
   computeNextRunAtIso,
+  sanitizeJobErrorMessage,
   type ScheduledJobsServiceDeps,
 } from "./application/ScheduledJobsService";
 export type {
   AdminConsoleActor,
   AdminConsoleRepository,
+  ConsoleOperatorRow,
 } from "./ports/AdminConsoleRepository";
 export type {
   ScheduledJobConfigPatch,

@@ -17,6 +17,11 @@ export {
 } from "./domain/AuthAbusePolicy";
 export { computeEmailHmac } from "./domain/EmailHmac";
 export {
+  hasConsoleRole,
+  resolveEffectiveConsoleRole,
+  type ResolveConsoleRoleInput,
+} from "./domain/consoleRolePolicy";
+export {
   createDropNoteAuth,
   type DropNoteAuth,
   type DropNoteAuthConfig,

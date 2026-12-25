@@ -294,4 +294,106 @@ describe("AdminConsoleService", () => {
       "email_template_updated",
     ]);
   });
+
+  it("lists consumer users by email/UUID/status without exposing private messages", async () => {
+    const repo = new InMemoryAdminConsoleRepository();
+    const service = new AdminConsoleService({ repo });
+
+    const activeId = "10101010-1010-4010-8010-101010101010";
+    const bannedId = "20202020-2020-4020-8020-202020202020";
+    repo.seedConsumerUser({
+      id: activeId,
+      email: "active@gmail.com",
+      emailVerified: true,
+      role: "user",
+      strikeCount: 0,
+      bannedAt: null,
+      banReason: null,
+      passkeyCount: 1,
+      emailRemindersEnabled: true,
+      lastActiveAt: Date.now(),
+      createdAt: Date.now() - 10_000,
+    });
+    repo.seedConsumerUser({
+      id: bannedId,
+      email: "banned@proton.me",
+      emailVerified: true,
+      role: "user",
+      strikeCount: 3,
+      bannedAt: Date.now(),
+      banReason: "Abuse",
+      passkeyCount: 0,
+      emailRemindersEnabled: false,
+      lastActiveAt: null,
+      createdAt: Date.now(),
+    });
+
+    const all = await service.listConsumerUsers({});
+    expect(all.users).toHaveLength(2);
+
+    const onlySuspended = await service.listConsumerUsers({ status: "suspended" });
+    expect(onlySuspended.users.map((u) => u.id)).toEqual([bannedId]);
+
+    const byUuid = await service.listConsumerUsers({ search: activeId });
+    expect(byUuid.users.map((u) => u.email)).toEqual(["active@gmail.com"]);
+
+    const byEmail = await service.listConsumerUsers({ search: "proton" });
+    expect(byEmail.users.map((u) => u.id)).toEqual([bannedId]);
+  });
+
+  it("manages console moderators while protecting env-root super_admin accounts and auditing metadata", async () => {
+    const repo = new InMemoryAdminConsoleRepository();
+    const service = new AdminConsoleService({
+      repo,
+      adminEmails: ["root@dropnote.ch"],
+      emailHmacPepper: "test-pepper-value",
+    });
+
+    await repo.upsertOperator({
+      email: "root@dropnote.ch",
+      emailHmac: "hmac-root",
+      role: "super_admin",
+    });
+
+    await expect(
+      service.updateOperator(ADMIN, {
+        email: "root@dropnote.ch",
+        role: "moderator",
+      }),
+    ).rejects.toThrow(/DROPNOTE_ADMIN_EMAILS/);
+
+    await expect(
+      service.updateOperator(ADMIN, {
+        email: "root@dropnote.ch",
+        role: "super_admin",
+        banned: true,
+      }),
+    ).rejects.toThrow(/DROPNOTE_ADMIN_EMAILS/);
+
+    await expect(
+      service.updateOperator(ADMIN, {
+        email: "mod@dropnote.ch",
+        role: "super_admin",
+      }),
+    ).rejects.toThrow(/DROPNOTE_ADMIN_EMAILS/);
+
+    const created = await service.updateOperator(ADMIN, {
+      email: "mod@dropnote.ch",
+      role: "moderator",
+      reason: "Onboarded moderator",
+    });
+    expect(created.operator.role).toBe("moderator");
+    expect(created.operator.isEnvRoot).toBe(false);
+
+    const ops = await service.listOperators();
+    expect(ops.operators.find((o) => o.email === "root@dropnote.ch")?.isEnvRoot).toBe(true);
+    expect(ops.operators.find((o) => o.email === "mod@dropnote.ch")?.isEnvRoot).toBe(false);
+
+    const filteredLogs = await service.listAuditLogs({ action: "operator_updated" });
+    expect(filteredLogs.logs).toHaveLength(1);
+    expect(filteredLogs.logs[0]?.metadata).toMatchObject({
+      operatorEmail: "mod@dropnote.ch",
+      role: "moderator",
+    });
+  });
 });

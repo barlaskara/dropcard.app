@@ -1,11 +1,14 @@
 import { consoleHostsListInputSchema } from "@dropnote/contracts";
 import { getBackendServices, handleDomainError } from "../../../utils/container";
 import { requireConsoleAuth } from "../../../utils/plane-auth";
-import { readValidatedBodySafe } from "../../../utils/validate";
+import { enforceRateLimit, readValidatedBodySafe } from "../../../utils/validate";
 
 export default defineEventHandler(async (event) => {
   await requireConsoleAuth(event);
-  const data = await readValidatedBodySafe(event, consoleHostsListInputSchema);
+  await enforceRateLimit(event, "console:hosts:list", 60, 60_000);
+  const data = await readValidatedBodySafe(event, consoleHostsListInputSchema, {
+    allowEmpty: true,
+  });
   try {
     return await getBackendServices().adminConsole.listHosts(data);
   } catch (err) {

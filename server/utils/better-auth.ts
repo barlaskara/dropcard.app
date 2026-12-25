@@ -205,6 +205,27 @@ export function getConsoleAdminAuth(): DropNoteConsoleAuth {
       webauthnOrigins,
       emailHmacPepper,
       adminEmails: runtimeEnv.adminEmails,
+      moderatorEmails: runtimeEnv.moderatorEmails,
+      onAuditEvent: async (audit) => {
+        try {
+          await getDbPool().query(
+            `INSERT INTO public.admin_audit_logs (
+               admin_user_id, admin_email, action, target_type, target_id, reason, metadata
+             ) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb)`,
+            [
+              audit.adminUserId,
+              audit.adminEmail,
+              audit.action,
+              audit.targetType,
+              audit.targetId,
+              audit.reason,
+              JSON.stringify(audit.metadata ?? {}),
+            ],
+          );
+        } catch {
+          // non-fatal: preserve auth availability if audit insert fails transiently
+        }
+      },
       isProduction,
     });
   }

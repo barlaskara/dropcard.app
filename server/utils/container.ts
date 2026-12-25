@@ -203,6 +203,12 @@ export function getBackendServices(): BackendServices {
       objectStorage: getObjectStorage(),
       emailSender: getEmailSender(),
       appUrl: process.env.BETTER_AUTH_URL || process.env.NUXT_PUBLIC_APP_URL || "https://dropnote.ch",
+      adminEmails: resolveDropNoteRuntimeEnv().adminEmails,
+      emailHmacPepper:
+        process.env.EMAIL_HMAC_PEPPER ||
+        process.env.BETTER_AUTH_SECRET ||
+        process.env.AUTH_SECRET ||
+        "dropnote-dev-only-email-hmac-pepper",
       unsubscribeSecret:
         process.env.EMAIL_HMAC_PEPPER ||
         process.env.BETTER_AUTH_SECRET ||

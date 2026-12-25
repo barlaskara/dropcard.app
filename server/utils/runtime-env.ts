@@ -24,6 +24,7 @@ export interface DropNoteRuntimeEnv {
   useSecureCookies: boolean;
   trustProxy: boolean;
   adminEmails: string[];
+  moderatorEmails: string[];
   radarSpacesEnabled: boolean;
   radarSpacesAllowlistEmails: string[];
   chatRetention: ChatRetentionConfig;
@@ -279,6 +280,11 @@ export function resolveDropNoteRuntimeEnv(
     .map((entry) => entry.trim().toLowerCase())
     .filter(Boolean);
 
+  const moderatorEmails = (env.DROPNOTE_MODERATOR_EMAILS ?? "")
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+
   const rawRadarSpacesEnabled = pickEnv(env, isProduction, {
     localKey: "RADAR_SPACES_ENABLED_LOCAL",
     prodKey: "RADAR_SPACES_ENABLED_PROD",
@@ -311,6 +317,7 @@ export function resolveDropNoteRuntimeEnv(
     useSecureCookies: betterAuthUrl.startsWith("https://"),
     trustProxy,
     adminEmails,
+    moderatorEmails,
     radarSpacesEnabled,
     radarSpacesAllowlistEmails,
     chatRetention: resolveChatRetentionConfig(env),

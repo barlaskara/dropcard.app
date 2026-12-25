@@ -1,8 +1,11 @@
 import process from "node:process";
+import type { ConsoleAdminRoleDto } from "@dropnote/contracts";
+import { hasConsoleRole, resolveEffectiveConsoleRole } from "@dropnote/backend";
 import type { H3Event } from "h3";
 import { createError, getRequestHeaders } from "h3";
 import { getConsoleAdminAuth, getHostPortalAuth } from "./better-auth";
 import { hasConfiguredDatabase, isDatabaseUnavailableError } from "./db";
+import { resolveDropNoteRuntimeEnv } from "./runtime-env";
 
 export interface HostAuthContext {
   hostUserId: string;
@@ -13,6 +16,7 @@ export interface HostAuthContext {
 export interface ConsoleAuthContext {
   adminUserId: string;
   email: string;
+  role: ConsoleAdminRoleDto;
 }
 
 function buildHeadersFromEvent(event: H3Event): Headers {
@@ -90,10 +94,18 @@ export async function getOptionalConsoleAuth(event: H3Event): Promise<ConsoleAut
       headers: buildHeadersFromEvent(event),
     });
     const user = result?.user as
-      | { id?: string; email?: string | null; bannedAt?: unknown }
+      | { id?: string; email?: string | null; role?: string | null; bannedAt?: unknown }
       | undefined;
     if (!user?.id || !user.email) return null;
-    if (user.bannedAt != null) {
+    const runtimeEnv = resolveDropNoteRuntimeEnv(process.env);
+    const effectiveRole = resolveEffectiveConsoleRole({
+      email: user.email,
+      dbRole: user.role,
+      bannedAt: user.bannedAt,
+      adminEmails: runtimeEnv.adminEmails,
+      moderatorEmails: runtimeEnv.moderatorEmails,
+    });
+    if (!effectiveRole) {
       throw createError({
         statusCode: 403,
         statusMessage: "Admin access revoked.",
@@ -102,6 +114,7 @@ export async function getOptionalConsoleAuth(event: H3Event): Promise<ConsoleAut
     return {
       adminUserId: user.id,
       email: user.email,
+      role: effectiveRole,
     };
   } catch (err) {
     if (err && typeof err === "object" && "statusCode" in err) {
@@ -120,7 +133,10 @@ export async function getOptionalConsoleAuth(event: H3Event): Promise<ConsoleAut
   }
 }
 
-export async function requireConsoleAuth(event: H3Event): Promise<ConsoleAuthContext> {
+export async function requireConsoleAuth(
+  event: H3Event,
+  options?: { minRole?: ConsoleAdminRoleDto },
+): Promise<ConsoleAuthContext> {
   if (!hasConfiguredDatabase() && process.env.NODE_ENV === "production") {
     throw createError({
       statusCode: 503,
@@ -132,6 +148,12 @@ export async function requireConsoleAuth(event: H3Event): Promise<ConsoleAuthCon
     throw createError({
       statusCode: 401,
       statusMessage: "Admin Console sign-in required.",
+    });
+  }
+  if (options?.minRole && !hasConsoleRole(ctx.role, options.minRole)) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: "Super-admin privileges required.",
     });
   }
   return ctx;

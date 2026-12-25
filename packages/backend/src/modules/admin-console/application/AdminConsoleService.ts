@@ -1,9 +1,11 @@
 import {
   LINK_NOT_ALLOWED_CODE,
+  normalizeAndValidateBusinessEmail,
   validateTextNoLinks,
   type AirNoteDto,
   type ConsoleAirNotesListOutput,
   type ConsoleAirNotesModerateInput,
+  type ConsoleAuditLogsListInput,
   type ConsoleAuditLogsOutput,
   type ConsoleEmailTemplateItemDto,
   type ConsoleEmailTemplatePreviewInput,
@@ -18,6 +20,9 @@ import {
   type ConsoleHostsListOutput,
   type ConsoleOpenFeedListOutput,
   type ConsoleOpenFeedModerateInput,
+  type ConsoleOperatorUpdateInput,
+  type ConsoleOperatorUpdateOutput,
+  type ConsoleOperatorsListOutput,
   type ConsoleOverviewOutput,
   type ConsoleSafetyReportsOutput,
   type ConsoleSendEmailInput,
@@ -27,6 +32,8 @@ import {
   type ConsoleSpacesListInput,
   type ConsoleSpacesListOutput,
   type ConsoleUserBanInput,
+  type ConsoleUsersListInput,
+  type ConsoleUsersListOutput,
   type HostOrganizationDto,
   type HostVerificationStatusDto,
   type SpaceFeedPostDto,
@@ -47,6 +54,7 @@ import {
 import { ForbiddenError, NotFoundError, ValidationError } from "../../../kernel/errors";
 import type { AirNoteRow, AirNotesRepository } from "../../airnotes";
 import type { HostOrganizationRow } from "../../host-portal";
+import { buildNormalizedAdminEmailSet, computeEmailHmac } from "../../identity";
 import { CHECKIN_ACTIVE_WINDOW_MS } from "../../radar";
 import type { SpaceFeedPostRow, SpaceFeedRepository } from "../../space-feed";
 import type {
@@ -62,6 +70,8 @@ export interface AdminConsoleServiceDeps {
   emailSender?: EmailSenderPort;
   emailTemplatesRepo?: EmailTemplatesRepository;
   appUrl?: string;
+  adminEmails?: readonly string[];
+  emailHmacPepper?: string;
   now?: () => number;
 }
 
@@ -149,6 +159,8 @@ export class AdminConsoleService {
   private readonly emailSender?: EmailSenderPort;
   private readonly emailTemplatesRepo?: EmailTemplatesRepository;
   private readonly appUrl: string;
+  private readonly adminEmailSet: Set<string>;
+  private readonly emailHmacPepper: string;
   private readonly now: () => number;
 
   constructor(deps: AdminConsoleServiceDeps) {
@@ -158,6 +170,8 @@ export class AdminConsoleService {
     this.emailSender = deps.emailSender;
     this.emailTemplatesRepo = deps.emailTemplatesRepo;
     this.appUrl = deps.appUrl ?? "https://dropnote.ch";
+    this.adminEmailSet = buildNormalizedAdminEmailSet([...(deps.adminEmails ?? [])]);
+    this.emailHmacPepper = deps.emailHmacPepper?.trim() || "dropnote-dev-only-email-hmac-pepper";
     this.now = deps.now ?? (() => Date.now());
   }
 
@@ -693,8 +707,90 @@ export class AdminConsoleService {
     };
   }
 
-  async listAuditLogs(): Promise<ConsoleAuditLogsOutput> {
-    const logs = await this.repo.listAuditLogs();
+  async listAuditLogs(input?: ConsoleAuditLogsListInput): Promise<ConsoleAuditLogsOutput> {
+    const logs = await this.repo.listAuditLogs(input);
     return { logs };
+  }
+
+  async listConsumerUsers(input: ConsoleUsersListInput): Promise<ConsoleUsersListOutput> {
+    if (!this.repo.listConsumerUsers) {
+      throw new NotFoundError("Consumer user lookup is unavailable.");
+    }
+    const users = await this.repo.listConsumerUsers({
+      search: input.search,
+      status: input.status ?? "all",
+      limit: input.limit ?? 50,
+    });
+    return { users };
+  }
+
+  async listOperators(): Promise<ConsoleOperatorsListOutput> {
+    if (!this.repo.listOperators) {
+      throw new NotFoundError("Operator listing is unavailable.");
+    }
+    const rows = await this.repo.listOperators();
+    return {
+      operators: rows.map((row) => ({
+        ...row,
+        isEnvRoot: this.adminEmailSet.has(row.email.trim().toLowerCase()),
+      })),
+    };
+  }
+
+  async updateOperator(
+    admin: AdminConsoleActor,
+    input: ConsoleOperatorUpdateInput,
+  ): Promise<ConsoleOperatorUpdateOutput> {
+    if (!this.repo.upsertOperator) {
+      throw new NotFoundError("Operator management is unavailable.");
+    }
+    const check = normalizeAndValidateBusinessEmail(input.email);
+    if (!check.ok) {
+      throw new ValidationError(check.message, { code: check.code });
+    }
+    const canonical = check.canonicalEmail;
+    const isEnvRoot = this.adminEmailSet.has(canonical);
+
+    if (isEnvRoot && (input.banned === true || input.role === "moderator")) {
+      throw new ForbiddenError(
+        "Root super-admin operators are controlled by DROPNOTE_ADMIN_EMAILS and cannot be demoted or banned here.",
+      );
+    }
+    if (!isEnvRoot && input.role === "super_admin") {
+      throw new ForbiddenError(
+        "Super-admin operators are managed via DROPNOTE_ADMIN_EMAILS.",
+      );
+    }
+
+    const emailHmac = computeEmailHmac(canonical, this.emailHmacPepper);
+    const saved = await this.repo.upsertOperator({
+      email: canonical,
+      emailHmac,
+      role: input.role,
+      banned: input.banned,
+      reason: input.reason?.trim() || null,
+    });
+
+    await this.repo.insertAuditLog({
+      adminUserId: admin.adminUserId,
+      adminEmail: admin.email,
+      action: "operator_updated",
+      targetType: "console_operator",
+      targetId: saved.id,
+      reason: input.reason?.trim() || null,
+      metadata: {
+        operatorEmail: saved.email,
+        role: saved.role,
+        ...(input.banned !== undefined ? { banned: input.banned } : {}),
+      },
+    });
+
+    return {
+      ok: true,
+      operator: {
+        ...saved,
+        isEnvRoot,
+      },
+    };
   }
 }

@@ -483,17 +483,18 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
                 message: "This account has been suspended.",
               });
             }
-            if (normalizedAdminEmails.size > 0) {
-              const userRow = await pool.query(
-                `SELECT email, role FROM public.users WHERE id = $1 LIMIT 1`,
-                [session.userId],
-              );
-              const row = userRow.rows[0] as { email?: string | null; role?: string | null } | undefined;
-              if (row?.email && row.role !== "admin") {
-                const evaluation = evaluateAuthEmail(row.email, normalizedAdminEmails);
-                if (evaluation.ok && evaluation.isAdmin) {
-                  await pool.query(`UPDATE public.users SET role = 'admin' WHERE id = $1`, [session.userId]);
-                }
+            const userRow = await pool.query(
+              `SELECT email, role FROM public.users WHERE id = $1 LIMIT 1`,
+              [session.userId],
+            );
+            const row = userRow.rows[0] as { email?: string | null; role?: string | null } | undefined;
+            if (row?.email) {
+              const evaluation = evaluateAuthEmail(row.email, normalizedAdminEmails);
+              const isAdmin = evaluation.ok && evaluation.isAdmin;
+              if (isAdmin && row.role !== "admin") {
+                await pool.query(`UPDATE public.users SET role = 'admin' WHERE id = $1`, [session.userId]);
+              } else if (!isAdmin && row.role === "admin") {
+                await pool.query(`UPDATE public.users SET role = 'user' WHERE id = $1`, [session.userId]);
               }
             }
           },

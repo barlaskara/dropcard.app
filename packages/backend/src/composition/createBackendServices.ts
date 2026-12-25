@@ -94,6 +94,8 @@ export interface BackendDependencies {
   objectStorage?: ObjectStoragePort;
   emailSender?: EmailSenderPort;
   appUrl?: string;
+  adminEmails?: readonly string[];
+  emailHmacPepper?: string;
   unsubscribeSecret?: string;
   chatRetention?: ChatRetentionConfig;
   onBackgroundCleanup?: () => void;
@@ -168,6 +170,8 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
     emailSender: deps.emailSender,
     emailTemplatesRepo,
     appUrl: deps.appUrl,
+    adminEmails: deps.adminEmails,
+    emailHmacPepper: deps.emailHmacPepper,
   });
 
   const scheduledJobs = new ScheduledJobsService({

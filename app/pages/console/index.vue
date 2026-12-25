@@ -437,6 +437,7 @@ async function refreshAll() {
     }
     admin.value = sess.admin;
 
+    const isSuperAdmin = admin.value.role === "super_admin";
     const [ov, h, sp, o, a, r, l, j, tpls] = await Promise.all([
       apiClient.console.overview(),
       apiClient.console.listHosts({}),
@@ -444,9 +445,11 @@ async function refreshAll() {
       apiClient.console.listOpenFeed(),
       apiClient.console.listAirNotes(),
       apiClient.console.listSafetyReports(),
-      apiClient.console.listAuditLogs(),
-      apiClient.console.listJobs(),
-      apiClient.console.listEmailTemplates(),
+      isSuperAdmin ? apiClient.console.listAuditLogs() : Promise.resolve({ logs: [] }),
+      isSuperAdmin ? apiClient.console.listJobs() : Promise.resolve({ jobs: [] }),
+      isSuperAdmin
+        ? apiClient.console.listEmailTemplates()
+        : Promise.resolve({ templates: [] }),
     ]);
     overview.value = ov;
     hosts.value = h.organizations;

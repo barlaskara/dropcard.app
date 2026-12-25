@@ -1,8 +1,10 @@
 import type { ConsoleAuthSessionOutput } from "@dropnote/contracts";
 import { getDbPool, hasConfiguredDatabase } from "../../utils/db";
 import { getOptionalConsoleAuth } from "../../utils/plane-auth";
+import { enforceRateLimit } from "../../utils/validate";
 
 export default defineEventHandler(async (event): Promise<ConsoleAuthSessionOutput> => {
+  await enforceRateLimit(event, "console-auth:session", 60, 60_000);
   const admin = await getOptionalConsoleAuth(event);
   if (!admin) {
     return { authenticated: false, admin: null };
@@ -26,6 +28,7 @@ export default defineEventHandler(async (event): Promise<ConsoleAuthSessionOutpu
     admin: {
       id: admin.adminUserId,
       email: admin.email,
+      role: admin.role,
       hasPasskey: passkeyCount > 0,
       passkeyCount,
     },

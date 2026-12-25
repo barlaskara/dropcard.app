@@ -44,6 +44,22 @@ function clampInt(val: unknown, fallback: number, min: number, max: number): num
   return Math.min(max, Math.max(min, Math.floor(num)));
 }
 
+/**
+ * Strips credentials, connection URIs, Bearer tokens, and newlines before persisting
+ * job failure messages in `scheduled_job_configs.last_summary`.
+ */
+export function sanitizeJobErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? "Unknown job error");
+  return raw
+    .replace(/\b(?:postgres(?:ql)?|smtps?|rediss?|https?):\/\/[^\s"'`]+/gi, "[REDACTED_URI]")
+    .replace(/:\/\/[^/\s@]+@/g, "://[REDACTED]@")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+    .slice(0, 240) || "Job execution failed.";
+}
+
 function sanitizeAppUrl(raw: string | undefined): string {
   const candidate = raw?.trim() || "https://dropnote.ch";
   try {
@@ -315,7 +331,7 @@ export class ScheduledJobsService {
       status = "error";
       summary = {
         dryRun: options.dryRun,
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeJobErrorMessage(err),
       };
     }
 

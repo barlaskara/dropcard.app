@@ -116,7 +116,7 @@ onMounted(() => {
       </p>
       <h1 class="font-display text-3xl font-bold text-foreground">Platform Operator Sign In</h1>
       <p class="text-xs leading-relaxed text-muted-foreground">
-        Restricted strictly to configured DropNote operator accounts (`DROPNOTE_ADMIN_EMAILS`). Passwordless Email OTP + hardware Passkey only.
+        Restricted strictly to authorized DropNote operators. Passwordless Email OTP + Passkey only.
       </p>
     </header>
 

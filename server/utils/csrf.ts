@@ -26,15 +26,83 @@ export type CsrfPolicyResult =
   | { allowed: true }
   | { allowed: false; code: "CSRF_ORIGIN_MISMATCH"; message: string };
 
+function isConsoleApiPath(path: string): boolean {
+  const pathname = (path.split("?")[0] ?? "").trim();
+  return (
+    pathname === "/api/console" ||
+    pathname.startsWith("/api/console/") ||
+    pathname === "/api/console-auth" ||
+    pathname.startsWith("/api/console-auth/")
+  );
+}
+
 /**
  * Evaluates same-origin CSRF rules for cookie-authenticated state-changing `/api/*` requests
  * across consumer (`better-auth`), host (`dn-host`), and admin (`dn-console`) session planes.
+ *
+ * Admin Console (`/api/console*` and `/api/console-auth*`) is strictly browser-cookie auth
+ * and fails closed: `Authorization: Bearer` / `X-Device-Session` never exempt it, and missing
+ * `Origin`/`Referer` is allowed only when `Sec-Fetch-Site: same-origin` is present.
  */
 export function evaluateCsrfPolicy(input: CsrfPolicyInput): CsrfPolicyResult {
   if (!input.path.startsWith("/api/")) {
     return { allowed: true };
   }
   if (SAFE_METHODS.has(input.method.toUpperCase())) {
+    return { allowed: true };
+  }
+
+  const isConsole = isConsoleApiPath(input.path);
+  const secFetchSite = input.secFetchSite?.toLowerCase().trim();
+  const sourceHeader = input.originHeader || input.refererHeader;
+
+  if (isConsole) {
+    if (secFetchSite === "cross-site") {
+      return {
+        allowed: false,
+        code: "CSRF_ORIGIN_MISMATCH",
+        message: "Cross-site request blocked.",
+      };
+    }
+
+    if (!sourceHeader) {
+      if (secFetchSite === "same-origin") {
+        return { allowed: true };
+      }
+      return {
+        allowed: false,
+        code: "CSRF_ORIGIN_MISMATCH",
+        message: "Cross-site request blocked.",
+      };
+    }
+
+    if (!input.expectedOrigin) {
+      return {
+        allowed: false,
+        code: "CSRF_ORIGIN_MISMATCH",
+        message: "Cross-site request blocked.",
+      };
+    }
+
+    let sourceOrigin: string;
+    try {
+      sourceOrigin = new URL(sourceHeader).origin;
+    } catch {
+      return {
+        allowed: false,
+        code: "CSRF_ORIGIN_MISMATCH",
+        message: "Cross-site request blocked.",
+      };
+    }
+
+    if (sourceOrigin !== input.expectedOrigin) {
+      return {
+        allowed: false,
+        code: "CSRF_ORIGIN_MISMATCH",
+        message: "Cross-site request blocked.",
+      };
+    }
+
     return { allowed: true };
   }
 
@@ -51,7 +119,6 @@ export function evaluateCsrfPolicy(input: CsrfPolicyInput): CsrfPolicyResult {
     return { allowed: true };
   }
 
-  const secFetchSite = input.secFetchSite?.toLowerCase().trim();
   if (secFetchSite === "cross-site") {
     return {
       allowed: false,
@@ -60,7 +127,6 @@ export function evaluateCsrfPolicy(input: CsrfPolicyInput): CsrfPolicyResult {
     };
   }
 
-  const sourceHeader = input.originHeader || input.refererHeader;
   if (!sourceHeader) {
     return { allowed: true };
   }

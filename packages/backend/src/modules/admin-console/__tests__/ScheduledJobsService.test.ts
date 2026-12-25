@@ -3,6 +3,7 @@ import { ConsoleEmailAdapter } from "../../../kernel/email";
 import {
   ScheduledJobsService,
   computeNextRunAtIso,
+  sanitizeJobErrorMessage,
 } from "../application/ScheduledJobsService";
 import { InMemoryAdminConsoleRepository } from "../infra/InMemoryAdminConsoleRepository";
 import { InMemoryScheduledJobsRepository } from "../infra/InMemoryScheduledJobsRepository";
@@ -138,5 +139,19 @@ describe("ScheduledJobsService", () => {
     expect(live.status).toBe("ok");
     expect(live.summary.dryRun).toBe(false);
     expect(repo.purgeCalls[1]?.dryRun).toBe(false);
+  });
+
+  it("sanitizes job failure error messages to strip URIs, Bearer tokens, and truncate length", () => {
+    const raw = new Error(
+      `Failed connecting to postgres://app:supersecret@db.internal:5432/dropnote with Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig\n${"x".repeat(400)}`,
+    );
+    const cleaned = sanitizeJobErrorMessage(raw);
+    expect(cleaned).not.toContain("supersecret");
+    expect(cleaned).not.toContain("db.internal");
+    expect(cleaned).not.toContain("eyJhbGciOiJIUzI1NiJ9");
+    expect(cleaned).not.toContain("\n");
+    expect(cleaned.length).toBeLessThanOrEqual(240);
+    expect(cleaned).toContain("[REDACTED_URI]");
+    expect(cleaned).toContain("Bearer [REDACTED]");
   });
 });

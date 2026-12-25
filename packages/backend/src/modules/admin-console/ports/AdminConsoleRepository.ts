@@ -1,9 +1,11 @@
 import type {
   ConsoleAbuseReportItemDto,
+  ConsoleAdminRoleDto,
   ConsoleAuditLogDto,
   ConsoleHostOrgItemDto,
   ConsoleOverviewOutput,
   ConsoleSpaceItemDto,
+  ConsoleUserItemDto,
   HostBusinessTypeDto,
   HostVerificationStatusDto,
 } from "@dropnote/contracts";
@@ -14,6 +16,16 @@ import type { SpaceFeedPostRow } from "../../space-feed";
 export interface AdminConsoleActor {
   adminUserId: string;
   email: string;
+  role?: ConsoleAdminRoleDto;
+}
+
+export interface ConsoleOperatorRow {
+  id: string;
+  email: string;
+  role: ConsoleAdminRoleDto;
+  bannedAt: number | null;
+  passkeyCount: number;
+  createdAt: number;
 }
 
 export interface AdminConsoleRepository {
@@ -74,5 +86,22 @@ export interface AdminConsoleRepository {
     reason: string | null;
     metadata?: Record<string, unknown>;
   }): Promise<void>;
-  listAuditLogs(): Promise<ConsoleAuditLogDto[]>;
+  listAuditLogs(input?: {
+    action?: string;
+    adminEmail?: string;
+    limit?: number;
+  }): Promise<ConsoleAuditLogDto[]>;
+  listConsumerUsers?(input: {
+    search?: string;
+    status?: "all" | "active" | "suspended";
+    limit: number;
+  }): Promise<ConsoleUserItemDto[]>;
+  listOperators?(): Promise<ConsoleOperatorRow[]>;
+  upsertOperator?(input: {
+    email: string;
+    emailHmac: string;
+    role: ConsoleAdminRoleDto;
+    banned?: boolean;
+    reason?: string | null;
+  }): Promise<ConsoleOperatorRow>;
 }

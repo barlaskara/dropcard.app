@@ -96,4 +96,77 @@ describe("CSRF policy across consumer, host, and console cookie planes", () => {
       }),
     ).toEqual({ allowed: true });
   });
+
+  it("fails closed on Admin Console mutations without Origin/Referer or Sec-Fetch-Site: same-origin", () => {
+    expect(
+      evaluateCsrfPolicy({
+        path: "/api/console/safety/ban",
+        method: "POST",
+        hasDeviceCookie: false,
+        authCookieValues: { "__Secure-dn-console.session_token": "tok_admin" },
+        expectedOrigin: "https://console.dropnote.ch",
+      }),
+    ).toEqual({
+      allowed: false,
+      code: "CSRF_ORIGIN_MISMATCH",
+      message: "Cross-site request blocked.",
+    });
+
+    expect(
+      evaluateCsrfPolicy({
+        path: "/api/console-auth/email-otp/send-verification-otp",
+        method: "POST",
+        hasDeviceCookie: false,
+        authCookieValues: {},
+        expectedOrigin: "https://console.dropnote.ch",
+      }),
+    ).toEqual({
+      allowed: false,
+      code: "CSRF_ORIGIN_MISMATCH",
+      message: "Cross-site request blocked.",
+    });
+  });
+
+  it("does not allow Bearer or X-Device-Session to bypass CSRF on Admin Console paths", () => {
+    expect(
+      evaluateCsrfPolicy({
+        path: "/api/console/email/send",
+        method: "POST",
+        authorizationHeader: "Bearer forged_token",
+        deviceSessionHeader: "dev_tok",
+        hasDeviceCookie: false,
+        authCookieValues: { "__Secure-dn-console.session_token": "tok_admin" },
+        originHeader: "https://evil.example",
+        expectedOrigin: "https://console.dropnote.ch",
+      }),
+    ).toEqual({
+      allowed: false,
+      code: "CSRF_ORIGIN_MISMATCH",
+      message: "Cross-site request blocked.",
+    });
+  });
+
+  it("allows Admin Console mutations with Sec-Fetch-Site: same-origin or matching Origin", () => {
+    expect(
+      evaluateCsrfPolicy({
+        path: "/api/console/overview",
+        method: "POST",
+        hasDeviceCookie: false,
+        authCookieValues: { "__Secure-dn-console.session_token": "tok_admin" },
+        secFetchSite: "same-origin",
+        expectedOrigin: "https://console.dropnote.ch",
+      }),
+    ).toEqual({ allowed: true });
+
+    expect(
+      evaluateCsrfPolicy({
+        path: "/api/console/overview",
+        method: "POST",
+        hasDeviceCookie: false,
+        authCookieValues: { "__Secure-dn-console.session_token": "tok_admin" },
+        originHeader: "https://console.dropnote.ch",
+        expectedOrigin: "https://console.dropnote.ch",
+      }),
+    ).toEqual({ allowed: true });
+  });
 });

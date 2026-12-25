@@ -48,6 +48,7 @@ import type {
   ChatSendOutput,
   ConsoleAirNotesListOutput,
   ConsoleAirNotesModerateInput,
+  ConsoleAuditLogsListInput,
   ConsoleAuditLogsOutput,
   ConsoleAuthSessionOutput,
   ConsoleEmailTemplatePreviewInput,
@@ -67,6 +68,9 @@ import type {
   ConsoleJobsListOutput,
   ConsoleOpenFeedListOutput,
   ConsoleOpenFeedModerateInput,
+  ConsoleOperatorUpdateInput,
+  ConsoleOperatorUpdateOutput,
+  ConsoleOperatorsListOutput,
   ConsoleOverviewOutput,
   ConsoleSafetyReportsOutput,
   ConsoleSendEmailInput,
@@ -76,6 +80,8 @@ import type {
   ConsoleSpacesListInput,
   ConsoleSpacesListOutput,
   ConsoleUserBanInput,
+  ConsoleUsersListInput,
+  ConsoleUsersListOutput,
   ContactKeepInput,
   ContactKeepOutput,
   ContactListRequestsInput,
@@ -855,10 +861,28 @@ export function createApiClient(options: ApiClientOptions) {
           input as unknown as Record<string, unknown>,
         );
       },
-      listAuditLogs(): Promise<ConsoleAuditLogsOutput> {
+      listAuditLogs(input: ConsoleAuditLogsListInput = {}): Promise<ConsoleAuditLogsOutput> {
         return transport.post<ConsoleAuditLogsOutput>(
           joinUrl(baseUrl, "/api/console/audit/list"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listUsers(input: ConsoleUsersListInput = {}): Promise<ConsoleUsersListOutput> {
+        return transport.post<ConsoleUsersListOutput>(
+          joinUrl(baseUrl, "/api/console/users/list"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listOperators(): Promise<ConsoleOperatorsListOutput> {
+        return transport.post<ConsoleOperatorsListOutput>(
+          joinUrl(baseUrl, "/api/console/operators/list"),
           {},
+        );
+      },
+      updateOperator(input: ConsoleOperatorUpdateInput): Promise<ConsoleOperatorUpdateOutput> {
+        return transport.post<ConsoleOperatorUpdateOutput>(
+          joinUrl(baseUrl, "/api/console/operators/update"),
+          input as unknown as Record<string, unknown>,
         );
       },
       listJobs(): Promise<ConsoleJobsListOutput> {

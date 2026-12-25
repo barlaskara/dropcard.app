@@ -1,16 +1,21 @@
 import type {
   ConsoleAbuseReportItemDto,
+  ConsoleAdminRoleDto,
   ConsoleAuditLogDto,
   ConsoleHostOrgItemDto,
   ConsoleOverviewOutput,
   ConsoleSpaceItemDto,
+  ConsoleUserItemDto,
   HostBusinessTypeDto,
   HostVerificationStatusDto,
 } from "@dropnote/contracts";
 import type { AirNoteRow } from "../../airnotes";
 import type { HostOrganizationRow } from "../../host-portal";
 import type { SpaceFeedPostRow } from "../../space-feed";
-import type { AdminConsoleRepository } from "../ports/AdminConsoleRepository";
+import type {
+  AdminConsoleRepository,
+  ConsoleOperatorRow,
+} from "../ports/AdminConsoleRepository";
 
 export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
   hostOrgs = new Map<string, { org: HostOrganizationRow; ownerEmail: string; spacesCount: number }>();
@@ -20,6 +25,8 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
   abuseReports: ConsoleAbuseReportItemDto[] = [];
   bannedUsers = new Set<string>();
   consumerEmails = new Map<string, string>();
+  consumerUsers = new Map<string, ConsoleUserItemDto>();
+  operators = new Map<string, ConsoleOperatorRow>();
   pausedOrgIds = new Set<string>();
   auditLogs: ConsoleAuditLogDto[] = [];
 
@@ -235,6 +242,7 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
     targetType: string;
     targetId: string;
     reason: string | null;
+    metadata?: Record<string, unknown>;
   }): Promise<void> {
     this.auditLogs.unshift({
       id: crypto.randomUUID(),
@@ -243,11 +251,83 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
       targetType: input.targetType,
       targetId: input.targetId,
       reason: input.reason,
+      metadata: input.metadata ?? {},
       createdAt: Date.now(),
     });
   }
 
-  async listAuditLogs(): Promise<ConsoleAuditLogDto[]> {
-    return [...this.auditLogs];
+  async listAuditLogs(input?: {
+    action?: string;
+    adminEmail?: string;
+    limit?: number;
+  }): Promise<ConsoleAuditLogDto[]> {
+    const limit = Math.min(200, Math.max(1, Math.floor(input?.limit ?? 100)));
+    const action = input?.action?.trim() || null;
+    const adminEmail = input?.adminEmail?.trim().toLowerCase() || null;
+    return this.auditLogs
+      .filter((log) => {
+        if (action && log.action !== action) return false;
+        if (adminEmail && log.adminEmail.toLowerCase() !== adminEmail) return false;
+        return true;
+      })
+      .slice(0, limit);
+  }
+
+  seedConsumerUser(user: ConsoleUserItemDto) {
+    this.consumerUsers.set(user.id, user);
+    this.consumerEmails.set(user.id, user.email);
+  }
+
+  async listConsumerUsers(input: {
+    search?: string;
+    status?: "all" | "active" | "suspended";
+    limit: number;
+  }): Promise<ConsoleUserItemDto[]> {
+    const q = input.search?.trim().toLowerCase() ?? "";
+    const status = input.status ?? "all";
+    const items: ConsoleUserItemDto[] = [];
+    for (const u of this.consumerUsers.values()) {
+      if (q && u.id.toLowerCase() !== q && !u.email.toLowerCase().includes(q)) continue;
+      if (status === "active" && u.bannedAt != null) continue;
+      if (status === "suspended" && u.bannedAt == null) continue;
+      items.push({ ...u });
+    }
+    return items.sort((a, b) => b.createdAt - a.createdAt).slice(0, input.limit);
+  }
+
+  async listOperators(): Promise<ConsoleOperatorRow[]> {
+    return [...this.operators.values()].sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  async upsertOperator(input: {
+    email: string;
+    emailHmac: string;
+    role: ConsoleAdminRoleDto;
+    banned?: boolean;
+    reason?: string | null;
+  }): Promise<ConsoleOperatorRow> {
+    const key = input.email.toLowerCase();
+    const existing = this.operators.get(key);
+    const next: ConsoleOperatorRow = existing
+      ? {
+          ...existing,
+          role: input.role,
+          bannedAt:
+            input.banned === undefined
+              ? existing.bannedAt
+              : input.banned
+                ? (existing.bannedAt ?? Date.now())
+                : null,
+        }
+      : {
+          id: crypto.randomUUID(),
+          email: key,
+          role: input.role,
+          bannedAt: input.banned ? Date.now() : null,
+          passkeyCount: 0,
+          createdAt: Date.now(),
+        };
+    this.operators.set(key, next);
+    return next;
   }
 }

@@ -4,7 +4,7 @@ import { requireConsoleAuth } from "../../../utils/plane-auth";
 import { enforceRateLimit, readValidatedBodySafe } from "../../../utils/validate";
 
 export default defineEventHandler(async (event) => {
-  const admin = await requireConsoleAuth(event);
+  const admin = await requireConsoleAuth(event, { minRole: "super_admin" });
   await enforceRateLimit(event, "console:safety:ban", 25, 60_000);
   const data = await readValidatedBodySafe(event, consoleUserBanInputSchema);
   try {

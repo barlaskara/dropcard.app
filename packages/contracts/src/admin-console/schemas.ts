@@ -11,9 +11,12 @@ import {
   spaceFeedPostDtoSchema,
 } from "../spaces-feed/schemas";
 
+export const consoleAdminRoleSchema = z.enum(["super_admin", "moderator"]);
+
 export const consoleAdminUserDtoSchema = z.object({
   id: z.string().uuid(),
   email: z.string(),
+  role: consoleAdminRoleSchema,
   hasPasskey: z.boolean(),
   passkeyCount: z.number().int(),
 });
@@ -114,11 +117,68 @@ export const consoleAuditLogDtoSchema = z.object({
   targetType: z.string(),
   targetId: z.string(),
   reason: z.string().nullable(),
+  metadata: z.record(z.string(), z.unknown()).default({}),
   createdAt: z.number(),
+});
+
+export const consoleAuditLogsListInputSchema = z.object({
+  action: z.string().trim().max(80).optional(),
+  adminEmail: z.string().trim().max(120).optional(),
+  limit: z.number().int().min(1).max(200).optional(),
 });
 
 export const consoleAuditLogsOutputSchema = z.object({
   logs: z.array(consoleAuditLogDtoSchema),
+});
+
+export const consoleUsersListInputSchema = z.object({
+  search: z.string().trim().max(120).optional(),
+  status: z.enum(["all", "active", "suspended"]).optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+});
+
+export const consoleUserItemSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string(),
+  emailVerified: z.boolean(),
+  role: z.enum(["user", "admin"]),
+  strikeCount: z.number().int(),
+  bannedAt: z.number().nullable(),
+  banReason: z.string().nullable(),
+  passkeyCount: z.number().int(),
+  emailRemindersEnabled: z.boolean(),
+  lastActiveAt: z.number().nullable(),
+  createdAt: z.number(),
+});
+
+export const consoleUsersListOutputSchema = z.object({
+  users: z.array(consoleUserItemSchema),
+});
+
+export const consoleOperatorItemSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string(),
+  role: consoleAdminRoleSchema,
+  isEnvRoot: z.boolean(),
+  bannedAt: z.number().nullable(),
+  passkeyCount: z.number().int(),
+  createdAt: z.number(),
+});
+
+export const consoleOperatorsListOutputSchema = z.object({
+  operators: z.array(consoleOperatorItemSchema),
+});
+
+export const consoleOperatorUpdateInputSchema = z.object({
+  email: z.string().trim().email().max(160),
+  role: consoleAdminRoleSchema.default("moderator"),
+  banned: z.boolean().optional(),
+  reason: z.string().trim().max(200).optional(),
+});
+
+export const consoleOperatorUpdateOutputSchema = z.object({
+  ok: z.literal(true),
+  operator: consoleOperatorItemSchema,
 });
 
 export const consoleSpaceItemSchema = radarPoolSummarySchema.extend({
@@ -301,6 +361,7 @@ export const consoleEmailTemplatePreviewOutputSchema = z.object({
   text: z.string(),
 });
 
+export type ConsoleAdminRoleDto = z.infer<typeof consoleAdminRoleSchema>;
 export type ConsoleAdminUserDto = z.infer<typeof consoleAdminUserDtoSchema>;
 export type ConsoleAuthSessionOutput = z.infer<typeof consoleAuthSessionOutputSchema>;
 export type ConsoleOverviewOutput = z.infer<typeof consoleOverviewOutputSchema>;
@@ -318,7 +379,15 @@ export type ConsoleAbuseReportItemDto = z.infer<typeof consoleAbuseReportItemSch
 export type ConsoleSafetyReportsOutput = z.infer<typeof consoleSafetyReportsOutputSchema>;
 export type ConsoleUserBanInput = z.infer<typeof consoleUserBanInputSchema>;
 export type ConsoleAuditLogDto = z.infer<typeof consoleAuditLogDtoSchema>;
+export type ConsoleAuditLogsListInput = z.infer<typeof consoleAuditLogsListInputSchema>;
 export type ConsoleAuditLogsOutput = z.infer<typeof consoleAuditLogsOutputSchema>;
+export type ConsoleUsersListInput = z.infer<typeof consoleUsersListInputSchema>;
+export type ConsoleUserItemDto = z.infer<typeof consoleUserItemSchema>;
+export type ConsoleUsersListOutput = z.infer<typeof consoleUsersListOutputSchema>;
+export type ConsoleOperatorItemDto = z.infer<typeof consoleOperatorItemSchema>;
+export type ConsoleOperatorsListOutput = z.infer<typeof consoleOperatorsListOutputSchema>;
+export type ConsoleOperatorUpdateInput = z.infer<typeof consoleOperatorUpdateInputSchema>;
+export type ConsoleOperatorUpdateOutput = z.infer<typeof consoleOperatorUpdateOutputSchema>;
 export type ConsoleSpaceItemDto = z.infer<typeof consoleSpaceItemSchema>;
 export type ConsoleSpacesListInput = z.infer<typeof consoleSpacesListInputSchema>;
 export type ConsoleSpacesListOutput = z.infer<typeof consoleSpacesListOutputSchema>;

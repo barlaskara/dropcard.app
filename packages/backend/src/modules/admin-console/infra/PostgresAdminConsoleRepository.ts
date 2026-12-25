@@ -2,10 +2,12 @@ import type {
   AirNoteStatusDto,
   AirNoteVisibilityDto,
   ConsoleAbuseReportItemDto,
+  ConsoleAdminRoleDto,
   ConsoleAuditLogDto,
   ConsoleHostOrgItemDto,
   ConsoleOverviewOutput,
   ConsoleSpaceItemDto,
+  ConsoleUserItemDto,
   HostBusinessTypeDto,
   HostPlanTierDto,
   HostSubscriptionStatusDto,
@@ -17,7 +19,10 @@ import type { AirNoteRow } from "../../airnotes";
 import type { HostOrganizationRow } from "../../host-portal";
 import { parseDevicePresence } from "../../radar";
 import type { SpaceFeedPostRow } from "../../space-feed";
-import type { AdminConsoleRepository } from "../ports/AdminConsoleRepository";
+import type {
+  AdminConsoleRepository,
+  ConsoleOperatorRow,
+} from "../ports/AdminConsoleRepository";
 
 function toIso(val: string | Date): string {
   return val instanceof Date ? val.toISOString() : String(val);
@@ -628,16 +633,30 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
     );
   }
 
-  async listAuditLogs(): Promise<ConsoleAuditLogDto[]> {
+  async listAuditLogs(input?: {
+    action?: string;
+    adminEmail?: string;
+    limit?: number;
+  }): Promise<ConsoleAuditLogDto[]> {
     const pool = this.getPool();
+    const limit = Math.min(200, Math.max(1, Math.floor(input?.limit ?? 100)));
+    const action = input?.action?.trim() || null;
+    const adminEmail = input?.adminEmail?.trim() || null;
     const res = await pool.query(
-      `SELECT id, admin_email, action, target_type, target_id, reason, created_at
+      `SELECT id, admin_email, action, target_type, target_id, reason, metadata, created_at
        FROM public.admin_audit_logs
+       WHERE ($1::text IS NULL OR action = $1)
+         AND ($2::text IS NULL OR lower(admin_email) = lower($2))
        ORDER BY created_at DESC
-       LIMIT 100`,
+       LIMIT $3`,
+      [action, adminEmail, limit],
     );
     return res.rows.map((raw) => {
       const r = raw as Record<string, unknown>;
+      const meta =
+        r.metadata && typeof r.metadata === "object" && !Array.isArray(r.metadata)
+          ? (r.metadata as Record<string, unknown>)
+          : {};
       return {
         id: String(r.id),
         adminEmail: String(r.admin_email),
@@ -645,8 +664,137 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
         targetType: String(r.target_type),
         targetId: String(r.target_id),
         reason: (r.reason as string | null) ?? null,
+        metadata: meta,
         createdAt: Date.parse(toIso(r.created_at as string | Date)),
       };
     });
+  }
+
+  async listConsumerUsers(input: {
+    search?: string;
+    status?: "all" | "active" | "suspended";
+    limit: number;
+  }): Promise<ConsoleUserItemDto[]> {
+    const pool = this.getPool();
+    const limit = Math.min(100, Math.max(1, Math.floor(input.limit || 50)));
+    const trimmed = input.search?.trim() || null;
+    const likePattern = trimmed ? `%${trimmed}%` : null;
+    const status = input.status ?? "all";
+
+    const res = await pool.query(
+      `SELECT u.id, u.email, u.email_verified, u.role, u.strike_count,
+              u.banned_at, u.ban_reason, u.email_reminders_enabled,
+              u.last_active_at, u.created_at,
+              (SELECT count(*)::int FROM public.user_passkeys p WHERE p.user_id = u.id) AS passkey_count
+       FROM public.users u
+       WHERE ($1::text IS NULL OR u.id::text = $1 OR u.email ILIKE $2)
+         AND (
+           $3::text = 'all'
+           OR ($3::text = 'active' AND u.banned_at IS NULL)
+           OR ($3::text = 'suspended' AND u.banned_at IS NOT NULL)
+         )
+       ORDER BY u.created_at DESC
+       LIMIT $4`,
+      [trimmed, likePattern, status, limit],
+    );
+
+    return res.rows.map((raw) => {
+      const r = raw as Record<string, unknown>;
+      return {
+        id: String(r.id),
+        email: String(r.email ?? ""),
+        emailVerified: Boolean(r.email_verified),
+        role: r.role === "admin" ? "admin" : "user",
+        strikeCount: Number(r.strike_count ?? 0),
+        bannedAt: r.banned_at ? Date.parse(toIso(r.banned_at as string | Date)) : null,
+        banReason: (r.ban_reason as string | null) ?? null,
+        passkeyCount: Number(r.passkey_count ?? 0),
+        emailRemindersEnabled: r.email_reminders_enabled !== false,
+        lastActiveAt: r.last_active_at
+          ? Date.parse(toIso(r.last_active_at as string | Date))
+          : null,
+        createdAt: Date.parse(toIso(r.created_at as string | Date)),
+      };
+    });
+  }
+
+  async listOperators(): Promise<ConsoleOperatorRow[]> {
+    const pool = this.getPool();
+    const res = await pool.query(
+      `SELECT cu.id, cu.email, cu.role, cu.banned_at, cu.created_at,
+              (SELECT count(*)::int FROM public.console_passkeys p WHERE p.user_id = cu.id) AS passkey_count
+       FROM public.console_users cu
+       ORDER BY cu.created_at ASC
+       LIMIT 100`,
+    );
+    return res.rows.map((raw) => {
+      const r = raw as Record<string, unknown>;
+      return {
+        id: String(r.id),
+        email: String(r.email),
+        role: (r.role === "super_admin" ? "super_admin" : "moderator") as ConsoleAdminRoleDto,
+        bannedAt: r.banned_at ? Date.parse(toIso(r.banned_at as string | Date)) : null,
+        passkeyCount: Number(r.passkey_count ?? 0),
+        createdAt: Date.parse(toIso(r.created_at as string | Date)),
+      };
+    });
+  }
+
+  async upsertOperator(input: {
+    email: string;
+    emailHmac: string;
+    role: ConsoleAdminRoleDto;
+    banned?: boolean;
+    reason?: string | null;
+  }): Promise<ConsoleOperatorRow> {
+    const pool = this.getPool();
+    const shouldUpdateBan = input.banned !== undefined;
+    const res = await pool.query(
+      `INSERT INTO public.console_users (email, email_hmac, role, banned_at, ban_reason)
+       VALUES (
+         $1,
+         $2,
+         $3,
+         CASE WHEN $4::boolean IS TRUE THEN now() ELSE NULL END,
+         CASE WHEN $4::boolean IS TRUE THEN $5::text ELSE NULL END
+       )
+       ON CONFLICT (email) DO UPDATE SET
+         role = EXCLUDED.role,
+         email_hmac = COALESCE(public.console_users.email_hmac, EXCLUDED.email_hmac),
+         banned_at = CASE
+           WHEN $6::boolean IS FALSE THEN public.console_users.banned_at
+           WHEN $4::boolean IS TRUE THEN COALESCE(public.console_users.banned_at, now())
+           ELSE NULL
+         END,
+         ban_reason = CASE
+           WHEN $6::boolean IS FALSE THEN public.console_users.ban_reason
+           WHEN $4::boolean IS TRUE THEN COALESCE($5::text, public.console_users.ban_reason)
+           ELSE NULL
+         END
+       RETURNING id, email, role, banned_at, created_at,
+         (SELECT count(*)::int FROM public.console_passkeys p WHERE p.user_id = console_users.id) AS passkey_count`,
+      [
+        input.email,
+        input.emailHmac,
+        input.role,
+        Boolean(input.banned),
+        input.reason ?? null,
+        shouldUpdateBan,
+      ],
+    );
+    const r = res.rows[0] as Record<string, unknown>;
+    if (input.banned === true) {
+      await pool.query(`DELETE FROM public.console_sessions WHERE user_id = $1::uuid`, [
+        String(r.id),
+      ]);
+    }
+    return {
+      id: String(r.id),
+      email: String(r.email),
+      role: (r.role === "super_admin" ? "super_admin" : "moderator") as ConsoleAdminRoleDto,
+      bannedAt: r.banned_at ? Date.parse(toIso(r.banned_at as string | Date)) : null,
+      passkeyCount: Number(r.passkey_count ?? 0),
+      createdAt: Date.parse(toIso(r.created_at as string | Date)),
+    };
   }
 }
