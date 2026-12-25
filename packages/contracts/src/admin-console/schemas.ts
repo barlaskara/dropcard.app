@@ -99,6 +99,8 @@ export const consoleAbuseReportItemSchema = z.object({
   reportedUserId: z.string().uuid().nullable(),
   reportedUserBannedAt: z.number().nullable(),
   reportedUserStrikeCount: z.number().int(),
+  reportedDeviceId: z.string().uuid().nullable(),
+  reportedDeviceRevokedAt: z.number().nullable(),
   createdAt: z.number(),
 });
 
@@ -155,6 +157,70 @@ export const consoleUserItemSchema = z.object({
 
 export const consoleUsersListOutputSchema = z.object({
   users: z.array(consoleUserItemSchema),
+});
+
+export const consoleDevicesFilterSchema = z.enum([
+  "all",
+  "anonymous",
+  "linked",
+  "revoked",
+  "idle",
+]);
+
+export const consoleDevicesListInputSchema = z.object({
+  search: z.string().trim().max(120).optional(),
+  filter: consoleDevicesFilterSchema.optional(),
+  idleDays: z.number().int().min(1).max(365).optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+});
+
+export const consoleDeviceItemSchema = z.object({
+  id: z.string().uuid(),
+  userId: z.string().uuid().nullable(),
+  userEmail: z.string().nullable(),
+  platform: z.string().nullable(),
+  revokedAt: z.number().nullable(),
+  lastSeenAt: z.number(),
+  createdAt: z.number(),
+  activeChatsCount: z.number().int(),
+  abuseReportsCount: z.number().int(),
+  activeCheckinsCount: z.number().int(),
+  pushSubscriptionsCount: z.number().int(),
+});
+
+export const consoleDevicesListOutputSchema = z.object({
+  devices: z.array(consoleDeviceItemSchema),
+});
+
+export const consoleDeviceModerateActionSchema = z.enum([
+  "revoke",
+  "unrevoke",
+  "delete",
+]);
+
+export const consoleDeviceModerateInputSchema = z.object({
+  deviceId: z.string().uuid(),
+  action: consoleDeviceModerateActionSchema,
+  freezeChats: z.boolean().optional(),
+  reason: z.string().trim().max(200).optional(),
+});
+
+export const consoleDeviceModerateOutputSchema = z.object({
+  ok: z.literal(true),
+  action: consoleDeviceModerateActionSchema,
+  frozenChatsCount: z.number().int(),
+});
+
+export const consoleDevicesCleanupInputSchema = z.object({
+  idleDays: z.number().int().min(1).max(365).optional(),
+  dryRun: z.boolean().optional(),
+});
+
+export const consoleDevicesCleanupOutputSchema = z.object({
+  ok: z.literal(true),
+  dryRun: z.boolean(),
+  idleDays: z.number().int(),
+  deletedCount: z.number().int(),
 });
 
 export const consoleOperatorItemSchema = z.object({
@@ -541,6 +607,15 @@ export type ConsoleAuditLogsOutput = z.infer<typeof consoleAuditLogsOutputSchema
 export type ConsoleUsersListInput = z.infer<typeof consoleUsersListInputSchema>;
 export type ConsoleUserItemDto = z.infer<typeof consoleUserItemSchema>;
 export type ConsoleUsersListOutput = z.infer<typeof consoleUsersListOutputSchema>;
+export type ConsoleDevicesFilterDto = z.infer<typeof consoleDevicesFilterSchema>;
+export type ConsoleDevicesListInput = z.infer<typeof consoleDevicesListInputSchema>;
+export type ConsoleDeviceItemDto = z.infer<typeof consoleDeviceItemSchema>;
+export type ConsoleDevicesListOutput = z.infer<typeof consoleDevicesListOutputSchema>;
+export type ConsoleDeviceModerateActionDto = z.infer<typeof consoleDeviceModerateActionSchema>;
+export type ConsoleDeviceModerateInput = z.infer<typeof consoleDeviceModerateInputSchema>;
+export type ConsoleDeviceModerateOutput = z.infer<typeof consoleDeviceModerateOutputSchema>;
+export type ConsoleDevicesCleanupInput = z.infer<typeof consoleDevicesCleanupInputSchema>;
+export type ConsoleDevicesCleanupOutput = z.infer<typeof consoleDevicesCleanupOutputSchema>;
 export type ConsoleOperatorItemDto = z.infer<typeof consoleOperatorItemSchema>;
 export type ConsoleOperatorsListOutput = z.infer<typeof consoleOperatorsListOutputSchema>;
 export type ConsoleOperatorUpdateInput = z.infer<typeof consoleOperatorUpdateInputSchema>;

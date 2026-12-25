@@ -7,6 +7,12 @@ import {
   type ConsoleAirNotesModerateInput,
   type ConsoleAuditLogsListInput,
   type ConsoleAuditLogsOutput,
+  type ConsoleDeviceModerateInput,
+  type ConsoleDeviceModerateOutput,
+  type ConsoleDevicesCleanupInput,
+  type ConsoleDevicesCleanupOutput,
+  type ConsoleDevicesListInput,
+  type ConsoleDevicesListOutput,
   type ConsoleEmailSettingKey,
   type ConsoleEmailSettingsGetOutput,
   type ConsoleEmailSettingsResetInput,
@@ -1217,6 +1223,98 @@ export class AdminConsoleService {
       limit: input.limit ?? 50,
     });
     return { users };
+  }
+
+  async listDevices(input: ConsoleDevicesListInput): Promise<ConsoleDevicesListOutput> {
+    if (!this.repo.listDevices) {
+      throw new NotFoundError("Device management is unavailable.");
+    }
+    const devices = await this.repo.listDevices({
+      search: input.search,
+      filter: input.filter ?? "all",
+      idleDays: input.idleDays ?? 30,
+      limit: input.limit ?? 50,
+    });
+    return { devices };
+  }
+
+  async moderateDevice(
+    admin: AdminConsoleActor,
+    input: ConsoleDeviceModerateInput,
+  ): Promise<ConsoleDeviceModerateOutput> {
+    if (!this.repo.moderateDevice) {
+      throw new NotFoundError("Device moderation is unavailable.");
+    }
+    const freezeChats = Boolean(input.freezeChats && input.action === "revoke");
+    const reason = input.reason?.trim() || null;
+    const result = await this.repo.moderateDevice({
+      deviceId: input.deviceId,
+      action: input.action,
+      freezeChats,
+      reason,
+    });
+    if (!result.found) {
+      throw new NotFoundError("Device not found.");
+    }
+    if (result.cannotDeleteLinked) {
+      throw new ValidationError(
+        "Email-linked devices cannot be deleted here. Revoke the device or manage the linked user account instead.",
+        { code: "DEVICE_LINKED_TO_USER" },
+      );
+    }
+
+    await this.repo.insertAuditLog({
+      adminUserId: admin.adminUserId,
+      adminEmail: admin.email,
+      action: `device_${input.action}`,
+      targetType: "device",
+      targetId: input.deviceId,
+      reason,
+      metadata: {
+        freezeChats,
+        frozenChatsCount: result.frozenChatsCount,
+      },
+    });
+
+    return {
+      ok: true,
+      action: input.action,
+      frozenChatsCount: result.frozenChatsCount,
+    };
+  }
+
+  async cleanupDevices(
+    admin: AdminConsoleActor,
+    input: ConsoleDevicesCleanupInput,
+  ): Promise<ConsoleDevicesCleanupOutput> {
+    if (!this.repo.cleanupIdleAnonymousDevices) {
+      throw new NotFoundError("Device cleanup is unavailable.");
+    }
+    const idleDays = Math.min(365, Math.max(1, Math.floor(input.idleDays ?? 30)));
+    const dryRun = Boolean(input.dryRun);
+    const deletedCount = await this.repo.cleanupIdleAnonymousDevices({ idleDays, dryRun });
+
+    if (!dryRun) {
+      await this.repo.insertAuditLog({
+        adminUserId: admin.adminUserId,
+        adminEmail: admin.email,
+        action: "devices_cleanup",
+        targetType: "device",
+        targetId: "idle_anonymous",
+        reason: `Cleaned anonymous devices idle >= ${idleDays} days`,
+        metadata: {
+          idleDays,
+          deletedCount,
+        },
+      });
+    }
+
+    return {
+      ok: true,
+      dryRun,
+      idleDays,
+      deletedCount,
+    };
   }
 
   async listOperators(): Promise<ConsoleOperatorsListOutput> {

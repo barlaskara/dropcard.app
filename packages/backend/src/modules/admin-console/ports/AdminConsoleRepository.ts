@@ -2,6 +2,9 @@ import type {
   ConsoleAbuseReportItemDto,
   ConsoleAdminRoleDto,
   ConsoleAuditLogDto,
+  ConsoleDeviceItemDto,
+  ConsoleDeviceModerateActionDto,
+  ConsoleDevicesFilterDto,
   ConsoleHostOrgItemDto,
   ConsoleOverviewOutput,
   ConsoleSpaceItemDto,
@@ -129,6 +132,26 @@ export interface AdminConsoleRepository {
     status?: "all" | "active" | "suspended";
     limit: number;
   }): Promise<ConsoleUserItemDto[]>;
+  listDevices?(input: {
+    search?: string;
+    filter?: ConsoleDevicesFilterDto;
+    idleDays: number;
+    limit: number;
+  }): Promise<ConsoleDeviceItemDto[]>;
+  moderateDevice?(input: {
+    deviceId: string;
+    action: ConsoleDeviceModerateActionDto;
+    freezeChats: boolean;
+    reason: string | null;
+  }): Promise<{
+    found: boolean;
+    cannotDeleteLinked?: boolean;
+    frozenChatsCount: number;
+  }>;
+  cleanupIdleAnonymousDevices?(input: {
+    idleDays: number;
+    dryRun: boolean;
+  }): Promise<number>;
   listOperators?(): Promise<ConsoleOperatorRow[]>;
   upsertOperator?(input: {
     email: string;

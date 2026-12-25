@@ -14,7 +14,13 @@ const variant = computed<BadgeVariant>(() => {
   if (s === "verified" || s === "active" || s === "ok" || s === "smtp" || s === "custom") {
     return "success";
   }
-  if (s === "suspended" || s === "banned" || s === "error" || s === "removed") {
+  if (
+    s === "suspended" ||
+    s === "banned" ||
+    s === "revoked" ||
+    s === "error" ||
+    s === "removed"
+  ) {
     return "destructive";
   }
   if (s === "unverified" || s === "partial" || s === "hidden" || s === "warning") {

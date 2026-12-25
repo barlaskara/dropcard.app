@@ -50,6 +50,12 @@ import type {
   ConsoleAirNotesModerateInput,
   ConsoleAuditLogsListInput,
   ConsoleAuditLogsOutput,
+  ConsoleDeviceModerateInput,
+  ConsoleDeviceModerateOutput,
+  ConsoleDevicesCleanupInput,
+  ConsoleDevicesCleanupOutput,
+  ConsoleDevicesListInput,
+  ConsoleDevicesListOutput,
   ConsoleAuthSessionOutput,
   ConsoleEmailSettingsGetOutput,
   ConsoleEmailSettingsResetInput,
@@ -882,6 +888,26 @@ export function createApiClient(options: ApiClientOptions) {
       listUsers(input: ConsoleUsersListInput = {}): Promise<ConsoleUsersListOutput> {
         return transport.post<ConsoleUsersListOutput>(
           joinUrl(baseUrl, "/api/console/users/list"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      listDevices(input: ConsoleDevicesListInput = {}): Promise<ConsoleDevicesListOutput> {
+        return transport.post<ConsoleDevicesListOutput>(
+          joinUrl(baseUrl, "/api/console/devices/list"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      moderateDevice(input: ConsoleDeviceModerateInput): Promise<ConsoleDeviceModerateOutput> {
+        return transport.post<ConsoleDeviceModerateOutput>(
+          joinUrl(baseUrl, "/api/console/devices/moderate"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      cleanupDevices(
+        input: ConsoleDevicesCleanupInput = {},
+      ): Promise<ConsoleDevicesCleanupOutput> {
+        return transport.post<ConsoleDevicesCleanupOutput>(
+          joinUrl(baseUrl, "/api/console/devices/cleanup"),
           input as unknown as Record<string, unknown>,
         );
       },

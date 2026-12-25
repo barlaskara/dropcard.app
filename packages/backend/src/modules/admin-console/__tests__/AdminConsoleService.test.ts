@@ -708,4 +708,100 @@ describe("AdminConsoleService", () => {
     expect(logs.logs).toHaveLength(1);
     expect(JSON.stringify(logs.logs)).not.toContain("confidential-draft-body-marker");
   });
+
+  it("lists, filters, revokes/restores/deletes anonymous devices and cleans idle devices with audit logs", async () => {
+    const repo = new InMemoryAdminConsoleRepository();
+    const service = new AdminConsoleService({ repo });
+    const now = Date.now();
+    const idleMs = now - 45 * 24 * 60 * 60 * 1000;
+
+    const anonActive = "d1111111-1111-4111-8111-111111111111";
+    const anonIdle = "d2222222-2222-4222-8222-222222222222";
+    const linkedDev = "d3333333-3333-4333-8333-333333333333";
+
+    repo.seedDevice({
+      id: anonActive,
+      userId: null,
+      userEmail: null,
+      platform: "ios-safari",
+      revokedAt: null,
+      lastSeenAt: now - 10_000,
+      createdAt: now - 100_000,
+      activeChatsCount: 2,
+      abuseReportsCount: 1,
+      activeCheckinsCount: 0,
+      pushSubscriptionsCount: 1,
+    });
+    repo.seedDevice({
+      id: anonIdle,
+      userId: null,
+      userEmail: null,
+      platform: "android-chrome",
+      revokedAt: null,
+      lastSeenAt: idleMs,
+      createdAt: idleMs - 100_000,
+      activeChatsCount: 0,
+      abuseReportsCount: 0,
+      activeCheckinsCount: 0,
+      pushSubscriptionsCount: 0,
+    });
+    repo.seedDevice({
+      id: linkedDev,
+      userId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      userEmail: "alice@gmail.com",
+      platform: "macos-chrome",
+      revokedAt: null,
+      lastSeenAt: idleMs,
+      createdAt: idleMs - 100_000,
+      activeChatsCount: 1,
+      abuseReportsCount: 0,
+      activeCheckinsCount: 0,
+      pushSubscriptionsCount: 1,
+    });
+
+    expect((await service.listDevices({})).devices).toHaveLength(3);
+    expect((await service.listDevices({ filter: "anonymous" })).devices).toHaveLength(2);
+    expect((await service.listDevices({ filter: "linked" })).devices).toHaveLength(1);
+    expect((await service.listDevices({ filter: "idle", idleDays: 30 })).devices.map((d) => d.id)).toEqual([anonIdle]);
+    expect((await service.listDevices({ search: "alice@gmail" })).devices.map((d) => d.id)).toEqual([linkedDev]);
+
+    // Revoke with freezeChats
+    const rev = await service.moderateDevice(ADMIN, {
+      deviceId: anonActive,
+      action: "revoke",
+      freezeChats: true,
+      reason: "Confirmed spam",
+    });
+    expect(rev.frozenChatsCount).toBe(2);
+    expect((await service.listDevices({ filter: "revoked" })).devices.map((d) => d.id)).toEqual([anonActive]);
+
+    // Restore device
+    await service.moderateDevice(ADMIN, {
+      deviceId: anonActive,
+      action: "unrevoke",
+      reason: "False positive",
+    });
+    expect((await service.listDevices({ filter: "revoked" })).devices).toHaveLength(0);
+
+    // Block deleting email-linked device
+    await expect(
+      service.moderateDevice(ADMIN, { deviceId: linkedDev, action: "delete" }),
+    ).rejects.toThrow(/linked/i);
+
+    // Dry-run cleanup does not delete or audit
+    const dry = await service.cleanupDevices(ADMIN, { idleDays: 30, dryRun: true });
+    expect(dry.deletedCount).toBe(1);
+    expect((await service.listDevices({})).devices).toHaveLength(3);
+    expect((await service.listAuditLogs({ action: "devices_cleanup" })).logs).toHaveLength(0);
+
+    // Real cleanup removes idle anonymous device and audits
+    const real = await service.cleanupDevices(ADMIN, { idleDays: 30, dryRun: false });
+    expect(real.deletedCount).toBe(1);
+    expect((await service.listDevices({})).devices).toHaveLength(2);
+    expect((await service.listAuditLogs({ action: "devices_cleanup" })).logs).toHaveLength(1);
+
+    // Delete anonymous active device
+    await service.moderateDevice(ADMIN, { deviceId: anonActive, action: "delete", reason: "Abuse purge" });
+    expect((await service.listDevices({})).devices.map((d) => d.id)).toEqual([linkedDev]);
+  });
 });

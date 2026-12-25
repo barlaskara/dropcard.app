@@ -2,6 +2,9 @@ import type {
   ConsoleAbuseReportItemDto,
   ConsoleAdminRoleDto,
   ConsoleAuditLogDto,
+  ConsoleDeviceItemDto,
+  ConsoleDeviceModerateActionDto,
+  ConsoleDevicesFilterDto,
   ConsoleHostOrgItemDto,
   ConsoleOverviewOutput,
   ConsoleSpaceItemDto,
@@ -32,6 +35,7 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
     string,
     { unreadChatCount: number; pendingRequestCount: number; latestPasskeyName?: string | null }
   >();
+  devices = new Map<string, ConsoleDeviceItemDto>();
   operators = new Map<string, ConsoleOperatorRow>();
   pausedOrgIds = new Set<string>();
   auditLogs: ConsoleAuditLogDto[] = [];
@@ -349,6 +353,85 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
       items.push({ ...u });
     }
     return items.sort((a, b) => b.createdAt - a.createdAt).slice(0, input.limit);
+  }
+
+  seedDevice(dev: ConsoleDeviceItemDto) {
+    this.devices.set(dev.id, { ...dev });
+  }
+
+  async listDevices(input: {
+    search?: string;
+    filter?: ConsoleDevicesFilterDto;
+    idleDays: number;
+    limit: number;
+  }): Promise<ConsoleDeviceItemDto[]> {
+    const q = input.search?.trim().toLowerCase() ?? "";
+    const filter = input.filter ?? "all";
+    const idleCutoffMs = Date.now() - input.idleDays * 24 * 60 * 60 * 1000;
+    const out: ConsoleDeviceItemDto[] = [];
+    for (const d of this.devices.values()) {
+      if (
+        q &&
+        d.id.toLowerCase() !== q &&
+        !(d.platform ?? "").toLowerCase().includes(q) &&
+        !(d.userEmail ?? "").toLowerCase().includes(q)
+      ) {
+        continue;
+      }
+      if (filter === "anonymous" && d.userId != null) continue;
+      if (filter === "linked" && d.userId == null) continue;
+      if (filter === "revoked" && d.revokedAt == null) continue;
+      if (filter === "idle" && (d.userId != null || d.lastSeenAt >= idleCutoffMs)) continue;
+      out.push({ ...d });
+    }
+    return out.sort((a, b) => b.lastSeenAt - a.lastSeenAt).slice(0, input.limit);
+  }
+
+  async moderateDevice(input: {
+    deviceId: string;
+    action: ConsoleDeviceModerateActionDto;
+    freezeChats: boolean;
+    reason: string | null;
+  }): Promise<{
+    found: boolean;
+    cannotDeleteLinked?: boolean;
+    frozenChatsCount: number;
+  }> {
+    const dev = this.devices.get(input.deviceId);
+    if (!dev) return { found: false, frozenChatsCount: 0 };
+    if (input.action === "revoke") {
+      dev.revokedAt = dev.revokedAt ?? Date.now();
+      return { found: true, frozenChatsCount: input.freezeChats ? dev.activeChatsCount : 0 };
+    }
+    if (input.action === "unrevoke") {
+      dev.revokedAt = null;
+      return { found: true, frozenChatsCount: 0 };
+    }
+    if (dev.userId != null) {
+      return { found: true, cannotDeleteLinked: true, frozenChatsCount: 0 };
+    }
+    this.devices.delete(input.deviceId);
+    return { found: true, frozenChatsCount: 0 };
+  }
+
+  async cleanupIdleAnonymousDevices(input: {
+    idleDays: number;
+    dryRun: boolean;
+  }): Promise<number> {
+    const cutoffMs = Date.now() - input.idleDays * 24 * 60 * 60 * 1000;
+    const toDelete = [...this.devices.values()].filter(
+      (d) =>
+        d.userId == null &&
+        d.lastSeenAt < cutoffMs &&
+        d.activeChatsCount === 0 &&
+        d.activeCheckinsCount === 0,
+    );
+    if (!input.dryRun) {
+      for (const d of toDelete) {
+        this.devices.delete(d.id);
+      }
+    }
+    return toDelete.length;
   }
 
   async listOperators(): Promise<ConsoleOperatorRow[]> {

@@ -18,6 +18,7 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Users,
   X,
 } from "lucide-vue-next";
@@ -68,6 +69,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Moderation",
     items: [
       { to: "/console/users", label: "Users", icon: Users },
+      { to: "/console/devices", label: "Devices", icon: Smartphone },
       { to: "/console/safety", label: "Abuse Reports", icon: ShieldAlert },
       { to: "/console/hosts", label: "Host Venues", icon: Building2 },
       { to: "/console/spaces", label: "Venue Spaces", icon: MapPin },
@@ -111,6 +113,7 @@ function isActive(item: NavItem): boolean {
 
 const BREADCRUMB_LABELS: Record<string, string> = {
   users: "Users",
+  devices: "Devices",
   safety: "Abuse Reports",
   hosts: "Host Venues",
   spaces: "Venue Spaces",

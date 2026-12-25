@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import type { ConsoleAbuseReportItemDto } from "@dropnote/contracts";
-import { Mail, RefreshCw, ShieldAlert } from "lucide-vue-next";
+import { Mail, RefreshCw, ShieldAlert, Smartphone } from "lucide-vue-next";
 import { UiButton, UiCard } from "@dropnote/ui";
 import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
@@ -42,6 +42,21 @@ async function toggleUserBan(userId: string, action: "suspend" | "unban") {
     await loadReports();
   } catch (e) {
     toast.error(sanitizeErrorMessage(e, "Could not update account status."));
+  }
+}
+
+async function toggleDeviceRevoke(deviceId: string, action: "revoke" | "unrevoke") {
+  try {
+    await apiClient.console.moderateDevice({
+      deviceId,
+      action,
+      freezeChats: action === "revoke",
+      reason: `Abuse report moderation: ${action}`,
+    });
+    toast.success(action === "revoke" ? "Anonymous device revoked." : "Device restored.");
+    await loadReports();
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not update device status."));
   }
 }
 
@@ -100,6 +115,15 @@ onMounted(() => {
                     {{ rep.reportedUserStrikeCount }} strikes
                   </span>
                 </div>
+                <div v-else-if="rep.reportedDeviceId" class="space-y-0.5">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <ConsoleStatusBadge :status="rep.reportedDeviceRevokedAt ? 'revoked' : 'active'" />
+                    <span class="text-[10px] text-muted-foreground">Anonymous device</span>
+                  </div>
+                  <p class="font-mono text-[10px] text-muted-foreground">
+                    {{ rep.reportedDeviceId.slice(0, 12) }}
+                  </p>
+                </div>
                 <span v-else class="text-muted-foreground">Anonymous</span>
               </td>
               <td class="px-4 py-3 text-muted-foreground">{{ timeAgo(rep.createdAt) }}</td>
@@ -137,6 +161,37 @@ onMounted(() => {
                     @click="toggleUserBan(rep.reportedUserId, 'unban')"
                   >
                     Unban
+                  </UiButton>
+                </div>
+                <div v-else-if="rep.reportedDeviceId" class="flex justify-end gap-1.5">
+                  <NuxtLink
+                    :to="{
+                      path: '/console/devices',
+                      query: { search: rep.reportedDeviceId },
+                    }"
+                  >
+                    <UiButton size="sm" variant="outline" class="min-h-8 px-2.5 text-[11px]">
+                      <Smartphone class="size-3" aria-hidden="true" />
+                      <span>Device</span>
+                    </UiButton>
+                  </NuxtLink>
+                  <UiButton
+                    v-if="!rep.reportedDeviceRevokedAt"
+                    size="sm"
+                    variant="destructive"
+                    class="min-h-8 px-2.5 text-[11px]"
+                    @click="toggleDeviceRevoke(rep.reportedDeviceId, 'revoke')"
+                  >
+                    Revoke
+                  </UiButton>
+                  <UiButton
+                    v-else
+                    size="sm"
+                    variant="secondary"
+                    class="min-h-8 px-2.5 text-[11px]"
+                    @click="toggleDeviceRevoke(rep.reportedDeviceId, 'unrevoke')"
+                  >
+                    Restore
                   </UiButton>
                 </div>
               </td>

@@ -4,6 +4,9 @@ import type {
   ConsoleAbuseReportItemDto,
   ConsoleAdminRoleDto,
   ConsoleAuditLogDto,
+  ConsoleDeviceItemDto,
+  ConsoleDeviceModerateActionDto,
+  ConsoleDevicesFilterDto,
   ConsoleHostOrgItemDto,
   ConsoleOverviewOutput,
   ConsoleSpaceItemDto,
@@ -502,11 +505,13 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
     const pool = this.getPool();
     const res = await pool.query(
       `SELECT ar.id, ar.target_kind, ar.target_id, ar.reason, ar.note,
-              ar.reported_user_id, ar.created_at,
+              ar.reported_user_id, ar.reported_device_id, ar.created_at,
               u.banned_at AS user_banned_at,
-              COALESCE(u.strike_count, 0) AS user_strike_count
+              COALESCE(u.strike_count, 0) AS user_strike_count,
+              d.revoked_at AS device_revoked_at
        FROM public.abuse_reports ar
        LEFT JOIN public.users u ON u.id = ar.reported_user_id
+       LEFT JOIN public.devices d ON d.id = ar.reported_device_id
        ORDER BY ar.created_at DESC
        LIMIT 100`,
     );
@@ -522,6 +527,10 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
         reportedUserId: (r.reported_user_id as string | null) ?? null,
         reportedUserBannedAt: r.user_banned_at ? Date.parse(toIso(r.user_banned_at as string | Date)) : null,
         reportedUserStrikeCount: Number(r.user_strike_count ?? 0),
+        reportedDeviceId: (r.reported_device_id as string | null) ?? null,
+        reportedDeviceRevokedAt: r.device_revoked_at
+          ? Date.parse(toIso(r.device_revoked_at as string | Date))
+          : null,
         createdAt: Date.parse(toIso(r.created_at as string | Date)),
       };
     });
@@ -856,6 +865,247 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
         createdAt: Date.parse(toIso(r.created_at as string | Date)),
       };
     });
+  }
+
+  async listDevices(input: {
+    search?: string;
+    filter?: ConsoleDevicesFilterDto;
+    idleDays: number;
+    limit: number;
+  }): Promise<ConsoleDeviceItemDto[]> {
+    const pool = this.getPool();
+    const limit = Math.min(100, Math.max(1, Math.floor(input.limit || 50)));
+    const idleDays = Math.min(365, Math.max(1, Math.floor(input.idleDays || 30)));
+    const trimmed = input.search?.trim() || null;
+    const likePattern = trimmed ? `%${trimmed}%` : null;
+    const filter = input.filter ?? "all";
+
+    // Strictly peer-blind: counts only, never message text or devices.label presence metadata.
+    const res = await pool.query(
+      `SELECT d.id,
+              d.user_id,
+              u.email AS user_email,
+              d.platform,
+              d.revoked_at,
+              d.last_seen_at,
+              d.created_at,
+              (
+                SELECT count(*)::int
+                FROM public.chats c
+                WHERE (c.device_a = d.id AND c.left_a_at IS NULL)
+                   OR (c.device_b = d.id AND c.left_b_at IS NULL)
+              ) AS active_chats_count,
+              (
+                SELECT count(*)::int
+                FROM public.abuse_reports ar
+                WHERE ar.reported_device_id = d.id
+              ) AS abuse_reports_count,
+              (
+                SELECT count(*)::int
+                FROM public.pool_checkins pc
+                WHERE pc.device_id = d.id
+              ) AS active_checkins_count,
+              (
+                SELECT count(*)::int
+                FROM public.push_subscriptions ps
+                WHERE ps.device_id = d.id
+              ) AS push_subscriptions_count
+       FROM public.devices d
+       LEFT JOIN public.users u ON u.id = d.user_id
+       WHERE (
+         $1::text IS NULL
+         OR d.id::text = $1
+         OR COALESCE(d.platform, '') ILIKE $2
+         OR COALESCE(u.email, '') ILIKE $2
+       )
+       AND (
+         $3::text = 'all'
+         OR ($3::text = 'anonymous' AND d.user_id IS NULL)
+         OR ($3::text = 'linked' AND d.user_id IS NOT NULL)
+         OR ($3::text = 'revoked' AND d.revoked_at IS NOT NULL)
+         OR (
+           $3::text = 'idle'
+           AND d.user_id IS NULL
+           AND d.last_seen_at < now() - make_interval(days => $4::int)
+         )
+       )
+       ORDER BY d.last_seen_at DESC
+       LIMIT $5`,
+      [trimmed, likePattern, filter, idleDays, limit],
+    );
+
+    return res.rows.map((raw) => {
+      const r = raw as Record<string, unknown>;
+      return {
+        id: String(r.id),
+        userId: (r.user_id as string | null) ?? null,
+        userEmail: (r.user_email as string | null) ?? null,
+        platform: (r.platform as string | null) ?? null,
+        revokedAt: r.revoked_at ? Date.parse(toIso(r.revoked_at as string | Date)) : null,
+        lastSeenAt: Date.parse(toIso(r.last_seen_at as string | Date)),
+        createdAt: Date.parse(toIso(r.created_at as string | Date)),
+        activeChatsCount: Number(r.active_chats_count ?? 0),
+        abuseReportsCount: Number(r.abuse_reports_count ?? 0),
+        activeCheckinsCount: Number(r.active_checkins_count ?? 0),
+        pushSubscriptionsCount: Number(r.push_subscriptions_count ?? 0),
+      };
+    });
+  }
+
+  async moderateDevice(input: {
+    deviceId: string;
+    action: ConsoleDeviceModerateActionDto;
+    freezeChats: boolean;
+    reason: string | null;
+  }): Promise<{
+    found: boolean;
+    cannotDeleteLinked?: boolean;
+    frozenChatsCount: number;
+  }> {
+    const client = await this.getPool().connect();
+    try {
+      await client.query("BEGIN");
+      const devRes = await client.query(
+        `SELECT id, user_id FROM public.devices WHERE id = $1::uuid LIMIT 1`,
+        [input.deviceId],
+      );
+      const dev = devRes.rows[0] as { id?: string; user_id?: string | null } | undefined;
+      if (!dev?.id) {
+        await client.query("ROLLBACK");
+        return { found: false, frozenChatsCount: 0 };
+      }
+
+      if (input.action === "revoke") {
+        await client.query(
+          `UPDATE public.devices SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1::uuid`,
+          [input.deviceId],
+        );
+        let frozenChatsCount = 0;
+        if (input.freezeChats) {
+          const freezeRes = await client.query(
+            `UPDATE public.chats
+             SET frozen_at = COALESCE(frozen_at, now()),
+                 frozen_reason = COALESCE(frozen_reason, $2)
+             WHERE (device_a = $1::uuid OR device_b = $1::uuid)
+               AND frozen_at IS NULL`,
+            [input.deviceId, input.reason ?? "Device revoked by DropNote Console"],
+          );
+          frozenChatsCount = freezeRes.rowCount ?? 0;
+        }
+        await client.query("COMMIT");
+        return { found: true, frozenChatsCount };
+      }
+
+      if (input.action === "unrevoke") {
+        await client.query(
+          `UPDATE public.devices SET revoked_at = NULL WHERE id = $1::uuid`,
+          [input.deviceId],
+        );
+        await client.query("COMMIT");
+        return { found: true, frozenChatsCount: 0 };
+      }
+
+      // action === "delete": strictly anonymous (unbound) devices only
+      if (dev.user_id != null) {
+        await client.query("ROLLBACK");
+        return { found: true, cannotDeleteLinked: true, frozenChatsCount: 0 };
+      }
+
+      await client.query(
+        `DELETE FROM public.messages m
+         USING public.chats c
+         WHERE m.chat_id = c.id
+           AND (
+             (c.device_a = $1::uuid AND c.participant_a_id IS NULL AND m.sender_slot = 'a')
+             OR (c.device_b = $1::uuid AND c.participant_b_id IS NULL AND m.sender_slot = 'b')
+           )`,
+        [input.deviceId],
+      );
+      await client.query(
+        `UPDATE public.chats
+         SET left_a_at = COALESCE(left_a_at, now()),
+             device_a = NULL,
+             anon_token_a = NULL
+         WHERE device_a = $1::uuid AND participant_a_id IS NULL`,
+        [input.deviceId],
+      );
+      await client.query(
+        `UPDATE public.chats
+         SET left_b_at = COALESCE(left_b_at, now()),
+             device_b = NULL,
+             anon_token_b = NULL
+         WHERE device_b = $1::uuid AND participant_b_id IS NULL`,
+        [input.deviceId],
+      );
+      await client.query(
+        `DELETE FROM public.chats
+         WHERE (left_a_at IS NOT NULL AND left_b_at IS NOT NULL)
+            OR (device_a IS NULL AND participant_a_id IS NULL AND device_b IS NULL AND participant_b_id IS NULL)`,
+      );
+      await client.query(
+        `DELETE FROM public.qr_codes WHERE owner_device_id = $1::uuid AND owner_id IS NULL`,
+        [input.deviceId],
+      );
+      await client.query(
+        `DELETE FROM public.contact_requests WHERE from_device = $1::uuid OR to_device = $1::uuid`,
+        [input.deviceId],
+      );
+      await client.query(`DELETE FROM public.pool_checkins WHERE device_id = $1::uuid`, [
+        input.deviceId,
+      ]);
+      await client.query(`DELETE FROM public.push_subscriptions WHERE device_id = $1::uuid`, [
+        input.deviceId,
+      ]);
+      await client.query(`DELETE FROM public.device_challenges WHERE device_id = $1::uuid`, [
+        input.deviceId,
+      ]);
+      await client.query(
+        `DELETE FROM public.pairing_codes WHERE source_device = $1::uuid`,
+        [input.deviceId],
+      );
+      await client.query(
+        `DELETE FROM public.devices WHERE id = $1::uuid AND user_id IS NULL`,
+        [input.deviceId],
+      );
+      await client.query("COMMIT");
+      return { found: true, frozenChatsCount: 0 };
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async cleanupIdleAnonymousDevices(input: {
+    idleDays: number;
+    dryRun: boolean;
+  }): Promise<number> {
+    const idleDays = Math.min(365, Math.max(1, Math.floor(input.idleDays || 30)));
+    const client = await this.getPool().connect();
+    try {
+      if (input.dryRun) {
+        await client.query("BEGIN");
+        const res = await client.query(
+          `SELECT public.cleanup_expired_anonymous_devices(NULL, NULL, true, $1::int) AS deleted`,
+          [idleDays],
+        );
+        await client.query("ROLLBACK");
+        return Number((res.rows[0] as { deleted?: number } | undefined)?.deleted ?? 0);
+      }
+      const res = await client.query(
+        `SELECT public.cleanup_expired_anonymous_devices(NULL, NULL, true, $1::int) AS deleted`,
+        [idleDays],
+      );
+      return Number((res.rows[0] as { deleted?: number } | undefined)?.deleted ?? 0);
+    } catch (err) {
+      if (input.dryRun) {
+        await client.query("ROLLBACK").catch(() => {});
+      }
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   async listOperators(): Promise<ConsoleOperatorRow[]> {
