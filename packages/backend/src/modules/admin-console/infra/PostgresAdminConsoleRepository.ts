@@ -1058,10 +1058,6 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
         input.deviceId,
       ]);
       await client.query(
-        `DELETE FROM public.pairing_codes WHERE source_device = $1::uuid`,
-        [input.deviceId],
-      );
-      await client.query(
         `DELETE FROM public.devices WHERE id = $1::uuid AND user_id IS NULL`,
         [input.deviceId],
       );

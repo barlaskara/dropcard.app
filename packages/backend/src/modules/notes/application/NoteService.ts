@@ -236,7 +236,6 @@ export class NoteService {
       device_b: null,
       participant_a_id: actor.userId,
       participant_b_id: null,
-      expires_at: null,
     });
 
     if (pendingChat?.id && input.message.trim()) {
@@ -508,7 +507,6 @@ export class NoteService {
         deviceId: actor.deviceId,
         userId: actor.userId,
         ...(bothSignedIn && !pending.bound_at ? { boundAtIso: nowIso } : {}),
-        expiresAtIso: null,
         lastActivityAtIso: nowIso,
       });
 
@@ -529,7 +527,6 @@ export class NoteService {
             actorDeviceId: actor.deviceId,
             actorUserId: actor.userId,
             notifyRoom: true,
-            expiresAt: null,
           })
           .catch(() => {});
 
@@ -569,7 +566,6 @@ export class NoteService {
       participant_a_id: qr.owner_id ?? (owner ? actor.userId : null),
       participant_b_id: owner ? null : actor.userId,
       bound_at: bothSignedInMulti ? nowIso : null,
-      expires_at: null,
     });
     if (!chat) {
       throw new InternalError("Could not open chat.");
@@ -598,7 +594,6 @@ export class NoteService {
           actorDeviceId: actor.deviceId,
           actorUserId: actor.userId,
           notifyRoom: false,
-          expiresAt: null,
         })
         .catch(() => {});
     }

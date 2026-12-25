@@ -120,7 +120,6 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
               options.onNoteClaimed({
                 chatId: id,
                 waiting_for_join: false,
-                expires_at: res.chat.expires_at,
               });
             }
             prevWaitingForJoin = res.chat.waiting_for_join;

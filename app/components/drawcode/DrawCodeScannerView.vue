@@ -9,7 +9,7 @@ import {
   ZoomIn,
 } from "lucide-vue-next";
 import DetectionOverlay from "~/components/drawcode/DetectionOverlay.vue";
-import type { MarkerDetectionResult } from "~~/shared/drawcode";
+import type { MarkerDetectionResult } from "@dropnote/vision-core";
 
 const props = defineProps<{
   attachVideoRef: (el: HTMLVideoElement | null) => void;

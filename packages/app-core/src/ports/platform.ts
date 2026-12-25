@@ -12,7 +12,6 @@ export interface SyncStoragePort {
 
 export interface StoredChatRecord<TMeta = unknown, TMessage = unknown> {
   chatId: string;
-  expiresAt: string | null;
   updatedAt: number;
   meta?: TMeta;
   messages: TMessage[];

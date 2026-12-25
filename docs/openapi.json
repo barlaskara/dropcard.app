@@ -1124,12 +1124,6 @@
                           "last_activity_at": {
                             "type": "string"
                           },
-                          "expires_at": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
                           "bound": {
                             "type": "boolean"
                           },
@@ -1262,7 +1256,6 @@
                           "my_keep",
                           "their_keep",
                           "last_activity_at",
-                          "expires_at",
                           "bound",
                           "opener",
                           "short_id",
@@ -1355,12 +1348,6 @@
                       "properties": {
                         "id": {
                           "type": "string"
-                        },
-                        "expires_at": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
                         },
                         "bound": {
                           "type": "boolean"
@@ -1483,7 +1470,6 @@
                       },
                       "required": [
                         "id",
-                        "expires_at",
                         "bound",
                         "waiting_for_join",
                         "opener_message",
@@ -1750,12 +1736,6 @@
                     "chat": {
                       "type": "object",
                       "properties": {
-                        "expires_at": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
                         "bound": {
                           "type": "boolean"
                         },
@@ -1822,7 +1802,6 @@
                         }
                       },
                       "required": [
-                        "expires_at",
                         "bound",
                         "waiting_for_join",
                         "kind",
@@ -4012,12 +3991,6 @@
                         "null"
                       ]
                     },
-                    "cartoon_url": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
                     "interests": {
                       "type": "array",
                       "items": {
@@ -4205,7 +4178,6 @@
                     "photo_url",
                     "gender",
                     "bio",
-                    "cartoon_url",
                     "interests",
                     "avatar_mode",
                     "avatar_config",

@@ -369,13 +369,6 @@ export class PostgresIdentityRepository implements IdentityRepository {
         `DELETE FROM public.push_subscriptions WHERE device_id = $1::uuid AND user_id IS NULL`,
         [verifiedDeviceId],
       );
-      await pool.query(`DELETE FROM public.pairing_codes WHERE source_device = $1::uuid`, [
-        verifiedDeviceId,
-      ]);
-      await pool.query(
-        `UPDATE public.pairing_codes SET claimed_by_device = NULL WHERE claimed_by_device = $1::uuid`,
-        [verifiedDeviceId],
-      );
       await pool.query(`DELETE FROM public.device_challenges WHERE device_id = $1::uuid`, [
         verifiedDeviceId,
       ]);
@@ -574,11 +567,6 @@ export class PostgresIdentityRepository implements IdentityRepository {
       await pool.query(`DELETE FROM public.push_subscriptions WHERE device_id = ANY($1::uuid[])`, [
         ownedDeviceList,
       ]);
-      await pool.query(
-        `DELETE FROM public.pairing_codes
-         WHERE source_device = ANY($1::uuid[]) OR claimed_by_device = ANY($1::uuid[])`,
-        [ownedDeviceList],
-      );
       await pool.query(`DELETE FROM public.device_challenges WHERE device_id = ANY($1::uuid[])`, [
         ownedDeviceList,
       ]);

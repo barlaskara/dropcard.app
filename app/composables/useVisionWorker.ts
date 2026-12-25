@@ -4,7 +4,7 @@ import type {
   MarkerDetectionResult,
   NormalizationResult,
   Point,
-} from "~~/shared/drawcode";
+} from "@dropnote/vision-core";
 
 export interface ProcessFrameResult {
   detection: MarkerDetectionResult;

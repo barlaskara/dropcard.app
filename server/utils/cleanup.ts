@@ -63,7 +63,6 @@ function isAnonChatSlot(
 export function isChatExpired(
   chat: {
     kind?: string | null;
-    expires_at?: string | null;
     keep_a?: boolean | null;
     keep_b?: boolean | null;
     last_activity_at?: string | null;
@@ -298,7 +297,7 @@ export async function cleanupQrNote(
   const chatsRes = await pool.query(
     `SELECT id, kind, device_a, device_b, participant_b_id,
             keep_a, keep_b, left_a_at, left_b_at, unarchived_a_at, unarchived_b_at,
-            created_at, expires_at, last_activity_at
+            created_at, last_activity_at
      FROM public.chats
      WHERE qr_code_id = $1::uuid`,
     [qrId],
@@ -314,7 +313,6 @@ export async function cleanupQrNote(
       unarchived_a_at: toIsoOrNull(c.unarchived_a_at),
       unarchived_b_at: toIsoOrNull(c.unarchived_b_at),
       created_at: toIsoOrNull(c.created_at),
-      expires_at: toIsoOrNull(c.expires_at),
       last_activity_at: toIsoOrNull(c.last_activity_at),
     };
     return isPendingUnjoined || isChatExpired(normalized, nowMs);

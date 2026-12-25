@@ -145,7 +145,7 @@ onMounted(() => {
   <div class="space-y-5">
     <ConsolePageHeader
       title="Devices"
-      description="Manage anonymous and email-linked cryptographic devices. Revoking a device clears its challenges, pairing codes, check-ins, and push subscriptions automatically. Chat content is never exposed."
+      description="Manage anonymous and email-linked cryptographic devices. Revoking a device clears its challenges, check-ins, and push subscriptions automatically. Chat content is never exposed."
     >
       <template #actions>
         <UiButton

@@ -10,8 +10,6 @@ export const OPEN_POOL: MatchPool = {
   createdAt: 0,
 };
 
-export const LEGACY_SAMPLE_POOL_IDS = new Set(["cafe-linden", "folk-meadow", "uni-quad"]);
-
 export function createInitialState(theme: AppState["theme"] = "playful"): AppState {
   return {
     version: 1,

@@ -14,11 +14,11 @@ import {
 import { useCamera } from "~/composables/useCamera";
 import { useVisionWorker } from "~/composables/useVisionWorker";
 import { useVisionLoop } from "~/composables/useVisionLoop";
-import { loadImageFileAsImageData } from "~~/shared/drawcode/imageFile";
+import { loadImageFileAsImageData } from "@dropnote/vision-web";
 import DetectionOverlay from "~/components/drawcode/DetectionOverlay.vue";
 import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
 import BackButton from "~/components/matchbox/BackButton.vue";
-import type { MarkerDetectionResult, NormalizationResult, GridSize } from "~~/shared/drawcode";
+import type { MarkerDetectionResult, NormalizationResult, GridSize } from "@dropnote/vision-core";
 
 useSeoMeta({
   title: "DropNote · DrawCode Vision Lab",

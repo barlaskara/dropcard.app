@@ -45,7 +45,6 @@ export interface ChatRowRecord extends ChatSlots {
   keep_a?: boolean | null;
   keep_b?: boolean | null;
   bound_at: string | null;
-  expires_at: string | null;
   last_activity_at: string;
   created_at: string;
   frozen_at?: string | null;
@@ -338,7 +337,6 @@ export type ChatRetentionDecision =
 export function evaluateChatRetention(
   chat: {
     kind?: string | null;
-    expires_at?: string | null;
     keep_a?: boolean | null;
     keep_b?: boolean | null;
     last_activity_at?: string | null;
@@ -412,7 +410,6 @@ export function evaluateChatRetention(
 export function isChatRecordExpired(
   chat: {
     kind?: string | null;
-    expires_at?: string | null;
     keep_a?: boolean | null;
     keep_b?: boolean | null;
     last_activity_at?: string | null;

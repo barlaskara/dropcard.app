@@ -122,7 +122,7 @@ export class PostgresPresenceRepository implements PresenceRepository {
 
   async countActiveChatsForUser(userId: string, nowMs: number): Promise<number> {
     const res = await this.deps.getPool().query(
-      `SELECT id, kind, expires_at, last_activity_at
+      `SELECT id, kind, last_activity_at
        FROM public.chats
        WHERE participant_a_id = $1 OR participant_b_id = $1`,
       [userId],
@@ -131,14 +131,12 @@ export class PostgresPresenceRepository implements PresenceRepository {
     let count = 0;
     for (const c of res.rows as Array<{
       kind?: string | null;
-      expires_at?: string | Date | null;
       last_activity_at?: string | Date | null;
     }>) {
       if (
         !isChatRecordExpired(
           {
             kind: c.kind,
-            expires_at: toIsoOrNull(c.expires_at),
             last_activity_at: toIsoOrNull(c.last_activity_at),
           },
           nowMs,

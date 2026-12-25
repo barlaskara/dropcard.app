@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, useAttrs } from "vue";
-import { detectGridSize, unpackBitmap, type GridSize } from "~~/shared/drawcode";
+import { detectGridSize, unpackBitmap, type GridSize } from "@dropnote/vision-core";
 
 const props = withDefaults(
   defineProps<{

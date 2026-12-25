@@ -107,7 +107,6 @@ export class InMemoryNoteRepository implements NoteRepository {
       participant_a_id: input.participant_a_id,
       participant_b_id: input.participant_b_id,
       bound_at: input.bound_at ?? null,
-      expires_at: input.expires_at,
       last_activity_at: nowIso,
       created_at: nowIso,
     });
@@ -133,7 +132,6 @@ export class InMemoryNoteRepository implements NoteRepository {
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
-    expiresAtIso: string | null;
     lastActivityAtIso: string;
   }): Promise<boolean> {
     const chat = this.chats.get(input.chatId);
@@ -143,7 +141,6 @@ export class InMemoryNoteRepository implements NoteRepository {
     }
     chat.device_b = input.deviceId;
     chat.participant_b_id = input.userId;
-    chat.expires_at = input.expiresAtIso;
     chat.last_activity_at = input.lastActivityAtIso;
     chat.archived_a_at = null;
     chat.archived_b_at = null;

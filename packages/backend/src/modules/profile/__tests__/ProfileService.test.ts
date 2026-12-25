@@ -12,7 +12,6 @@ describe("ProfileService", () => {
       photo_url: null,
       gender: "nonbinary",
       bio: "Hello",
-      cartoon_url: null,
       avatar_mode: "photo",
       interests: ["Coffee", "Music"],
     });

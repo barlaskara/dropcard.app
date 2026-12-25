@@ -27,7 +27,7 @@ export async function findContactChat(
 
   const res = await getDbPool().query(
     `SELECT id, kind, qr_code_id, device_a, device_b, participant_a_id, participant_b_id,
-            expires_at, last_activity_at, left_a_at, left_b_at, frozen_at
+            last_activity_at, left_a_at, left_b_at, frozen_at
      FROM public.chats
      WHERE kind = 'contact'
        AND left_a_at IS NULL
@@ -46,7 +46,6 @@ export async function findContactChat(
     device_b: string | null;
     participant_a_id: string | null;
     participant_b_id: string | null;
-    expires_at: string | Date | null;
     last_activity_at: string | Date | null;
     left_a_at: string | Date | null;
     left_b_at: string | Date | null;
@@ -74,7 +73,6 @@ export async function findContactChat(
 
     const normalized = {
       ...c,
-      expires_at: c.expires_at instanceof Date ? c.expires_at.toISOString() : c.expires_at,
       last_activity_at:
         c.last_activity_at instanceof Date
           ? c.last_activity_at.toISOString()
@@ -200,11 +198,11 @@ export async function acceptRequest(
   if (!chatId) {
     const insRes = await pool.query(
       `INSERT INTO public.chats (
-         kind, keep_a, keep_b, expires_at,
+         kind, keep_a, keep_b,
          device_a, device_b, participant_a_id, participant_b_id,
          bound_at
        )
-       VALUES ('contact', true, true, NULL, $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::timestamptz)
+       VALUES ('contact', true, true, $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::timestamptz)
        RETURNING id`,
       [
         req.from_device,

@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { AlertTriangle, ArrowRight, CheckCircle2, X } from "lucide-vue-next";
 import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
-import { CONFIG } from "~~/shared/drawcode";
+import { CONFIG } from "@dropnote/vision-core";
 
 const props = defineProps<{
   scannedVariants: Uint8Array[];

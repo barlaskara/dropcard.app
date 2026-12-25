@@ -1,5 +1,5 @@
 import { readSavedTheme } from "~/utils/theme";
-import { LEGACY_SAMPLE_POOL_IDS, OPEN_POOL, createInitialState } from "~~/shared/matchbox/seed";
+import { OPEN_POOL, createInitialState } from "~~/shared/matchbox/seed";
 import {
   MATCH_EXPIRY_MS,
   MAX_ACTIVE_MATCHES,
@@ -11,7 +11,6 @@ import {
 } from "~~/shared/matchbox/types";
 
 export const MATCHBOX_STORAGE_KEY = "matchbox.state.v2";
-export const MATCHBOX_LEGACY_STORAGE_KEY = "matchbox.state.v1";
 
 export function makeRecordUid(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
@@ -97,9 +96,7 @@ export function hydrateMatchboxState(): AppState | null {
               }))
             : [];
         const pools =
-          parsed.pools && parsed.pools.length > 0
-            ? parsed.pools.filter((p) => !LEGACY_SAMPLE_POOL_IDS.has(p.id))
-            : [{ ...OPEN_POOL }];
+          parsed.pools && parsed.pools.length > 0 ? [...parsed.pools] : [{ ...OPEN_POOL }];
         if (!pools.some((p) => p.id === "open")) {
           pools.unshift({ ...OPEN_POOL });
         }
@@ -129,41 +126,8 @@ export function hydrateMatchboxState(): AppState | null {
             location: cleanLocation,
           },
           pools,
-          peers: (parsed.peers ?? []).filter((p) => !LEGACY_SAMPLE_POOL_IDS.has(p.pool)),
+          peers: parsed.peers ?? [],
         });
-      }
-    } else {
-      const legacyRaw = localStorage.getItem(MATCHBOX_LEGACY_STORAGE_KEY);
-      if (legacyRaw) {
-        const legacy = JSON.parse(legacyRaw) as AppState;
-        localStorage.removeItem(MATCHBOX_LEGACY_STORAGE_KEY);
-        if (legacy?.version === 1) {
-          const customPools = (legacy.pools ?? []).filter(
-            (p) => p.id === "open" || !LEGACY_SAMPLE_POOL_IDS.has(p.id),
-          );
-          if (!customPools.some((p) => p.id === "open")) {
-            customPools.unshift({ ...OPEN_POOL });
-          }
-          const nextPool =
-            legacy.presence?.pool && !LEGACY_SAMPLE_POOL_IDS.has(legacy.presence.pool)
-              ? legacy.presence.pool
-              : "open";
-          return {
-            ...createInitialState(readSavedTheme()),
-            onboarded: Boolean(legacy.onboarded),
-            identity: legacy.identity ?? null,
-            blocked: legacy.blocked ?? [],
-            reports: legacy.reports ?? [],
-            redeemedOfferKeys: legacy.redeemedOfferKeys ?? [],
-            presence: {
-              ...(legacy.presence ?? createInitialState().presence),
-              pool: nextPool,
-              joinedSpaceIds: Array.from(new Set(["open", nextPool])),
-              activeSpaceIds: [nextPool],
-            },
-            pools: customPools,
-          };
-        }
       }
     }
   } catch {

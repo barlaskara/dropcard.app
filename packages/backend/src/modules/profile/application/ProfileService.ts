@@ -37,7 +37,6 @@ export class ProfileService {
       photo_url: row?.photo_url ?? null,
       gender: row?.gender ?? null,
       bio: row?.bio ?? null,
-      cartoon_url: row?.cartoon_url ?? null,
       interests: Array.isArray(row?.interests) ? row.interests : [],
       avatar_mode: row?.avatar_mode === "photo" && row?.photo_url ? "photo" : "cartoon",
       avatar_config: account.avatarConfig ?? null,

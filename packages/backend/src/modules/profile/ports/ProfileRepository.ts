@@ -14,7 +14,6 @@ export interface ProfileRow {
   photo_url: string | null;
   gender: GenderOptionDto | null;
   bio: string | null;
-  cartoon_url: string | null;
   avatar_mode: AvatarModeDto | null;
   interests: string[];
 }

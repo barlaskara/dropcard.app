@@ -1,6 +1,6 @@
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
-import { getSquaredDetectionBox, polygonArea, type Point } from "~~/shared/drawcode";
+import { getSquaredDetectionBox, polygonArea, type Point } from "@dropnote/vision-core";
 
 export type CameraErrorType = "denied" | "no_camera" | "unsupported" | "error" | null;
 

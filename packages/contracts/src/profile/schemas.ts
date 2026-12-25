@@ -26,7 +26,6 @@ export const profileGetOutputSchema = z.object({
   photo_url: z.string().nullable(),
   gender: genderOptionSchema.nullable(),
   bio: z.string().nullable(),
-  cartoon_url: z.string().nullable(),
   interests: z.array(z.string()),
   avatar_mode: avatarModeSchema,
   avatar_config: avatarConfigSchema.nullable(),

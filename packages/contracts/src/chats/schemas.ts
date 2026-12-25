@@ -17,7 +17,6 @@ export const chatSummarySchema = z.object({
   my_keep: z.boolean(),
   their_keep: z.boolean(),
   last_activity_at: z.string(),
-  expires_at: z.string().nullable(),
   bound: z.boolean(),
   opener: z.string().nullable(),
   short_id: z.string().nullable(),
@@ -63,7 +62,6 @@ export const chatGetInputSchema = z.object({
 
 export const chatDetailSchema = z.object({
   id: z.string(),
-  expires_at: z.string().nullable(),
   bound: z.boolean(),
   waiting_for_join: z.boolean(),
   opener_message: z.string().nullable(),
@@ -117,7 +115,6 @@ export const chatPollInputSchema = z.object({
 });
 
 export const chatPollStateSchema = z.object({
-  expires_at: z.string().nullable(),
   bound: z.boolean(),
   waiting_for_join: z.boolean(),
   kind: z.enum(["note", "contact"]),

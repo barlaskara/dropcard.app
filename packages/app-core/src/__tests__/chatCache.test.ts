@@ -48,40 +48,30 @@ describe("@dropnote/app-core createChatCacheStore", () => {
     expect(merged[0]!.id).toBe("db-1");
   });
 
-  it("evicts expired chats on read and clears snapshot storage", () => {
-    let nowMs = 1_700_000_000_000;
+  it("caches and reads chat snapshots and clears snapshot storage", () => {
+    const nowMs = 1_700_000_000_000;
     const storage = createMemoryStorage();
     const store = createChatCacheStore(storage, { now: () => nowMs });
 
-    store.mergeAndCacheMessages(
-      "chat-1",
-      [
-        {
-          id: "m1",
-          sender_slot: "a",
-          body: "Hi",
-          created_at: new Date(nowMs).toISOString(),
-        },
-      ],
-      new Date(nowMs + 10_000).toISOString(),
-    );
+    store.mergeAndCacheMessages("chat-1", [
+      {
+        id: "m1",
+        sender_slot: "a",
+        body: "Hi",
+        created_at: new Date(nowMs).toISOString(),
+      },
+    ]);
 
     expect(store.readCachedChat("chat-1").messages).toHaveLength(1);
 
-    nowMs += 20_000;
-    const afterExpiry = store.readCachedChat("chat-1");
-    expect(afterExpiry.expired).toBe(true);
-    expect(afterExpiry.messages).toEqual([]);
-
-    store.writeCachedChatsSnapshot([
-      { id: "c-live", expires_at: new Date(nowMs + 5000).toISOString() },
-      { id: "c-old", expires_at: new Date(nowMs - 5000).toISOString() },
+    store.writeCachedChatsSnapshot([{ id: "c-live" }, { id: "c-two" }]);
+    expect(store.readCachedChatsSnapshot<{ id: string }>().map((c) => c.id)).toEqual([
+      "c-live",
+      "c-two",
     ]);
-    expect(
-      store
-        .readCachedChatsSnapshot<{ id: string; expires_at?: string | null }>()
-        .map((c) => c.id),
-    ).toEqual(["c-live"]);
+
+    store.removeCachedChat("chat-1");
+    expect(store.readCachedChat("chat-1").messages).toEqual([]);
 
     store.clearCachedChatsSnapshot();
     expect(store.readCachedChatsSnapshot()).toEqual([]);
@@ -126,18 +116,14 @@ describe("@dropnote/app-core createChatCacheStore", () => {
     const store = createChatCacheStore(quotaStorage, { now: () => nowMs });
     for (let i = 0; i < 6; i++) {
       nowMs += 1000;
-      store.mergeAndCacheMessages(
-        `chat-${i}`,
-        [
-          {
-            id: `m-${i}`,
-            sender_slot: "a",
-            body: "x".repeat(400),
-            created_at: new Date(nowMs).toISOString(),
-          },
-        ],
-        null,
-      );
+      store.mergeAndCacheMessages(`chat-${i}`, [
+        {
+          id: `m-${i}`,
+          sender_slot: "a",
+          body: "x".repeat(400),
+          created_at: new Date(nowMs).toISOString(),
+        },
+      ]);
     }
 
     // Most recent chat survived quota eviction without crashing
@@ -211,7 +197,6 @@ describe("@dropnote/app-core createAsyncChatCacheStore", () => {
       "matchbox.chat_messages.v1",
       JSON.stringify({
         "chat-migrated": {
-          expiresAt: null,
           updatedAt: nowMs - 1000,
           messages: [
             {
@@ -222,16 +207,11 @@ describe("@dropnote/app-core createAsyncChatCacheStore", () => {
             },
           ],
         },
-        "chat-expired": {
-          expiresAt: new Date(nowMs - 5000).toISOString(),
-          updatedAt: nowMs - 5000,
-          messages: [],
-        },
       }),
     );
     legacy.setItem(
       "dropnote.chats_snapshot.v1",
-      JSON.stringify([{ id: "chat-migrated", expires_at: null }]),
+      JSON.stringify([{ id: "chat-migrated" }]),
     );
 
     const { port, chats, summaries, meta } = createMemoryAsyncPort();
@@ -247,7 +227,6 @@ describe("@dropnote/app-core createAsyncChatCacheStore", () => {
     expect(legacy.getItem("dropnote.chats_snapshot.v1")).toBeNull();
     expect(meta.has("legacy_migration_v1")).toBe(true);
     expect(chats.has("chat-migrated")).toBe(true);
-    expect(chats.has("chat-expired")).toBe(false);
     expect(summaries.has("chat-migrated")).toBe(true);
 
     const read = await store.readCachedChatAsync("chat-migrated");
@@ -256,8 +235,8 @@ describe("@dropnote/app-core createAsyncChatCacheStore", () => {
 
     // Pruning removes orphan chats from both hot memory and IDB
     store.writeCachedChatsSnapshot([
-      { id: "chat-migrated", expires_at: null },
-      { id: "chat-orphan", expires_at: null },
+      { id: "chat-migrated" },
+      { id: "chat-orphan" },
     ]);
     store.pruneRemovedChats(["chat-kept"]);
     expect(store.readCachedChat("chat-migrated").messages).toEqual([]);
@@ -271,7 +250,6 @@ describe("@dropnote/app-core createAsyncChatCacheStore", () => {
       "matchbox.chat_messages.v1",
       JSON.stringify({
         "chat-safe": {
-          expiresAt: null,
           updatedAt: 1_700_000_000_000,
           messages: [
             {
@@ -298,7 +276,7 @@ describe("@dropnote/app-core createAsyncChatCacheStore", () => {
     const legacy = createMemoryStorage();
     legacy.setItem(
       "dropnote.chats_snapshot.v1",
-      JSON.stringify([{ id: "chat-priv", expires_at: null }]),
+      JSON.stringify([{ id: "chat-priv" }]),
     );
     const { port } = createMemoryAsyncPort({ available: false });
     const store = createAsyncChatCacheStore(port, { legacyStorage: legacy });
@@ -306,11 +284,9 @@ describe("@dropnote/app-core createAsyncChatCacheStore", () => {
 
     expect(store.isUsingLegacyFallback()).toBe(true);
     expect(legacy.getItem("dropnote.chats_snapshot.v1")).not.toBeNull();
-    expect(
-      store
-        .readCachedChatsSnapshot<{ id: string; expires_at?: string | null }>()
-        .map((c) => c.id),
-    ).toEqual(["chat-priv"]);
+    expect(store.readCachedChatsSnapshot<{ id: string }>().map((c) => c.id)).toEqual([
+      "chat-priv",
+    ]);
   });
 
   it("skips redundant port.isAvailable() probes on writes after init() succeeds", async () => {
@@ -330,7 +306,7 @@ describe("@dropnote/app-core createAsyncChatCacheStore", () => {
     store.mergeAndCacheMessages("chat-1", [
       { id: "m1", sender_slot: "a", body: "hi", created_at: "2026-01-01T00:00:00.000Z" },
     ]);
-    store.writeCachedChatsSnapshot([{ id: "chat-1", expires_at: null }]);
+    store.writeCachedChatsSnapshot([{ id: "chat-1" }]);
     await Promise.resolve();
 
     expect(probeCount).toBe(probesAfterInit);

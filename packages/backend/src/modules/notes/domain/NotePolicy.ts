@@ -48,7 +48,6 @@ export interface NoteChatRecord {
   participant_a_id: string | null;
   participant_b_id: string | null;
   bound_at: string | null;
-  expires_at: string | null;
   last_activity_at: string | null;
   keep_a?: boolean | null;
   keep_b?: boolean | null;

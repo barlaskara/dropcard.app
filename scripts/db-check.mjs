@@ -80,7 +80,7 @@ if (migrationUrl) {
           (SELECT tgenabled::text FROM pg_trigger WHERE tgname = 'on_public_user_created' LIMIT 1) AS user_trigger
       `);
       const c = counts.rows[0];
-      c.tables === 45 ? pass("public tables", `${c.tables}`) : fail("public tables", `got ${c.tables}, expected 45`);
+      c.tables === 44 ? pass("public tables", `${c.tables}`) : fail("public tables", `got ${c.tables}, expected 44`);
       c.functions === 14 ? pass("public functions", `${c.functions}`) : fail("public functions", `got ${c.functions}, expected 14`);
       c.rls_disabled === 0 ? pass("RLS enabled on all tables", "0 disabled") : fail("RLS enabled", `${c.rls_disabled} disabled`);
       c.non_public_fks === 0 ? pass("portable FKs only", "0 non-public") : fail("portable FKs", `${c.non_public_fks} non-public`);
@@ -288,7 +288,7 @@ if (migrationUrl) {
       if (totalLegacy > 0) {
         fail(
           "no legacy Supabase avatar URLs",
-          `profiles=${profilesLegacy}, users=${usersLegacy} — run "npm run db:migrate-avatars"`,
+          `profiles=${profilesLegacy}, users=${usersLegacy}`,
         );
       } else {
         pass("no legacy Supabase avatar URLs", "0 found");
@@ -313,6 +313,31 @@ if (migrationUrl) {
         );
       } else {
         pass("no legacy anon_token columns", "0 found");
+      }
+
+      // Retired pairing_codes table & unused columns audit (Migration 14)
+      const mig14Res = await client.query(`
+        SELECT item FROM (
+          SELECT CASE WHEN to_regclass('public.pairing_codes') IS NOT NULL THEN 'table:pairing_codes' END AS item
+          UNION ALL
+          SELECT table_name || '.' || column_name AS item
+          FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND (
+              (table_name = 'chats' AND column_name = 'expires_at')
+              OR (table_name = 'profiles' AND column_name = 'cartoon_url')
+            )
+        ) t
+        WHERE item IS NOT NULL
+        ORDER BY 1
+      `);
+      if (mig14Res.rows.length > 0) {
+        fail(
+          "no retired Migration 14 artifacts",
+          `still present: ${mig14Res.rows.map((r) => r.item).join(", ")}`,
+        );
+      } else {
+        pass("no retired Migration 14 artifacts", "0 found");
       }
     } finally {
       client.release();

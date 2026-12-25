@@ -75,7 +75,6 @@ export class InMemoryProfileRepository implements ProfileRepository {
       photo_url: null,
       gender: null,
       bio: null,
-      cartoon_url: null,
       avatar_mode: "cartoon" as const,
       interests: [],
     };

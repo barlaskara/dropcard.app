@@ -23,7 +23,6 @@ export interface CreateNoteChatInput {
   participant_a_id: string | null;
   participant_b_id: string | null;
   bound_at?: string | null;
-  expires_at: string | null;
 }
 
 export interface NoteRepository {
@@ -40,7 +39,6 @@ export interface NoteRepository {
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
-    expiresAtIso: string | null;
     lastActivityAtIso: string;
   }): Promise<boolean>;
   extendNoteExpiry(noteId: string, minExpiresAtIso: string): Promise<void>;

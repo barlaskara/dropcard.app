@@ -17,7 +17,6 @@ export { default as UiInput } from "./primitives/UiInput.vue";
 export { default as UiModal } from "./primitives/UiModal.vue";
 
 export { default as CartoonAvatar } from "./widgets/CartoonAvatar.vue";
-export { default as CountdownBadge } from "./widgets/CountdownBadge.vue";
 export { default as LocationPickerCard } from "./widgets/LocationPickerCard.vue";
 export type {
   PickerGeoCoords,

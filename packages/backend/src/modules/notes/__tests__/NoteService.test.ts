@@ -108,7 +108,6 @@ describe("NoteService", () => {
     expect(created.chatId).toBeTruthy();
     expect(repo.messages[0]?.body).toBe("Secret coffee note");
     expect(Date.parse(created.expires_at)).toBe(1_700_000_000_000 + NOTE_UNCLAIMED_TTL_MS);
-    expect(repo.chats.get(created.chatId!)?.expires_at).toBeNull();
 
     await expect(
       service.create(
@@ -321,7 +320,6 @@ describe("NoteService", () => {
       deviceId: guest1.deviceId,
       userId: guest1.userId,
       boundAtIso: nowIso,
-      expiresAtIso: null,
       lastActivityAtIso: nowIso,
     });
     expect(
@@ -329,7 +327,6 @@ describe("NoteService", () => {
         chatId: single.chatId!,
         deviceId: guest2.deviceId,
         userId: guest2.userId,
-        expiresAtIso: null,
         lastActivityAtIso: nowIso,
       }),
     ).toBe(false);
@@ -447,24 +444,21 @@ describe("NoteService", () => {
       userId: "user-s2",
     });
 
-    // Day 0: creator drops note (30d unclaimed QR expiry, pending chat has expires_at = null)
+    // Day 0: creator drops note (30d unclaimed QR expiry)
     const created = await service.create({ message: "Coffee hello", claimLimit: 1 }, owner);
     const pendingChat = repo.chats.get(created.chatId!)!;
-    expect(pendingChat.expires_at).toBeNull();
     expect(Date.parse(created.expires_at)).toBe(currentNow + NOTE_UNCLAIMED_TTL_MS);
     expect(NOTE_UNCLAIMED_TTL_MS).toBe(30 * 24 * 60 * 60 * 1000);
 
-    // Day 10: scanner1 claims archived pending note -> wakes chat with expires_at = null, QR deleted
+    // Day 10: scanner1 claims archived pending note -> wakes chat, QR deleted
     pendingChat.archived_a_at = new Date(currentNow + 7 * 24 * 3600 * 1000).toISOString();
     currentNow += 10 * 24 * 3600 * 1000;
     await service.claim({ shortId: created.short_id }, scanner1);
-    expect(repo.chats.get(created.chatId!)?.expires_at).toBeNull();
     expect(repo.chats.get(created.chatId!)?.archived_a_at).toBeNull();
     expect(repo.notes.has(created.id)).toBe(false);
     expect(realtime.chatStates.at(-1)?.payload).toMatchObject({
       chatId: created.chatId,
       waiting_for_join: false,
-      expires_at: null,
     });
 
     // Day 6: multi-claim note (limit 2) extends qr_codes.expires_at to Day 8 on 1st claim
@@ -475,18 +469,14 @@ describe("NoteService", () => {
       { message: "Multi note", claimLimit: 2, doodleHex },
       owner,
     );
-    expect(repo.chats.get(multi.chatId!)?.expires_at).toBeNull();
 
     currentNow = t0 + 6 * 24 * 3600 * 1000;
     const firstClaim = await service.claim({ shortId: multi.short_id }, scanner1);
-    expect(repo.chats.get(firstClaim.chatId)?.expires_at).toBeNull();
 
-    // 12 hours later: 2nd scanner reaches claimLimit=2 -> no 48h timer + qr_codes deleted + doodle reusable
+    // 12 hours later: 2nd scanner reaches claimLimit=2 -> qr_codes deleted + doodle reusable
     currentNow += 12 * 3600 * 1000;
     const secondClaim = await service.claim({ shortId: multi.short_id }, scanner2);
     expect(secondClaim.chatId).not.toBe(firstClaim.chatId);
-    expect(repo.chats.get(secondClaim.chatId)?.expires_at).toBeNull();
-    expect(repo.chats.get(firstClaim.chatId)?.expires_at).toBeNull();
     expect(repo.notes.has(multi.id)).toBe(false);
 
     const reDropped = await service.create(
@@ -548,7 +538,6 @@ describe("NoteService", () => {
         deviceId: scanner1.deviceId,
         userId: scanner1.userId,
         boundAtIso: nowIso,
-        expiresAtIso: null,
         lastActivityAtIso: nowIso,
       });
       return false;

@@ -12,7 +12,6 @@ type VapidKeys = { publicKey: string; privateKey: string; subject: string };
 
 let cachedKeys: VapidKeys | null = null;
 const RUNTIME_VAPID_FILE = path.join(os.tmpdir(), "dropnote-vapid-keys.json");
-const LEGACY_VAPID_FILE = path.join(os.tmpdir(), "matchbox-vapid-keys.json");
 const MAX_PUSH_PAYLOAD_BYTES = 3500;
 const PUSH_TIMEOUT_MS = 5_000;
 const PUSH_RETRY_DELAY_MS = 300;
@@ -187,13 +186,8 @@ export async function getVapidConfig(): Promise<VapidKeys> {
   }
 
   try {
-    const fileToRead = fs.existsSync(RUNTIME_VAPID_FILE)
-      ? RUNTIME_VAPID_FILE
-      : fs.existsSync(LEGACY_VAPID_FILE)
-        ? LEGACY_VAPID_FILE
-        : null;
-    if (fileToRead) {
-      const parsed = JSON.parse(fs.readFileSync(fileToRead, "utf8")) as Partial<VapidKeys>;
+    if (fs.existsSync(RUNTIME_VAPID_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(RUNTIME_VAPID_FILE, "utf8")) as Partial<VapidKeys>;
       if (parsed.publicKey && parsed.privateKey) {
         cachedKeys = validateVapidKeys(parsed.publicKey, parsed.privateKey, subject);
         return cachedKeys;

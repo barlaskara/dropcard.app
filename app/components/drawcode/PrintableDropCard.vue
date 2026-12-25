@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { Printer, CheckCircle } from "lucide-vue-next";
-import { hexToBytes } from "~~/shared/drawcode";
+import { hexToBytes } from "@dropnote/vision-core";
 import DrawCodeSlipFrame from "~/components/drawcode/DrawCodeSlipFrame.vue";
 import SampleDrawCodeDoodle from "~/components/drawcode/SampleDrawCodeDoodle.vue";
 

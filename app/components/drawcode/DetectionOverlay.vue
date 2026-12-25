@@ -4,7 +4,7 @@ import {
   getSquaredDetectionBox,
   type MarkerDetectionResult,
   type Point,
-} from "~~/shared/drawcode";
+} from "@dropnote/vision-core";
 
 const props = defineProps<{
   detection: MarkerDetectionResult | null;

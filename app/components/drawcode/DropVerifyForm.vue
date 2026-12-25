@@ -3,7 +3,7 @@ import { ArrowRight, CheckCircle2, Plus, RotateCcw } from "lucide-vue-next";
 import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
 import LocationLockCard from "~/components/matchbox/LocationLockCard.vue";
 import type { GeoCoords, GeoSource, GeoStatus } from "~/composables/useGeolocation";
-import { CONFIG } from "~~/shared/drawcode";
+import { CONFIG } from "@dropnote/vision-core";
 
 defineProps<{
   scanCount: number;

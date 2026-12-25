@@ -80,7 +80,6 @@ function computeChatListFingerprint(chats: ChatSummaryDto[]): string {
         c.my_keep,
         c.their_keep,
         c.last_activity_at,
-        c.expires_at,
         c.bound,
         c.opener,
         c.short_id,
@@ -303,7 +302,6 @@ export class ChatService {
         my_keep: mine === "a" ? Boolean(c.keep_a) : Boolean(c.keep_b),
         their_keep: mine === "a" ? Boolean(c.keep_b) : Boolean(c.keep_a),
         last_activity_at: c.last_activity_at,
-        expires_at: c.expires_at,
         bound: c.bound_at != null,
         opener: qr?.message ?? null,
         short_id: qr?.short_id ?? null,
@@ -383,7 +381,6 @@ export class ChatService {
     return {
       chat: {
         id: chat.id,
-        expires_at: chat.expires_at,
         bound: chat.bound_at != null,
         waiting_for_join: waitingForJoin,
         opener_message: openerText,
@@ -540,7 +537,6 @@ export class ChatService {
 
     return {
       chat: {
-        expires_at: chat.expires_at,
         bound: chat.bound_at != null,
         waiting_for_join: waitingForJoin,
         kind: (chat.kind ?? "note") as "note" | "contact",

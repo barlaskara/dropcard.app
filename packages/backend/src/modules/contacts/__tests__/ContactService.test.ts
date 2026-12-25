@@ -348,7 +348,6 @@ describe("ContactService", () => {
         qr_code_id: "qr-1",
         keep_a: false,
         keep_b: false,
-        expires_at: new Date(nowMs + 3_600_000).toISOString(),
         last_activity_at: new Date(nowMs).toISOString(),
         device_a: "dev-a",
         device_b: "dev-b",
@@ -361,7 +360,6 @@ describe("ContactService", () => {
         qr_code_id: "qr-exp",
         keep_a: false,
         keep_b: false,
-        expires_at: null,
         last_activity_at: new Date(nowMs - 31 * 86_400_000).toISOString(),
         created_at: new Date(nowMs - 31 * 86_400_000).toISOString(),
         device_a: "dev-a",
@@ -392,7 +390,6 @@ describe("ContactService", () => {
       keep: true,
     });
     expect(mutual).toEqual({ my_keep: true, their_keep: true, kind: "contact" });
-    expect(repo.chats.find((c) => c.id === "chat-1")?.expires_at).toBeNull();
     expect(repo.chats.find((c) => c.id === "chat-1")?.archived_a_at).toBeNull();
     expect(repo.chats.find((c) => c.id === "chat-1")?.archived_b_at).toBeNull();
     expect(realtime.chatStates.some((s) => s.event === "keep_updated")).toBe(true);
@@ -486,7 +483,6 @@ describe("ContactService", () => {
       qr_code_id: null,
       keep_a: false,
       keep_b: false,
-      expires_at: new Date(nowMs + 3_600_000).toISOString(),
       last_activity_at: new Date(nowMs).toISOString(),
       device_a: "dev-a",
       device_b: "dev-b",
@@ -505,7 +501,6 @@ describe("ContactService", () => {
     expect(finalChat.keep_a).toBe(true);
     expect(finalChat.keep_b).toBe(true);
     expect(finalChat.kind).toBe("contact");
-    expect(finalChat.expires_at).toBeNull();
   });
 
   it("masks note content when claim_limit is reached or note is locked, while keeping existingChatId for active participants", async () => {
@@ -557,7 +552,6 @@ describe("ContactService", () => {
       qr_code_id: "qr-claimed",
       keep_a: false,
       keep_b: false,
-      expires_at: new Date(nowMs + 3_600_000).toISOString(),
       last_activity_at: new Date(nowMs).toISOString(),
       device_a: "dev-owner",
       device_b: "dev-claimer",
@@ -655,7 +649,6 @@ describe("ContactService", () => {
         qr_code_id: "qr-single",
         keep_a: false,
         keep_b: false,
-        expires_at: new Date(nowMs + 3_600_000).toISOString(),
         last_activity_at: new Date(nowMs).toISOString(),
         device_a: "dev-owner",
         device_b: "dev-recv",
@@ -668,7 +661,6 @@ describe("ContactService", () => {
         qr_code_id: "qr-multi",
         keep_a: false,
         keep_b: false,
-        expires_at: new Date(nowMs + 3_600_000).toISOString(),
         last_activity_at: new Date(nowMs).toISOString(),
         device_a: "dev-owner",
         device_b: "dev-recv",

@@ -9,7 +9,7 @@ The baseline targets **standard PostgreSQL 17+** (zero `auth.users`, `auth.uid()
    - Consumer Better Auth & Passkey schema (`users`, `auth_sessions`, `auth_accounts`, `auth_verifications`, `user_passkeys`, `banned_email_hashes`).
    - `profiles` + `handle_new_user()` / `on_public_user_created` auto-provision trigger.
    - Guarded `profile-photos` bucket provisioning (`5 MB`, `image/jpeg`, `image/png`, `image/webp`).
-   - Cryptographic device identity tables (`devices`, `device_challenges`, `pairing_codes`).
+   - Cryptographic device identity tables (`devices`, `device_challenges`; `pairing_codes` retired in Migration 14).
 2. **`20261220000002_02_notes_chats_contacts.sql`**
    - `qr_codes` (`30d` default unclaimed window, notes, contact QRs, and GPS-pinned DropCodes).
    - `chats` (WhatsApp-style retention: `expires_at DEFAULT NULL`, nullable `anon_token_a`, per-side `left_*_at`, `title_*`, `archived_*_at`, `unarchived_*_at`, `frozen_*`, all 16 indexes).
@@ -36,8 +36,8 @@ The baseline targets **standard PostgreSQL 17+** (zero `auth.users`, `auth.uid()
      - `cleanup_expired_anonymous_devices(UUID[], TEXT[], BOOLEAN, INT)`
      - `purge_expired_data(INT, INT)`
    - Guarded `EXECUTE` privileges and guarded `pg_cron` 15-minute schedule (`'matchbox-purge-expired-data'`).
-8. **`20261224000008_08_scaling_rate_limits_and_hardening.sql` – `20261225000012_12_console_roles_and_email_settings.sql`**
-   - Shared Postgres rate limiting (`rate_limit_buckets`, `auth_rate_limits`, `consume_rate_limit_atomic`), `dropnote_maintenance` role grants, email reminders & `scheduled_job_configs`, `email_templates`, console RBAC roles, and `email_settings`.
+8. **`20261224000008_08_scaling_rate_limits_and_hardening.sql` – `20261225000014_14_retire_pairing_codes_and_unused_columns.sql`**
+   - Shared Postgres rate limiting (`rate_limit_buckets`, `auth_rate_limits`, `consume_rate_limit_atomic`), `dropnote_maintenance` role grants, email reminders & `scheduled_job_configs`, `email_templates`, console RBAC roles, `email_settings`, retirement of `legacy_anon_token` / `anon_token_*` (Migration 13), and retirement of `pairing_codes`, `chats.expires_at`, and `profiles.cartoon_url` (Migration 14).
 9. **`20261225000013_13_retire_legacy_anon_tokens.sql`**
    - Idempotently backfills any NULL `device_a`/`device_b`/`owner_device_id` via `devices.legacy_anon_token`, updates `cleanup_after_chat_delete()` and `chats_pending_unjoined_note_idx`, replaces 4-arg `cleanup_expired_anonymous_devices` with 3-arg `(UUID[], BOOLEAN, INT)` and updates `purge_expired_data(INT, INT)` (preserving Migration `08` advisory lock, 90d push pruning, and rate-limit cleanup), then drops `devices.legacy_anon_token`, `chats.anon_token_a`, `chats.anon_token_b`, `qr_codes.owner_anon_token`, and their indexes.
 

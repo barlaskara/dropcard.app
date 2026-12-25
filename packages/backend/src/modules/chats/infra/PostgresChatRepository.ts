@@ -21,7 +21,7 @@ export interface PostgresChatRepositoryDeps {
 
 const CHAT_WITH_QR_SELECT = `
   SELECT
-    c.id, c.kind, c.qr_code_id, c.keep_a, c.keep_b, c.last_activity_at, c.expires_at,
+    c.id, c.kind, c.qr_code_id, c.keep_a, c.keep_b, c.last_activity_at,
     c.created_at, c.bound_at, c.frozen_at, c.frozen_reason,
     c.left_a_at, c.left_b_at, c.archived_a_at, c.archived_b_at,
     c.unarchived_a_at, c.unarchived_b_at, c.title_a, c.title_b,
@@ -52,7 +52,6 @@ function mapChatRow(row: Record<string, any>): ChatRowRecord {
     keep_a: Boolean(row.keep_a),
     keep_b: Boolean(row.keep_b),
     last_activity_at: toIso(row.last_activity_at),
-    expires_at: toIsoOrNull(row.expires_at),
     created_at: toIso(row.created_at),
     bound_at: toIsoOrNull(row.bound_at),
     frozen_at: toIsoOrNull(row.frozen_at),

@@ -236,7 +236,7 @@ async function handleSaveRenameChat() {
       custom_title: res.custom_title,
     };
     state.value = { ...state.value, chat: nextChat };
-    mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+    mergeAndCacheMessages(chatId.value, state.value.messages, {
       ...nextChat,
       role: state.value.role,
     });
@@ -283,7 +283,7 @@ async function handleSaveEditedNote() {
       if (state.value.messages.length > 0 && isSecretNoteMessage(state.value.messages[0]!, 0)) {
         state.value.messages[0]!.body = res.message;
       }
-      mergeAndCacheMessages(chatId.value, state.value.messages, state.value.chat.expires_at, {
+      mergeAndCacheMessages(chatId.value, state.value.messages, {
         ...state.value.chat,
         role: state.value.role,
       });
@@ -371,16 +371,12 @@ function applyCachedChatRecord(
     meta: CachedChatMeta | null;
     messages: CachedChatMessage[];
     hasMore: boolean;
-    expired: boolean;
   },
 ): boolean {
-  if (cached.expired) return false;
-
   if (cached.meta) {
     state.value = {
       chat: {
         id: cached.meta.id,
-        expires_at: cached.meta.expires_at,
         bound: cached.meta.bound,
         waiting_for_join: cached.meta.waiting_for_join,
         opener_message: cached.meta.opener_message,
@@ -419,7 +415,6 @@ function applyCachedChatRecord(
     state.value = {
       chat: {
         id: snapshotRow.id,
-        expires_at: snapshotRow.expires_at,
         bound: snapshotRow.bound,
         waiting_for_join: snapshotRow.waiting_for_join,
         opener_message: snapshotRow.opener,
@@ -457,7 +452,6 @@ function applyCachedChatRecord(
     state.value = {
       chat: {
         id,
-        expires_at: null,
         bound: false,
         waiting_for_join: false,
         opener_message: null,
@@ -550,7 +544,6 @@ async function loadChat(): Promise<string | null> {
       const mergedMessages = mergeAndCacheMessages(
         id,
         [...res.messages, ...buffered],
-        res.chat.expires_at,
         meta,
         { hasMore: res.hasMore },
       );
@@ -652,7 +645,6 @@ async function loadOlderMessages() {
     const merged = mergeAndCacheMessages(
       targetChatId,
       res.messages,
-      state.value.chat.expires_at,
       { ...state.value.chat, role: state.value.role },
       { hasMore: res.hasMore },
     );
@@ -721,7 +713,7 @@ const { realtimeActive, seedCursor } = useChatRealtime({
       }
     }
     const id = chatId.value;
-    const merged = mergeAndCacheMessages(id, [normalized], state.value.chat.expires_at);
+    const merged = mergeAndCacheMessages(id, [normalized]);
     const joinedNow =
       normalized.sender_slot !== state.value.role ? false : state.value.chat.waiting_for_join;
     state.value = {
@@ -753,13 +745,12 @@ const { realtimeActive, seedCursor } = useChatRealtime({
       archived: false,
       auto_archived: false,
       archived_at: null,
-      ...(data.expires_at !== undefined ? { expires_at: data.expires_at } : {}),
     };
     state.value = {
       ...state.value,
       chat: nextChat,
     };
-    mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+    mergeAndCacheMessages(chatId.value, state.value.messages, {
       ...nextChat,
       role: state.value.role,
     });
@@ -777,7 +768,6 @@ const { realtimeActive, seedCursor } = useChatRealtime({
         kind: data.kind,
         my_keep: nextMyKeep,
         their_keep: nextTheirKeep,
-        expires_at: null,
         ...(nextMyKeep ? { archived: false, auto_archived: false, archived_at: null, auto_delete_at: null } : {}),
       },
     };
@@ -793,7 +783,7 @@ const { realtimeActive, seedCursor } = useChatRealtime({
     if (!state.value || state.value.chat.peer_left) return;
     const nextChat = { ...state.value.chat, peer_left: true };
     state.value = { ...state.value, chat: nextChat };
-    mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+    mergeAndCacheMessages(chatId.value, state.value.messages, {
       ...nextChat,
       role: state.value.role,
     });
@@ -804,7 +794,7 @@ const { realtimeActive, seedCursor } = useChatRealtime({
     if (!state.value) return;
     const nextChat = { ...state.value.chat, custom_title: title };
     state.value = { ...state.value, chat: nextChat };
-    mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+    mergeAndCacheMessages(chatId.value, state.value.messages, {
       ...nextChat,
       role: state.value.role,
     });
@@ -813,7 +803,7 @@ const { realtimeActive, seedCursor } = useChatRealtime({
     if (!state.value) return;
     const nextChat = { ...state.value.chat, ...archiveState };
     state.value = { ...state.value, chat: nextChat };
-    mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+    mergeAndCacheMessages(chatId.value, state.value.messages, {
       ...nextChat,
       role: state.value.role,
     });
@@ -870,7 +860,6 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
       const merged = mergeAndCacheMessages(
         targetChatId,
         [sentMsg],
-        state.value.chat.expires_at,
         { ...state.value.chat, role: state.value.role },
       );
       const nextUsed =
@@ -998,7 +987,7 @@ async function handleToggleArchiveChat() {
           : {}),
       };
       state.value = { ...state.value, chat: nextChat };
-      mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+      mergeAndCacheMessages(chatId.value, state.value.messages, {
         ...nextChat,
         role: state.value.role,
       });
@@ -1064,7 +1053,6 @@ async function handleSaveMessageEdit() {
       const merged = mergeAndCacheMessages(
         targetChatId,
         [res.message],
-        state.value.chat.expires_at,
         { ...state.value.chat, role: state.value.role },
       );
       state.value = { ...state.value, messages: merged };
@@ -1110,7 +1098,6 @@ async function handleConfirmDeleteMessage() {
       const merged = mergeAndCacheMessages(
         targetChatId,
         [res.message],
-        state.value.chat.expires_at,
         { ...state.value.chat, role: state.value.role },
       );
       state.value = { ...state.value, messages: merged };
@@ -1164,13 +1151,12 @@ async function handleKeepToggle() {
       kind: res.kind,
       my_keep: res.my_keep,
       their_keep: res.their_keep,
-      expires_at: null,
       ...(res.my_keep
         ? { archived: false, auto_archived: false, archived_at: null, auto_delete_at: null }
         : {}),
     };
     state.value = { ...state.value, chat: nextChat };
-    mergeAndCacheMessages(chatId.value, state.value.messages, nextChat.expires_at, {
+    mergeAndCacheMessages(chatId.value, state.value.messages, {
       ...nextChat,
       role: state.value.role,
     });

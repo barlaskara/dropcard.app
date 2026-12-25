@@ -51,7 +51,7 @@ export class PostgresProfileRepository implements ProfileRepository {
 
   async findProfileByUserId(userId: string): Promise<ProfileRow | null> {
     const res = await this.deps.getPool().query(
-      `SELECT id, first_name, age, photo_url, gender, bio, cartoon_url, avatar_mode, interests
+      `SELECT id, first_name, age, photo_url, gender, bio, avatar_mode, interests
        FROM public.profiles
        WHERE id = $1
        LIMIT 1`,
@@ -67,7 +67,6 @@ export class PostgresProfileRepository implements ProfileRepository {
       photo_url: data.photo_url ?? null,
       gender: normalizeGender(data.gender),
       bio: data.bio ?? null,
-      cartoon_url: data.cartoon_url ?? null,
       avatar_mode: data.avatar_mode === "photo" && data.photo_url ? "photo" : "cartoon",
       interests: Array.isArray(data.interests) ? data.interests : [],
     };

@@ -16,7 +16,6 @@ export type CachedChatMessage = {
 
 export type CachedChatMeta = {
   id: string;
-  expires_at: string | null;
   bound: boolean;
   waiting_for_join: boolean;
   opener_message: string | null;
@@ -42,7 +41,6 @@ export type CachedChatMeta = {
 };
 
 type CachedChatEntry = {
-  expiresAt: string | null;
   updatedAt: number;
   meta?: CachedChatMeta;
   messages: CachedChatMessage[];
@@ -57,12 +55,6 @@ const MAX_CHATS = 60;
 const MAX_MESSAGES_PER_CHAT = 300;
 const MAX_IDB_CHATS = 500;
 const MAX_IDB_MESSAGES_PER_CHAT = 500;
-
-function isExpiredIso(expiresAt: string | null | undefined, now: number): boolean {
-  if (!expiresAt) return false;
-  const ts = new Date(expiresAt).getTime();
-  return Number.isFinite(ts) && ts <= now;
-}
 
 export function mergeMessages(
   existing: CachedChatMessage[],
@@ -120,10 +112,8 @@ export function createChatCacheStore(
   }
 
   function writeMap(map: ChatCacheMap): void {
-    const now = nowFn();
     const entries = Object.entries(map).filter(([, entry]) => {
       if (!entry || !Array.isArray(entry.messages)) return false;
-      if (isExpiredIso(entry.expiresAt, now)) return false;
       return true;
     });
 
@@ -157,45 +147,31 @@ export function createChatCacheStore(
     const map = readMap();
     const entry = map[chatId];
     if (!entry) return [];
-    if (isExpiredIso(entry.expiresAt, nowFn())) {
-      delete map[chatId];
-      writeMap(map);
-      return [];
-    }
     return entry.messages;
   }
 
   function readCachedChat(chatId: string): {
     meta: CachedChatMeta | null;
     messages: CachedChatMessage[];
-    expired: boolean;
   } {
     const map = readMap();
     const entry = map[chatId];
-    if (!entry) return { meta: null, messages: [], expired: false };
-    if (isExpiredIso(entry.expiresAt, nowFn())) {
-      delete map[chatId];
-      writeMap(map);
-      return { meta: null, messages: [], expired: true };
-    }
+    if (!entry) return { meta: null, messages: [] };
     return {
       meta: entry.meta ?? null,
       messages: Array.isArray(entry.messages) ? entry.messages : [],
-      expired: false,
     };
   }
 
   function mergeAndCacheMessages(
     chatId: string,
     incoming: CachedChatMessage[],
-    expiresAt?: string | null,
     meta?: CachedChatMeta,
   ): CachedChatMessage[] {
     const map = readMap();
     const prev = map[chatId];
     const merged = mergeMessages(prev?.messages ?? [], incoming);
     map[chatId] = {
-      expiresAt: expiresAt !== undefined ? expiresAt : (prev?.expiresAt ?? null),
       updatedAt: nowFn(),
       meta: meta ?? prev?.meta,
       messages: merged,
@@ -212,29 +188,23 @@ export function createChatCacheStore(
     }
   }
 
-  function readCachedChatsSnapshot<T extends { expires_at?: string | null }>(): T[] {
+  function readCachedChatsSnapshot<T = unknown>(): T[] {
     try {
       const raw = storage.getItem(SNAPSHOT_KEY);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
-      const now = nowFn();
       return parsed.filter(
-        (item): item is T =>
-          Boolean(item && typeof item === "object" && "id" in item) &&
-          !isExpiredIso(item.expires_at, now),
+        (item): item is T => Boolean(item && typeof item === "object" && "id" in item),
       );
     } catch {
       return [];
     }
   }
 
-  function writeCachedChatsSnapshot<T extends { expires_at?: string | null }>(chats: T[]): void {
+  function writeCachedChatsSnapshot<T extends { id: string }>(chats: T[]): void {
     try {
-      const now = nowFn();
-      const clean = chats
-        .filter((item) => !isExpiredIso(item.expires_at, now))
-        .slice(0, MAX_CHATS);
+      const clean = chats.slice(0, MAX_CHATS);
       storage.setItem(SNAPSHOT_KEY, JSON.stringify(clean));
     } catch {
       // Ignore storage quota errors
@@ -282,8 +252,7 @@ export function createAsyncChatCacheStore(
   const legacyStore = legacyStorage ? createChatCacheStore(legacyStorage, { now: nowFn }) : null;
 
   const hotChats = new Map<string, StoredChatRecord<CachedChatMeta, CachedChatMessage>>();
-  let hotSummaries: Array<{ id: string; expires_at?: string | null; last_at?: string }> | null =
-    null;
+  let hotSummaries: Array<{ id: string; last_at?: string }> | null = null;
   let useLegacyFallback = false;
   let initPromise: Promise<void> | null = null;
   let initialized = false;
@@ -314,10 +283,8 @@ export function createAsyncChatCacheStore(
       const out: Array<StoredChatRecord<CachedChatMeta, CachedChatMessage>> = [];
       for (const [chatId, entry] of Object.entries(parsed)) {
         if (!chatId || !entry || !Array.isArray(entry.messages)) continue;
-        if (isExpiredIso(entry.expiresAt, nowMs)) continue;
         out.push({
           chatId,
-          expiresAt: entry.expiresAt ?? null,
           updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : nowMs,
           meta: entry.meta,
           messages: entry.messages.slice(-MAX_IDB_MESSAGES_PER_CHAT),
@@ -329,9 +296,7 @@ export function createAsyncChatCacheStore(
     }
   }
 
-  function parseLegacySummaries(
-    nowMs: number,
-  ): Array<{ id: string; expires_at?: string | null; last_at?: string }> {
+  function parseLegacySummaries(): Array<{ id: string; last_at?: string }> {
     if (!legacyStorage) return [];
     try {
       const raw = legacyStorage.getItem(SNAPSHOT_KEY);
@@ -339,9 +304,8 @@ export function createAsyncChatCacheStore(
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
       return parsed.filter(
-        (item): item is { id: string; expires_at?: string | null; last_at?: string } =>
-          Boolean(item && typeof item === "object" && typeof item.id === "string") &&
-          !isExpiredIso(item.expires_at, nowMs),
+        (item): item is { id: string; last_at?: string } =>
+          Boolean(item && typeof item === "object" && typeof item.id === "string"),
       );
     } catch {
       return [];
@@ -372,7 +336,7 @@ export function createAsyncChatCacheStore(
     if (hasLegacyRaw && legacyStorage) {
       try {
         const legacyChats = parseLegacyChats(nowMs);
-        const legacySummaries = parseLegacySummaries(nowMs);
+        const legacySummaries = parseLegacySummaries();
         const mergedChats: Array<StoredChatRecord<CachedChatMeta, CachedChatMessage>> = [];
 
         for (const legacy of legacyChats) {
@@ -382,7 +346,6 @@ export function createAsyncChatCacheStore(
           if (existing) {
             mergedChats.push({
               chatId: legacy.chatId,
-              expiresAt: existing.expiresAt ?? legacy.expiresAt,
               updatedAt: Math.max(existing.updatedAt ?? 0, legacy.updatedAt ?? 0),
               meta: existing.meta ?? legacy.meta,
               hasMore: existing.hasMore ?? legacy.hasMore,
@@ -419,10 +382,9 @@ export function createAsyncChatCacheStore(
     try {
       const storedSummaries = await port.getAllChatSummaries<{
         id: string;
-        expires_at?: string | null;
         last_at?: string;
       }>();
-      hotSummaries = storedSummaries.filter((s) => !isExpiredIso(s.expires_at, nowMs));
+      hotSummaries = storedSummaries;
     } catch {
       // Keep hotSummaries null if read fails transiently
     }
@@ -444,7 +406,6 @@ export function createAsyncChatCacheStore(
     meta: CachedChatMeta | null;
     messages: CachedChatMessage[];
     hasMore: boolean;
-    expired: boolean;
   } {
     if (useLegacyFallback && legacyStore) {
       const res = legacyStore.readCachedChat(chatId);
@@ -452,30 +413,23 @@ export function createAsyncChatCacheStore(
     }
     const entry = hotChats.get(chatId);
     if (entry) {
-      if (isExpiredIso(entry.expiresAt, nowFn())) {
-        hotChats.delete(chatId);
-        void port.deleteChat(chatId).catch(() => {});
-        return { meta: null, messages: [], hasMore: false, expired: true };
-      }
       return {
         meta: entry.meta ?? null,
         messages: Array.isArray(entry.messages) ? entry.messages : [],
         hasMore: Boolean(entry.hasMore),
-        expired: false,
       };
     }
     if (legacyStore) {
       const res = legacyStore.readCachedChat(chatId);
       return { ...res, hasMore: false };
     }
-    return { meta: null, messages: [], hasMore: false, expired: false };
+    return { meta: null, messages: [], hasMore: false };
   }
 
   async function readCachedChatAsync(chatId: string): Promise<{
     meta: CachedChatMeta | null;
     messages: CachedChatMessage[];
     hasMore: boolean;
-    expired: boolean;
   }> {
     await init();
     if (useLegacyFallback && legacyStore) {
@@ -484,16 +438,10 @@ export function createAsyncChatCacheStore(
     }
     const hot = hotChats.get(chatId);
     if (hot) {
-      if (isExpiredIso(hot.expiresAt, nowFn())) {
-        hotChats.delete(chatId);
-        void port.deleteChat(chatId).catch(() => {});
-        return { meta: null, messages: [], hasMore: false, expired: true };
-      }
       return {
         meta: hot.meta ?? null,
         messages: Array.isArray(hot.messages) ? hot.messages : [],
         hasMore: Boolean(hot.hasMore),
-        expired: false,
       };
     }
 
@@ -501,18 +449,13 @@ export function createAsyncChatCacheStore(
       .getChat<CachedChatMeta, CachedChatMessage>(chatId)
       .catch(() => null);
     if (!stored) {
-      return { meta: null, messages: [], hasMore: false, expired: false };
-    }
-    if (isExpiredIso(stored.expiresAt, nowFn())) {
-      void port.deleteChat(chatId).catch(() => {});
-      return { meta: null, messages: [], hasMore: false, expired: true };
+      return { meta: null, messages: [], hasMore: false };
     }
     hotChats.set(chatId, stored);
     return {
       meta: stored.meta ?? null,
       messages: Array.isArray(stored.messages) ? stored.messages : [],
       hasMore: Boolean(stored.hasMore),
-      expired: false,
     };
   }
 
@@ -523,19 +466,17 @@ export function createAsyncChatCacheStore(
   function mergeAndCacheMessages(
     chatId: string,
     incoming: CachedChatMessage[],
-    expiresAt?: string | null,
     meta?: CachedChatMeta,
     mergeOptions?: { hasMore?: boolean },
   ): CachedChatMessage[] {
     if (useLegacyFallback && legacyStore) {
-      return legacyStore.mergeAndCacheMessages(chatId, incoming, expiresAt, meta);
+      return legacyStore.mergeAndCacheMessages(chatId, incoming, meta);
     }
 
     const prev = hotChats.get(chatId);
     const merged = mergeMessages(prev?.messages ?? [], incoming).slice(-MAX_IDB_MESSAGES_PER_CHAT);
     const record: StoredChatRecord<CachedChatMeta, CachedChatMessage> = {
       chatId,
-      expiresAt: expiresAt !== undefined ? expiresAt : (prev?.expiresAt ?? null),
       updatedAt: nowFn(),
       meta: meta ?? prev?.meta,
       messages: merged,
@@ -553,7 +494,7 @@ export function createAsyncChatCacheStore(
       .then((ok) => {
         if (!ok) {
           useLegacyFallback = true;
-          legacyStore?.mergeAndCacheMessages(chatId, merged, record.expiresAt, record.meta);
+          legacyStore?.mergeAndCacheMessages(chatId, merged, record.meta);
           return;
         }
         return port.putChat(record);
@@ -574,13 +515,12 @@ export function createAsyncChatCacheStore(
     }
   }
 
-  function readCachedChatsSnapshot<T extends { expires_at?: string | null }>(): T[] {
+  function readCachedChatsSnapshot<T = unknown>(): T[] {
     if (useLegacyFallback && legacyStore) {
       return legacyStore.readCachedChatsSnapshot<T>();
     }
     if (hotSummaries) {
-      const now = nowFn();
-      return hotSummaries.filter((s) => !isExpiredIso(s.expires_at, now)) as unknown as T[];
+      return hotSummaries as unknown as T[];
     }
     if (legacyStore) {
       return legacyStore.readCachedChatsSnapshot<T>();
@@ -588,9 +528,7 @@ export function createAsyncChatCacheStore(
     return [];
   }
 
-  async function readCachedChatsSnapshotAsync<
-    T extends { id: string; expires_at?: string | null },
-  >(): Promise<T[]> {
+  async function readCachedChatsSnapshotAsync<T extends { id: string }>(): Promise<T[]> {
     await init();
     if (useLegacyFallback && legacyStore) {
       return legacyStore.readCachedChatsSnapshot<T>();
@@ -599,24 +537,16 @@ export function createAsyncChatCacheStore(
       const stored = await port.getAllChatSummaries<T>().catch(() => []);
       hotSummaries = stored as unknown as Array<{
         id: string;
-        expires_at?: string | null;
         last_at?: string;
       }>;
     }
-    const now = nowFn();
-    return hotSummaries.filter((s) => !isExpiredIso(s.expires_at, now)) as unknown as T[];
+    return hotSummaries as unknown as T[];
   }
 
-  function writeCachedChatsSnapshot<T extends { id: string; expires_at?: string | null }>(
-    chats: T[],
-  ): void {
-    const now = nowFn();
-    const clean = chats
-      .filter((item) => !isExpiredIso(item.expires_at, now))
-      .slice(0, MAX_IDB_CHATS);
+  function writeCachedChatsSnapshot<T extends { id: string }>(chats: T[]): void {
+    const clean = chats.slice(0, MAX_IDB_CHATS);
     hotSummaries = clean as unknown as Array<{
       id: string;
-      expires_at?: string | null;
       last_at?: string;
     }>;
 

@@ -89,7 +89,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: null,
       participant_b_id: null,
       bound_at: null,
-      expires_at: new Date(nowMs + 3600_000).toISOString(),
       last_activity_at: new Date(nowMs).toISOString(),
       created_at: new Date(nowMs - 5000).toISOString(),
       qr_codes: { label: "Spark #123456", message: "Coffee?", short_id: "123456" },
@@ -104,7 +103,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: "usr-c",
       bound_at: new Date(nowMs - 40 * 86_400_000).toISOString(),
-      expires_at: null,
       last_activity_at: new Date(nowMs - 31 * 86_400_000).toISOString(),
       created_at: new Date(nowMs - 40 * 86_400_000).toISOString(),
     });
@@ -120,7 +118,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: null,
       participant_b_id: null,
       bound_at: null,
-      expires_at: null,
       last_activity_at: new Date(nowMs - 31 * 86_400_000).toISOString(),
       created_at: new Date(nowMs - 40 * 86_400_000).toISOString(),
     });
@@ -165,7 +162,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: new Date(nowMs).toISOString(),
-      expires_at: new Date(nowMs + 3600_000).toISOString(),
       last_activity_at: new Date(nowMs).toISOString(),
       created_at: new Date(nowMs - 10_000).toISOString(),
       qr_codes: { message: "Secret opener", short_id: "654321" },
@@ -191,15 +187,6 @@ describe("ChatService & ChatPolicy", () => {
     expect(push.deliveries).toHaveLength(1);
     expect(push.deliveries[0]!.userIds).toEqual(["usr-b"]);
 
-    // Legacy past expires_at does NOT expire or delete the chat
-    repo.chats.get("chat-1")!.expires_at = new Date(nowMs - 1000).toISOString();
-    const afterLegacyExpiry = await service.send(
-      { chatId: "chat-1", body: "Still alive" },
-      alice,
-    );
-    expect(afterLegacyExpiry.ok).toBe(true);
-    expect(repo.cleanedUpChatIds).not.toContain("chat-1");
-
     // Registered users' joined note chat stays alive even after 31 days of inactivity (WhatsApp-style)
     const staleIso = new Date(nowMs - 31 * 86_400_000).toISOString();
     repo.chats.get("chat-1")!.last_activity_at = staleIso;
@@ -221,7 +208,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
-      expires_at: null,
       last_activity_at: staleIso,
       created_at: staleIso,
     });
@@ -246,7 +232,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: new Date(nowMs).toISOString(),
-      expires_at: null,
       last_activity_at: new Date(nowMs).toISOString(),
       created_at: new Date(nowMs - 100_000).toISOString(),
     });
@@ -293,7 +278,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-drop",
       participant_b_id: null,
       bound_at: null,
-      expires_at: new Date(nowMs + 3600_000).toISOString(),
       last_activity_at: new Date(nowMs).toISOString(),
       created_at: new Date(nowMs - 10_000).toISOString(),
       qr_codes: { message: "First note", short_id: "111222" },
@@ -363,7 +347,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: new Date(nowMs).toISOString(),
-      expires_at: null,
       last_activity_at: new Date(nowMs).toISOString(),
       created_at: new Date(nowMs - 20_000).toISOString(),
     });
@@ -433,7 +416,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
-      expires_at: new Date(nowMs + 3600_000).toISOString(),
       last_activity_at: new Date(nowMs).toISOString(),
       created_at: new Date(nowMs).toISOString(),
     });
@@ -455,7 +437,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
-      expires_at: null,
       last_activity_at: new Date(nowMs).toISOString(),
       created_at: new Date(nowMs).toISOString(),
       qr_codes: {
@@ -468,11 +449,9 @@ describe("ChatService & ChatPolicy", () => {
     const listed = await service.list(alice);
     expect(listed.chats).toHaveLength(1);
     expect(listed.chats[0]?.waiting_for_join).toBe(true);
-    expect(listed.chats[0]?.expires_at).toBeNull();
 
     const fetched = await service.get({ chatId: "chat-unjoined-7d" }, alice);
     expect(fetched.chat.waiting_for_join).toBe(true);
-    expect(fetched.chat.expires_at).toBeNull();
 
     // Once the linked QR expires after 7 days, unjoined pending chat expires and triggers cleanup
     repo.chats.get("chat-unjoined-7d")!.qr_codes!.expires_at = new Date(nowMs - 1000).toISOString();
@@ -498,7 +477,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: new Date(nowMs).toISOString(),
-      expires_at: new Date(nowMs + 3600_000).toISOString(),
       last_activity_at: new Date(nowMs).toISOString(),
       created_at: new Date(nowMs).toISOString(),
       qr_codes: { message: "Hi", short_id: "111222", claim_limit: 1, claims_used: 1 },
@@ -518,7 +496,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: new Date(nowMs).toISOString(),
-      expires_at: new Date(nowMs + 3600_000).toISOString(),
       last_activity_at: new Date(nowMs).toISOString(),
       created_at: new Date(nowMs).toISOString(),
       qr_codes: { message: "Multi", short_id: "333444", claim_limit: 3, claims_used: 1 },
@@ -548,7 +525,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
-      expires_at: new Date(nowMs + 3600_000).toISOString(),
       last_activity_at: new Date(nowMs).toISOString(),
       created_at: new Date(nowMs).toISOString(),
     });
@@ -663,7 +639,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: new Date(currentNow - 8 * DAY).toISOString(),
-      expires_at: null,
       last_activity_at: new Date(currentNow - 8 * DAY).toISOString(),
       created_at: new Date(currentNow - 8 * DAY).toISOString(),
     });
@@ -680,7 +655,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
-      expires_at: null,
       last_activity_at: new Date(currentNow - 8 * DAY).toISOString(),
       created_at: new Date(currentNow - 8 * DAY).toISOString(),
       qr_codes: {
@@ -704,7 +678,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: new Date(currentNow - 8 * DAY).toISOString(),
-      expires_at: null,
       last_activity_at: new Date(currentNow - 8 * DAY).toISOString(),
       created_at: new Date(currentNow - 8 * DAY).toISOString(),
     });
@@ -803,7 +776,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
-      expires_at: null,
       last_activity_at: new Date(currentNow).toISOString(),
       created_at: new Date(currentNow).toISOString(),
       qr_codes: {
@@ -856,7 +828,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
-      expires_at: null,
       last_activity_at: new Date(currentNow - 4 * DAY).toISOString(),
       created_at: new Date(currentNow - 4 * DAY).toISOString(),
       qr_codes: {
@@ -893,7 +864,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
-      expires_at: null,
       last_activity_at: new Date(nowMs).toISOString(),
       created_at: new Date(nowMs - 60_000).toISOString(),
     });
@@ -965,7 +935,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
-      expires_at: null,
       last_activity_at: new Date(currentNow).toISOString(),
       created_at: new Date(currentNow).toISOString(),
       qr_codes: {
@@ -1018,12 +987,11 @@ describe("ChatService & ChatPolicy", () => {
     expect(empty2).toEqual({ chats: [], fingerprint: empty1.fingerprint, unchanged: true });
   });
 
-  it("never hides, expires, or deletes contacts or kept notes with past legacy expires_at and >30d inactivity", async () => {
+  it("never hides, expires, or deletes contacts or kept notes after >30d inactivity", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, service } = setupChats(nowMs);
     const alice = makeActor({ deviceId: "dev-a", userId: "usr-a" });
     const oldIso = new Date(nowMs - 60 * 86_400_000).toISOString();
-    const pastExpiryIso = new Date(nowMs - 58 * 86_400_000).toISOString();
 
     repo.seedChat({
       id: "contact-legacy",
@@ -1036,7 +1004,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: oldIso,
-      expires_at: pastExpiryIso,
       last_activity_at: oldIso,
       created_at: oldIso,
     });
@@ -1052,7 +1019,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: "usr-c",
       bound_at: oldIso,
-      expires_at: pastExpiryIso,
       last_activity_at: oldIso,
       created_at: oldIso,
     });
@@ -1089,7 +1055,6 @@ describe("ChatService & ChatPolicy", () => {
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: oldActivityIso,
-      expires_at: null,
       last_activity_at: oldActivityIso,
       created_at: oldActivityIso,
       last_read_a_at: oldActivityIso,

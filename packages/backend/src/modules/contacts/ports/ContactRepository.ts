@@ -38,7 +38,6 @@ export interface ContactChatRecord {
   qr_code_id: string | null;
   keep_a: boolean | null;
   keep_b: boolean | null;
-  expires_at: string | null;
   last_activity_at: string;
   device_a: string | null;
   device_b: string | null;

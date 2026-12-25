@@ -62,11 +62,10 @@ export const readCachedChatAsync = store.readCachedChatAsync;
 export const mergeAndCacheMessages = (
   chatId: string,
   incoming: CachedChatMessage[],
-  expiresAt?: string | null,
   meta?: CachedChatMeta,
   mergeOptions?: { hasMore?: boolean },
 ): CachedChatMessage[] => {
-  const result = store.mergeAndCacheMessages(chatId, incoming, expiresAt, meta, mergeOptions);
+  const result = store.mergeAndCacheMessages(chatId, incoming, meta, mergeOptions);
   notifySiblingTabs(chatId);
   return result;
 };

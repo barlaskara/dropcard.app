@@ -218,7 +218,6 @@ export class InMemoryContactRepository implements ContactRepository {
       qr_code_id: null,
       keep_a: true,
       keep_b: true,
-      expires_at: null,
       last_activity_at: nowIso,
       device_a: req.from_device,
       device_b: options?.accepterDeviceId ?? req.to_device,
@@ -329,7 +328,6 @@ export class InMemoryContactRepository implements ContactRepository {
     const keepB = Boolean(match.keep_b);
     if (keepA && keepB) {
       match.kind = "contact";
-      match.expires_at = null;
       match.archived_a_at = null;
       match.archived_b_at = null;
       match.last_activity_at = patch.nowIso;

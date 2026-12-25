@@ -40,7 +40,6 @@ describe("ChatService.poll", () => {
       keep_a: true,
       keep_b: false,
       bound_at: null,
-      expires_at: "2026-12-02T10:00:00.000Z",
       last_activity_at: "2026-11-30T09:59:00.000Z",
       created_at: "2026-11-30T09:00:00.000Z",
     });
@@ -93,7 +92,6 @@ describe("ChatService.poll", () => {
       keep_a: false,
       keep_b: false,
       bound_at: null,
-      expires_at: "2026-12-01T10:00:00.000Z",
       last_activity_at: "2026-11-30T09:00:00.000Z",
       created_at: "2026-11-30T09:00:00.000Z",
     });
@@ -113,7 +111,6 @@ describe("ChatService.poll", () => {
       keep_a: false,
       keep_b: false,
       bound_at: null,
-      expires_at: null,
       last_activity_at: "2026-10-25T09:00:00.000Z",
       created_at: "2026-10-25T09:00:00.000Z",
     });
@@ -144,7 +141,6 @@ describe("ChatService.poll", () => {
       keep_a: false,
       keep_b: false,
       bound_at: null,
-      expires_at: "2026-12-02T10:00:00.000Z",
       last_activity_at: "2026-11-30T09:59:00.000Z",
       created_at: "2026-11-30T09:00:00.000Z",
     });

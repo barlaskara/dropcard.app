@@ -25,7 +25,7 @@ export interface PostgresNoteRepositoryDeps {
 
 const NOTE_COLS = `id, short_id, kind, label, message, claim_limit, claims_used, locked, expires_at, created_at, owner_device_id, owner_id, doodle_hex, doodle_variants_hex, lat, lng, radius_m, location_label`;
 
-const NOTE_CHAT_COLS = `id, kind, qr_code_id, device_a, device_b, participant_a_id, participant_b_id, bound_at, expires_at, last_activity_at, keep_a, keep_b, left_a_at, left_b_at, archived_a_at, archived_b_at, unarchived_a_at, unarchived_b_at, created_at`;
+const NOTE_CHAT_COLS = `id, kind, qr_code_id, device_a, device_b, participant_a_id, participant_b_id, bound_at, last_activity_at, keep_a, keep_b, left_a_at, left_b_at, archived_a_at, archived_b_at, unarchived_a_at, unarchived_b_at, created_at`;
 
 function mapNoteRow(row: Record<string, any>): NoteRecord {
   return {
@@ -40,7 +40,6 @@ function mapNoteChatRow(row: Record<string, any>): NoteChatRecord {
   return {
     ...row,
     bound_at: toIsoOrNull(row.bound_at),
-    expires_at: toIsoOrNull(row.expires_at),
     last_activity_at: toIso(row.last_activity_at),
     left_a_at: toIsoOrNull(row.left_a_at),
     left_b_at: toIsoOrNull(row.left_b_at),
@@ -147,9 +146,9 @@ export class PostgresNoteRepository implements NoteRepository {
     const res = await this.deps.getPool().query(
       `INSERT INTO public.chats (
          qr_code_id, device_a, device_b,
-         participant_a_id, participant_b_id, bound_at, kind, expires_at
+         participant_a_id, participant_b_id, bound_at, kind
        )
-       VALUES ($1,$2,$3,$4,$5,$6,'note',$7)
+       VALUES ($1,$2,$3,$4,$5,$6,'note')
        RETURNING id`,
       [
         input.qr_code_id,
@@ -158,7 +157,6 @@ export class PostgresNoteRepository implements NoteRepository {
         input.participant_a_id,
         input.participant_b_id,
         input.bound_at ?? null,
-        input.expires_at,
       ],
     );
     const row = res.rows[0] as { id: string } | undefined;
@@ -189,7 +187,6 @@ export class PostgresNoteRepository implements NoteRepository {
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
-    expiresAtIso: string | null;
     lastActivityAtIso: string;
   }): Promise<boolean> {
     try {
@@ -197,11 +194,10 @@ export class PostgresNoteRepository implements NoteRepository {
         `UPDATE public.chats
          SET device_b = $2,
              participant_b_id = $3,
-             expires_at = $4,
-             last_activity_at = $5,
+             last_activity_at = $4,
              archived_a_at = NULL,
              archived_b_at = NULL,
-             bound_at = COALESCE($6::timestamptz, bound_at)
+             bound_at = COALESCE($5::timestamptz, bound_at)
          WHERE id = $1
            AND device_b IS NULL
            AND participant_b_id IS NULL
@@ -210,7 +206,6 @@ export class PostgresNoteRepository implements NoteRepository {
           input.chatId,
           input.deviceId,
           input.userId,
-          input.expiresAtIso,
           input.lastActivityAtIso,
           input.boundAtIso ?? null,
         ],

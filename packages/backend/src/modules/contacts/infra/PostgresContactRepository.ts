@@ -155,7 +155,7 @@ export class PostgresContactRepository implements ContactRepository {
   async findChatsByQrCodeId(qrCodeId: string): Promise<ChatRowRecord[]> {
     const res = await this.deps.getPool().query(
       `SELECT id, kind, qr_code_id, device_a, device_b,
-              participant_a_id, participant_b_id, left_a_at, left_b_at, expires_at, last_activity_at
+              participant_a_id, participant_b_id, left_a_at, left_b_at, last_activity_at
        FROM public.chats
        WHERE qr_code_id = $1::uuid`,
       [qrCodeId],
@@ -166,7 +166,6 @@ export class PostgresContactRepository implements ContactRepository {
           ...r,
           left_a_at: toIsoOrNull(r.left_a_at),
           left_b_at: toIsoOrNull(r.left_b_at),
-          expires_at: toIsoOrNull(r.expires_at),
           last_activity_at: toIso(r.last_activity_at),
         }) as ChatRowRecord,
     );
@@ -377,7 +376,7 @@ export class PostgresContactRepository implements ContactRepository {
   async findChatById(chatId: string): Promise<ContactChatRecord | null> {
     if (!isValidUuid(chatId)) return null;
     const res = await this.deps.getPool().query(
-      `SELECT c.id, c.kind, c.qr_code_id, c.keep_a, c.keep_b, c.expires_at, c.last_activity_at,
+      `SELECT c.id, c.kind, c.qr_code_id, c.keep_a, c.keep_b, c.last_activity_at,
               c.created_at, c.left_a_at, c.left_b_at, c.archived_a_at, c.archived_b_at,
               c.unarchived_a_at, c.unarchived_b_at, c.device_a, c.device_b,
               c.participant_a_id, c.participant_b_id,
@@ -399,7 +398,6 @@ export class PostgresContactRepository implements ContactRepository {
       qr_code_id: row.qr_code_id ?? null,
       keep_a: Boolean(row.keep_a),
       keep_b: Boolean(row.keep_b),
-      expires_at: toIsoOrNull(row.expires_at),
       last_activity_at: toIso(row.last_activity_at),
       created_at: toIso(row.created_at),
       left_a_at: toIsoOrNull(row.left_a_at),
