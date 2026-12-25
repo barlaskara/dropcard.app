@@ -29,7 +29,6 @@ export interface NoteRecord {
   locked: boolean;
   expires_at: string;
   created_at: string;
-  owner_anon_token: string | null;
   owner_device_id: string | null;
   owner_id: string | null;
   doodle_hex: string | null;
@@ -44,8 +43,6 @@ export interface NoteChatRecord {
   id: string;
   kind: string | null;
   qr_code_id: string | null;
-  anon_token_a: string | null;
-  anon_token_b: string | null;
   device_a: string | null;
   device_b: string | null;
   participant_a_id: string | null;
@@ -79,16 +76,13 @@ export function make6DigitCode(): string {
 }
 
 export function isNoteOwner(
-  note: Pick<NoteRecord, "owner_id" | "owner_device_id" | "owner_anon_token">,
-  actor: Pick<ActorIdentity, "userId" | "deviceId" | "anonToken">,
+  note: Pick<NoteRecord, "owner_id" | "owner_device_id">,
+  actor: Pick<ActorIdentity, "userId" | "deviceId">,
 ): boolean {
   if (note.owner_id != null) {
     return Boolean(actor.userId && note.owner_id === actor.userId);
   }
-  return (
-    (actor.anonToken != null && note.owner_anon_token === actor.anonToken) ||
-    (actor.deviceId != null && note.owner_device_id === actor.deviceId)
-  );
+  return Boolean(actor.deviceId != null && note.owner_device_id === actor.deviceId);
 }
 
 export function isNoteExpired(

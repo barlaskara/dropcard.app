@@ -134,8 +134,7 @@ export class ChatService {
   private hasAnyActorCredential(actor: ActorIdentity): boolean {
     return (
       isSafeFilterValue(actor.deviceId) ||
-      isSafeFilterValue(actor.userId) ||
-      isSafeFilterValue(actor.anonToken)
+      isSafeFilterValue(actor.userId)
     );
   }
 
@@ -154,13 +153,11 @@ export class ChatService {
       if (slot === "a") {
         chat.left_a_at = nowIso;
         chat.device_a = null;
-        chat.anon_token_a = null;
         chat.keep_a = false;
         chat.archived_a_at = null;
       } else {
         chat.left_b_at = nowIso;
         chat.device_b = null;
-        chat.anon_token_b = null;
         chat.keep_b = false;
         chat.archived_b_at = null;
       }

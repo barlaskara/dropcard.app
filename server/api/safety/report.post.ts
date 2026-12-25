@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<SafetyReportOutput> => 
   const data = await readValidatedBodySafe(event, safetyReportInputSchema, {
     fallbackMessage: "Invalid safety report payload.",
   });
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().safety.report(identity, data);
   } catch (err) {

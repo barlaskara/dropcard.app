@@ -8,7 +8,6 @@
  *
  * An Android wrapper can implement the same protocol with the Keystore.
  */
-import { clearAnonToken, getAnonToken } from "./anon";
 
 const DB_NAME = "matchbox-identity";
 const STORE = "keys";
@@ -159,7 +158,7 @@ export type DeviceApi = {
     deviceMismatch?: boolean;
   }>;
   registerDevice: (args: {
-    data: { publicKeyJwk: JsonWebKey; platform?: string; legacyAnonToken?: string };
+    data: { publicKeyJwk: JsonWebKey; platform?: string };
   }) => Promise<{ deviceId: string; nonce: string }>;
   requestDeviceChallenge: (args: { data: { deviceId: string } }) => Promise<{
     nonce: string | null;
@@ -187,7 +186,7 @@ export function ensureDeviceSession(api: DeviceApi): Promise<string | null> {
 }
 
 /**
- * Forces rotation to a brand-new anonymous device keypair & anonymous token,
+ * Forces rotation to a brand-new anonymous device keypair,
  * registering a fresh unbound device on the server.
  */
 export async function rotateDeviceSession(api: DeviceApi): Promise<string | null> {
@@ -196,8 +195,6 @@ export async function rotateDeviceSession(api: DeviceApi): Promise<string | null
     await inflight.catch(() => {});
   }
   await clearDeviceIdentityStorage();
-  clearAnonToken();
-  getAnonToken();
   return runFresh(api);
 }
 
@@ -208,7 +205,6 @@ async function registerAndVerifyFresh(api: DeviceApi): Promise<string | null> {
     data: {
       publicKeyJwk,
       platform: detectPlatform(),
-      legacyAnonToken: getAnonToken() || undefined,
     },
   });
   const signature = await signChallenge(reg.deviceId, reg.nonce);
@@ -250,8 +246,6 @@ async function run(api: DeviceApi): Promise<string | null> {
     const current = await api.getDeviceIdentity();
     if (current.requiresRotation) {
       await clearDeviceIdentityStorage();
-      clearAnonToken();
-      getAnonToken();
       return await registerAndVerifyFresh(api);
     }
 

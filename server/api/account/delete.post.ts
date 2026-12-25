@@ -9,13 +9,12 @@ export default defineEventHandler(async (event): Promise<AccountDeleteOutput> =>
   const data = await readValidatedBodySafe(event, accountDeleteInputSchema, {
     fallbackMessage: "Type DELETE to confirm account deletion.",
   });
-  const identity = await resolveIdentity(event, data.anonToken);
+  const identity = await resolveIdentity(event);
 
   try {
     const result = await getBackendServices().identity.deleteAccount({
       userId: auth.userId,
       identity,
-      fallbackAnonToken: data.anonToken ?? null,
     });
     clearDeviceCookie(event);
     return result;

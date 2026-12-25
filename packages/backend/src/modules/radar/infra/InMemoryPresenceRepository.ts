@@ -13,7 +13,6 @@ export interface InMemoryDeviceRow {
   id: string;
   user_id: string | null;
   label: string | null;
-  legacy_anon_token: string | null;
   last_seen_at: string;
 }
 
@@ -25,7 +24,6 @@ export class InMemoryPresenceRepository implements PresenceRepository {
     const full: InMemoryDeviceRow = {
       user_id: null,
       label: null,
-      legacy_anon_token: `tok-${row.id}`,
       last_seen_at: new Date().toISOString(),
       ...row,
     };
@@ -84,7 +82,6 @@ export class InMemoryPresenceRepository implements PresenceRepository {
       .map((d) => ({
         id: d.id,
         user_id: d.user_id,
-        legacy_anon_token: d.legacy_anon_token,
         presence: parseDevicePresence(d.label),
       }));
   }

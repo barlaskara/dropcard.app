@@ -57,7 +57,7 @@ export interface ChatRepository {
   cleanupExpiredChat(
     chat: Pick<
       ChatRowRecord,
-      "id" | "qr_code_id" | "anon_token_b" | "device_b" | "participant_b_id"
+      "id" | "qr_code_id" | "device_b" | "participant_b_id"
     > & { forceDeleteQr?: boolean },
   ): Promise<void>;
 }

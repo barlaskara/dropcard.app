@@ -36,7 +36,6 @@ import { getCurrentCoords } from "~/composables/useGeolocation";
 import { useNotifications } from "~/composables/useNotifications";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useVisionLoop } from "~/composables/useVisionLoop";
-import { getAnonToken } from "~/utils/anon";
 import {
   ApiClientError,
   getErrorStatusCode,
@@ -218,7 +217,6 @@ async function resolveScannedQrNoteOrContact(rawShortId: string) {
 
     const res: ContactResolveOutput = await apiClient.contacts.resolve({
       shortId: cleanId,
-      anonToken: getAnonToken() || undefined,
     });
 
     if (!mounted || scanStatus.value !== "resolving_qr") return;
@@ -385,7 +383,6 @@ async function tryRemoteMatch(
       orientationUncertain,
       lat: userCoords?.lat ?? null,
       lng: userCoords?.lng ?? null,
-      anonToken: getAnonToken() || undefined,
     });
 
     if (!mounted || scanStatus.value !== "scanning" || scanMode.value !== "dropcode") return "offline";
@@ -668,7 +665,6 @@ async function handleSendContactRequest() {
 
     const res = await apiClient.contacts.request({
       shortId: scannedContact.value.shortId,
-      anonToken: getAnonToken() || undefined,
     });
 
     if (!mounted || !scannedContact.value) return;
@@ -711,7 +707,6 @@ async function handleVerifyLocation() {
     if (lastQrShortId && matchedCandidate.value.scanSource === "qr") {
       const claimRes = await apiClient.notes.claim({
         shortId: lastQrShortId,
-        anonToken: getAnonToken() || undefined,
         lat: coords.lat,
         lng: coords.lng,
       });
@@ -740,7 +735,6 @@ async function handleVerifyLocation() {
       orientationUncertain: lastQueryHex.orientationUncertain,
       lat: coords.lat,
       lng: coords.lng,
-      anonToken: getAnonToken() || undefined,
     });
     if (!res.matched) {
       scanStatus.value = "no_match";
@@ -873,7 +867,6 @@ async function handleOpenAnonymousThread() {
   try {
     const res = await apiClient.notes.claim({
       shortId: matchedCandidate.value.codeId,
-      anonToken: getAnonToken() || undefined,
       lat: userCoords?.lat ?? null,
       lng: userCoords?.lng ?? null,
     });
@@ -921,7 +914,6 @@ async function handleClaimByCode(rawCode: string) {
 
     const res = await apiClient.notes.claim({
       shortId: code,
-      anonToken: getAnonToken() || undefined,
       lat: coords?.lat ?? null,
       lng: coords?.lng ?? null,
     });

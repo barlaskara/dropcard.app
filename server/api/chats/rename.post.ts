@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<ChatRenameOutput> => {
   const data = await readValidatedBodySafe(event, chatRenameInputSchema, {
     fallbackMessage: "Invalid chat title.",
   });
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().chats.rename(data, identity);
   } catch (err) {

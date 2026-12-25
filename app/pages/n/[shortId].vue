@@ -9,7 +9,6 @@ import QRCodeView from "~/components/matchbox/QRCodeView.vue";
 import SparkCodeDisplay from "~/components/drawcode/SparkCodeDisplay.vue";
 import SectionHeader from "~/components/matchbox/SectionHeader.vue";
 import { apiClient } from "~/adapters/web/apiClient";
-import { getAnonToken } from "~/utils/anon";
 import {
   isExpiredOrMissingError,
   isNetworkOfflineError,
@@ -63,7 +62,6 @@ async function handleSaveEditedNote() {
     const res = await apiClient.notes.update({
       shortId: shortId.value,
       message: trimmed,
-      anonToken: getAnonToken() || undefined,
     });
     if (res.success) {
       resolved.value.message = res.message;
@@ -98,7 +96,6 @@ async function resolveCode(id: string) {
   try {
     const info = await apiClient.contacts.resolve({
       shortId: id,
-      anonToken: getAnonToken() || undefined,
     });
     if (shortId.value === id) {
       resolved.value = info;
@@ -165,7 +162,6 @@ async function openChat() {
     }
     const res = await apiClient.notes.claim({
       shortId: shortId.value,
-      anonToken: getAnonToken() || undefined,
       lat: coords?.lat ?? null,
       lng: coords?.lng ?? null,
     });
@@ -190,7 +186,6 @@ async function sendConnect() {
   try {
     const res = await apiClient.contacts.request({
       shortId: shortId.value,
-      anonToken: getAnonToken() || undefined,
     });
     if (res.status === "connected" && res.chatId) {
       await navigateTo(`/chat/${res.chatId}`);

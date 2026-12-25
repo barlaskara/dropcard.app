@@ -26,7 +26,7 @@ const CHAT_WITH_QR_SELECT = `
     c.left_a_at, c.left_b_at, c.archived_a_at, c.archived_b_at,
     c.unarchived_a_at, c.unarchived_b_at, c.title_a, c.title_b,
     c.last_read_a_at, c.last_read_b_at,
-    c.device_a, c.device_b, c.anon_token_a, c.anon_token_b,
+    c.device_a, c.device_b,
     c.participant_a_id, c.participant_b_id,
     q.message AS qr_message,
     q.short_id AS qr_short_id,
@@ -69,8 +69,6 @@ function mapChatRow(row: Record<string, any>): ChatRowRecord {
     last_read_b_at: toIsoOrNull(row.last_read_b_at),
     device_a: row.device_a ?? null,
     device_b: row.device_b ?? null,
-    anon_token_a: row.anon_token_a ?? null,
-    anon_token_b: row.anon_token_b ?? null,
     participant_a_id: row.participant_a_id ?? null,
     participant_b_id: row.participant_b_id ?? null,
     qr_codes: hasQr
@@ -122,11 +120,6 @@ export class PostgresChatRepository implements ChatRepository {
       params.push(actor.userId);
       const idx = params.length;
       clauses.push(`c.participant_a_id = $${idx}::uuid OR c.participant_b_id = $${idx}::uuid`);
-    }
-    if (actor.anonToken) {
-      params.push(actor.anonToken);
-      const idx = params.length;
-      clauses.push(`c.anon_token_a = $${idx} OR c.anon_token_b = $${idx}`);
     }
     if (clauses.length === 0) return [];
 
@@ -389,10 +382,10 @@ export class PostgresChatRepository implements ChatRepository {
       const sql =
         slot === "a"
           ? `UPDATE public.chats
-             SET left_a_at = $2::timestamptz, device_a = NULL, anon_token_a = NULL, keep_a = false, archived_a_at = NULL
+             SET left_a_at = $2::timestamptz, device_a = NULL, keep_a = false, archived_a_at = NULL
              WHERE id = $1::uuid`
           : `UPDATE public.chats
-             SET left_b_at = $2::timestamptz, device_b = NULL, anon_token_b = NULL, keep_b = false, archived_b_at = NULL
+             SET left_b_at = $2::timestamptz, device_b = NULL, keep_b = false, archived_b_at = NULL
              WHERE id = $1::uuid`;
       await pool.query(sql, [chatId, nowIso]);
     } catch {
@@ -456,7 +449,7 @@ export class PostgresChatRepository implements ChatRepository {
   async cleanupExpiredChat(
     chat: Pick<
       ChatRowRecord,
-      "id" | "qr_code_id" | "anon_token_b" | "device_b" | "participant_b_id"
+      "id" | "qr_code_id" | "device_b" | "participant_b_id"
     > & { forceDeleteQr?: boolean },
   ): Promise<void> {
     await this.deps.cleanupExpiredChat({

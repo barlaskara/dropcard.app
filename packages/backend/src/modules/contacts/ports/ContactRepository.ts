@@ -10,7 +10,6 @@ export interface ContactQrRecord {
   label: string | null;
   doodle_hex: string | null;
   owner_device_id: string | null;
-  owner_anon_token: string | null;
   owner_id: string | null;
   expires_at: string | null;
   locked: boolean | null;
@@ -43,8 +42,6 @@ export interface ContactChatRecord {
   last_activity_at: string;
   device_a: string | null;
   device_b: string | null;
-  anon_token_a: string | null;
-  anon_token_b: string | null;
   participant_a_id: string | null;
   participant_b_id: string | null;
   left_a_at?: string | null;
@@ -87,7 +84,6 @@ export interface ContactRepository {
   createContactQr(input: {
     short_id: string;
     owner_device_id: string;
-    owner_anon_token: string | null;
     owner_id: string | null;
     expires_at: string;
   }): Promise<{ short_id: string }>;

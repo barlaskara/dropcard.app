@@ -1,7 +1,6 @@
 import type { ComputedRef, Ref } from "vue";
 import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
-import { getAnonToken } from "~/utils/anon";
 import { OPEN_POOL } from "~~/shared/matchbox/seed";
 import {
   DEFAULT_CHECKIN_TTL_MINUTES,
@@ -122,7 +121,6 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
     try {
       const currentJoinedNonOpen = joinedSpaceIds.value.filter((id) => id !== "open");
       const res = await apiClient.radar.snapshot({
-        anonToken: getAnonToken() || undefined,
         joinedShortIds: currentJoinedNonOpen,
       });
       if (!res) return;
@@ -198,7 +196,6 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
         shortIds: norm.activeSpaceIds,
         joinedSpaceIds: norm.joinedSpaceIds,
         activeSpaceIds: norm.activeSpaceIds,
-        anonToken: getAnonToken() || undefined,
         caption: merged.caption,
         anonymity: merged.anonymity,
         avatarSeed: state.value.identity?.avatarSeed || state.value.identity?.publicKeyHex,
@@ -308,7 +305,6 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
         const res = await apiClient.radar.checkout({
           shortId: poolId,
           leave: false,
-          anonToken: getAnonToken() || undefined,
         });
         if (res?.ok) {
           state.value = {
@@ -352,7 +348,6 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
       const res = await apiClient.radar.checkout({
         shortId: poolId,
         leave: true,
-        anonToken: getAnonToken() || undefined,
       });
       if (res?.ok) {
         state.value = {
@@ -452,7 +447,6 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
           requirePreapproval: input.requirePreapproval ?? false,
           checkinTtlMinutes: input.checkinTtlMinutes ?? DEFAULT_CHECKIN_TTL_MINUTES,
           endsAt: input.endsAt ?? null,
-          anonToken: getAnonToken() || undefined,
           offer: input.offer ?? null,
         })
         .then((res) => {
@@ -593,7 +587,6 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
                 active: offer.active,
               }
             : null,
-          anonToken: getAnonToken() || undefined,
         })
         .catch(() => {});
     }
@@ -622,7 +615,6 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
         .redeem({
           shortId: poolId,
           contextKey: contextId,
-          anonToken: getAnonToken() || undefined,
         })
         .then((res) => {
           if (res?.ok && res.redemptions > 0) {
@@ -664,7 +656,6 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
         .toggle({
           shortId: poolId,
           active: nextActive,
-          anonToken: getAnonToken() || undefined,
         })
         .catch(() => {});
     }
@@ -691,7 +682,6 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
       try {
         const res = await apiClient.radar.delete({
           shortId: poolId,
-          anonToken: getAnonToken() || undefined,
         });
         return { checkedOutCount: res?.checkedOutCount ?? 0 };
       } catch {
@@ -782,7 +772,6 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
     if (!cleanId) return { found: false as const, reason: "not_found" as const };
     const res = await apiClient.radar.lookup({
       shortId: cleanId,
-      anonToken: getAnonToken() || undefined,
     });
     if (!res.found) return res;
     return {
@@ -852,7 +841,6 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
         lat: coords.lat,
         lng: coords.lng,
         ...(coords.accuracyM !== undefined ? { accuracyM: coords.accuracyM } : {}),
-        anonToken: getAnonToken() || undefined,
       });
       if (res?.balance) remoteBalance.value = res.balance;
       const status = res?.spaceStatuses?.[cleanId];

@@ -2,7 +2,6 @@ import { onMounted } from "vue";
 import { apiClient } from "~/adapters/web/apiClient";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { getActiveNuxtApp, runInNuxtContext } from "~/utils/nuxt-context";
-import { useAnonToken } from "~/composables/useAnonToken";
 import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 
@@ -122,7 +121,6 @@ function getPushStates() {
       subscribed: useState<boolean>("dn-push-subscribed", () => false),
       busy: useState<boolean>("dn-push-busy", () => false),
       vapidPublicKey: useState<string | null>("dn-push-vapid-key", () => null),
-      anonToken: useAnonToken(),
       device: useDeviceIdentity(),
       auth: useAuthed(),
     }),
@@ -149,7 +147,7 @@ async function upsertSubscriptionToServer(
   sub: PushSubscription,
   options?: { force?: boolean },
 ): Promise<void> {
-  const { anonToken, device, auth } = getPushStates();
+  const { device, auth } = getPushStates();
   const p256dh = bufferToBase64Url(sub.getKey("p256dh"));
   const authKey = bufferToBase64Url(sub.getKey("auth"));
   if (!p256dh || !authKey) {
@@ -163,7 +161,6 @@ async function upsertSubscriptionToServer(
     endpoint: sub.endpoint,
     p256dh,
     auth: authKey,
-    anonToken: anonToken.value || undefined,
   });
   setSyncedPushFingerprint(fp);
 }
@@ -206,7 +203,6 @@ export async function syncPushSubscriptionIfActive(): Promise<void> {
           await apiClient.push
             .unsubscribe({
               endpoint: revokedEndpoint,
-              anonToken: states.anonToken.value || undefined,
             })
             .catch(() => {});
         }
@@ -252,7 +248,6 @@ export async function syncPushSubscriptionIfActive(): Promise<void> {
           await apiClient.push
             .unsubscribe({
               endpoint: staleEndpoint,
-              anonToken: states.anonToken.value || undefined,
             })
             .catch(() => {});
           existing = await reg.pushManager.subscribe({
@@ -299,7 +294,6 @@ export async function detachBrowserPushSubscription(
         await apiClient.push
           .unsubscribe({
             endpoint,
-            anonToken: states.anonToken.value || undefined,
           })
           .catch(() => {});
       }
@@ -316,7 +310,7 @@ export async function detachBrowserPushSubscription(
 }
 
 export function usePushNotifications() {
-  const { supported, permission, subscribed, busy, anonToken } = getPushStates();
+  const { supported, permission, subscribed, busy } = getPushStates();
 
   onMounted(() => {
     const ok = hasBrowserPushSupport();
@@ -371,7 +365,6 @@ export function usePushNotifications() {
           await apiClient.push
             .unsubscribe({
               endpoint: staleEndpoint,
-              anonToken: anonToken.value || undefined,
             })
             .catch(() => {});
           sub = null;
@@ -413,9 +406,7 @@ export function usePushNotifications() {
   async function sendTestNotification() {
     busy.value = true;
     try {
-      const res = await apiClient.push.test({
-        anonToken: anonToken.value || undefined,
-      });
+      const res = await apiClient.push.test();
       if (res.sent > 0) return { ok: true as const, via: "push" as const };
       if ("serviceWorker" in navigator && Notification.permission === "granted") {
         const reg = await getReadyServiceWorker();

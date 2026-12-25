@@ -12,10 +12,7 @@ import { DEVICE_COOKIE } from "./device-session";
 
 export type Identity = ActorIdentity;
 
-export async function resolveIdentity(
-  event: H3Event,
-  legacyAnonToken?: string | null,
-): Promise<Identity> {
+export async function resolveIdentity(event: H3Event): Promise<Identity> {
   const authHeader = getHeader(event, "authorization");
   const hasAuthHeader = Boolean(extractBearerToken(authHeader));
   const sessionToken = extractDeviceSessionToken({
@@ -29,14 +26,10 @@ export async function resolveIdentity(
     sessionToken,
     authUserId: auth?.userId ?? null,
     hasAuthHeader,
-    legacyAnonToken,
   });
 }
 
-export async function requireIdentity(
-  event: H3Event,
-  legacyAnonToken?: string | null,
-): Promise<Identity & { anonToken: string }> {
+export async function requireIdentity(event: H3Event): Promise<Identity> {
   const authHeader = getHeader(event, "authorization");
   const hasAuthHeader = Boolean(extractBearerToken(authHeader));
   const sessionToken = extractDeviceSessionToken({
@@ -51,7 +44,6 @@ export async function requireIdentity(
       sessionToken,
       authUserId: auth?.userId ?? null,
       hasAuthHeader,
-      legacyAnonToken,
     });
   } catch (err) {
     handleDomainError(err, event);

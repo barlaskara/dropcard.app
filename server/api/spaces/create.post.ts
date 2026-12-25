@@ -7,7 +7,7 @@ export default defineEventHandler(async (event) => {
   const data = await readValidatedBodySafe(event, spaceCreateInputSchema, {
     fallbackMessage: "Invalid space data.",
   });
-  const identity = await resolveIdentity(event, data.anonToken);
+  const identity = await resolveIdentity(event);
   try {
     return await getBackendServices().radar.createSpace(auth.userId, identity, data);
   } catch (err) {

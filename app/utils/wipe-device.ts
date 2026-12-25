@@ -1,6 +1,5 @@
 import { clearAllChatCaches, deleteChatCacheDatabase } from "./chat-cache";
 import { postNotificationsBroadcast } from "./broadcast-channel";
-import { clearAnonToken } from "./anon";
 import { clearStoredUserLocation } from "~/features/location/useUserLocation";
 import { clearDeviceIdentityStorage } from "./device-identity";
 import { getActiveNuxtApp, runInNuxtContext } from "./nuxt-context";
@@ -61,7 +60,6 @@ export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean
   if (typeof window === "undefined") return;
   const nuxtApp = getActiveNuxtApp();
 
-  clearAnonToken();
   await clearAllChatCaches();
   clearStoredUserLocation();
 
@@ -126,8 +124,6 @@ export async function wipeAllDeviceData(): Promise<void> {
   } catch {
     // ignore signout errors
   }
-
-  clearAnonToken();
 
   try {
     for (const key of LOCAL_KEYS_TO_REMOVE) {

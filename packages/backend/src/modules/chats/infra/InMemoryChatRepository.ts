@@ -34,8 +34,6 @@ export class InMemoryChatRepository implements ChatRepository {
       .filter((c) => {
         return (
           resolveChatSlot(c, actor) !== null ||
-          (actor.anonToken &&
-            (c.anon_token_a === actor.anonToken || c.anon_token_b === actor.anonToken)) ||
           (actor.deviceId && (c.device_a === actor.deviceId || c.device_b === actor.deviceId)) ||
           (actor.userId &&
             (c.participant_a_id === actor.userId || c.participant_b_id === actor.userId))
@@ -293,13 +291,11 @@ export class InMemoryChatRepository implements ChatRepository {
     if (slot === "a") {
       chat.left_a_at = nowIso;
       chat.device_a = null;
-      chat.anon_token_a = null;
       chat.keep_a = false;
       chat.archived_a_at = null;
     } else {
       chat.left_b_at = nowIso;
       chat.device_b = null;
-      chat.anon_token_b = null;
       chat.keep_b = false;
       chat.archived_b_at = null;
     }
@@ -356,7 +352,7 @@ export class InMemoryChatRepository implements ChatRepository {
   async cleanupExpiredChat(
     chat: Pick<
       ChatRowRecord,
-      "id" | "qr_code_id" | "anon_token_b" | "device_b" | "participant_b_id"
+      "id" | "qr_code_id" | "device_b" | "participant_b_id"
     > & { forceDeleteQr?: boolean },
   ): Promise<void> {
     this.cleanedUpChatIds.push(chat.id);

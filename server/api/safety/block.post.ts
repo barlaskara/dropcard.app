@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<SafetyBlockOutput> => {
   const data = await readValidatedBodySafe(event, safetyBlockInputSchema, {
     fallbackMessage: "Invalid block request.",
   });
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().safety.block(identity, data);
   } catch (err) {

@@ -5,7 +5,6 @@ import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import { apiClient } from "~/adapters/web/apiClient";
-import { getAnonToken } from "~/utils/anon";
 import { DM_ALLOWANCE, useMatchbox } from "~/composables/useMatchbox";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
@@ -68,7 +67,6 @@ async function handleSubmit() {
       toDeviceId: props.peer.id,
       note: clean,
       spaceName: props.spaceName,
-      anonToken: getAnonToken() || undefined,
     });
     if (res.balance) {
       setRemoteBalance(res.balance);

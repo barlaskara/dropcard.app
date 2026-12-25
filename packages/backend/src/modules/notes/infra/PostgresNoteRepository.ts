@@ -23,9 +23,9 @@ export interface PostgresNoteRepositoryDeps {
   }) => Promise<void>;
 }
 
-const NOTE_COLS = `id, short_id, kind, label, message, claim_limit, claims_used, locked, expires_at, created_at, owner_anon_token, owner_device_id, owner_id, doodle_hex, doodle_variants_hex, lat, lng, radius_m, location_label`;
+const NOTE_COLS = `id, short_id, kind, label, message, claim_limit, claims_used, locked, expires_at, created_at, owner_device_id, owner_id, doodle_hex, doodle_variants_hex, lat, lng, radius_m, location_label`;
 
-const NOTE_CHAT_COLS = `id, kind, qr_code_id, anon_token_a, anon_token_b, device_a, device_b, participant_a_id, participant_b_id, bound_at, expires_at, last_activity_at, keep_a, keep_b, left_a_at, left_b_at, archived_a_at, archived_b_at, unarchived_a_at, unarchived_b_at, created_at`;
+const NOTE_CHAT_COLS = `id, kind, qr_code_id, device_a, device_b, participant_a_id, participant_b_id, bound_at, expires_at, last_activity_at, keep_a, keep_b, left_a_at, left_b_at, archived_a_at, archived_b_at, unarchived_a_at, unarchived_b_at, created_at`;
 
 function mapNoteRow(row: Record<string, any>): NoteRecord {
   return {
@@ -90,7 +90,7 @@ export class PostgresNoteRepository implements NoteRepository {
   async findByChatId(chatId: string): Promise<NoteRecord | null> {
     const res = await this.deps.getPool().query(
       `SELECT q.id, q.short_id, q.kind, q.label, q.message, q.claim_limit, q.claims_used, q.locked,
-              q.expires_at, q.created_at, q.owner_anon_token, q.owner_device_id, q.owner_id,
+              q.expires_at, q.created_at, q.owner_device_id, q.owner_id,
               q.doodle_hex, q.doodle_variants_hex, q.lat, q.lng, q.radius_m, q.location_label
        FROM public.chats c
        JOIN public.qr_codes q ON q.id = c.qr_code_id
@@ -107,10 +107,10 @@ export class PostgresNoteRepository implements NoteRepository {
       const res = await this.deps.getPool().query(
         `INSERT INTO public.qr_codes (
            short_id, kind, label, message, claim_limit, claims_used, locked,
-           expires_at, owner_anon_token, owner_device_id, owner_id,
+           expires_at, owner_device_id, owner_id,
            doodle_hex, doodle_variants_hex, lat, lng, radius_m, location_label
          )
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::text[],$14,$15,$16,$17)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::text[],$13,$14,$15,$16)
          RETURNING ${NOTE_COLS}`,
         [
           input.short_id,
@@ -121,7 +121,6 @@ export class PostgresNoteRepository implements NoteRepository {
           0,
           false,
           input.expires_at,
-          input.owner_anon_token ?? null,
           input.owner_device_id ?? null,
           input.owner_id ?? null,
           input.doodle_hex ?? null,
@@ -147,15 +146,13 @@ export class PostgresNoteRepository implements NoteRepository {
   async createNoteChat(input: CreateNoteChatInput): Promise<{ id: string } | null> {
     const res = await this.deps.getPool().query(
       `INSERT INTO public.chats (
-         qr_code_id, anon_token_a, anon_token_b, device_a, device_b,
+         qr_code_id, device_a, device_b,
          participant_a_id, participant_b_id, bound_at, kind, expires_at
        )
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'note',$9)
+       VALUES ($1,$2,$3,$4,$5,$6,'note',$7)
        RETURNING id`,
       [
         input.qr_code_id,
-        input.anon_token_a,
-        input.anon_token_b,
         input.device_a,
         input.device_b,
         input.participant_a_id,
@@ -189,7 +186,6 @@ export class PostgresNoteRepository implements NoteRepository {
 
   async bindPendingChatParticipant(input: {
     chatId: string;
-    anonToken: string;
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
@@ -199,22 +195,19 @@ export class PostgresNoteRepository implements NoteRepository {
     try {
       const res = await this.deps.getPool().query(
         `UPDATE public.chats
-         SET anon_token_b = $2,
-             device_b = $3,
-             participant_b_id = $4,
-             expires_at = $5,
-             last_activity_at = $6,
+         SET device_b = $2,
+             participant_b_id = $3,
+             expires_at = $4,
+             last_activity_at = $5,
              archived_a_at = NULL,
              archived_b_at = NULL,
-             bound_at = COALESCE($7::timestamptz, bound_at)
+             bound_at = COALESCE($6::timestamptz, bound_at)
          WHERE id = $1
-           AND anon_token_b IS NULL
            AND device_b IS NULL
            AND participant_b_id IS NULL
          RETURNING id`,
         [
           input.chatId,
-          input.anonToken,
           input.deviceId,
           input.userId,
           input.expiresAtIso,
@@ -297,7 +290,7 @@ export class PostgresNoteRepository implements NoteRepository {
   async cleanupExpiredChat(
     chat: Pick<
       NoteChatRecord,
-      "id" | "qr_code_id" | "anon_token_b" | "device_b" | "participant_b_id"
+      "id" | "qr_code_id" | "device_b" | "participant_b_id"
     >,
   ): Promise<void> {
     await this.deps.cleanupExpiredChat({

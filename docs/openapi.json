@@ -533,12 +533,6 @@
                     "minimum": 1,
                     "maximum": 50
                   },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  },
                   "label": {
                     "type": "string",
                     "minLength": 1,
@@ -901,12 +895,6 @@
                         "type": "null"
                       }
                     ]
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -975,12 +963,6 @@
                     "minLength": 3,
                     "maxLength": 16,
                     "pattern": "^[a-zA-Z0-9_-]+$"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   },
                   "lat": {
                     "anyOf": [
@@ -1080,12 +1062,6 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 280
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -1338,12 +1314,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  },
                   "fingerprint": {
                     "type": "string",
                     "minLength": 1,
@@ -1622,12 +1592,6 @@
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  },
                   "limit": {
                     "type": "integer",
                     "minimum": 1,
@@ -1742,12 +1706,6 @@
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   },
                   "body": {
                     "type": "string",
@@ -1960,12 +1918,6 @@
                     "type": "string",
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -2028,14 +1980,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  }
-                },
+                "properties": {},
                 "additionalProperties": false
               }
             }
@@ -2091,12 +2036,6 @@
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -2175,12 +2114,6 @@
                         "type": "null"
                       }
                     ]
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -2292,12 +2225,6 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -2405,12 +2332,6 @@
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -2491,12 +2412,6 @@
                   },
                   "archived": {
                     "type": "boolean"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -2570,12 +2485,6 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     }
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -2671,12 +2580,6 @@
                   },
                   "alsoBlock": {
                     "type": "boolean"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -2757,12 +2660,6 @@
                   "reason": {
                     "type": "string",
                     "maxLength": 240
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -3065,12 +2962,6 @@
                   "platform": {
                     "type": "string",
                     "maxLength": 64
-                  },
-                  "legacyAnonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -3301,12 +3192,6 @@
                   "confirm": {
                     "type": "string",
                     "const": "DELETE"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -3378,12 +3263,6 @@
                   "confirm": {
                     "type": "string",
                     "const": "DELETE"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -3438,14 +3317,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  }
-                },
+                "properties": {},
                 "additionalProperties": false
               }
             }
@@ -3595,12 +3467,6 @@
                     "minLength": 3,
                     "maxLength": 16,
                     "pattern": "^[a-zA-Z0-9_-]+$"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -3672,12 +3538,6 @@
                     "minLength": 3,
                     "maxLength": 16,
                     "pattern": "^[a-zA-Z0-9_-]+$"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -3751,12 +3611,6 @@
                   },
                   "accept": {
                     "type": "boolean"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -3832,12 +3686,6 @@
                   },
                   "keep": {
                     "type": "boolean"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -4034,14 +3882,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  }
-                },
+                "properties": {},
                 "additionalProperties": false
               }
             }
@@ -4097,12 +3938,6 @@
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -4559,12 +4394,6 @@
                     "type": "string",
                     "maxLength": 64
                   },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  },
                   "emailRemindersEnabled": {
                     "type": "boolean"
                   }
@@ -4793,12 +4622,6 @@
                     "maxLength": 40,
                     "pattern": "^[a-zA-Z0-9_-]+$"
                   },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  },
                   "caption": {
                     "type": "string",
                     "maxLength": 60
@@ -4984,12 +4807,6 @@
                   "leave": {
                     "default": false,
                     "type": "boolean"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -5342,12 +5159,6 @@
                       }
                     ]
                   },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  },
                   "offer": {
                     "anyOf": [
                       {
@@ -5490,12 +5301,6 @@
                     "minLength": 2,
                     "maxLength": 40,
                     "pattern": "^[a-zA-Z0-9_-]+$"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -5620,12 +5425,6 @@
                   "spaceName": {
                     "type": "string",
                     "maxLength": 48
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -5735,12 +5534,6 @@
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -8466,12 +8259,6 @@
                     "minLength": 2,
                     "maxLength": 40,
                     "pattern": "^[a-zA-Z0-9_-]+$"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -8615,12 +8402,6 @@
                         "type": "null"
                       }
                     ]
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -9024,12 +8805,6 @@
                       "pattern": "^[a-zA-Z0-9_-]+$"
                     }
                   },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  },
                   "lat": {
                     "type": "number",
                     "minimum": -90,
@@ -9137,12 +8912,6 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 80
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -9434,12 +9203,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  },
                   "joinedShortIds": {
                     "maxItems": 30,
                     "type": "array",
@@ -9506,12 +9269,6 @@
                   },
                   "active": {
                     "type": "boolean"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -9615,12 +9372,6 @@
                     "minLength": 21,
                     "maxLength": 256
                   },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  },
                   "oldEndpoint": {
                     "type": "string",
                     "minLength": 16,
@@ -9692,12 +9443,6 @@
                     "minLength": 16,
                     "maxLength": 2048,
                     "format": "uri"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [
@@ -9752,14 +9497,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
-                  }
-                },
+                "properties": {},
                 "additionalProperties": false
               }
             }
@@ -17402,12 +17140,6 @@
                     "type": "string",
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-                  },
-                  "anonToken": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128,
-                    "pattern": "^[a-zA-Z0-9._:-]+$"
                   }
                 },
                 "required": [

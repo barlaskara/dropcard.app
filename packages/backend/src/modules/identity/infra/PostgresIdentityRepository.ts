@@ -28,7 +28,7 @@ export class PostgresIdentityRepository implements IdentityRepository {
   async findDeviceById(deviceId: string): Promise<DeviceRecord | null> {
     if (!isValidUuid(deviceId)) return null;
     const res = await this.deps.getPool().query(
-      `SELECT id, user_id, legacy_anon_token, revoked_at, public_key_jwk, last_seen_at
+      `SELECT id, user_id, revoked_at, public_key_jwk, last_seen_at
        FROM public.devices
        WHERE id = $1::uuid
        LIMIT 1`,
@@ -78,15 +78,14 @@ export class PostgresIdentityRepository implements IdentityRepository {
   async createDeviceAndChallenge(input: {
     publicKeyJwk: Record<string, unknown>;
     platform: string | null;
-    legacyAnonToken: string;
     nonce: string;
   }): Promise<{ deviceId: string; nonce: string }> {
     const pool = this.deps.getPool();
     const devRes = await pool.query(
-      `INSERT INTO public.devices (public_key_jwk, platform, legacy_anon_token)
-       VALUES ($1::jsonb, $2, $3)
+      `INSERT INTO public.devices (public_key_jwk, platform)
+       VALUES ($1::jsonb, $2)
        RETURNING id`,
-      [JSON.stringify(input.publicKeyJwk), input.platform, input.legacyAnonToken],
+      [JSON.stringify(input.publicKeyJwk), input.platform],
     );
     const device = devRes.rows[0] as { id: string } | undefined;
     if (!device) {
@@ -154,10 +153,9 @@ export class PostgresIdentityRepository implements IdentityRepository {
   async bindDeviceAndUnclaimedArtifacts(input: {
     userId: string;
     deviceId: string;
-    anonToken: string | null;
     nowIso: string;
   }): Promise<void> {
-    const { userId, deviceId, anonToken, nowIso } = input;
+    const { userId, deviceId, nowIso } = input;
     const pool = this.deps.getPool();
 
     await pool.query(
@@ -169,54 +167,22 @@ export class PostgresIdentityRepository implements IdentityRepository {
       [userId, nowIso],
     );
 
-    const aClauses: string[] = [];
-    const bClauses: string[] = [];
-    const params: unknown[] = [];
-    if (anonToken) {
-      params.push(anonToken);
-      const idx = params.length;
-      aClauses.push(`anon_token_a = $${idx}`);
-      bClauses.push(`anon_token_b = $${idx}`);
-    }
     if (isValidUuid(deviceId)) {
-      params.push(deviceId);
-      const idx = params.length;
-      aClauses.push(`device_a = $${idx}::uuid`);
-      bClauses.push(`device_b = $${idx}::uuid`);
-    }
-
-    if (aClauses.length > 0) {
-      const pIdx = params.length;
       await pool.query(
         `UPDATE public.chats
-         SET participant_a_id = $${pIdx + 1}::uuid,
-             device_a = $${pIdx + 2}::uuid,
-             bound_at = CASE WHEN participant_b_id IS NOT NULL THEN $${pIdx + 3}::timestamptz ELSE bound_at END
-         WHERE participant_a_id IS NULL AND (${aClauses.join(" OR ")})`,
-        [...params, userId, deviceId, nowIso],
+         SET participant_a_id = $2::uuid,
+             device_a = $1::uuid,
+             bound_at = CASE WHEN participant_b_id IS NOT NULL THEN $3::timestamptz ELSE bound_at END
+         WHERE participant_a_id IS NULL AND device_a = $1::uuid`,
+        [deviceId, userId, nowIso],
       );
       await pool.query(
         `UPDATE public.chats
-         SET participant_b_id = $${pIdx + 1}::uuid,
-             device_b = $${pIdx + 2}::uuid,
-             bound_at = CASE WHEN participant_a_id IS NOT NULL THEN $${pIdx + 3}::timestamptz ELSE NULL END
-         WHERE participant_b_id IS NULL AND (${bClauses.join(" OR ")})`,
-        [...params, userId, deviceId, nowIso],
-      );
-    }
-
-    if (anonToken) {
-      await pool.query(
-        `UPDATE public.qr_codes
-         SET owner_id = $2::uuid, owner_device_id = $3::uuid
-         WHERE owner_anon_token = $1 AND kind = 'note' AND owner_id IS NULL`,
-        [anonToken, userId, deviceId],
-      );
-      await pool.query(
-        `UPDATE public.qr_codes
-         SET owner_id = $2::uuid
-         WHERE owner_anon_token = $1 AND owner_id IS NULL`,
-        [anonToken, userId],
+         SET participant_b_id = $2::uuid,
+             device_b = $1::uuid,
+             bound_at = CASE WHEN participant_a_id IS NOT NULL THEN $3::timestamptz ELSE NULL END
+         WHERE participant_b_id IS NULL AND device_b = $1::uuid`,
+        [deviceId, userId, nowIso],
       );
     }
 
@@ -297,14 +263,13 @@ export class PostgresIdentityRepository implements IdentityRepository {
 
   async deleteAnonymousDeviceArtifacts(input: {
     verifiedDeviceId: string | null;
-    anonTokensToCheck: string[];
   }): Promise<{
     deletedChatTargets: DeletedChatTarget[];
     deletedChats: number;
     deletedNotes: number;
     deletedSpaces: number;
   }> {
-    const { verifiedDeviceId, anonTokensToCheck } = input;
+    const { verifiedDeviceId } = input;
     const pool = this.deps.getPool();
 
     const deletedSpaceIds = new Set<string>();
@@ -328,14 +293,6 @@ export class PostgresIdentityRepository implements IdentityRepository {
         [verifiedDeviceId],
       );
       for (const q of qrRes.rows as Array<{ id: string }>) ownedQrIds.add(q.id);
-    }
-    if (anonTokensToCheck.length > 0) {
-      const qrTokRes = await pool.query(
-        `SELECT id FROM public.qr_codes
-         WHERE owner_anon_token = ANY($1::text[]) AND owner_id IS NULL AND owner_device_id IS NULL`,
-        [anonTokensToCheck],
-      );
-      for (const q of qrTokRes.rows as Array<{ id: string }>) ownedQrIds.add(q.id);
     }
 
     const chatIds = new Set<string>();
@@ -366,32 +323,6 @@ export class PostgresIdentityRepository implements IdentityRepository {
         [verifiedDeviceId],
       );
       for (const c of cRes.rows as any[]) maybeQueueChat(c);
-    }
-
-    if (anonTokensToCheck.length > 0) {
-      const tokARes = await pool.query(
-        `SELECT id, device_a, device_b, participant_a_id, participant_b_id
-         FROM public.chats
-         WHERE anon_token_a = ANY($1::text[]) AND participant_a_id IS NULL`,
-        [anonTokensToCheck],
-      );
-      for (const c of tokARes.rows as any[]) {
-        if (c.device_a == null || (verifiedDeviceId != null && c.device_a === verifiedDeviceId)) {
-          maybeQueueChat(c);
-        }
-      }
-
-      const tokBRes = await pool.query(
-        `SELECT id, device_a, device_b, participant_a_id, participant_b_id
-         FROM public.chats
-         WHERE anon_token_b = ANY($1::text[]) AND participant_b_id IS NULL`,
-        [anonTokensToCheck],
-      );
-      for (const c of tokBRes.rows as any[]) {
-        if (c.device_b == null || (verifiedDeviceId != null && c.device_b === verifiedDeviceId)) {
-          maybeQueueChat(c);
-        }
-      }
     }
 
     if (ownedQrIds.size > 0) {
@@ -464,7 +395,6 @@ export class PostgresIdentityRepository implements IdentityRepository {
   async deleteAccountAndArtifacts(input: {
     userId: string;
     activeDeviceId: string | null;
-    fallbackAnonToken: string | null;
   }): Promise<{
     ownedDeviceIds: string[];
     deletedChatTargets: DeletedChatTarget[];
@@ -474,43 +404,32 @@ export class PostgresIdentityRepository implements IdentityRepository {
     deletedDevices: number;
     deletedEmail?: string | null;
   }> {
-    const { userId, activeDeviceId, fallbackAnonToken } = input;
+    const { userId, activeDeviceId } = input;
     const pool = this.deps.getPool();
     const deviceIds = new Set<string>();
-    const anonTokens = new Set<string>();
 
     const userDevsRes = await pool.query(
-      `SELECT id, user_id, legacy_anon_token FROM public.devices WHERE user_id = $1::uuid`,
+      `SELECT id FROM public.devices WHERE user_id = $1::uuid`,
       [userId],
     );
-    for (const dev of userDevsRes.rows as Array<{ id: string; legacy_anon_token: string | null }>) {
+    for (const dev of userDevsRes.rows as Array<{ id: string }>) {
       if (dev.id) deviceIds.add(dev.id);
-      if (dev.legacy_anon_token) anonTokens.add(dev.legacy_anon_token);
     }
 
-    let verifiedDeviceAnonToken: string | null = null;
     if (isValidUuid(activeDeviceId)) {
       const activeRes = await pool.query(
-        `SELECT id, user_id, legacy_anon_token FROM public.devices WHERE id = $1::uuid LIMIT 1`,
+        `SELECT id, user_id FROM public.devices WHERE id = $1::uuid LIMIT 1`,
         [activeDeviceId],
       );
       const activeDev = activeRes.rows[0] as
-        | { id: string; user_id: string | null; legacy_anon_token: string | null }
+        | { id: string; user_id: string | null }
         | undefined;
       if (activeDev && (!activeDev.user_id || activeDev.user_id === userId)) {
         deviceIds.add(activeDev.id);
-        if (activeDev.legacy_anon_token) {
-          anonTokens.add(activeDev.legacy_anon_token);
-          verifiedDeviceAnonToken = activeDev.legacy_anon_token;
-        }
       }
     }
 
-    const fallbackUnboundToken =
-      !verifiedDeviceAnonToken && fallbackAnonToken ? fallbackAnonToken : null;
-
     const ownedDeviceList = Array.from(deviceIds);
-    const ownedAnonList = Array.from(anonTokens);
 
     const hostedSpaceMap = new Map<string, string>();
     const spUserRes = await pool.query(
@@ -565,22 +484,6 @@ export class PostgresIdentityRepository implements IdentityRepository {
       );
       for (const row of qrDevRes.rows as Array<{ id: string }>) ownedQrIds.add(row.id);
     }
-    if (ownedAnonList.length > 0) {
-      const qrTokRes = await pool.query(
-        `SELECT id FROM public.qr_codes
-         WHERE owner_anon_token = ANY($1::text[]) AND (owner_id IS NULL OR owner_id = $2::uuid)`,
-        [ownedAnonList, userId],
-      );
-      for (const row of qrTokRes.rows as Array<{ id: string }>) ownedQrIds.add(row.id);
-    }
-    if (fallbackUnboundToken) {
-      const qrUnboundRes = await pool.query(
-        `SELECT id FROM public.qr_codes
-         WHERE owner_anon_token = $1 AND owner_id IS NULL AND owner_device_id IS NULL`,
-        [fallbackUnboundToken],
-      );
-      for (const row of qrUnboundRes.rows as Array<{ id: string }>) ownedQrIds.add(row.id);
-    }
 
     const chatIds = new Set<string>();
     const cUserRes = await pool.query(
@@ -595,24 +498,6 @@ export class PostgresIdentityRepository implements IdentityRepository {
         [ownedDeviceList],
       );
       for (const c of cDevRes.rows as Array<{ id: string }>) chatIds.add(c.id);
-    }
-    if (ownedAnonList.length > 0) {
-      const cTokRes = await pool.query(
-        `SELECT id FROM public.chats
-         WHERE (anon_token_a = ANY($1::text[]) AND (participant_a_id IS NULL OR participant_a_id = $2::uuid))
-            OR (anon_token_b = ANY($1::text[]) AND (participant_b_id IS NULL OR participant_b_id = $2::uuid))`,
-        [ownedAnonList, userId],
-      );
-      for (const c of cTokRes.rows as Array<{ id: string }>) chatIds.add(c.id);
-    }
-    if (fallbackUnboundToken) {
-      const cUnboundRes = await pool.query(
-        `SELECT id FROM public.chats
-         WHERE (anon_token_a = $1 AND participant_a_id IS NULL AND device_a IS NULL)
-            OR (anon_token_b = $1 AND participant_b_id IS NULL AND device_b IS NULL)`,
-        [fallbackUnboundToken],
-      );
-      for (const c of cUnboundRes.rows as Array<{ id: string }>) chatIds.add(c.id);
     }
     if (ownedQrIds.size > 0) {
       const cQrRes = await pool.query(

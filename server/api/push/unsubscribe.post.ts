@@ -5,7 +5,7 @@ import { isSafeIdentifierValue } from "../../utils/server-utils";
 export default defineEventHandler(async (event) => {
   await enforceRateLimit(event, "push:unsubscribe", 30, 60_000);
   const data = await readValidatedBodySafe(event, pushUnsubscribeInputSchema);
-  const identity = await resolveIdentity(event, data.anonToken);
+  const identity = await resolveIdentity(event);
   const clauses: string[] = [];
   const params: unknown[] = [data.endpoint];
 

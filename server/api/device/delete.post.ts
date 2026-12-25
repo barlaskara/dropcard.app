@@ -8,12 +8,11 @@ export default defineEventHandler(async (event): Promise<DeviceDeleteOutput> => 
   const data = await readValidatedBodySafe(event, deviceDeleteInputSchema, {
     fallbackMessage: "Type DELETE to confirm deleting anonymous device data.",
   });
-  const identity = await resolveIdentity(event, data.anonToken);
+  const identity = await resolveIdentity(event);
 
   try {
     const result = await getBackendServices().identity.deleteAnonymousDevice({
       identity,
-      fallbackAnonToken: data.anonToken ?? null,
     });
     clearDeviceCookie(event);
     return result;

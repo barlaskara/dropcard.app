@@ -1,7 +1,6 @@
 import { computed, watch } from "vue";
 import type { ChatSummaryDto } from "@dropnote/contracts";
 import { apiClient } from "~/adapters/web/apiClient";
-import { getAnonToken } from "~/utils/anon";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import { extractChatIdFromUrl } from "~/features/chats/notificationRouting";
 import {
@@ -245,7 +244,6 @@ export function useNotifications() {
           .markRead({
             chatId,
             readAt: nextIso,
-            anonToken: getAnonToken() || undefined,
           })
           .catch(() => {});
       }
@@ -383,7 +381,6 @@ export function useNotifications() {
     syncChatsPromise = (async () => {
       try {
         const res = await apiClient.chats.list({
-          anonToken: getAnonToken() || undefined,
           fingerprint:
             !options?.bypassFingerprint && lastChatsFingerprint
               ? lastChatsFingerprint
@@ -419,9 +416,7 @@ export function useNotifications() {
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     syncRequestsPromise = (async () => {
       try {
-        const res = await apiClient.contacts.listRequests({
-          anonToken: getAnonToken() || undefined,
-        });
+        const res = await apiClient.contacts.listRequests();
         const nextLen = res.requests.length;
         if (pendingRequestsCount.value !== nextLen) {
           pendingRequestsCount.value = nextLen;

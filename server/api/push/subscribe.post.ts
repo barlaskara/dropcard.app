@@ -75,7 +75,7 @@ export default defineEventHandler(async (event) => {
     return { ok: true as const };
   }
 
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   if (!identity.deviceId && !identity.userId) {
     throw createError({ statusCode: 403, statusMessage: "Device identity required." });
   }

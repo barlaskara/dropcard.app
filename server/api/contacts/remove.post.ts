@@ -3,7 +3,7 @@ import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event) => {
   const data = await readValidatedBodySafe(event, contactRemoveInputSchema);
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().contacts.removeChat(identity, data);
   } catch (err) {

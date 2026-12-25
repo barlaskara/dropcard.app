@@ -3,20 +3,16 @@ import {
   avatarConfigSchema,
   avatarModeSchema,
   genderOptionSchema,
-  safeAnonTokenSchema,
   safeShortIdSchema,
 } from "../common/schemas";
 
-export const contactMyCodeInputSchema = z.object({
-  anonToken: safeAnonTokenSchema.optional(),
-});
+export const contactMyCodeInputSchema = z.object({});
 export const contactMyCodeOutputSchema = z.object({
   shortId: z.string(),
 });
 
 export const contactResolveInputSchema = z.object({
   shortId: safeShortIdSchema,
-  anonToken: safeAnonTokenSchema.optional(),
 });
 export const contactResolveOutputSchema = z.object({
   kind: z.enum(["note", "contact"]),
@@ -40,7 +36,6 @@ export const contactResolveOutputSchema = z.object({
 
 export const contactRequestInputSchema = z.object({
   shortId: safeShortIdSchema,
-  anonToken: safeAnonTokenSchema.optional(),
 });
 export const contactRequestOutputSchema = z.object({
   status: z.enum(["connected", "pending"]),
@@ -50,7 +45,6 @@ export const contactRequestOutputSchema = z.object({
 export const contactRespondInputSchema = z.object({
   requestId: z.string().uuid(),
   accept: z.boolean(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 export const contactRespondOutputSchema = z.object({
   status: z.enum(["connected", "ignored"]),
@@ -60,7 +54,6 @@ export const contactRespondOutputSchema = z.object({
 export const contactKeepInputSchema = z.object({
   chatId: z.string().uuid(),
   keep: z.boolean(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 export const contactKeepOutputSchema = z.object({
   my_keep: z.boolean(),
@@ -68,9 +61,7 @@ export const contactKeepOutputSchema = z.object({
   kind: z.enum(["note", "contact"]),
 });
 
-export const contactListRequestsInputSchema = z.object({
-  anonToken: safeAnonTokenSchema.optional(),
-});
+export const contactListRequestsInputSchema = z.object({});
 export const contactRequestItemSchema = z.object({
   id: z.string(),
   created_at: z.string(),
@@ -92,7 +83,6 @@ export const contactListRequestsOutputSchema = z.object({
 
 export const contactRemoveInputSchema = z.object({
   chatId: z.string().uuid(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 export const contactRemoveOutputSchema = z.object({
   ok: z.literal(true),

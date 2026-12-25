@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<NoteCreateOutput> => {
   const data = await readValidatedBodySafe(event, noteCreateInputSchema, {
     fallbackMessage: "Invalid note payload.",
   });
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().notes.create(data, identity);
   } catch (err) {

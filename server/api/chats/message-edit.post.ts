@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<ChatEditMessageOutput> 
   const data = await readValidatedBodySafe(event, chatEditMessageInputSchema, {
     fallbackMessage: "Invalid message edit request.",
   });
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().chats.editMessage(data, identity);
   } catch (err) {

@@ -62,7 +62,6 @@ export class IdentityService {
     sessionToken: string | null;
     authUserId: string | null;
     hasAuthHeader: boolean;
-    legacyAnonToken?: string | null;
   }): Promise<ActorIdentity> {
     const cookieDeviceId = await this.crypto.verifySessionToken(input.sessionToken);
     const nowIso = new Date(this.now()).toISOString();
@@ -73,7 +72,6 @@ export class IdentityService {
       return {
         deviceId: null,
         userId: input.authUserId,
-        anonToken: input.legacyAnonToken ?? null,
         requiresRotation: false,
         deviceMismatch: false,
       };
@@ -84,7 +82,6 @@ export class IdentityService {
       device,
       input.authUserId,
       input.hasAuthHeader,
-      input.legacyAnonToken,
     );
 
     if (access.deviceId) {
@@ -102,8 +99,7 @@ export class IdentityService {
     sessionToken: string | null;
     authUserId: string | null;
     hasAuthHeader: boolean;
-    legacyAnonToken?: string | null;
-  }): Promise<ActorIdentity & { anonToken: string }> {
+  }): Promise<ActorIdentity> {
     const identity = await this.resolve(input);
     if (identity.requiresRotation) {
       throw new ConflictError(
@@ -114,20 +110,18 @@ export class IdentityService {
     if (identity.deviceMismatch) {
       throw new UnauthorizedError("Your session has expired. Please sign in again.");
     }
-    if (!identity.anonToken) {
+    if (!identity.deviceId && !identity.userId) {
       throw new ValidationError("Device session not ready. Reload the page and try again.");
     }
-    return { ...identity, anonToken: identity.anonToken };
+    return identity;
   }
 
   async register(_input: DeviceRegisterInput): Promise<DeviceRegisterOutput> {
-    const legacyAnonToken = `${crypto.randomUUID()}.${crypto.randomUUID()}`;
     const nonce = `${crypto.randomUUID()}${crypto.randomUUID()}`;
 
     return await this.repo.createDeviceAndChallenge({
       publicKeyJwk: _input.publicKeyJwk,
       platform: _input.platform ?? null,
-      legacyAnonToken,
       nonce,
     });
   }
@@ -243,7 +237,6 @@ export class IdentityService {
     await this.repo.bindDeviceAndUnclaimedArtifacts({
       userId: input.userId,
       deviceId,
-      anonToken: input.identity.anonToken,
       nowIso: new Date(nowMs).toISOString(),
     });
 
@@ -340,7 +333,6 @@ export class IdentityService {
 
   async deleteAnonymousDevice(input: {
     identity: ActorIdentity;
-    fallbackAnonToken?: string | null;
   }): Promise<DeviceDeleteOutput> {
     if (input.identity.userId) {
       throw new ValidationError(
@@ -356,7 +348,6 @@ export class IdentityService {
     }
 
     let verifiedDeviceId: string | null = null;
-    let verifiedAnonToken: string | null = null;
 
     if (input.identity.deviceId) {
       const dev = await this.repo.findDeviceById(input.identity.deviceId);
@@ -367,19 +358,11 @@ export class IdentityService {
       }
       if (dev) {
         verifiedDeviceId = dev.id;
-        verifiedAnonToken = dev.legacy_anon_token ?? null;
       }
     }
 
-    const fallbackUnboundToken =
-      !verifiedAnonToken && input.fallbackAnonToken ? input.fallbackAnonToken : null;
-    const anonTokensToCheck = Array.from(
-      new Set([verifiedAnonToken, fallbackUnboundToken].filter((t): t is string => Boolean(t))),
-    );
-
     const deleted = await this.repo.deleteAnonymousDeviceArtifacts({
       verifiedDeviceId,
-      anonTokensToCheck,
     });
 
     await this.notifyDeletedChats(deleted.deletedChatTargets, verifiedDeviceId, null);
@@ -395,12 +378,10 @@ export class IdentityService {
   async deleteAccount(input: {
     userId: string;
     identity: ActorIdentity;
-    fallbackAnonToken?: string | null;
   }): Promise<AccountDeleteOutput> {
     const res = await this.repo.deleteAccountAndArtifacts({
       userId: input.userId,
       activeDeviceId: input.identity.deviceId,
-      fallbackAnonToken: input.fallbackAnonToken ?? null,
     });
 
     const nowMs = this.now();

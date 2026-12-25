@@ -1269,7 +1269,6 @@ export class RadarService {
         ? this.safety.getBlockedPeers({
             userId,
             deviceId: actor.deviceId,
-            anonToken: null,
             requiresRotation: false,
             deviceMismatch: false,
           })
@@ -1393,7 +1392,7 @@ export class RadarService {
 
   async sendWave(
     userId: string,
-    actor: Pick<ActorIdentity, "deviceId"> & { anonToken?: string | null },
+    actor: Pick<ActorIdentity, "deviceId">,
     input: SpaceWaveInput,
   ): Promise<SpaceWaveOutput> {
     if (!actor.deviceId) {
@@ -1420,7 +1419,6 @@ export class RadarService {
         actor: {
           userId,
           deviceId: actor.deviceId,
-          anonToken: null,
           requiresRotation: false,
           deviceMismatch: false,
         },
@@ -1512,8 +1510,6 @@ export class RadarService {
       device_b: peer.id,
       participant_a_id: userId,
       participant_b_id: peer.user_id,
-      anon_token_a: me.legacy_anon_token ?? actor.anonToken ?? crypto.randomUUID(),
-      anon_token_b: peer.legacy_anon_token ?? crypto.randomUUID(),
       bound_at: new Date(nowMs).toISOString(),
     });
 
@@ -1569,7 +1565,6 @@ export class RadarService {
         actor: {
           userId,
           deviceId: actor.deviceId,
-          anonToken: null,
           requiresRotation: false,
           deviceMismatch: false,
         },

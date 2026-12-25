@@ -8,7 +8,7 @@ export default defineEventHandler(async (event) => {
     data.avatarConfig !== undefined ||
     data.anonymity !== undefined ||
     data.avatarSeed !== undefined;
-  const actor = needsDeviceSync ? await resolveIdentity(event, data.anonToken) : undefined;
+  const actor = needsDeviceSync ? await resolveIdentity(event) : undefined;
   try {
     return await getBackendServices().profile.update(auth.userId, data, actor);
   } catch (err) {

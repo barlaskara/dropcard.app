@@ -224,8 +224,6 @@ export interface RadarRepository {
     device_b: string;
     participant_a_id: string;
     participant_b_id: string;
-    anon_token_a: string | null;
-    anon_token_b: string;
     bound_at: string;
   }): Promise<{ id: string }>;
 }

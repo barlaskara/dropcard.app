@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { safeAnonTokenSchema } from "../common/schemas";
 
 const BASE64URL_P256_COORD_RE = /^[A-Za-z0-9_-]{42,44}$/;
 
@@ -19,7 +18,6 @@ export const jwkSchema = z
 export const deviceRegisterInputSchema = z.object({
   publicKeyJwk: jwkSchema,
   platform: z.string().max(64).optional(),
-  legacyAnonToken: safeAnonTokenSchema.optional(),
 });
 
 export const deviceRegisterOutputSchema = z.object({
@@ -63,7 +61,6 @@ export const deviceDeleteInputSchema = z.object({
   confirm: z.literal("DELETE", {
     message: "Type DELETE to confirm deleting anonymous device data.",
   }),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const deviceDeleteOutputSchema = z.object({
@@ -77,7 +74,6 @@ export const accountDeleteInputSchema = z.object({
   confirm: z.literal("DELETE", {
     message: "Type DELETE to confirm account deletion.",
   }),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const accountDeleteOutputSchema = z.object({
@@ -88,9 +84,7 @@ export const accountDeleteOutputSchema = z.object({
   deletedDevices: z.number(),
 });
 
-export const deviceBindInputSchema = z.object({
-  anonToken: safeAnonTokenSchema.optional(),
-});
+export const deviceBindInputSchema = z.object({});
 
 export const deviceBindOutputSchema = z.object({
   ok: z.literal(true),

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   hexBitmapSchema,
-  safeAnonTokenSchema,
   safeShortIdSchema,
 } from "../common/schemas";
 
@@ -21,7 +20,6 @@ export function normalizeNoteLabel(label: string | null | undefined): string | n
 export const noteCreateInputSchema = z.object({
   message: z.string().trim().min(1).max(280),
   claimLimit: z.number().int().min(1).max(50),
-  anonToken: safeAnonTokenSchema.optional(),
   label: z.string().trim().min(1).max(64).optional(),
   doodleHex: hexBitmapSchema.optional(),
   doodleVariantsHex: z.array(hexBitmapSchema).max(5).optional(),
@@ -54,7 +52,6 @@ export const noteMatchInputSchema = z.object({
   orientationUncertain: z.boolean().optional(),
   lat: z.number().min(-90).max(90).nullable().optional(),
   lng: z.number().min(-180).max(180).nullable().optional(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const noteMatchOutputSchema = z.discriminatedUnion("status", [
@@ -110,7 +107,6 @@ export const noteMatchOutputSchema = z.discriminatedUnion("status", [
 
 export const noteClaimInputSchema = z.object({
   shortId: safeShortIdSchema,
-  anonToken: safeAnonTokenSchema.optional(),
   lat: z.number().min(-90).max(90).nullable().optional(),
   lng: z.number().min(-180).max(180).nullable().optional(),
 });
@@ -129,7 +125,6 @@ export const noteUpdateInputSchema = z
       .trim()
       .min(1, "Secret note cannot be empty.")
       .max(280, "Secret note is too long (max 280 characters)."),
-    anonToken: safeAnonTokenSchema.optional(),
   })
   .refine((val) => Boolean(val.shortId || val.chatId), {
     message: "Must provide shortId or chatId.",

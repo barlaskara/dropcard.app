@@ -5,7 +5,7 @@ export default defineEventHandler(async (event) => {
   await enforceRateLimit(event, "spaces:checkin", 30, 60_000);
   const auth = await requireAuth(event);
   const data = await readValidatedBodySafe(event, spaceCheckinInputSchema);
-  const identity = await resolveIdentity(event, data.anonToken);
+  const identity = await resolveIdentity(event);
   try {
     return await getBackendServices().radar.checkin(
       auth.userId,

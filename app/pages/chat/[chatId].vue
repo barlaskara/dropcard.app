@@ -50,7 +50,6 @@ import {
   isSessionExpiredError,
   sanitizeErrorMessage,
 } from "~/utils/sanitize-error";
-import { useAnonToken } from "~/composables/useAnonToken";
 import { refreshAuthSession, useAuthed } from "~/composables/useAuthed";
 import { bindCurrentDeviceToAccount, useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
@@ -95,7 +94,6 @@ const route = useRoute();
 const chatId = computed(() => String(route.params.chatId || ""));
 
 const { state: matchboxState } = useMatchbox();
-const anonToken = useAnonToken();
 const { authed } = useAuthed();
 const isOnline = useOnlineStatus();
 const { ready: deviceReady } = useDeviceIdentity();
@@ -232,7 +230,6 @@ async function handleSaveRenameChat() {
     const res = await apiClient.chats.rename({
       chatId: chatId.value,
       title: trimmed || null,
-      anonToken: anonToken.value || undefined,
     });
     const nextChat = {
       ...state.value.chat,
@@ -280,7 +277,6 @@ async function handleSaveEditedNote() {
     const res = await apiClient.notes.update({
       chatId: chatId.value,
       message: trimmed,
-      anonToken: anonToken.value || undefined,
     });
     if (res.success) {
       state.value.chat.opener_message = res.message;
@@ -545,7 +541,6 @@ async function loadChat(): Promise<string | null> {
     try {
       const res = await apiClient.chats.get({
         chatId: id,
-        anonToken: anonToken.value || undefined,
         limit: 100,
       });
       if (!alive || chatId.value !== id) return null;
@@ -650,7 +645,6 @@ async function loadOlderMessages() {
   try {
     const res = await apiClient.chats.get({
       chatId: targetChatId,
-      anonToken: anonToken.value || undefined,
       limit: 100,
       before: oldestReal.created_at,
     });
@@ -865,7 +859,6 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
   try {
     const res = await apiClient.chats.send({
       chatId: targetChatId,
-      anonToken: anonToken.value || undefined,
       body: target.body,
     });
     if (!alive || chatId.value !== targetChatId) return;
@@ -992,7 +985,6 @@ async function handleToggleArchiveChat() {
     const res = await apiClient.chats.archive({
       chatIds: [chatId.value],
       archived: nextArchive,
-      anonToken: anonToken.value || undefined,
     });
     if (res.updatedIds.includes(chatId.value)) {
       const nowIso = new Date().toISOString();
@@ -1066,7 +1058,6 @@ async function handleSaveMessageEdit() {
       chatId: targetChatId,
       messageId: target.id,
       body,
-      anonToken: anonToken.value || undefined,
     });
     if (!alive || chatId.value !== targetChatId) return;
     if (res?.message && state.value) {
@@ -1113,7 +1104,6 @@ async function handleConfirmDeleteMessage() {
     const res = await apiClient.chats.deleteMessage({
       chatId: targetChatId,
       messageId: target.id,
-      anonToken: anonToken.value || undefined,
     });
     if (!alive || chatId.value !== targetChatId) return;
     if (res?.message && state.value) {
@@ -1168,7 +1158,6 @@ async function handleKeepToggle() {
     const res = await apiClient.contacts.keep({
       chatId: chatId.value,
       keep: !state.value.chat.my_keep,
-      anonToken: anonToken.value || undefined,
     });
     const nextChat = {
       ...state.value.chat,
@@ -1202,7 +1191,6 @@ async function handleLeaveChat() {
   try {
     await apiClient.chats.leave({
       chatId: chatId.value,
-      anonToken: anonToken.value || undefined,
     });
     removeCachedChat(chatId.value);
     clearSessionDraft(chatId.value);

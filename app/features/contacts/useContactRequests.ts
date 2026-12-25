@@ -2,7 +2,6 @@ import { onUnmounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import type { ContactRequestItemDto } from "@dropnote/contracts";
 import { apiClient } from "~/adapters/web/apiClient";
-import { useAnonToken } from "~/composables/useAnonToken";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useNotifications } from "~/composables/useNotifications";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
@@ -11,7 +10,6 @@ import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 export type RequestRow = ContactRequestItemDto;
 
 export function useContactRequests(onChanged?: () => void) {
-  const anonToken = useAnonToken();
   const { ready } = useDeviceIdentity();
   const { pendingRequestsCount, requestsRevision, realtimeConnected, syncPendingRequests } =
     useNotifications();
@@ -23,15 +21,13 @@ export function useContactRequests(onChanged?: () => void) {
 
   async function load() {
     if (!isOnline.value) return;
-    const res = await apiClient.contacts.listRequests({
-      anonToken: anonToken.value || undefined,
-    });
+    const res = await apiClient.contacts.listRequests();
     requests.value = res.requests;
     pendingRequestsCount.value = res.requests.length;
   }
 
   watch(
-    [ready, anonToken, requestsRevision],
+    [ready, requestsRevision],
     ([isReady]) => {
       if (!isReady) return;
       load().catch(() => {});
@@ -66,7 +62,6 @@ export function useContactRequests(onChanged?: () => void) {
       const res = await apiClient.contacts.respond({
         requestId: req.id,
         accept,
-        anonToken: anonToken.value || undefined,
       });
       await load();
       await syncPendingRequests();

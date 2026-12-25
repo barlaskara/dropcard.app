@@ -906,8 +906,6 @@ export class PostgresRadarRepository implements RadarRepository {
     device_b: string;
     participant_a_id: string;
     participant_b_id: string;
-    anon_token_a: string | null;
-    anon_token_b: string;
     bound_at: string;
   }): Promise<{ id: string }> {
     try {
@@ -915,17 +913,15 @@ export class PostgresRadarRepository implements RadarRepository {
         `INSERT INTO public.chats (
            kind, expires_at, device_a, device_b,
            participant_a_id, participant_b_id,
-           anon_token_a, anon_token_b, bound_at
+           bound_at
          )
-         VALUES ('note', NULL, $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7::timestamptz)
+         VALUES ('note', NULL, $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::timestamptz)
          RETURNING id`,
         [
           input.device_a,
           input.device_b,
           input.participant_a_id,
           input.participant_b_id,
-          input.anon_token_a,
-          input.anon_token_b,
           input.bound_at,
         ],
       );

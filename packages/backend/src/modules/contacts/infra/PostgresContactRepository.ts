@@ -89,7 +89,6 @@ export class PostgresContactRepository implements ContactRepository {
   async createContactQr(input: {
     short_id: string;
     owner_device_id: string;
-    owner_anon_token: string | null;
     owner_id: string | null;
     expires_at: string;
   }): Promise<{ short_id: string }> {
@@ -97,14 +96,13 @@ export class PostgresContactRepository implements ContactRepository {
       const res = await this.deps.getPool().query(
         `INSERT INTO public.qr_codes (
            short_id, kind, message, claim_limit,
-           owner_device_id, owner_anon_token, owner_id, expires_at
+           owner_device_id, owner_id, expires_at
          )
-         VALUES ($1, 'contact', 'Personal contact code', 50, $2::uuid, $3, $4::uuid, $5::timestamptz)
+         VALUES ($1, 'contact', 'Personal contact code', 50, $2::uuid, $3::uuid, $4::timestamptz)
          RETURNING short_id`,
         [
           input.short_id,
           input.owner_device_id,
-          input.owner_anon_token,
           input.owner_id,
           input.expires_at,
         ],
@@ -131,7 +129,7 @@ export class PostgresContactRepository implements ContactRepository {
   ): Promise<ContactQrRecord | null> {
     if (variants.length === 0) return null;
     const params: unknown[] = [variants];
-    let sql = `SELECT id, kind, message, label, doodle_hex, owner_device_id, owner_anon_token,
+    let sql = `SELECT id, kind, message, label, doodle_hex, owner_device_id,
                       owner_id, expires_at, locked, claim_limit, claims_used, short_id,
                       lat, lng, radius_m, location_label
                FROM public.qr_codes
@@ -156,7 +154,7 @@ export class PostgresContactRepository implements ContactRepository {
 
   async findChatsByQrCodeId(qrCodeId: string): Promise<ChatRowRecord[]> {
     const res = await this.deps.getPool().query(
-      `SELECT id, kind, qr_code_id, anon_token_a, anon_token_b, device_a, device_b,
+      `SELECT id, kind, qr_code_id, device_a, device_b,
               participant_a_id, participant_b_id, left_a_at, left_b_at, expires_at, last_activity_at
        FROM public.chats
        WHERE qr_code_id = $1::uuid`,
@@ -382,7 +380,7 @@ export class PostgresContactRepository implements ContactRepository {
       `SELECT c.id, c.kind, c.qr_code_id, c.keep_a, c.keep_b, c.expires_at, c.last_activity_at,
               c.created_at, c.left_a_at, c.left_b_at, c.archived_a_at, c.archived_b_at,
               c.unarchived_a_at, c.unarchived_b_at, c.device_a, c.device_b,
-              c.anon_token_a, c.anon_token_b, c.participant_a_id, c.participant_b_id,
+              c.participant_a_id, c.participant_b_id,
               q.expires_at AS qr_expires_at,
               q.claim_limit AS qr_claim_limit,
               q.claims_used AS qr_claims_used
@@ -412,8 +410,6 @@ export class PostgresContactRepository implements ContactRepository {
       unarchived_b_at: toIsoOrNull(row.unarchived_b_at),
       device_a: row.device_a ?? null,
       device_b: row.device_b ?? null,
-      anon_token_a: row.anon_token_a ?? null,
-      anon_token_b: row.anon_token_b ?? null,
       participant_a_id: row.participant_a_id ?? null,
       participant_b_id: row.participant_b_id ?? null,
       qr_codes:

@@ -5,7 +5,7 @@ export default defineEventHandler(async (event): Promise<NoteUpdateOutput> => {
   const data = await readValidatedBodySafe(event, noteUpdateInputSchema, {
     fallbackMessage: "Invalid update request.",
   });
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().notes.update(data, identity);
   } catch (err) {

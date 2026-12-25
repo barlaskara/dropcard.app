@@ -12,7 +12,6 @@ import DropConsensusStrip from "~/components/drawcode/DropConsensusStrip.vue";
 import DropVerifyForm from "~/components/drawcode/DropVerifyForm.vue";
 import DropConfirmedView from "~/components/drawcode/DropConfirmedView.vue";
 import { apiClient } from "~/adapters/web/apiClient";
-import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { useAuthed } from "~/composables/useAuthed";
 import { useLocationLock } from "~/features/location/useLocationLock";
@@ -512,11 +511,9 @@ async function handleFinalDrop() {
     pinPayload.value;
 
   try {
-    const token = getAnonToken();
     const row = await apiClient.notes.create({
       message: trimmed,
       claimLimit: claimLimit.value,
-      anonToken: token || undefined,
       doodleHex: doodleHex.value,
       ...(doodleVariantsHex.value.length > 0
         ? { doodleVariantsHex: doodleVariantsHex.value }

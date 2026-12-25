@@ -22,8 +22,6 @@ const SAFE_IDENTIFIER_VALUE = /^[a-zA-Z0-9._:-]{1,128}$/;
 export interface ChatSlots {
   device_a: string | null;
   device_b: string | null;
-  anon_token_a: string | null;
-  anon_token_b: string | null;
   participant_a_id: string | null;
   participant_b_id: string | null;
 }
@@ -79,75 +77,53 @@ export function isSafeFilterValue(val: string | null | undefined): val is string
 export function resolveChatSlot(
   chat: Pick<
     ChatSlots,
-    | "participant_a_id"
-    | "participant_b_id"
-    | "device_a"
-    | "device_b"
-    | "anon_token_a"
-    | "anon_token_b"
+    "participant_a_id" | "participant_b_id" | "device_a" | "device_b"
   >,
-  actor: Pick<ActorIdentity, "userId" | "deviceId" | "anonToken">,
+  actor: Pick<ActorIdentity, "userId" | "deviceId">,
 ): "a" | "b" | null {
   if (chat.participant_a_id != null) {
     if (actor.userId && chat.participant_a_id === actor.userId) return "a";
   } else {
     if (actor.deviceId && chat.device_a === actor.deviceId) return "a";
-    if (actor.anonToken && chat.anon_token_a === actor.anonToken) return "a";
   }
 
   if (chat.participant_b_id != null) {
     if (actor.userId && chat.participant_b_id === actor.userId) return "b";
   } else {
     if (actor.deviceId && chat.device_b === actor.deviceId) return "b";
-    if (actor.anonToken && chat.anon_token_b === actor.anonToken) return "b";
   }
 
   return null;
 }
 
 export function isChatPendingUnjoined(
-  chat: Pick<ChatSlots, "anon_token_b" | "device_b" | "participant_b_id"> & {
+  chat: Pick<ChatSlots, "device_b" | "participant_b_id"> & {
     kind?: string | null;
     left_b_at?: string | null;
   },
 ): boolean {
   if ((chat.kind ?? "note") !== "note") return false;
   if (chat.left_b_at != null) return false;
-  return (
-    chat.anon_token_b == null &&
-    chat.device_b == null &&
-    chat.participant_b_id == null
-  );
+  return chat.device_b == null && chat.participant_b_id == null;
 }
 
 export function isSlotAnonymous(
   chat: Pick<
     ChatSlots,
-    | "participant_a_id"
-    | "participant_b_id"
-    | "device_a"
-    | "device_b"
-    | "anon_token_a"
-    | "anon_token_b"
+    "participant_a_id" | "participant_b_id" | "device_a" | "device_b"
   >,
   slot: "a" | "b",
 ): boolean {
   const userId = slot === "a" ? chat.participant_a_id : chat.participant_b_id;
   if (userId != null) return false;
   const deviceId = slot === "a" ? chat.device_a : chat.device_b;
-  const anonToken = slot === "a" ? chat.anon_token_a : chat.anon_token_b;
-  return deviceId != null || anonToken != null;
+  return deviceId != null;
 }
 
 export function hasPeerAccountDeleted(
   chat: Pick<
     ChatSlots,
-    | "participant_a_id"
-    | "participant_b_id"
-    | "device_a"
-    | "device_b"
-    | "anon_token_a"
-    | "anon_token_b"
+    "participant_a_id" | "participant_b_id" | "device_a" | "device_b"
   > &
     Pick<ChatRowRecord, "left_a_at" | "left_b_at">,
   slot: "a" | "b",
@@ -156,8 +132,7 @@ export function hasPeerAccountDeleted(
   const peerSlot = slot === "a" ? "b" : "a";
   const peerUserId = peerSlot === "a" ? chat.participant_a_id : chat.participant_b_id;
   const peerDeviceId = peerSlot === "a" ? chat.device_a : chat.device_b;
-  const peerAnonToken = peerSlot === "a" ? chat.anon_token_a : chat.anon_token_b;
-  return peerUserId == null && peerDeviceId == null && peerAnonToken == null;
+  return peerUserId == null && peerDeviceId == null;
 }
 
 export function isChatFrozen(chat: Pick<ChatRowRecord, "frozen_at">): boolean {
@@ -190,7 +165,7 @@ export function getSlotCustomTitle(
 export function shouldHardDeleteOnLeave(
   chat: Pick<
     ChatRowRecord,
-    "anon_token_b" | "device_b" | "participant_b_id" | "left_a_at" | "left_b_at"
+    "device_b" | "participant_b_id" | "left_a_at" | "left_b_at"
   >,
   slot: "a" | "b",
 ): boolean {
@@ -299,8 +274,6 @@ export function computeSlotArchiveState(
     participant_b_id?: string | null;
     device_a?: string | null;
     device_b?: string | null;
-    anon_token_a?: string | null;
-    anon_token_b?: string | null;
   },
   slot: "a" | "b",
   nowMs = Date.now(),
@@ -314,7 +287,6 @@ export function computeSlotArchiveState(
   const isPending =
     (chat.kind ?? "note") === "note" &&
     chat.left_b_at == null &&
-    chat.anon_token_b === null &&
     chat.device_b === null &&
     chat.participant_b_id === null;
 
@@ -342,8 +314,6 @@ export function computeSlotArchiveState(
       participant_b_id: chat.participant_b_id ?? null,
       device_a: chat.device_a ?? null,
       device_b: chat.device_b ?? null,
-      anon_token_a: chat.anon_token_a ?? null,
-      anon_token_b: chat.anon_token_b ?? null,
     },
     slot,
   );
@@ -377,8 +347,6 @@ export function evaluateChatRetention(
     left_b_at?: string | null;
     unarchived_a_at?: string | null;
     unarchived_b_at?: string | null;
-    anon_token_a?: string | null;
-    anon_token_b?: string | null;
     device_a?: string | null;
     device_b?: string | null;
     participant_a_id?: string | null;
@@ -393,7 +361,6 @@ export function evaluateChatRetention(
   const isPending =
     (chat.kind ?? "note") === "note" &&
     chat.left_b_at == null &&
-    chat.anon_token_b === null &&
     chat.device_b === null &&
     chat.participant_b_id === null;
 
@@ -420,8 +387,6 @@ export function evaluateChatRetention(
     participant_b_id: chat.participant_b_id ?? null,
     device_a: chat.device_a ?? null,
     device_b: chat.device_b ?? null,
-    anon_token_a: chat.anon_token_a ?? null,
-    anon_token_b: chat.anon_token_b ?? null,
   };
 
   const aMs = getEffectiveActivityMs(chat, "a");
@@ -456,8 +421,6 @@ export function isChatRecordExpired(
     left_b_at?: string | null;
     unarchived_a_at?: string | null;
     unarchived_b_at?: string | null;
-    anon_token_a?: string | null;
-    anon_token_b?: string | null;
     device_a?: string | null;
     device_b?: string | null;
     participant_a_id?: string | null;

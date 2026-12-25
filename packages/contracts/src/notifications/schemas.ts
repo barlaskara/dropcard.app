@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { safeAnonTokenSchema } from "../common/schemas";
 
 const ALLOWED_PUSH_HOST_EXACT = new Set([
   "fcm.googleapis.com",
@@ -81,7 +80,6 @@ export const pushSubscribeInputSchema = z.object({
   endpoint: pushEndpointSchema,
   p256dh: pushP256dhSchema,
   auth: pushAuthSchema,
-  anonToken: safeAnonTokenSchema.optional(),
   oldEndpoint: pushEndpointSchema.optional(),
   backgroundRotation: z.boolean().optional(),
 });
@@ -92,16 +90,13 @@ export const pushSubscribeOutputSchema = z.object({
 
 export const pushUnsubscribeInputSchema = z.object({
   endpoint: pushEndpointSchema,
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const pushUnsubscribeOutputSchema = z.object({
   ok: z.literal(true),
 });
 
-export const pushTestInputSchema = z.object({
-  anonToken: safeAnonTokenSchema.optional(),
-});
+export const pushTestInputSchema = z.object({});
 
 export const pushTestOutputSchema = z.object({
   sent: z.number(),

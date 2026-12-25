@@ -51,16 +51,13 @@ function isAnonChatSlot(
     participant_b_id?: string | null;
     device_a?: string | null;
     device_b?: string | null;
-    anon_token_a?: string | null;
-    anon_token_b?: string | null;
   },
   slot: "a" | "b",
 ): boolean {
   const userId = slot === "a" ? chat.participant_a_id : chat.participant_b_id;
   if (userId != null) return false;
   const deviceId = slot === "a" ? chat.device_a : chat.device_b;
-  const anonToken = slot === "a" ? chat.anon_token_a : chat.anon_token_b;
-  return deviceId != null || anonToken != null;
+  return deviceId != null;
 }
 
 export function isChatExpired(
@@ -75,8 +72,6 @@ export function isChatExpired(
     left_b_at?: string | null;
     unarchived_a_at?: string | null;
     unarchived_b_at?: string | null;
-    anon_token_a?: string | null;
-    anon_token_b?: string | null;
     device_a?: string | null;
     device_b?: string | null;
     participant_a_id?: string | null;
@@ -88,7 +83,6 @@ export function isChatExpired(
   const isPending =
     (chat.kind ?? "note") === "note" &&
     chat.left_b_at == null &&
-    chat.anon_token_b === null &&
     chat.device_b === null &&
     chat.participant_b_id === null;
   if (isPending) {
@@ -160,7 +154,6 @@ export async function pruneDmNotesForDeletedRequests(
  */
 export async function cleanupExpiredAnonymousDevices(options?: {
   candidateDeviceIds?: Array<string | null | undefined>;
-  candidateAnonTokens?: Array<string | null | undefined>;
   includeIdleDevices?: boolean;
   nowMs?: number;
 }): Promise<{ deletedDeviceIds: string[] }> {
@@ -168,17 +161,13 @@ export async function cleanupExpiredAnonymousDevices(options?: {
   const candidateDeviceIds = Array.from(
     new Set((options?.candidateDeviceIds ?? []).filter((id): id is string => Boolean(id))),
   );
-  const candidateAnonTokens = Array.from(
-    new Set((options?.candidateAnonTokens ?? []).filter((t): t is string => Boolean(t))),
-  );
   const includeIdleDevices = options?.includeIdleDevices ?? true;
   const { cfg } = getRetention();
 
   await getDbPool().query(
-    `SELECT public.cleanup_expired_anonymous_devices($1::uuid[], $2::text[], $3::boolean, $4::int)`,
+    `SELECT public.cleanup_expired_anonymous_devices($1::uuid[], $2::boolean, $3::int)`,
     [
       candidateDeviceIds.length > 0 ? candidateDeviceIds : null,
-      candidateAnonTokens.length > 0 ? candidateAnonTokens : null,
       includeIdleDevices,
       cfg.anonUserInactivityDeleteDays,
     ],
@@ -201,7 +190,7 @@ export async function cleanupChatArtifacts(options: {
 }) {
   const pool = getDbPool();
   const chatRes = await pool.query(
-    `SELECT id, qr_code_id, anon_token_a, anon_token_b, device_a, device_b,
+    `SELECT id, qr_code_id, device_a, device_b,
             participant_a_id, participant_b_id
      FROM public.chats
      WHERE id = $1::uuid
@@ -212,8 +201,6 @@ export async function cleanupChatArtifacts(options: {
     | {
         id: string;
         qr_code_id: string | null;
-        anon_token_a: string | null;
-        anon_token_b: string | null;
         device_a: string | null;
         device_b: string | null;
         participant_a_id: string | null;
@@ -226,7 +213,6 @@ export async function cleanupChatArtifacts(options: {
     options.wasPendingUnjoined ??
     Boolean(
       chatRow &&
-        chatRow.anon_token_b == null &&
         chatRow.device_b == null &&
         chatRow.participant_b_id == null,
     );
@@ -290,7 +276,6 @@ export async function cleanupChatArtifacts(options: {
   if (options.pruneExpiredDevices && chatRow) {
     await cleanupExpiredAnonymousDevices({
       candidateDeviceIds: [chatRow.device_a, chatRow.device_b],
-      candidateAnonTokens: [chatRow.anon_token_a, chatRow.anon_token_b],
       includeIdleDevices: false,
     }).catch(() => {});
   }
@@ -303,15 +288,15 @@ export async function cleanupQrNote(
   const pool = getDbPool();
   const nowMs = Date.now();
   const qrRes = await pool.query(
-    `SELECT id, owner_device_id, owner_anon_token FROM public.qr_codes WHERE id = $1::uuid LIMIT 1`,
+    `SELECT id, owner_device_id FROM public.qr_codes WHERE id = $1::uuid LIMIT 1`,
     [qrId],
   );
   const qrRow = qrRes.rows[0] as
-    | { id: string; owner_device_id: string | null; owner_anon_token: string | null }
+    | { id: string; owner_device_id: string | null }
     | undefined;
 
   const chatsRes = await pool.query(
-    `SELECT id, kind, device_a, device_b, anon_token_a, anon_token_b, participant_b_id,
+    `SELECT id, kind, device_a, device_b, participant_b_id,
             keep_a, keep_b, left_a_at, left_b_at, unarchived_a_at, unarchived_b_at,
             created_at, expires_at, last_activity_at
      FROM public.chats
@@ -321,8 +306,7 @@ export async function cleanupQrNote(
   const linkedChats = chatsRes.rows as Array<Record<string, any>>;
 
   const deletableChats = linkedChats.filter((c) => {
-    const isPendingUnjoined =
-      c.anon_token_b == null && c.device_b == null && c.participant_b_id == null;
+    const isPendingUnjoined = c.device_b == null && c.participant_b_id == null;
     const normalized = {
       ...c,
       left_a_at: toIsoOrNull(c.left_a_at),
@@ -339,14 +323,11 @@ export async function cleanupQrNote(
 
   const chatIds = deletableChats.map((c) => String(c.id));
   const candidateDeviceIds: Array<string | null | undefined> = [];
-  const candidateAnonTokens: Array<string | null | undefined> = [];
   if (!hasLiveJoinedChats) {
     candidateDeviceIds.push(qrRow?.owner_device_id);
-    candidateAnonTokens.push(qrRow?.owner_anon_token);
   }
   for (const chat of deletableChats) {
     candidateDeviceIds.push(chat.device_a, chat.device_b);
-    candidateAnonTokens.push(chat.anon_token_a, chat.anon_token_b);
   }
 
   if (chatIds.length > 0) {
@@ -369,13 +350,9 @@ export async function cleanupQrNote(
 
   await deleteNoteQrOnly(qrId);
 
-  if (
-    options?.pruneExpiredDevices &&
-    (candidateDeviceIds.length > 0 || candidateAnonTokens.length > 0)
-  ) {
+  if (options?.pruneExpiredDevices && candidateDeviceIds.length > 0) {
     await cleanupExpiredAnonymousDevices({
       candidateDeviceIds,
-      candidateAnonTokens,
       includeIdleDevices: false,
     }).catch(() => {});
   }

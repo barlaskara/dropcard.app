@@ -65,7 +65,6 @@ export class SafetyService {
 
     const resolved = await this.repo.resolveTargetForActor({
       actor,
-      anonToken: input.anonToken ?? actor.anonToken,
       targetKind: input.targetKind,
       targetId: input.targetId,
     });
@@ -164,7 +163,6 @@ export class SafetyService {
 
     const resolved = await this.repo.resolveTargetForActor({
       actor,
-      anonToken: input.anonToken ?? actor.anonToken,
       targetKind: input.targetKind,
       targetId: input.targetId,
     });

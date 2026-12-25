@@ -1024,16 +1024,14 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
       await client.query(
         `UPDATE public.chats
          SET left_a_at = COALESCE(left_a_at, now()),
-             device_a = NULL,
-             anon_token_a = NULL
+             device_a = NULL
          WHERE device_a = $1::uuid AND participant_a_id IS NULL`,
         [input.deviceId],
       );
       await client.query(
         `UPDATE public.chats
          SET left_b_at = COALESCE(left_b_at, now()),
-             device_b = NULL,
-             anon_token_b = NULL
+             device_b = NULL
          WHERE device_b = $1::uuid AND participant_b_id IS NULL`,
         [input.deviceId],
       );

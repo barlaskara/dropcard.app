@@ -103,7 +103,7 @@ export class PostgresPresenceRepository implements PresenceRepository {
     const res = await this.deps
       .getPool()
       .query(
-        `SELECT id, user_id, label, legacy_anon_token FROM public.devices WHERE id = ANY($1::uuid[])`,
+        `SELECT id, user_id, label FROM public.devices WHERE id = ANY($1::uuid[])`,
         [deviceIds],
       );
 
@@ -112,12 +112,10 @@ export class PostgresPresenceRepository implements PresenceRepository {
         id: string;
         user_id: string | null;
         label?: string | null;
-        legacy_anon_token?: string | null;
       }>
     ).map((d) => ({
       id: d.id,
       user_id: d.user_id ?? null,
-      legacy_anon_token: d.legacy_anon_token ?? null,
       presence: parseDevicePresence(d.label),
     }));
   }

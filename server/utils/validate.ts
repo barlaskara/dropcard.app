@@ -6,7 +6,6 @@ import { getDbPool, hasConfiguredDatabase } from "./db";
 import { resolveDropNoteRuntimeEnv } from "./runtime-env";
 export {
   hexBitmapSchema,
-  safeAnonTokenSchema,
   safeHttpUrlSchema,
   safeHttpsUrlSchema,
   safeShortIdSchema,

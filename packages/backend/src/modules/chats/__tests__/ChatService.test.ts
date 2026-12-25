@@ -22,7 +22,6 @@ function makeActor(overrides: Partial<ActorIdentity> = {}): ActorIdentity {
   return {
     deviceId: null,
     userId: null,
-    anonToken: null,
     requiresRotation: false,
     deviceMismatch: false,
     ...overrides,
@@ -56,13 +55,11 @@ describe("ChatService & ChatPolicy", () => {
       participant_b_id: null,
       device_a: "dev-a",
       device_b: "dev-b",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
     };
 
-    // Stale anonToken or deviceId cannot reclaim an account-bound slot without matching userId
+    // Stale deviceId cannot reclaim an account-bound slot without matching userId
     expect(
-      resolveChatSlot(boundChat, makeActor({ deviceId: "dev-a", anonToken: "tok-a" })),
+      resolveChatSlot(boundChat, makeActor({ deviceId: "dev-a" })),
     ).toBeNull();
     expect(
       resolveChatSlot(boundChat, makeActor({ userId: "user-other", deviceId: "dev-a" })),
@@ -70,7 +67,7 @@ describe("ChatService & ChatPolicy", () => {
     expect(
       resolveChatSlot(boundChat, makeActor({ userId: "user-a" })),
     ).toBe("a");
-    // Unbound slot B remains accessible via device/anonToken
+    // Unbound slot B remains accessible via deviceId
     expect(
       resolveChatSlot(boundChat, makeActor({ deviceId: "dev-b" })),
     ).toBe("b");
@@ -79,7 +76,7 @@ describe("ChatService & ChatPolicy", () => {
   it("lists accessible chats, triggers lazy cleanup for expired chats, and filters incoming_ats", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, service } = setupChats(nowMs);
-    const actor = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const actor = makeActor({ deviceId: "dev-a", userId: "usr-a" });
 
     repo.seedChat({
       id: "chat-live",
@@ -89,8 +86,6 @@ describe("ChatService & ChatPolicy", () => {
       keep_b: true,
       device_a: "dev-a",
       device_b: "dev-b",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
       participant_a_id: null,
       participant_b_id: null,
       bound_at: null,
@@ -106,8 +101,6 @@ describe("ChatService & ChatPolicy", () => {
       qr_code_id: null,
       device_a: "dev-a",
       device_b: "dev-c",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-c",
       participant_a_id: "usr-a",
       participant_b_id: "usr-c",
       bound_at: new Date(nowMs - 40 * 86_400_000).toISOString(),
@@ -124,8 +117,6 @@ describe("ChatService & ChatPolicy", () => {
       keep_b: false,
       device_a: "dev-a",
       device_b: "dev-d",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-d",
       participant_a_id: null,
       participant_b_id: null,
       bound_at: null,
@@ -161,9 +152,9 @@ describe("ChatService & ChatPolicy", () => {
   it("handles get synthetic opener, expired/forbidden errors, and send notifications", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, realtime, push, service } = setupChats(nowMs);
-    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
-    const bob = makeActor({ deviceId: "dev-b", userId: "usr-b", anonToken: "tok-b" });
-    const outsider = makeActor({ deviceId: "dev-x", userId: "usr-x", anonToken: "tok-x" });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a" });
+    const bob = makeActor({ deviceId: "dev-b", userId: "usr-b" });
+    const outsider = makeActor({ deviceId: "dev-x", userId: "usr-x" });
 
     repo.seedChat({
       id: "chat-1",
@@ -171,8 +162,6 @@ describe("ChatService & ChatPolicy", () => {
       qr_code_id: "qr-1",
       device_a: "dev-a",
       device_b: "dev-b",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: new Date(nowMs).toISOString(),
@@ -229,8 +218,6 @@ describe("ChatService & ChatPolicy", () => {
       qr_code_id: "qr-pending-expired",
       device_a: "dev-a",
       device_b: null,
-      anon_token_a: "tok-a",
-      anon_token_b: null,
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
@@ -247,7 +234,7 @@ describe("ChatService & ChatPolicy", () => {
   it("preserves incoming_ats after >40 own messages and resolves peer_name", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, service } = setupChats(nowMs);
-    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a" });
 
     repo.seedProfile("usr-b", "Lina");
     repo.seedChat({
@@ -256,8 +243,6 @@ describe("ChatService & ChatPolicy", () => {
       qr_code_id: null,
       device_a: "dev-a",
       device_b: "dev-b",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: new Date(nowMs).toISOString(),
@@ -296,8 +281,8 @@ describe("ChatService & ChatPolicy", () => {
   it("enforces 4-reply quota for anonymous receivers, keeps droppers unrestricted, blocks links, handles freeze & leave", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, safety, service } = setupChats(nowMs);
-    const dropper = makeActor({ deviceId: "dev-drop", userId: "usr-drop", anonToken: "tok-a" });
-    const anonReceiver = makeActor({ deviceId: "dev-recv", userId: null, anonToken: "tok-b" });
+    const dropper = makeActor({ deviceId: "dev-drop", userId: "usr-drop" });
+    const anonReceiver = makeActor({ deviceId: "dev-recv", userId: null });
 
     repo.seedChat({
       id: "chat-quota",
@@ -305,8 +290,6 @@ describe("ChatService & ChatPolicy", () => {
       qr_code_id: "qr-q",
       device_a: "dev-drop",
       device_b: "dev-recv",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
       participant_a_id: "usr-drop",
       participant_b_id: null,
       bound_at: null,
@@ -366,8 +349,8 @@ describe("ChatService & ChatPolicy", () => {
   it("supports per-side soft deletion ('party left') without OS push, hard-deletes on second leave or pending note, and private per-side rename", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, realtime, push, service } = setupChats(nowMs);
-    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
-    const bob = makeActor({ deviceId: "dev-b", userId: "usr-b", anonToken: "tok-b" });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a" });
+    const bob = makeActor({ deviceId: "dev-b", userId: "usr-b" });
 
     repo.seedChat({
       id: "chat-pair",
@@ -377,8 +360,6 @@ describe("ChatService & ChatPolicy", () => {
       keep_b: true,
       device_a: "dev-a",
       device_b: "dev-b",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: new Date(nowMs).toISOString(),
@@ -449,8 +430,6 @@ describe("ChatService & ChatPolicy", () => {
       qr_code_id: "qr-pending",
       device_a: "dev-a",
       device_b: null,
-      anon_token_a: "tok-a",
-      anon_token_b: null,
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
@@ -465,7 +444,7 @@ describe("ChatService & ChatPolicy", () => {
   it("keeps unjoined pending chats active until qr_codes.expires_at passes, then expires and cleans up", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, service } = setupChats(nowMs);
-    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a" });
 
     repo.seedChat({
       id: "chat-unjoined-7d",
@@ -473,8 +452,6 @@ describe("ChatService & ChatPolicy", () => {
       qr_code_id: "qr-unjoined-7d",
       device_a: "dev-a",
       device_b: null,
-      anon_token_a: "tok-a",
-      anon_token_b: null,
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
@@ -508,8 +485,8 @@ describe("ChatService & ChatPolicy", () => {
   it("deletes qr_codes immediately on 1-to-1 leave or creator leave, while keeping multi-claim qr_codes when receiver leaves", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, service } = setupChats(nowMs);
-    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
-    const bob = makeActor({ deviceId: "dev-b", userId: "usr-b", anonToken: "tok-b" });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a" });
+    const bob = makeActor({ deviceId: "dev-b", userId: "usr-b" });
 
     // 1-to-1 chat: even if receiver (slot B) leaves first, qr_codes is deleted immediately
     repo.seedChat({
@@ -518,8 +495,6 @@ describe("ChatService & ChatPolicy", () => {
       qr_code_id: "qr-1on1",
       device_a: "dev-a",
       device_b: "dev-b",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: new Date(nowMs).toISOString(),
@@ -540,8 +515,6 @@ describe("ChatService & ChatPolicy", () => {
       qr_code_id: "qr-multi",
       device_a: "dev-a",
       device_b: "dev-b",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: new Date(nowMs).toISOString(),
@@ -563,8 +536,8 @@ describe("ChatService & ChatPolicy", () => {
   it("supports editing and soft-deleting individual messages with ownership, link blocking, and anon quota preservation", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, realtime, service } = setupChats(nowMs);
-    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
-    const anonBob = makeActor({ deviceId: "dev-b", userId: null, anonToken: "tok-b" });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a" });
+    const anonBob = makeActor({ deviceId: "dev-b", userId: null });
 
     repo.seedChat({
       id: "chat-msg-ops",
@@ -572,8 +545,6 @@ describe("ChatService & ChatPolicy", () => {
       qr_code_id: null,
       device_a: "dev-a",
       device_b: "dev-b",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
@@ -677,8 +648,8 @@ describe("ChatService & ChatPolicy", () => {
       now: () => currentNow,
     });
 
-    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
-    const bob = makeActor({ deviceId: "dev-b", userId: "usr-b", anonToken: "tok-b" });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a" });
+    const bob = makeActor({ deviceId: "dev-b", userId: "usr-b" });
 
     // 1. Registered users' joined note idle for 8 days -> NEVER auto-archived, auto_delete_at = null
     repo.seedChat({
@@ -689,8 +660,6 @@ describe("ChatService & ChatPolicy", () => {
       keep_b: false,
       device_a: "dev-a",
       device_b: "dev-b",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: new Date(currentNow - 8 * DAY).toISOString(),
@@ -708,8 +677,6 @@ describe("ChatService & ChatPolicy", () => {
       keep_b: false,
       device_a: "dev-a",
       device_b: null,
-      anon_token_a: "tok-a",
-      anon_token_b: null,
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
@@ -734,8 +701,6 @@ describe("ChatService & ChatPolicy", () => {
       keep_b: true,
       device_a: "dev-a",
       device_b: "dev-anon-b",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-anon-b",
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: new Date(currentNow - 8 * DAY).toISOString(),
@@ -758,7 +723,7 @@ describe("ChatService & ChatPolicy", () => {
       created_at: new Date(currentNow - 8 * DAY).toISOString(),
     });
 
-    const anonBob = makeActor({ deviceId: "dev-anon-b", userId: null, anonToken: "tok-anon-b" });
+    const anonBob = makeActor({ deviceId: "dev-anon-b", userId: null });
 
     const aliceList = await service.list(alice);
     const idleA = aliceList.chats.find((c) => c.id === "chat-idle-8d")!;
@@ -835,8 +800,6 @@ describe("ChatService & ChatPolicy", () => {
       keep_b: false,
       device_a: "dev-a",
       device_b: null,
-      anon_token_a: "tok-a",
-      anon_token_b: null,
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
@@ -880,7 +843,7 @@ describe("ChatService & ChatPolicy", () => {
         anonUserInactivityDeleteDays: 14,
       },
     });
-    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a" });
 
     repo.seedChat({
       id: "chat-custom-pending",
@@ -890,8 +853,6 @@ describe("ChatService & ChatPolicy", () => {
       keep_b: false,
       device_a: "dev-a",
       device_b: null,
-      anon_token_a: "tok-a",
-      anon_token_b: null,
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
@@ -920,8 +881,8 @@ describe("ChatService & ChatPolicy", () => {
   it("paginates chat messages with limit/before/hasMore while preserving accurate anonymous receiver quota", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, service } = setupChats(nowMs);
-    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
-    const anonBob = makeActor({ deviceId: "dev-b", userId: null, anonToken: "tok-b" });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a" });
+    const anonBob = makeActor({ deviceId: "dev-b", userId: null });
 
     repo.seedChat({
       id: "chat-paged",
@@ -929,8 +890,6 @@ describe("ChatService & ChatPolicy", () => {
       qr_code_id: null,
       device_a: "dev-a",
       device_b: "dev-b",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
@@ -993,7 +952,7 @@ describe("ChatService & ChatPolicy", () => {
       now: () => currentNow,
     });
     const service = new ChatService({ repo, notifications, now: () => currentNow });
-    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a" });
 
     repo.seedChat({
       id: "chat-fp",
@@ -1003,8 +962,6 @@ describe("ChatService & ChatPolicy", () => {
       keep_b: false,
       device_a: "dev-a",
       device_b: null,
-      anon_token_a: "tok-a",
-      anon_token_b: null,
       participant_a_id: "usr-a",
       participant_b_id: null,
       bound_at: null,
@@ -1064,7 +1021,7 @@ describe("ChatService & ChatPolicy", () => {
   it("never hides, expires, or deletes contacts or kept notes with past legacy expires_at and >30d inactivity", async () => {
     const nowMs = 1_700_000_000_000;
     const { repo, service } = setupChats(nowMs);
-    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a", anonToken: "tok-a" });
+    const alice = makeActor({ deviceId: "dev-a", userId: "usr-a" });
     const oldIso = new Date(nowMs - 60 * 86_400_000).toISOString();
     const pastExpiryIso = new Date(nowMs - 58 * 86_400_000).toISOString();
 
@@ -1076,8 +1033,6 @@ describe("ChatService & ChatPolicy", () => {
       keep_b: true,
       device_a: "dev-a",
       device_b: "dev-b",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-b",
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: oldIso,
@@ -1094,8 +1049,6 @@ describe("ChatService & ChatPolicy", () => {
       keep_b: true,
       device_a: "dev-a",
       device_b: "dev-c",
-      anon_token_a: "tok-a",
-      anon_token_b: "tok-c",
       participant_a_id: "usr-a",
       participant_b_id: "usr-c",
       bound_at: oldIso,
@@ -1133,8 +1086,6 @@ describe("ChatService & ChatPolicy", () => {
       qr_code_id: null,
       device_a: "dev-a",
       device_b: "dev-b",
-      anon_token_a: null,
-      anon_token_b: null,
       participant_a_id: "usr-a",
       participant_b_id: "usr-b",
       bound_at: oldActivityIso,

@@ -28,7 +28,6 @@ import { useAuthed } from "~/composables/useAuthed";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { useSignOut } from "~/composables/useSignOut";
 import { apiClient } from "~/adapters/web/apiClient";
-import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { saveCryptoIdentity } from "~~/shared/identity/identity";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
@@ -220,7 +219,6 @@ async function handleAvatarSave(patch: {
         avatarConfig: patch.avatarConfig ?? null,
         anonymity: patch.anonymity,
         avatarSeed: identity.value.avatarSeed || identity.value.publicKeyHex,
-        anonToken: getAnonToken() || undefined,
       });
       toast.success(canAccessRadarSpaces.value ? "Avatar synced to Profile & Radar" : "Avatar synced to Profile");
     } catch {

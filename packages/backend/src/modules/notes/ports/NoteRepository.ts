@@ -5,7 +5,6 @@ export interface CreateNoteRecordInput {
   label: string;
   message: string;
   claim_limit: number;
-  owner_anon_token: string;
   owner_device_id: string | null;
   owner_id: string | null;
   doodle_hex: string | null;
@@ -19,8 +18,6 @@ export interface CreateNoteRecordInput {
 
 export interface CreateNoteChatInput {
   qr_code_id: string;
-  anon_token_a: string;
-  anon_token_b: string | null;
   device_a: string | null;
   device_b: string | null;
   participant_a_id: string | null;
@@ -40,7 +37,6 @@ export interface NoteRepository {
   findChatsForNote(noteId: string): Promise<NoteChatRecord[]>;
   bindPendingChatParticipant(input: {
     chatId: string;
-    anonToken: string;
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
@@ -56,7 +52,7 @@ export interface NoteRepository {
   cleanupExpiredChat(
     chat: Pick<
       NoteChatRecord,
-      "id" | "qr_code_id" | "anon_token_b" | "device_b" | "participant_b_id"
+      "id" | "qr_code_id" | "device_b" | "participant_b_id"
     >,
   ): Promise<void>;
 }

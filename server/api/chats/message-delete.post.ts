@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<ChatDeleteMessageOutput
   const data = await readValidatedBodySafe(event, chatDeleteMessageInputSchema, {
     fallbackMessage: "Invalid message delete request.",
   });
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().chats.deleteMessage(data, identity);
   } catch (err) {

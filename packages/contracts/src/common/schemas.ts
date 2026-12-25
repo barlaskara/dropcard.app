@@ -4,16 +4,6 @@ import { z } from "zod";
  * Strict reusable validation schemas that prevent SQL filter/wildcard injection,
  * SQL wildcard (`%` / `_`) abuse, and unsafe URL schemes (`javascript:`, `data:`).
  */
-export const safeAnonTokenSchema = z
-  .string()
-  .min(16)
-  .max(128)
-  .regex(/^[a-zA-Z0-9._:-]+$/, "Invalid session token format.")
-  .refine(
-    (val) => !val.startsWith("device:") && !val.startsWith("user:"),
-    "Reserved session token prefix.",
-  );
-
 export const safeShortIdSchema = z
   .string()
   .trim()

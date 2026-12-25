@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { safeAnonTokenSchema } from "../common/schemas";
 
 export const reportReasonSchema = z.enum([
   "harassment",
@@ -15,7 +14,6 @@ export const safetyBlockInputSchema = z.object({
   targetKind: safetyTargetKindSchema,
   targetId: z.string().min(1).max(128),
   reason: z.string().trim().max(240).optional(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const safetyBlockOutputSchema = z.object({
@@ -49,7 +47,6 @@ export const safetyReportInputSchema = z.object({
   reason: reportReasonSchema,
   note: z.string().trim().max(500).optional(),
   alsoBlock: z.boolean().optional(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const safetyReportOutputSchema = z.object({
@@ -60,7 +57,6 @@ export const safetyReportOutputSchema = z.object({
 
 export const chatLeaveInputSchema = z.object({
   chatId: z.string().uuid(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const chatLeaveOutputSchema = z.object({

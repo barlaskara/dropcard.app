@@ -8,7 +8,6 @@ import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { reverseGeocodeLabel, useUserLocation } from "~/features/location/useUserLocation";
-import { getAnonToken } from "~/utils/anon";
 import { isNetworkOfflineError, sanitizeErrorMessage } from "~/utils/sanitize-error";
 import {
   DEFAULT_MAX_AGE,
@@ -186,7 +185,6 @@ export function useRadarFeed() {
       radarError.value = null;
       return;
     }
-    const anonToken = getAnonToken() || undefined;
     const loc = currentLocation.value;
     const filters = currentFilters.value;
     const activeIds = activeSpaceIds.value;
@@ -208,7 +206,6 @@ export function useRadarFeed() {
         shortIds: activeIds,
         joinedSpaceIds: joinedSpaceIds.value,
         activeSpaceIds: activeIds,
-        anonToken,
         caption: state.value.presence.caption,
         anonymity: state.value.presence.anonymity,
         avatarSeed: state.value.identity?.avatarSeed || state.value.identity?.publicKeyHex,
@@ -237,7 +234,6 @@ export function useRadarFeed() {
     try {
       const res = await apiClient.radar.peers({
         shortIds: activeSpaceIds.value,
-        anonToken,
         ...(loc ? { lat: roundCoarseCoord(loc.lat), lng: roundCoarseCoord(loc.lng) } : {}),
         radiusKm: currentRadiusKm.value,
         filterGenders: filters.genders,
@@ -428,7 +424,6 @@ export function useRadarFeed() {
     try {
       const res = await apiClient.radar.wave({
         toDeviceId: targetDeviceId,
-        anonToken: getAnonToken() || undefined,
       });
       if (res.balance) {
         setRemoteBalance(res.balance);

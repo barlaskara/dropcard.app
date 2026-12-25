@@ -7,7 +7,6 @@ import LocationLockCard from "~/components/matchbox/LocationLockCard.vue";
 import DropAuthGate from "~/components/drawcode/DropAuthGate.vue";
 import DropConfirmedView from "~/components/drawcode/DropConfirmedView.vue";
 import { apiClient } from "~/adapters/web/apiClient";
-import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { useAuthed } from "~/composables/useAuthed";
 import { useLocationLock } from "~/features/location/useLocationLock";
@@ -85,11 +84,9 @@ async function handleCreateQrNote() {
     pinPayload.value;
 
   try {
-    const token = getAnonToken();
     const row = await apiClient.notes.create({
       message: trimmed,
       claimLimit: claimLimit.value,
-      anonToken: token || undefined,
       lat: activeLat ?? null,
       lng: activeLng ?? null,
       radiusM: activeRadius ?? null,

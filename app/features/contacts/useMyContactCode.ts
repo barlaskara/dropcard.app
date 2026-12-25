@@ -1,13 +1,11 @@
 import { ref, watch } from "vue";
 import { apiClient } from "~/adapters/web/apiClient";
-import { useAnonToken } from "~/composables/useAnonToken";
 import { useAuthed } from "~/composables/useAuthed";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 
 export function useMyContactCode() {
-  const anonToken = useAnonToken();
   const { authed, session } = useAuthed();
   const { ready, deviceId } = useDeviceIdentity();
   const { copied, copyText } = useCopyFeedback(1500);
@@ -20,8 +18,8 @@ export function useMyContactCode() {
   const lastIdentityKey = ref<string | null>(null);
 
   watch(
-    [ready, deviceId, anonToken, authed, () => session.value?.user?.id ?? null, isOnline],
-    ([isReady, dId, token, isAuthed, uId, online], _prev, onCleanup) => {
+    [ready, deviceId, authed, () => session.value?.user?.id ?? null, isOnline],
+    ([isReady, dId, isAuthed, uId, online], _prev, onCleanup) => {
       const identityKey = `${dId ?? ""}:${isAuthed && uId ? uId : "anon"}`;
       if (lastIdentityKey.value !== identityKey) {
         lastIdentityKey.value = identityKey;
@@ -50,9 +48,7 @@ export function useMyContactCode() {
       failed.value = false;
       failedOffline.value = false;
       apiClient.contacts
-        .myCode({
-          anonToken: token || undefined,
-        })
+        .myCode()
         .then((res) => {
           if (!alive) return;
           shortId.value = res.shortId;

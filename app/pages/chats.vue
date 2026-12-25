@@ -33,7 +33,6 @@ import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
 import { apiClient } from "~/adapters/web/apiClient";
 import { removeCachedChat, writeCachedChatsSnapshot } from "~/utils/chat-cache";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
-import { useAnonToken } from "~/composables/useAnonToken";
 import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
@@ -116,7 +115,6 @@ function chatTitle(c: ChatRow): string {
 }
 
 const { canAccessRadarSpaces } = useAuthed();
-const anonToken = useAnonToken();
 const isOnline = useOnlineStatus();
 const { ready } = useDeviceIdentity();
 const { state, activeMatches, pendingMatches, peer } = useMatchbox();
@@ -181,7 +179,6 @@ async function handleSaveRename() {
     const res = await apiClient.chats.rename({
       chatId: target.id,
       title: trimmed || null,
-      anonToken: anonToken.value || undefined,
     });
     target.custom_title = res.custom_title;
     writeCachedChatsSnapshot(chats.value);
@@ -223,7 +220,6 @@ async function handleSaveEditedNote() {
     const res = await apiClient.notes.update({
       chatId: editingNoteChat.value.id,
       message: trimmed,
-      anonToken: anonToken.value || undefined,
     });
     if (res.success) {
       editingNoteChat.value.opener = res.message;
@@ -249,7 +245,6 @@ async function handleToggleArchive(c: ChatRow, archive: boolean) {
     const res = await apiClient.chats.archive({
       chatIds: [c.id],
       archived: archive,
-      anonToken: anonToken.value || undefined,
     });
     if (res.updatedIds.includes(c.id)) {
       const nowIso = new Date().toISOString();
@@ -321,7 +316,6 @@ async function handleBatchRestore() {
     const res = await apiClient.chats.archive({
       chatIds: ids,
       archived: false,
-      anonToken: anonToken.value || undefined,
     });
     const updatedSet = new Set(res.updatedIds);
     const nowIso = new Date().toISOString();
@@ -366,7 +360,6 @@ async function handleConfirmBatchDelete() {
   try {
     const res = await apiClient.chats.batchLeave({
       chatIds: ids,
-      anonToken: anonToken.value || undefined,
     });
     const removedSet = new Set(res.removedIds);
     for (const id of removedSet) {
@@ -415,7 +408,7 @@ async function loadChats(manual = false) {
 }
 
 watch(
-  [ready, anonToken],
+  [ready],
   ([isReady]) => {
     if (!isReady) return;
     void loadChats();
@@ -434,7 +427,6 @@ async function doRemove() {
   try {
     await apiClient.contacts.remove({
       chatId: target.id,
-      anonToken: anonToken.value || undefined,
     });
     removeCachedChat(target.id);
     chats.value = chats.value.filter((c) => c.id !== target.id);

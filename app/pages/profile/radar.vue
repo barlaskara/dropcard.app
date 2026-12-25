@@ -12,7 +12,6 @@ import { useAuthed } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { apiClient } from "~/adapters/web/apiClient";
-import { getAnonToken } from "~/utils/anon";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { saveCryptoIdentity } from "~~/shared/identity/identity";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
@@ -143,7 +142,6 @@ async function handleSaveRadarProfile() {
       bio: bio.value.trim() || null,
       avatarMode: avatarMode.value,
       interests: interests.value,
-      anonToken: getAnonToken() || undefined,
     });
     setPresence({ checkedInAt: Date.now() });
     toast.success("Radar profile saved & synced");
@@ -199,7 +197,6 @@ async function handleAvatarSave(patch: {
       avatarConfig: patch.avatarConfig ?? null,
       anonymity: patch.anonymity,
       avatarSeed: identity.value.avatarSeed || identity.value.publicKeyHex,
-      anonToken: getAnonToken() || undefined,
     });
     toast.success("Avatar synced to Profile & Radar");
   } catch {

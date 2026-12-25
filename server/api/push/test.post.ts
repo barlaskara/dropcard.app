@@ -5,7 +5,7 @@ import { notifyDevicesPush, VapidConfigError } from "../../utils/push";
 export default defineEventHandler(async (event) => {
   await enforceRateLimit(event, "push:test", 10, 60_000);
   const data = await readValidatedBodySafe(event, pushTestInputSchema, { allowEmpty: true });
-  const identity = await resolveIdentity(event, data.anonToken);
+  const identity = await resolveIdentity(event);
   if (!identity.deviceId && !identity.userId) {
     throw createError({ statusCode: 400, statusMessage: "Device identity isn't ready yet." });
   }

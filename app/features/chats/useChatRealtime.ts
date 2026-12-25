@@ -2,7 +2,6 @@ import { onUnmounted, ref, watch, type Ref } from "vue";
 import type { ChatKeepEventPayload, NoteClaimedEventPayload } from "@dropnote/contracts";
 import { apiClient } from "~/adapters/web/apiClient";
 import { realtimeClient, type RealtimeSubscription } from "~/adapters/web/realtimeClient";
-import { getAnonToken } from "~/utils/anon";
 import { subscribeNotificationsBroadcast } from "~/utils/broadcast-channel";
 import type { CachedChatMessage } from "~/utils/chat-cache";
 import { ApiClientError, getErrorStatusCode } from "~/utils/sanitize-error";
@@ -92,7 +91,6 @@ export function useChatRealtime(options: UseChatRealtimeOptions) {
             const res = await apiClient.chats.poll({
               chatId: id,
               since: latestCursorIso,
-              anonToken: getAnonToken() || undefined,
             });
             if (disposed) return false;
 

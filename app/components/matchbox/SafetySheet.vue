@@ -5,7 +5,6 @@ import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import { apiClient } from "~/adapters/web/apiClient";
 import { useMatchbox } from "~/composables/useMatchbox";
-import { useAnonToken } from "~/composables/useAnonToken";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import {
   REPORT_REASONS,
@@ -26,7 +25,6 @@ const emit = defineEmits<{
   blocked: [];
 }>();
 
-const anonToken = useAnonToken();
 const { reportTarget, blockTarget, isBlocked } = useMatchbox();
 const reason = ref<ReportReason>("harassment");
 const note = ref("");
@@ -62,7 +60,6 @@ async function submit() {
       reason: reason.value,
       note: cleanNote,
       alsoBlock: alsoBlock.value && !blocked.value,
-      anonToken: anonToken.value || undefined,
     });
 
     reportTarget({

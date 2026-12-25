@@ -82,7 +82,6 @@ export class InMemoryNoteRepository implements NoteRepository {
       locked: false,
       expires_at: input.expires_at,
       created_at: nowIso,
-      owner_anon_token: input.owner_anon_token,
       owner_device_id: input.owner_device_id,
       owner_id: input.owner_id,
       doodle_hex: input.doodle_hex,
@@ -103,8 +102,6 @@ export class InMemoryNoteRepository implements NoteRepository {
       id,
       kind: "note",
       qr_code_id: input.qr_code_id,
-      anon_token_a: input.anon_token_a,
-      anon_token_b: input.anon_token_b,
       device_a: input.device_a,
       device_b: input.device_b,
       participant_a_id: input.participant_a_id,
@@ -133,7 +130,6 @@ export class InMemoryNoteRepository implements NoteRepository {
 
   async bindPendingChatParticipant(input: {
     chatId: string;
-    anonToken: string;
     deviceId: string | null;
     userId: string | null;
     boundAtIso?: string;
@@ -142,10 +138,9 @@ export class InMemoryNoteRepository implements NoteRepository {
   }): Promise<boolean> {
     const chat = this.chats.get(input.chatId);
     if (!chat) return false;
-    if (chat.anon_token_b != null || chat.device_b != null || chat.participant_b_id != null) {
+    if (chat.device_b != null || chat.participant_b_id != null) {
       return false;
     }
-    chat.anon_token_b = input.anonToken;
     chat.device_b = input.deviceId;
     chat.participant_b_id = input.userId;
     chat.expires_at = input.expiresAtIso;
@@ -199,7 +194,7 @@ export class InMemoryNoteRepository implements NoteRepository {
   async cleanupExpiredChat(
     chat: Pick<
       NoteChatRecord,
-      "id" | "qr_code_id" | "anon_token_b" | "device_b" | "participant_b_id"
+      "id" | "qr_code_id" | "device_b" | "participant_b_id"
     >,
   ): Promise<void> {
     this.cleanedUpChatIds.push(chat.id);

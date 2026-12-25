@@ -8,7 +8,6 @@ function makeActor(userId: string, deviceId = `dev-${userId}`): ActorIdentity {
   return {
     userId,
     deviceId,
-    anonToken: null,
     requiresRotation: false,
     deviceMismatch: false,
   };

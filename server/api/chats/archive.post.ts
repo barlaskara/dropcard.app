@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<ChatArchiveOutput> => {
   const data = await readValidatedBodySafe(event, chatArchiveInputSchema, {
     fallbackMessage: "Invalid archive chat request.",
   });
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().chats.archive(data, identity);
   } catch (err) {

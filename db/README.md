@@ -36,6 +36,10 @@ The baseline targets **standard PostgreSQL 17+** (zero `auth.users`, `auth.uid()
      - `cleanup_expired_anonymous_devices(UUID[], TEXT[], BOOLEAN, INT)`
      - `purge_expired_data(INT, INT)`
    - Guarded `EXECUTE` privileges and guarded `pg_cron` 15-minute schedule (`'matchbox-purge-expired-data'`).
+8. **`20261224000008_08_scaling_rate_limits_and_hardening.sql` – `20261225000012_12_console_roles_and_email_settings.sql`**
+   - Shared Postgres rate limiting (`rate_limit_buckets`, `auth_rate_limits`, `consume_rate_limit_atomic`), `dropnote_maintenance` role grants, email reminders & `scheduled_job_configs`, `email_templates`, console RBAC roles, and `email_settings`.
+9. **`20261225000013_13_retire_legacy_anon_tokens.sql`**
+   - Idempotently backfills any NULL `device_a`/`device_b`/`owner_device_id` via `devices.legacy_anon_token`, updates `cleanup_after_chat_delete()` and `chats_pending_unjoined_note_idx`, replaces 4-arg `cleanup_expired_anonymous_devices` with 3-arg `(UUID[], BOOLEAN, INT)` and updates `purge_expired_data(INT, INT)` (preserving Migration `08` advisory lock, 90d push pruning, and rate-limit cleanup), then drops `devices.legacy_anon_token`, `chats.anon_token_a`, `chats.anon_token_b`, `qr_codes.owner_anon_token`, and their indexes.
 
 ## Applying Migrations & Portable Dump/Restore
 

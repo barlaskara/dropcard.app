@@ -123,7 +123,7 @@ export class NoteService {
 
   async create(
     input: NoteCreateInput,
-    actor: ActorIdentity & { anonToken: string },
+    actor: ActorIdentity,
   ): Promise<NoteCreateOutput> {
     this.onBackgroundCleanup?.();
 
@@ -203,7 +203,6 @@ export class NoteService {
           label: input.label ?? (input.doodleHex ? `DropCode #${shortId}` : `Note #${shortId}`),
           message: input.message,
           claim_limit: input.claimLimit,
-          owner_anon_token: actor.anonToken,
           owner_device_id: actor.deviceId,
           owner_id: actor.userId,
           doodle_hex: input.doodleHex ?? null,
@@ -233,8 +232,6 @@ export class NoteService {
 
     const pendingChat = await this.repo.createNoteChat({
       qr_code_id: row.id,
-      anon_token_a: actor.anonToken,
-      anon_token_b: null,
       device_a: actor.deviceId,
       device_b: null,
       participant_a_id: actor.userId,
@@ -418,7 +415,7 @@ export class NoteService {
 
   async claim(
     input: NoteClaimInput,
-    actor: ActorIdentity & { anonToken: string },
+    actor: ActorIdentity,
   ): Promise<NoteClaimOutput> {
     const cleanCode = input.shortId.trim();
     const variants = Array.from(
@@ -508,7 +505,6 @@ export class NoteService {
       const bothSignedIn = Boolean(pending.participant_a_id && actor.userId);
       const bound = await this.repo.bindPendingChatParticipant({
         chatId: pending.id,
-        anonToken: actor.anonToken,
         deviceId: actor.deviceId,
         userId: actor.userId,
         ...(bothSignedIn && !pending.bound_at ? { boundAtIso: nowIso } : {}),
@@ -565,12 +561,9 @@ export class NoteService {
       throw new ConflictError("This note has already reached its claim limit.");
     }
 
-    const ownerToken = qr.owner_anon_token ?? actor.anonToken;
     const bothSignedInMulti = Boolean(qr.owner_id && !owner && actor.userId);
     const chat = await this.repo.createNoteChat({
       qr_code_id: qr.id,
-      anon_token_a: ownerToken,
-      anon_token_b: owner ? null : actor.anonToken,
       device_a: qr.owner_device_id ?? null,
       device_b: owner ? null : actor.deviceId,
       participant_a_id: qr.owner_id ?? (owner ? actor.userId : null),
@@ -615,7 +608,7 @@ export class NoteService {
 
   async update(
     input: NoteUpdateInput,
-    actor: ActorIdentity & { anonToken: string },
+    actor: ActorIdentity,
   ): Promise<NoteUpdateOutput> {
     if (!actor.userId) {
       throw new UnauthorizedError("Sign in to edit a dropped note.", {

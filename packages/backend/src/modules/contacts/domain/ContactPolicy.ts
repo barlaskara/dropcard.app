@@ -25,17 +25,13 @@ export function isNoteQrOwner(
   qr: {
     owner_id: string | null;
     owner_device_id: string | null;
-    owner_anon_token: string | null;
   },
-  actor: Pick<ActorIdentity, "userId" | "deviceId" | "anonToken">,
+  actor: Pick<ActorIdentity, "userId" | "deviceId">,
 ): boolean {
   if (qr.owner_id != null) {
     return Boolean(actor.userId && qr.owner_id === actor.userId);
   }
-  return (
-    (Boolean(actor.deviceId) && qr.owner_device_id === actor.deviceId) ||
-    (Boolean(actor.anonToken) && qr.owner_anon_token === actor.anonToken)
-  );
+  return Boolean(actor.deviceId && qr.owner_device_id === actor.deviceId);
 }
 
 export function isContactQrOwner(

@@ -48,7 +48,6 @@ export class InMemoryContactRepository implements ContactRepository {
   async createContactQr(input: {
     short_id: string;
     owner_device_id: string;
-    owner_anon_token: string | null;
     owner_id: string | null;
     expires_at: string;
   }): Promise<{ short_id: string }> {
@@ -61,7 +60,6 @@ export class InMemoryContactRepository implements ContactRepository {
       label: null,
       doodle_hex: null,
       owner_device_id: input.owner_device_id,
-      owner_anon_token: input.owner_anon_token,
       owner_id: input.owner_id,
       expires_at: input.expires_at,
       locked: false,
@@ -224,10 +222,6 @@ export class InMemoryContactRepository implements ContactRepository {
       last_activity_at: nowIso,
       device_a: req.from_device,
       device_b: options?.accepterDeviceId ?? req.to_device,
-      anon_token_a: req.from_device ? `device:${req.from_device}` : null,
-      anon_token_b: (options?.accepterDeviceId ?? req.to_device)
-        ? `device:${options?.accepterDeviceId ?? req.to_device}`
-        : null,
       participant_a_id: req.from_user,
       participant_b_id: req.to_user,
     });

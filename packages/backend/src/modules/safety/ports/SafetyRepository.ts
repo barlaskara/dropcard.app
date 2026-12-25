@@ -48,7 +48,6 @@ export interface CreateAbuseReportInput {
 export interface SafetyRepository {
   resolveTargetForActor(input: {
     actor: ActorIdentity;
-    anonToken?: string | null;
     targetKind: SafetyTargetKind;
     targetId: string;
   }): Promise<ResolvedSafetyTarget | null>;
@@ -70,7 +69,7 @@ export interface SafetyRepository {
   freezeChat(
     chatId: string,
     reason: string,
-    actor?: Pick<ActorIdentity, "userId" | "deviceId" | "anonToken">,
+    actor?: Pick<ActorIdentity, "userId" | "deviceId">,
   ): Promise<void>;
 
   createAbuseReport(input: CreateAbuseReportInput): Promise<{ id: string; inserted: boolean }>;

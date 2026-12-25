@@ -5,7 +5,7 @@ export default defineEventHandler(async (event) => {
   const auth = await requireAuth(event);
   await enforceRateLimit(event, "spaces:dm", 15, 60_000);
   const data = await readValidatedBodySafe(event, spaceDmInputSchema);
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().radar.sendDm(auth.userId, identity, data);
   } catch (err) {

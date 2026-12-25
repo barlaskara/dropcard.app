@@ -293,6 +293,27 @@ if (migrationUrl) {
       } else {
         pass("no legacy Supabase avatar URLs", "0 found");
       }
+
+      // Retired legacy anon_token column audit (Migration 13)
+      const anonColsRes = await client.query(`
+        SELECT table_name || '.' || column_name AS col
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND (
+            (table_name = 'devices' AND column_name = 'legacy_anon_token')
+            OR (table_name = 'chats' AND column_name IN ('anon_token_a', 'anon_token_b'))
+            OR (table_name = 'qr_codes' AND column_name = 'owner_anon_token')
+          )
+        ORDER BY 1
+      `);
+      if (anonColsRes.rows.length > 0) {
+        fail(
+          "no legacy anon_token columns",
+          `still present: ${anonColsRes.rows.map((r) => r.col).join(", ")}`,
+        );
+      } else {
+        pass("no legacy anon_token columns", "0 found");
+      }
     } finally {
       client.release();
     }

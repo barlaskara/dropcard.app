@@ -1,5 +1,4 @@
 import { apiClient } from "~/adapters/web/apiClient";
-import { getAnonToken } from "~/utils/anon";
 import { getActiveNuxtApp, runInNuxtContext } from "~/utils/nuxt-context";
 import {
   ensureDeviceSession,
@@ -98,15 +97,11 @@ export function bindCurrentDeviceToAccount(
     }
 
     try {
-      const res = await apiClient.chats.bind({
-        anonToken: getAnonToken() || undefined,
-      });
+      const res = await apiClient.chats.bind();
       if (res?.requiresRotation) {
         const freshId = await runInNuxtContext(() => rotateDeviceIdentity(), nuxtApp);
         if (freshId) {
-          const retry = await apiClient.chats.bind({
-            anonToken: getAnonToken() || undefined,
-          });
+          const retry = await apiClient.chats.bind();
           if (retry?.deviceId) deviceId.value = retry.deviceId;
         }
       } else if (res?.deviceId) {
@@ -116,9 +111,7 @@ export function bindCurrentDeviceToAccount(
       if (getErrorStatusCode(err) === 409) {
         const freshId = await runInNuxtContext(() => rotateDeviceIdentity(), nuxtApp);
         if (freshId) {
-          const retry = await apiClient.chats.bind({
-            anonToken: getAnonToken() || undefined,
-          });
+          const retry = await apiClient.chats.bind();
           if (retry?.deviceId) deviceId.value = retry.deviceId;
         }
       } else {

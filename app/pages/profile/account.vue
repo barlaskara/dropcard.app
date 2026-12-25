@@ -36,7 +36,6 @@ import {
 } from "~/composables/useDeviceIdentity";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useSignOut } from "~/composables/useSignOut";
-import { getAnonToken } from "~/utils/anon";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { wipeAllDeviceData } from "~/utils/wipe-device";
@@ -298,12 +297,10 @@ async function handleDeleteAccount() {
     if (wasAuthed) {
       await apiClient.identity.deleteAccount({
         confirm: "DELETE",
-        anonToken: getAnonToken() || undefined,
       });
     } else if (isOnline.value) {
       await apiClient.identity.deleteDevice({
         confirm: "DELETE",
-        anonToken: getAnonToken() || undefined,
       });
     }
 

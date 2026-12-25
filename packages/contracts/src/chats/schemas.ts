@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { safeAnonTokenSchema } from "../common/schemas";
 
 export const chatMessageSchema = z.object({
   id: z.string(),
@@ -47,7 +46,6 @@ export const chatSummarySchema = z.object({
 });
 
 export const chatListInputSchema = z.object({
-  anonToken: safeAnonTokenSchema.optional(),
   fingerprint: z.string().min(1).max(128).optional(),
 });
 
@@ -59,7 +57,6 @@ export const chatListOutputSchema = z.object({
 
 export const chatGetInputSchema = z.object({
   chatId: z.string().uuid(),
-  anonToken: safeAnonTokenSchema.optional(),
   limit: z.number().int().min(1).max(200).optional(),
   before: z.string().datetime({ offset: true }).optional(),
 });
@@ -105,7 +102,6 @@ export const chatGetOutputSchema = z.object({
 
 export const chatSendInputSchema = z.object({
   chatId: z.string().uuid(),
-  anonToken: safeAnonTokenSchema.optional(),
   body: z.string().trim().min(1).max(500),
 });
 
@@ -118,7 +114,6 @@ export const chatSendOutputSchema = z.object({
 export const chatPollInputSchema = z.object({
   chatId: z.string().uuid(),
   since: z.string().datetime({ offset: true }).optional(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const chatPollStateSchema = z.object({
@@ -150,7 +145,6 @@ export const chatPollOutputSchema = z.object({
 export const chatRenameInputSchema = z.object({
   chatId: z.string().uuid(),
   title: z.string().max(60).nullable(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const chatRenameOutputSchema = z.object({
@@ -162,7 +156,6 @@ export const chatEditMessageInputSchema = z.object({
   chatId: z.string().uuid(),
   messageId: z.string().uuid(),
   body: z.string().trim().min(1).max(500),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const chatEditMessageOutputSchema = z.object({
@@ -173,7 +166,6 @@ export const chatEditMessageOutputSchema = z.object({
 export const chatDeleteMessageInputSchema = z.object({
   chatId: z.string().uuid(),
   messageId: z.string().uuid(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const chatDeleteMessageOutputSchema = z.object({
@@ -184,7 +176,6 @@ export const chatDeleteMessageOutputSchema = z.object({
 export const chatArchiveInputSchema = z.object({
   chatIds: z.array(z.string().uuid()).min(1).max(100),
   archived: z.boolean(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const chatArchiveOutputSchema = z.object({
@@ -195,7 +186,6 @@ export const chatArchiveOutputSchema = z.object({
 
 export const chatBatchLeaveInputSchema = z.object({
   chatIds: z.array(z.string().uuid()).min(1).max(100),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const chatBatchLeaveOutputSchema = z.object({
@@ -206,7 +196,6 @@ export const chatBatchLeaveOutputSchema = z.object({
 export const chatMarkReadInputSchema = z.object({
   chatId: z.string().uuid(),
   readAt: z.string().datetime({ offset: true }).optional(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const chatMarkReadOutputSchema = z.object({

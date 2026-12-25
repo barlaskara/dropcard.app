@@ -23,7 +23,6 @@ export interface IdentityRepository {
   createDeviceAndChallenge(input: {
     publicKeyJwk: Record<string, unknown>;
     platform: string | null;
-    legacyAnonToken: string;
     nonce: string;
   }): Promise<{ deviceId: string; nonce: string }>;
   deleteExpiredChallenges(deviceId: string, nowIso: string): Promise<void>;
@@ -34,7 +33,6 @@ export interface IdentityRepository {
   bindDeviceAndUnclaimedArtifacts(input: {
     userId: string;
     deviceId: string;
-    anonToken: string | null;
     nowIso: string;
   }): Promise<void>;
   listUserDevices(userId: string): Promise<Array<{ id: string; last_seen_at: string | null }>>;
@@ -52,7 +50,6 @@ export interface IdentityRepository {
   findOtherActiveUserDevice(userId: string, excludeDeviceId: string): Promise<string | null>;
   deleteAnonymousDeviceArtifacts(input: {
     verifiedDeviceId: string | null;
-    anonTokensToCheck: string[];
   }): Promise<{
     deletedChatTargets: DeletedChatTarget[];
     deletedChats: number;
@@ -62,7 +59,6 @@ export interface IdentityRepository {
   deleteAccountAndArtifacts(input: {
     userId: string;
     activeDeviceId: string | null;
-    fallbackAnonToken: string | null;
   }): Promise<{
     ownedDeviceIds: string[];
     deletedChatTargets: DeletedChatTarget[];

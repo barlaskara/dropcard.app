@@ -101,7 +101,6 @@ export class ContactService {
     const created = await this.repo.createContactQr({
       short_id: shortId,
       owner_device_id: actor.deviceId,
-      owner_anon_token: actor.anonToken,
       owner_id: actor.userId,
       expires_at: FAR_FUTURE_ISO,
     });
@@ -144,7 +143,7 @@ export class ContactService {
       const activeChats = chats.filter((c) => !isChatRecordExpired(c, nowMs, this.retention));
 
       let existingChatId: string | null = null;
-      if (actor.anonToken || actor.deviceId || actor.userId) {
+      if (actor.deviceId || actor.userId) {
         for (const chat of activeChats) {
           const slot = resolveChatSlot(chat, actor);
           if (slot !== null && !hasSlotLeft(chat, slot)) {

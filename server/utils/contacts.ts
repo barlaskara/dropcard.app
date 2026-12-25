@@ -27,7 +27,7 @@ export async function findContactChat(
 
   const res = await getDbPool().query(
     `SELECT id, kind, qr_code_id, device_a, device_b, participant_a_id, participant_b_id,
-            anon_token_b, expires_at, last_activity_at, left_a_at, left_b_at, frozen_at
+            expires_at, last_activity_at, left_a_at, left_b_at, frozen_at
      FROM public.chats
      WHERE kind = 'contact'
        AND left_a_at IS NULL
@@ -46,7 +46,6 @@ export async function findContactChat(
     device_b: string | null;
     participant_a_id: string | null;
     participant_b_id: string | null;
-    anon_token_b: string | null;
     expires_at: string | Date | null;
     last_activity_at: string | Date | null;
     left_a_at: string | Date | null;
@@ -88,8 +87,7 @@ export async function findContactChat(
       await cleanupChatArtifacts({
         chatId: c.id,
         qrCodeId: c.qr_code_id,
-        wasPendingUnjoined:
-          c.anon_token_b == null && c.device_b == null && c.participant_b_id == null,
+        wasPendingUnjoined: c.device_b == null && c.participant_b_id == null,
         pruneExpiredDevices: false,
       }).catch(() => {});
       continue;
@@ -97,18 +95,6 @@ export async function findContactChat(
     return c.id;
   }
   return null;
-}
-
-async function tokenForDevice(deviceId: string | null | undefined): Promise<string> {
-  if (deviceId) {
-    const res = await getDbPool().query(
-      `SELECT legacy_anon_token FROM public.devices WHERE id = $1::uuid LIMIT 1`,
-      [deviceId],
-    );
-    const token = res.rows[0]?.legacy_anon_token as string | null | undefined;
-    if (token) return token;
-  }
-  return crypto.randomUUID();
 }
 
 async function findDmOpeningNote(
@@ -212,25 +198,19 @@ export async function acceptRequest(
 
   let chatId = existing;
   if (!chatId) {
-    const [tokA, tokB] = await Promise.all([
-      tokenForDevice(req.from_device),
-      tokenForDevice(effectiveToDevice),
-    ]);
     const insRes = await pool.query(
       `INSERT INTO public.chats (
          kind, keep_a, keep_b, expires_at,
          device_a, device_b, participant_a_id, participant_b_id,
-         anon_token_a, anon_token_b, bound_at
+         bound_at
        )
-       VALUES ('contact', true, true, NULL, $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7::timestamptz)
+       VALUES ('contact', true, true, NULL, $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::timestamptz)
        RETURNING id`,
       [
         req.from_device,
         effectiveToDevice,
         req.from_user,
         req.to_user,
-        tokA,
-        tokB,
         new Date().toISOString(),
       ],
     );

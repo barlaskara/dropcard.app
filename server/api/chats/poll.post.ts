@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<ChatPollOutput> => {
   const data = await readValidatedBodySafe(event, chatPollInputSchema, {
     fallbackMessage: "Invalid poll request.",
   });
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().chats.poll(data, identity);
   } catch (err) {

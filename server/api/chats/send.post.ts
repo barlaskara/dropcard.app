@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<ChatSendOutput> => {
   const data = await readValidatedBodySafe(event, chatSendInputSchema, {
     fallbackMessage: "Invalid message.",
   });
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().chats.send(data, identity);
   } catch (err) {

@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<NoteClaimOutput> => {
   const data = await readValidatedBodySafe(event, noteClaimInputSchema, {
     fallbackMessage: "Invalid claim request.",
   });
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().notes.claim(data, identity);
   } catch (err) {

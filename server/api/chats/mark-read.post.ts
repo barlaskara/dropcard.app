@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<ChatMarkReadOutput> => 
   const data = await readValidatedBodySafe(event, chatMarkReadInputSchema, {
     fallbackMessage: "Invalid read cursor request.",
   });
-  const identity = await requireIdentity(event, data.anonToken);
+  const identity = await requireIdentity(event);
   try {
     return await getBackendServices().chats.markRead(data, identity);
   } catch (err) {

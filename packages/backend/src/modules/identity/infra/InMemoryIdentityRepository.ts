@@ -75,14 +75,12 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   async createDeviceAndChallenge(input: {
     publicKeyJwk: Record<string, unknown>;
     platform: string | null;
-    legacyAnonToken: string;
     nonce: string;
   }): Promise<{ deviceId: string; nonce: string }> {
     const deviceId = `dev-${this.seq++}`;
     this.devices.set(deviceId, {
       id: deviceId,
       user_id: null,
-      legacy_anon_token: input.legacyAnonToken,
       revoked_at: null,
       public_key_jwk: input.publicKeyJwk,
       last_seen_at: new Date().toISOString(),
@@ -127,7 +125,6 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   async bindDeviceAndUnclaimedArtifacts(input: {
     userId: string;
     deviceId: string;
-    anonToken: string | null;
     nowIso: string;
   }): Promise<void> {
     const dev = this.devices.get(input.deviceId);
@@ -186,7 +183,6 @@ export class InMemoryIdentityRepository implements IdentityRepository {
 
   async deleteAnonymousDeviceArtifacts(input: {
     verifiedDeviceId: string | null;
-    anonTokensToCheck: string[];
   }): Promise<{
     deletedChatTargets: DeletedChatTarget[];
     deletedChats: number;
@@ -212,7 +208,6 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   async deleteAccountAndArtifacts(input: {
     userId: string;
     activeDeviceId: string | null;
-    fallbackAnonToken: string | null;
   }): Promise<{
     ownedDeviceIds: string[];
     deletedChatTargets: DeletedChatTarget[];

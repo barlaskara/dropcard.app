@@ -3,7 +3,6 @@ import {
   avatarConfigSchema,
   genderOptionSchema,
   radarBalanceSchema,
-  safeAnonTokenSchema,
   safeSpaceSlugSchema,
 } from "../common/schemas";
 
@@ -124,7 +123,6 @@ export const spaceCheckinInputSchema = z.object({
   joinedSpaceIds: z.array(safeSpaceSlugSchema).max(30).optional(),
   activeSpaceIds: z.array(safeSpaceSlugSchema).max(30).optional(),
   qrJoinShortId: safeSpaceSlugSchema.optional(),
-  anonToken: safeAnonTokenSchema.optional(),
   caption: z.string().max(60).optional(),
   anonymity: z.number().min(0).max(1).optional(),
   avatarSeed: z.string().max(64).optional(),
@@ -153,7 +151,6 @@ export const spaceCheckinOutputSchema = z.object({
 export const spaceCheckoutInputSchema = z.object({
   shortId: safeSpaceSlugSchema,
   leave: z.boolean().optional().default(false),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const spaceCheckoutOutputSchema = z.object({
@@ -176,7 +173,6 @@ export const spaceCreateInputSchema = z.object({
   requirePreapproval: z.boolean().optional(),
   checkinTtlMinutes: z.number().int().min(15).max(1440).optional(),
   endsAt: z.string().datetime().nullable().optional(),
-  anonToken: safeAnonTokenSchema.optional(),
   offer: poolOfferInputSchema.nullable().optional(),
 });
 
@@ -186,7 +182,6 @@ export const spaceCreateOutputSchema = z.object({
 
 export const spaceDeleteInputSchema = z.object({
   shortId: safeSpaceSlugSchema,
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const spaceDeleteOutputSchema = z.object({
@@ -248,7 +243,6 @@ export const spaceDmInputSchema = z.object({
   toDeviceId: z.string().uuid(),
   note: z.string().trim().min(2, "Write a short opening note first.").max(240),
   spaceName: z.string().trim().max(48).optional(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const spaceDmOutputSchema = z.object({
@@ -260,7 +254,6 @@ export const spaceDmOutputSchema = z.object({
 
 export const spaceWaveInputSchema = z.object({
   toDeviceId: z.string().uuid(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const spaceWaveOutputSchema = z.object({
@@ -271,7 +264,6 @@ export const spaceWaveOutputSchema = z.object({
 
 export const spaceLookupInputSchema = z.object({
   shortId: safeSpaceSlugSchema,
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const spaceLookupOutputSchema = z.discriminatedUnion("found", [
@@ -288,7 +280,6 @@ export const spaceLookupOutputSchema = z.discriminatedUnion("found", [
 export const spaceOfferInputSchema = z.object({
   shortId: safeSpaceSlugSchema,
   offer: poolOfferInputSchema.nullable(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const spaceOfferOutputSchema = z.object({
@@ -326,7 +317,6 @@ export const spaceOfferDeleteOutputSchema = z.object({
 export const spacePeersInputSchema = z.object({
   shortId: safeSpaceSlugSchema.optional(),
   shortIds: z.array(safeSpaceSlugSchema).max(30).optional(),
-  anonToken: safeAnonTokenSchema.optional(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
   radiusKm: z.number().min(1).max(MAX_RADAR_RADIUS_KM).optional(),
@@ -353,7 +343,6 @@ export const spaceRedeemInputSchema = z.object({
   shortId: safeSpaceSlugSchema,
   offerId: z.string().uuid().optional(),
   contextKey: z.string().trim().min(1).max(80),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const spaceRedeemOutputSchema = z.object({
@@ -363,7 +352,6 @@ export const spaceRedeemOutputSchema = z.object({
 });
 
 export const spaceSnapshotInputSchema = z.object({
-  anonToken: safeAnonTokenSchema.optional(),
   joinedShortIds: z.array(safeSpaceSlugSchema).max(30).optional(),
 });
 
@@ -375,7 +363,6 @@ export const spaceSnapshotOutputSchema = z.object({
 export const spaceToggleInputSchema = z.object({
   shortId: safeSpaceSlugSchema,
   active: z.boolean(),
-  anonToken: safeAnonTokenSchema.optional(),
 });
 
 export const spaceToggleOutputSchema = z.object({

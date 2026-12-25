@@ -16,13 +16,11 @@ export class PostgresSafetyRepository implements SafetyRepository {
 
   async resolveTargetForActor(input: {
     actor: ActorIdentity;
-    anonToken?: string | null;
     targetKind: SafetyTargetKind;
     targetId: string;
   }): Promise<ResolvedSafetyTarget | null> {
     const pool = this.getPool();
     const { actor, targetKind, targetId } = input;
-    const anonToken = input.anonToken ?? actor.anonToken ?? null;
 
     if (targetKind === "chat") {
       if (!UUID_REGEX.test(targetId)) return null;
@@ -32,8 +30,6 @@ export class PostgresSafetyRepository implements SafetyRepository {
            c.id,
            c.kind,
            c.created_at,
-           c.anon_token_a,
-           c.anon_token_b,
            c.device_a,
            c.device_b,
            c.participant_a_id,
@@ -60,8 +56,6 @@ export class PostgresSafetyRepository implements SafetyRepository {
             id: string;
             kind: string;
             created_at: string | Date;
-            anon_token_a: string;
-            anon_token_b: string | null;
             device_a: string | null;
             device_b: string | null;
             participant_a_id: string | null;
@@ -78,13 +72,11 @@ export class PostgresSafetyRepository implements SafetyRepository {
 
       const isA = Boolean(
         (actor.userId && row.participant_a_id === actor.userId) ||
-          (actor.deviceId && row.device_a === actor.deviceId) ||
-          (anonToken && row.anon_token_a === anonToken),
+          (actor.deviceId && row.device_a === actor.deviceId),
       );
       const isB = Boolean(
         (actor.userId && row.participant_b_id === actor.userId) ||
-          (actor.deviceId && row.device_b === actor.deviceId) ||
-          (anonToken && row.anon_token_b === anonToken),
+          (actor.deviceId && row.device_b === actor.deviceId),
       );
 
       if (!isA && !isB) return null;
@@ -428,7 +420,7 @@ export class PostgresSafetyRepository implements SafetyRepository {
   async freezeChat(
     chatId: string,
     reason: string,
-    actor?: Pick<ActorIdentity, "userId" | "deviceId" | "anonToken">,
+    actor?: Pick<ActorIdentity, "userId" | "deviceId">,
   ): Promise<void> {
     const pool = this.getPool();
     await pool.query(
@@ -450,9 +442,8 @@ export class PostgresSafetyRepository implements SafetyRepository {
            OR q.claims_used >= q.claim_limit
            OR ($2::uuid IS NOT NULL AND q.owner_id = $2::uuid)
            OR ($3::uuid IS NOT NULL AND q.owner_device_id = $3::uuid)
-           OR ($4::text IS NOT NULL AND q.owner_anon_token = $4::text)
          )`,
-      [chatId, actor?.userId ?? null, actor?.deviceId ?? null, actor?.anonToken ?? null],
+      [chatId, actor?.userId ?? null, actor?.deviceId ?? null],
     );
   }
 

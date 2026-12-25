@@ -482,13 +482,19 @@ describe("RadarService", () => {
     expect(Date.parse(replyMsg!.created_at)).toBeGreaterThan(nowMs);
   });
 
-  it("never passes null or predictable device: anon tokens in createMutualWaveChat", async () => {
+  it("creates mutual wave chat with device and participant ids", async () => {
     const nowMs = 1_700_000_000_000;
     const { presence, radar, service } = setupRadar(nowMs);
-    let capturedInput: { anon_token_a: string | null; anon_token_b: string } | null = null;
+    let capturedInput: {
+      device_a: string;
+      device_b: string;
+      participant_a_id: string;
+      participant_b_id: string;
+      bound_at: string;
+    } | null = null;
     const origCreate = radar.createMutualWaveChat.bind(radar);
     radar.createMutualWaveChat = async (input) => {
-      capturedInput = { anon_token_a: input.anon_token_a, anon_token_b: input.anon_token_b };
+      capturedInput = input;
       return origCreate(input);
     };
 
@@ -498,11 +504,13 @@ describe("RadarService", () => {
     await service.sendWave("user-peer", { deviceId: DEV_PEER }, { toDeviceId: DEV_ME });
     await service.sendWave("user-me", { deviceId: DEV_ME }, { toDeviceId: DEV_PEER });
 
-    expect(capturedInput).not.toBeNull();
-    expect(capturedInput!.anon_token_a).toBeTruthy();
-    expect(capturedInput!.anon_token_b).toBeTruthy();
-    expect(capturedInput!.anon_token_a!.startsWith("device:")).toBe(false);
-    expect(capturedInput!.anon_token_b.startsWith("device:")).toBe(false);
+    expect(capturedInput).toEqual({
+      device_a: DEV_ME,
+      device_b: DEV_PEER,
+      participant_a_id: "user-me",
+      participant_b_id: "user-peer",
+      bound_at: new Date(nowMs).toISOString(),
+    });
   });
 
   it("lists nearby discoverable spaces using bounding box, verified org badge, numeric coercion, and large geofence overlap", async () => {

@@ -36,9 +36,7 @@ function makeSparseHex(): string {
   return "0".repeat(1024);
 }
 
-function makeActor(overrides: Partial<ActorIdentity> & { anonToken: string }): ActorIdentity & {
-  anonToken: string;
-} {
+function makeActor(overrides: Partial<ActorIdentity> = {}): ActorIdentity {
   return {
     deviceId: "dev-a",
     userId: null,
@@ -71,14 +69,14 @@ function setupNotes(nowOrFn: number | (() => number) = 1_700_000_000_000) {
 describe("NoteService", () => {
   it("creates notes, enforces Dropper auth & text-only links, and rejects duplicates without leaking IDs", async () => {
     const { repo, service } = setupNotes();
-    const anonCreator = makeActor({ anonToken: "anon_owner_1234567890" });
+    const anonCreator = makeActor();
     await expect(
       service.create({ message: "Unauthed note", claimLimit: 1 }, anonCreator),
     ).rejects.toSatisfy(
       (err: unknown) => err instanceof UnauthorizedError && err.details?.code === "ACCOUNT_REQUIRED",
     );
 
-    const actor = makeActor({ userId: "user-owner", anonToken: "anon_owner_1234567890" });
+    const actor = makeActor({ userId: "user-owner" });
     await expect(
       service.create({ message: "Check out https://evil.test", claimLimit: 1 }, actor),
     ).rejects.toSatisfy(
@@ -128,7 +126,7 @@ describe("NoteService", () => {
 
   it("matches geo-pinned doodles without leaking shortId or real title before GPS unlock", async () => {
     const { service } = setupNotes();
-    const actor = makeActor({ userId: "user-owner", anonToken: "anon_owner_1234567890" });
+    const actor = makeActor({ userId: "user-owner" });
     const doodleHex = makePatternHex(1);
 
     await service.create(
@@ -185,10 +183,9 @@ describe("NoteService", () => {
     const owner = makeActor({
       deviceId: "dev-owner",
       userId: "user-owner",
-      anonToken: "anon_owner_1234567890",
     });
-    const guest1 = makeActor({ deviceId: "dev-guest-1", anonToken: "anon_guest1_123456789" });
-    const guest2 = makeActor({ deviceId: "dev-guest-2", anonToken: "anon_guest2_123456789" });
+    const guest1 = makeActor({ deviceId: "dev-guest-1" });
+    const guest2 = makeActor({ deviceId: "dev-guest-2" });
 
     const created = await service.create(
       {
@@ -254,7 +251,6 @@ describe("NoteService", () => {
     const boundOwner = makeActor({
       deviceId: "dev-owner",
       userId: "user-1",
-      anonToken: "anon_owner_1234567890",
     });
 
     const created = await service.create(
@@ -265,11 +261,10 @@ describe("NoteService", () => {
       boundOwner,
     );
 
-    // Stale anonToken without signed-in userId cannot edit a note
+    // Unauthenticated caller with matching deviceId cannot edit a note
     const spoofingAnon = makeActor({
       deviceId: "dev-owner",
       userId: null,
-      anonToken: "anon_owner_1234567890",
     });
     await expect(
       service.update({ shortId: created.short_id, message: "Hacked" }, spoofingAnon),
@@ -279,7 +274,6 @@ describe("NoteService", () => {
     const otherUser = makeActor({
       deviceId: "dev-other",
       userId: "user-2",
-      anonToken: "anon_other_1234567890",
     });
     await expect(
       service.update({ chatId: created.chatId!, message: "Hacked" }, otherUser),
@@ -305,17 +299,14 @@ describe("NoteService", () => {
     const owner = makeActor({
       deviceId: "dev-owner",
       userId: "user-owner",
-      anonToken: "anon_owner_1234567890",
     });
     const guest1 = makeActor({
       deviceId: "dev-g1",
       userId: "user-g1",
-      anonToken: "anon_g1_1234567890",
     });
     const guest2 = makeActor({
       deviceId: "dev-g2",
       userId: "user-g2",
-      anonToken: "anon_g2_1234567890",
     });
 
     const single = await service.create(
@@ -327,7 +318,6 @@ describe("NoteService", () => {
     const nowIso = new Date(nowMs).toISOString();
     await repo.bindPendingChatParticipant({
       chatId: single.chatId!,
-      anonToken: guest1.anonToken,
       deviceId: guest1.deviceId,
       userId: guest1.userId,
       boundAtIso: nowIso,
@@ -337,7 +327,6 @@ describe("NoteService", () => {
     expect(
       await repo.bindPendingChatParticipant({
         chatId: single.chatId!,
-        anonToken: guest2.anonToken,
         deviceId: guest2.deviceId,
         userId: guest2.userId,
         expiresAtIso: null,
@@ -366,15 +355,12 @@ describe("NoteService", () => {
     const owner = makeActor({
       deviceId: "dev-owner",
       userId: "user-owner",
-      anonToken: "anon_owner_1234567890",
     });
     const receiver = makeActor({
       deviceId: "dev-receiver",
-      anonToken: "anon_recv_1234567890",
     });
     const stranger = makeActor({
       deviceId: "dev-stranger",
-      anonToken: "anon_strg_1234567890",
     });
 
     const doodleHex = makePatternHex(2);
@@ -451,17 +437,14 @@ describe("NoteService", () => {
     const owner = makeActor({
       deviceId: "dev-owner",
       userId: "user-owner",
-      anonToken: "anon_owner_1234567890",
     });
     const scanner1 = makeActor({
       deviceId: "dev-s1",
       userId: "user-s1",
-      anonToken: "anon_s1_1234567890",
     });
     const scanner2 = makeActor({
       deviceId: "dev-s2",
       userId: "user-s2",
-      anonToken: "anon_s2_1234567890",
     });
 
     // Day 0: creator drops note (30d unclaimed QR expiry, pending chat has expires_at = null)
@@ -519,17 +502,14 @@ describe("NoteService", () => {
     const owner = makeActor({
       deviceId: "dev-owner",
       userId: "user-owner",
-      anonToken: "anon_owner_1234567890",
     });
     const scanner1 = makeActor({
       deviceId: "dev-s1",
       userId: "user-s1",
-      anonToken: "anon_s1_1234567890",
     });
     const scanner2 = makeActor({
       deviceId: "dev-s2",
       userId: "user-s2",
-      anonToken: "anon_s2_1234567890",
     });
 
     // 1. Legacy exhausted row + re-captured open row with identical doodleHex
@@ -565,7 +545,6 @@ describe("NoteService", () => {
     repo.bindPendingChatParticipant = async () => {
       await origBind({
         chatId: raceMulti.chatId!,
-        anonToken: scanner1.anonToken,
         deviceId: scanner1.deviceId,
         userId: scanner1.userId,
         boundAtIso: nowIso,
@@ -604,7 +583,6 @@ describe("NoteService", () => {
     const owner = makeActor({
       deviceId: "dev-cache-owner",
       userId: "user-cache-owner",
-      anonToken: "anon_cache_owner_1234",
     });
     const doodleHex = makePatternHex(7);
 

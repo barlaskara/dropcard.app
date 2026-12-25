@@ -4,7 +4,6 @@ export const DEVICE_SESSION_HEADER = "x-device-session";
 export interface ActorIdentity {
   deviceId: string | null;
   userId: string | null;
-  anonToken: string | null;
   requiresRotation: boolean;
   deviceMismatch: boolean;
 }

@@ -140,7 +140,6 @@ export class AirNotesService {
     const blocked = await this.safety.getBlockedPeers({
       userId: actor.userId,
       deviceId: actor.deviceId,
-      anonToken: null,
       requiresRotation: false,
       deviceMismatch: false,
     });

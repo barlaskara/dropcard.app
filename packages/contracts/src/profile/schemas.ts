@@ -4,7 +4,6 @@ import {
   avatarModeSchema,
   genderOptionSchema,
   radarBalanceSchema,
-  safeAnonTokenSchema,
   safeHttpUrlSchema,
 } from "../common/schemas";
 
@@ -63,7 +62,6 @@ export const profileUpdateInputSchema = z.object({
   avatarConfig: avatarConfigSchema.nullable().optional(),
   anonymity: z.number().min(0).max(1).optional(),
   avatarSeed: z.string().max(64).optional(),
-  anonToken: safeAnonTokenSchema.optional(),
   emailRemindersEnabled: z.boolean().optional(),
 });
 

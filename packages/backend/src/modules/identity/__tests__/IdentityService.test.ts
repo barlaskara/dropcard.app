@@ -43,7 +43,6 @@ describe("IdentityService & IdentityPolicy", () => {
     repo.seedDevice({
       id: "dev-owned",
       user_id: "user-1",
-      legacy_anon_token: "anon-secret-1234567890",
       revoked_at: null,
     });
 
@@ -52,12 +51,10 @@ describe("IdentityService & IdentityPolicy", () => {
       sessionToken: "sess:dev-owned",
       authUserId: null,
       hasAuthHeader: false,
-      legacyAnonToken: "anon-secret-1234567890",
     });
     expect(signedOut).toEqual({
       deviceId: null,
       userId: null,
-      anonToken: null,
       requiresRotation: true,
       deviceMismatch: true,
     });
@@ -70,7 +67,6 @@ describe("IdentityService & IdentityPolicy", () => {
     });
     expect(otherUser.deviceMismatch).toBe(true);
     expect(otherUser.requiresRotation).toBe(true);
-    expect(otherUser.anonToken).toBeNull();
 
     // Matching user succeeds
     const owner = await service.resolve({
@@ -88,7 +84,6 @@ describe("IdentityService & IdentityPolicy", () => {
 
     const reg = await service.register({
       publicKeyJwk: { kty: "EC", crv: "P-256", x: "x", y: "y" },
-      legacyAnonToken: "anon-token-1234567890",
     });
 
     // Invalid signature rejected after consuming nonce
@@ -165,7 +160,6 @@ describe("IdentityService & IdentityPolicy", () => {
     repo.seedDevice({
       id: "d-other-user",
       user_id: "user-other",
-      legacy_anon_token: "anon-1",
       revoked_at: null,
     });
 
@@ -175,7 +169,6 @@ describe("IdentityService & IdentityPolicy", () => {
         identity: {
           deviceId: "d-other-user",
           userId: "user-1",
-          anonToken: null,
           requiresRotation: false,
           deviceMismatch: false,
         },
@@ -190,7 +183,6 @@ describe("IdentityService & IdentityPolicy", () => {
     repo.seedDevice({
       id: "dev-sole",
       user_id: "user-1",
-      legacy_anon_token: "anon-1",
       revoked_at: null,
       last_seen_at: new Date(nowMs).toISOString(),
     });
@@ -204,7 +196,6 @@ describe("IdentityService & IdentityPolicy", () => {
     repo.seedDevice({
       id: "dev-sibling",
       user_id: "user-1",
-      legacy_anon_token: "anon-2",
       revoked_at: null,
       last_seen_at: new Date(nowMs - 1000).toISOString(),
     });
@@ -218,7 +209,6 @@ describe("IdentityService & IdentityPolicy", () => {
         identity: {
           deviceId: "dev-sibling",
           userId: "user-1",
-          anonToken: null,
           requiresRotation: false,
           deviceMismatch: false,
         },
@@ -229,7 +219,6 @@ describe("IdentityService & IdentityPolicy", () => {
     repo.seedDevice({
       id: "dev-third",
       user_id: "user-1",
-      legacy_anon_token: "anon-3",
       revoked_at: null,
       last_seen_at: new Date(nowMs - 2000).toISOString(),
     });
@@ -238,7 +227,6 @@ describe("IdentityService & IdentityPolicy", () => {
       identity: {
         deviceId: "dev-sibling",
         userId: "user-1",
-        anonToken: null,
         requiresRotation: false,
         deviceMismatch: false,
       },
@@ -255,10 +243,26 @@ describe("IdentityService & IdentityPolicy", () => {
     repo.seedDevice({
       id: "dev-owned",
       user_id: "user-1",
-      legacy_anon_token: "anon-secret-1234567890",
       revoked_at: null,
       public_key_jwk: { kty: "EC", crv: "P-256", x: "x", y: "y" },
     });
+
+    // Neither deviceId nor userId -> ValidationError
+    await expect(
+      service.require({
+        sessionToken: null,
+        authUserId: null,
+        hasAuthHeader: false,
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    // Authenticated user without device cookie succeeds
+    const userOnly = await service.require({
+      sessionToken: null,
+      authUserId: "user-1",
+      hasAuthHeader: true,
+    });
+    expect(userOnly.userId).toBe("user-1");
 
     // Signed out on email-owned device -> ConflictError with requiresRotation
     await expect(
@@ -314,7 +318,6 @@ describe("IdentityService & IdentityPolicy", () => {
         identity: {
           deviceId: null,
           userId: null,
-          anonToken: null,
           requiresRotation: true,
           deviceMismatch: true,
         },
@@ -322,20 +325,17 @@ describe("IdentityService & IdentityPolicy", () => {
     ).rejects.toBeInstanceOf(ConflictError);
   });
 
-  it("ignores client-supplied legacyAnonToken on register() and notifies peers on deleteAccount()", async () => {
+  it("registers device without legacy anon tokens and notifies peers on deleteAccount()", async () => {
     const { repo, realtime, service } = setupIdentity();
     const reg = await service.register({
       publicKeyJwk: { kty: "EC", crv: "P-256", x: "A".repeat(43), y: "B".repeat(43) },
-      legacyAnonToken: "attacker-supplied-token-12345678",
     });
     const created = await repo.findDeviceById(reg.deviceId);
-    expect(created?.legacy_anon_token).toBeTruthy();
-    expect(created?.legacy_anon_token).not.toBe("attacker-supplied-token-12345678");
+    expect(created?.id).toBe(reg.deviceId);
 
     repo.seedDevice({
       id: "dev-main",
       user_id: "user-del",
-      legacy_anon_token: "anon-del",
       revoked_at: null,
     });
     repo.deletedChatTargets.push({
@@ -349,7 +349,6 @@ describe("IdentityService & IdentityPolicy", () => {
       identity: {
         deviceId: "dev-main",
         userId: "user-del",
-        anonToken: null,
         requiresRotation: false,
         deviceMismatch: false,
       },
@@ -377,7 +376,6 @@ describe("IdentityService & IdentityPolicy", () => {
     repo.seedDevice({
       id: "dev-bind",
       user_id: null,
-      legacy_anon_token: "anon-bind",
       revoked_at: null,
     });
     await service.bindDeviceToAccount({
@@ -385,7 +383,6 @@ describe("IdentityService & IdentityPolicy", () => {
       identity: {
         deviceId: "dev-bind",
         userId: "user-bound",
-        anonToken: "anon-bind",
         requiresRotation: false,
         deviceMismatch: false,
       },

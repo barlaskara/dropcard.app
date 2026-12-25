@@ -6,7 +6,6 @@ export const STALE_DEVICE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export interface DeviceRecord {
   id: string;
   user_id: string | null;
-  legacy_anon_token: string | null;
   revoked_at: string | null;
   public_key_jwk?: Record<string, unknown> | null;
   last_seen_at?: string | null;
@@ -21,19 +20,17 @@ export interface DeviceChallengeRecord {
 
 /**
  * Strict ownership boundary: never let a signed-out caller or a different user
- * access an email-owned device record or its legacy anonymous token.
+ * access an email-owned device record.
  */
 export function evaluateDeviceAccess(
-  device: Pick<DeviceRecord, "id" | "user_id" | "legacy_anon_token" | "revoked_at"> | null,
+  device: Pick<DeviceRecord, "id" | "user_id" | "revoked_at"> | null,
   authUserId: string | null,
   hasAuthHeader: boolean,
-  legacyAnonToken?: string | null,
 ): ActorIdentity {
   if (!device || device.revoked_at) {
     return {
       deviceId: null,
       userId: authUserId,
-      anonToken: authUserId ? null : (legacyAnonToken ?? null),
       requiresRotation: Boolean(device?.revoked_at),
       deviceMismatch: false,
     };
@@ -44,7 +41,6 @@ export function evaluateDeviceAccess(
     return {
       deviceId: null,
       userId: authUserId,
-      anonToken: null,
       requiresRotation: definiteSwitchOrSignedOut,
       deviceMismatch: true,
     };
@@ -53,7 +49,6 @@ export function evaluateDeviceAccess(
   return {
     deviceId: device.id,
     userId: authUserId,
-    anonToken: device.legacy_anon_token ?? legacyAnonToken ?? null,
     requiresRotation: false,
     deviceMismatch: false,
   };

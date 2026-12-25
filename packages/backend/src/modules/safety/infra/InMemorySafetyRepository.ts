@@ -68,7 +68,6 @@ export class InMemorySafetyRepository implements SafetyRepository {
 
   async resolveTargetForActor(input: {
     actor: ActorIdentity;
-    anonToken?: string | null;
     targetKind: SafetyTargetKind;
     targetId: string;
   }): Promise<ResolvedSafetyTarget | null> {
@@ -169,7 +168,7 @@ export class InMemorySafetyRepository implements SafetyRepository {
   async freezeChat(
     chatId: string,
     reason: string,
-    _actor?: Pick<ActorIdentity, "userId" | "deviceId" | "anonToken">,
+    _actor?: Pick<ActorIdentity, "userId" | "deviceId">,
   ): Promise<void> {
     if (!this.frozenChats.has(chatId)) {
       this.frozenChats.set(chatId, reason);

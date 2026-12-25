@@ -7,7 +7,6 @@ export interface OwnedDevicePresence {
 export interface InteractionDeviceRecord {
   id: string;
   user_id: string | null;
-  legacy_anon_token: string | null;
   presence: DevicePresenceMeta;
 }
 

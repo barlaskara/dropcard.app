@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<NoteMatchOutput> => {
   const data = await readValidatedBodySafe(event, noteMatchInputSchema, {
     fallbackMessage: "Invalid match request.",
   });
-  const identity = await resolveIdentity(event, data.anonToken);
+  const identity = await resolveIdentity(event);
   try {
     return await getBackendServices().notes.match(data, identity);
   } catch (err) {
