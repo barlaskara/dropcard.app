@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { normalizeAndValidateBusinessEmail } from "@dropnote/contracts";
-import { Fingerprint, Loader2, Mail, ShieldAlert, ShieldCheck } from "lucide-vue-next";
+import { Fingerprint, Loader2, Mail, Monitor, Moon, ShieldAlert, ShieldCheck, Sun } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
 import { consoleAuthClient } from "~/adapters/web/consoleAuthClient";
+import { useConsoleTheme } from "~/composables/useConsoleTheme";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { cn } from "~~/shared/utils";
 
 definePageMeta({
   layout: "minimal",
@@ -102,13 +104,47 @@ async function signInPasskey() {
   }
 }
 
+const { preference, initConsoleTheme, setConsoleTheme } = useConsoleTheme();
+
 onMounted(() => {
+  initConsoleTheme();
   void checkSession();
 });
 </script>
 
 <template>
-  <main class="mx-auto max-w-md px-5 py-12">
+  <div class="min-h-screen bg-background text-foreground">
+    <div class="mx-auto flex max-w-md justify-end px-5 pt-4">
+      <div
+        role="group"
+        aria-label="Console theme"
+        class="inline-grid grid-cols-3 gap-1 rounded-lg border border-border bg-card p-0.5 text-[11px]"
+      >
+        <button
+          v-for="opt in [
+            { id: 'system', label: 'Sys', icon: Monitor },
+            { id: 'light', label: 'Light', icon: Sun },
+            { id: 'dark', label: 'Dark', icon: Moon },
+          ]"
+          :key="opt.id"
+          type="button"
+          :aria-pressed="preference === opt.id"
+          :class="
+            cn(
+              'flex items-center justify-center gap-1 rounded-md px-2 py-1 font-medium',
+              preference === opt.id
+                ? 'bg-secondary text-foreground'
+                : 'text-muted-foreground hover:text-foreground',
+            )
+          "
+          @click="setConsoleTheme(opt.id as 'system' | 'light' | 'dark')"
+        >
+          <component :is="opt.icon" class="size-3" aria-hidden="true" />
+          <span>{{ opt.label }}</span>
+        </button>
+      </div>
+    </div>
+  <main class="mx-auto max-w-md px-5 py-8">
     <header class="mb-6 space-y-2">
       <p class="inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.2em] text-primary">
         <ShieldAlert class="size-3.5" aria-hidden="true" />
@@ -196,4 +232,5 @@ onMounted(() => {
       </div>
     </div>
   </main>
+  </div>
 </template>

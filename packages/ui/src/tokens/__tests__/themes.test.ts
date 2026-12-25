@@ -20,12 +20,16 @@ describe("@dropnote/ui theme tokens", () => {
     expect(getThemeMeta("paper").bg).toBe("#fafaf9");
   });
 
-  it("generates an init script containing all 7 theme IDs and bg colors", () => {
+  it("generates an init script containing all 7 theme IDs, bg colors, and console system theme bootstrap", () => {
     const script = buildThemeInitScript();
     for (const theme of THEMES) {
       expect(script).toContain(theme.id);
       expect(script).toContain(theme.bg);
     }
     expect(script).toContain("matchbox-theme");
+    expect(script).toContain("dropnote.console_theme.v1");
+    expect(script).toContain("prefers-color-scheme: dark");
+    expect(script).toContain("theme-console-dark");
+    expect(script).toContain("theme-console-light");
   });
 });

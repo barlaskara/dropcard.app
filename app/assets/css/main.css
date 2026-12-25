@@ -302,6 +302,84 @@
   --ring: #9a3412;
 }
 
+/* Admin Console — neutral Supabase-inspired light palette */
+.theme-console-light {
+  --radius: 0.625rem;
+  --color-night: #f8f9fa;
+  --color-embers: #ffffff;
+  --color-embers-2: #f1f3f5;
+  --color-flare: #059669;
+  --color-flare-soft: rgba(5, 150, 105, 0.1);
+  --color-pulse: #059669;
+  --color-ink: #111827;
+  --color-ink-muted: #64748b;
+  --color-ink-dim: #94a3b8;
+  --color-hairline: rgba(15, 23, 42, 0.1);
+
+  --background: #f8f9fa;
+  --foreground: #111827;
+  --card: #ffffff;
+  --card-foreground: #111827;
+  --popover: #ffffff;
+  --popover-foreground: #111827;
+  --primary: #059669;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f3f5;
+  --secondary-foreground: #111827;
+  --muted: #f1f3f5;
+  --muted-foreground: #64748b;
+  --accent: #ecfdf5;
+  --accent-foreground: #065f46;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --border: rgba(15, 23, 42, 0.1);
+  --input: rgba(15, 23, 42, 0.12);
+  --ring: #059669;
+}
+
+.theme-console-light .surface-card {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+/* Admin Console — neutral Supabase-inspired dark palette */
+.theme-console-dark {
+  --radius: 0.625rem;
+  --color-night: #111113;
+  --color-embers: #18181b;
+  --color-embers-2: #222226;
+  --color-flare: #3ecf8e;
+  --color-flare-soft: rgba(62, 207, 142, 0.12);
+  --color-pulse: #3ecf8e;
+  --color-ink: #f4f4f5;
+  --color-ink-muted: #a1a1aa;
+  --color-ink-dim: #71717a;
+  --color-hairline: rgba(255, 255, 255, 0.09);
+
+  --background: #111113;
+  --foreground: #f4f4f5;
+  --card: #18181b;
+  --card-foreground: #f4f4f5;
+  --popover: #18181b;
+  --popover-foreground: #f4f4f5;
+  --primary: #3ecf8e;
+  --primary-foreground: #052e16;
+  --secondary: #222226;
+  --secondary-foreground: #f4f4f5;
+  --muted: #1c1c20;
+  --muted-foreground: #a1a1aa;
+  --accent: #1f2d27;
+  --accent-foreground: #3ecf8e;
+  --destructive: #f43f5e;
+  --destructive-foreground: #ffffff;
+  --border: rgba(255, 255, 255, 0.09);
+  --input: rgba(255, 255, 255, 0.12);
+  --ring: #3ecf8e;
+}
+
+.theme-console-dark .surface-card {
+  box-shadow: none;
+}
+
 
 @layer base {
   html.light {

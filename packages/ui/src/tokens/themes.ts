@@ -7,6 +7,8 @@ export type ThemeName =
   | "playful"
   | "editorial";
 
+export type ConsoleThemePreference = "system" | "light" | "dark";
+
 export interface ThemeMeta {
   id: ThemeName;
   label: string;
@@ -32,6 +34,7 @@ export const DEFAULT_THEME_META: ThemeMeta =
 
 export const THEME_STORAGE_KEY = "matchbox-theme";
 export const LEGACY_THEME_STORAGE_KEY = "matchbox_theme";
+export const CONSOLE_THEME_STORAGE_KEY = "dropnote.console_theme.v1";
 
 export function normalizeThemeId(v: string | null | undefined): ThemeName {
   if (v === "dark") return "night";
@@ -47,6 +50,9 @@ export function getThemeMeta(id: ThemeName | string | null | undefined): ThemeMe
 /**
  * Generates the synchronous pre-hydration theme bootstrap IIFE for `<head>`
  * from the single canonical `THEMES` registry.
+ * On Admin Console routes (`/console*` or `console.*`), resolves the dedicated
+ * neutral Supabase-style `theme-console-light` / `theme-console-dark` palette
+ * defaulting to system preference (`prefers-color-scheme: dark`).
  */
 export function buildThemeInitScript(): string {
   const mapEntries: Record<string, { cls: string; bg: string; id: ThemeName }> = {};
@@ -64,10 +70,16 @@ export function buildThemeInitScript(): string {
   const classList = [
     "dark",
     "light",
+    "theme-console-light",
+    "theme-console-dark",
     ...THEMES.map((t) => `theme-${t.id}`),
   ];
 
-  return `(function(){try{if(window.__dnUnsupportedBrowser)return;var raw=localStorage.getItem(${JSON.stringify(
+  const removeClasses = classList.map((c) => JSON.stringify(c)).join(",");
+
+  return `(function(){try{if(window.__dnUnsupportedBrowser)return;var r=document.documentElement;var p=location.pathname||'';var h=(location.hostname||'').toLowerCase();var isConsole=(p==='/console'||p.indexOf('/console/')===0||h==='console'||h.indexOf('console.')===0);r.classList.remove(${removeClasses});if(isConsole){var cp=localStorage.getItem(${JSON.stringify(
+    CONSOLE_THEME_STORAGE_KEY,
+  )});var sysDark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;var mode=(cp==='light'||cp==='dark')?cp:(sysDark?'dark':'light');r.classList.add('theme-console-'+mode,mode);r.dataset.theme='console-'+mode;var cm=document.querySelector('meta[name="theme-color"]');if(cm)cm.setAttribute('content',mode==='dark'?'#111113':'#f8f9fa');return;}var raw=localStorage.getItem(${JSON.stringify(
     THEME_STORAGE_KEY,
   )})||localStorage.getItem(${JSON.stringify(
     LEGACY_THEME_STORAGE_KEY,
@@ -75,7 +87,5 @@ export function buildThemeInitScript(): string {
     mapEntries,
   )};var cfg=map[raw]||map[${JSON.stringify(
     DEFAULT_THEME,
-  )}];var r=document.documentElement;r.classList.remove(${classList
-    .map((c) => JSON.stringify(c))
-    .join(",")});cfg.cls.split(' ').forEach(function(c){r.classList.add(c);});r.dataset.theme=cfg.id;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',cfg.bg);}catch(e){}})();`;
+  )}];cfg.cls.split(' ').forEach(function(c){r.classList.add(c);});r.dataset.theme=cfg.id;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',cfg.bg);}catch(e){}})();`;
 }
