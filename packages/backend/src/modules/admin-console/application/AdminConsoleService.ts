@@ -7,6 +7,13 @@ import {
   type ConsoleAirNotesModerateInput,
   type ConsoleAuditLogsListInput,
   type ConsoleAuditLogsOutput,
+  type ConsoleEmailSettingKey,
+  type ConsoleEmailSettingsGetOutput,
+  type ConsoleEmailSettingsResetInput,
+  type ConsoleEmailSettingsTestInput,
+  type ConsoleEmailSettingsTestOutput,
+  type ConsoleEmailSettingsUpdateInput,
+  type ConsoleEmailSettingsUpdateOutput,
   type ConsoleEmailTemplateItemDto,
   type ConsoleEmailTemplatePreviewInput,
   type ConsoleEmailTemplatePreviewOutput,
@@ -38,9 +45,12 @@ import {
   type HostVerificationStatusDto,
   type SpaceFeedPostDto,
 } from "@dropnote/contracts";
+import { encryptSettingSecret } from "../../../kernel/crypto";
 import {
   EMAIL_TEMPLATE_SPECS,
   MANAGED_EMAIL_TEMPLATE_KEYS,
+  NodemailerEmailAdapter,
+  createEmailSenderFromConfig,
   renderAdminNoticeEmail,
   renderEnforcementNoticeEmail,
   renderManagedEmailTemplate,
@@ -57,11 +67,24 @@ import type { HostOrganizationRow } from "../../host-portal";
 import { buildNormalizedAdminEmailSet, computeEmailHmac } from "../../identity";
 import { CHECKIN_ACTIVE_WINDOW_MS } from "../../radar";
 import type { SpaceFeedPostRow, SpaceFeedRepository } from "../../space-feed";
+import {
+  DEFAULT_SAFETY_APPEAL_EMAIL,
+  resolveEffectiveEmailSettings,
+  validateEmailAddressField,
+  validateEmailFromField,
+  validateSmtpHost,
+  type EffectiveEmailEnvConfig,
+} from "../domain/emailSettingsPolicy";
 import type {
   AdminConsoleActor,
   AdminConsoleRepository,
 } from "../ports/AdminConsoleRepository";
+import type {
+  EmailSettingsRepository,
+  EmailSettingUpsertEntry,
+} from "../ports/EmailSettingsRepository";
 import type { EmailTemplatesRepository } from "../ports/EmailTemplatesRepository";
+import { sanitizeJobErrorMessage } from "./ScheduledJobsService";
 
 export interface AdminConsoleServiceDeps {
   repo: AdminConsoleRepository;
@@ -69,6 +92,12 @@ export interface AdminConsoleServiceDeps {
   airNotesRepo?: AirNotesRepository;
   emailSender?: EmailSenderPort;
   emailTemplatesRepo?: EmailTemplatesRepository;
+  emailSettingsRepo?: EmailSettingsRepository;
+  emailEnvFallback?: EffectiveEmailEnvConfig;
+  settingsEncryptionKeys?: readonly Buffer[];
+  settingsEncryptionKeyConfigured?: boolean;
+  isProduction?: boolean;
+  getSafetyAppealEmail?: () => Promise<string>;
   appUrl?: string;
   adminEmails?: readonly string[];
   emailHmacPepper?: string;
@@ -158,6 +187,12 @@ export class AdminConsoleService {
   private readonly airNotesRepo?: AirNotesRepository;
   private readonly emailSender?: EmailSenderPort;
   private readonly emailTemplatesRepo?: EmailTemplatesRepository;
+  private readonly emailSettingsRepo?: EmailSettingsRepository;
+  private readonly emailEnvFallback: EffectiveEmailEnvConfig;
+  private readonly settingsEncryptionKeys: readonly Buffer[];
+  private readonly settingsEncryptionKeyConfigured: boolean;
+  private readonly isProduction: boolean;
+  private readonly getSafetyAppealEmail?: () => Promise<string>;
   private readonly appUrl: string;
   private readonly adminEmailSet: Set<string>;
   private readonly emailHmacPepper: string;
@@ -169,10 +204,28 @@ export class AdminConsoleService {
     this.airNotesRepo = deps.airNotesRepo;
     this.emailSender = deps.emailSender;
     this.emailTemplatesRepo = deps.emailTemplatesRepo;
+    this.emailSettingsRepo = deps.emailSettingsRepo;
+    this.emailEnvFallback = deps.emailEnvFallback ?? {};
+    this.settingsEncryptionKeys = deps.settingsEncryptionKeys ?? [];
+    this.settingsEncryptionKeyConfigured = Boolean(deps.settingsEncryptionKeyConfigured);
+    this.isProduction = Boolean(deps.isProduction);
+    this.getSafetyAppealEmail = deps.getSafetyAppealEmail;
     this.appUrl = deps.appUrl ?? "https://dropnote.ch";
     this.adminEmailSet = buildNormalizedAdminEmailSet([...(deps.adminEmails ?? [])]);
     this.emailHmacPepper = deps.emailHmacPepper?.trim() || "dropnote-dev-only-email-hmac-pepper";
     this.now = deps.now ?? (() => Date.now());
+  }
+
+  private async resolveAppealEmail(): Promise<string> {
+    if (this.getSafetyAppealEmail) {
+      try {
+        const val = (await this.getSafetyAppealEmail())?.trim();
+        if (val) return val;
+      } catch {
+        // fallback below
+      }
+    }
+    return this.emailEnvFallback.safetyAppealEmail?.trim() || DEFAULT_SAFETY_APPEAL_EMAIL;
   }
 
   async getOverview(): Promise<ConsoleOverviewOutput> {
@@ -449,13 +502,15 @@ export class AdminConsoleService {
         const user = await this.repo.findConsumerUserEmailById(input.userId);
         if (user?.email) {
           const reason = input.reason?.trim() || "Account suspended by DropNote moderation.";
+          const appealEmail = await this.resolveAppealEmail();
           const rendered = await resolveManagedEmailTemplate({
             key: "enforcement_notice",
-            variables: { reason, appealEmail: "safety@dropnote.ch", appUrl: this.appUrl },
+            variables: { reason, appealEmail, appUrl: this.appUrl },
             templateStore: this.emailTemplatesRepo,
             fallback: () =>
               renderEnforcementNoticeEmail({
                 reason,
+                appealEmail,
                 appUrl: this.appUrl,
               }),
           });
@@ -514,19 +569,22 @@ export class AdminConsoleService {
       eyebrow = "DropNote Host Portal";
     }
 
+    const appealEmail =
+      input.templateKey === "enforcement_notice" ? await this.resolveAppealEmail() : undefined;
     const rendered =
       input.templateKey === "enforcement_notice"
         ? await resolveManagedEmailTemplate({
             key: "enforcement_notice",
             variables: {
               reason: input.message,
-              appealEmail: "safety@dropnote.ch",
+              appealEmail: appealEmail ?? DEFAULT_SAFETY_APPEAL_EMAIL,
               appUrl: this.appUrl,
             },
             templateStore: this.emailTemplatesRepo,
             fallback: () =>
               renderEnforcementNoticeEmail({
                 reason: input.message,
+                appealEmail,
                 appUrl: this.appUrl,
               }),
           })
@@ -792,5 +850,340 @@ export class AdminConsoleService {
         isEnvRoot,
       },
     };
+  }
+
+  private async resolveCurrentEmailSettings() {
+    const rows = this.emailSettingsRepo ? await this.emailSettingsRepo.listAll() : [];
+    return resolveEffectiveEmailSettings({
+      rows,
+      envFallback: this.emailEnvFallback,
+      decryptKeys: this.settingsEncryptionKeys,
+      encryptionKeyConfigured: this.settingsEncryptionKeyConfigured,
+    });
+  }
+
+  async getEmailSettings(): Promise<ConsoleEmailSettingsGetOutput> {
+    const resolved = await this.resolveCurrentEmailSettings();
+    return resolved.view;
+  }
+
+  async updateEmailSettings(
+    admin: AdminConsoleActor,
+    input: ConsoleEmailSettingsUpdateInput,
+  ): Promise<ConsoleEmailSettingsUpdateOutput> {
+    if (!this.emailSettingsRepo) {
+      throw new NotFoundError("Email settings repository is unavailable.");
+    }
+
+    const entries: EmailSettingUpsertEntry[] = [];
+    const auditMetadata: Record<string, unknown> = {};
+
+    if (input.provider !== undefined) {
+      entries.push({
+        settingKey: "provider",
+        valueText: input.provider,
+        encryptedValue: null,
+        isSecret: false,
+        keyVersion: 1,
+      });
+      auditMetadata.provider = input.provider || "auto";
+    }
+
+    if (input.smtpHost !== undefined) {
+      const check = validateSmtpHost(input.smtpHost, this.isProduction);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: "INVALID_SMTP_HOST" });
+      }
+      entries.push({
+        settingKey: "smtp_host",
+        valueText: check.value,
+        encryptedValue: null,
+        isSecret: false,
+        keyVersion: 1,
+      });
+      auditMetadata.smtp_host = check.value;
+    }
+
+    if (input.smtpPort !== undefined) {
+      const portText = input.smtpPort === null ? "" : String(input.smtpPort);
+      entries.push({
+        settingKey: "smtp_port",
+        valueText: portText,
+        encryptedValue: null,
+        isSecret: false,
+        keyVersion: 1,
+      });
+      auditMetadata.smtp_port = input.smtpPort;
+    }
+
+    if (input.smtpSecure !== undefined) {
+      const secureText =
+        input.smtpSecure === null ? "" : input.smtpSecure ? "true" : "false";
+      entries.push({
+        settingKey: "smtp_secure",
+        valueText: secureText,
+        encryptedValue: null,
+        isSecret: false,
+        keyVersion: 1,
+      });
+      auditMetadata.smtp_secure = input.smtpSecure;
+    }
+
+    if (input.smtpUser !== undefined) {
+      if (/[\r\n\0]/.test(input.smtpUser)) {
+        throw new ValidationError("SMTP username must not contain control characters.");
+      }
+      entries.push({
+        settingKey: "smtp_user",
+        valueText: input.smtpUser.trim(),
+        encryptedValue: null,
+        isSecret: false,
+        keyVersion: 1,
+      });
+      auditMetadata.smtp_user = input.smtpUser.trim();
+    }
+
+    // Blank smtpPass preserves the existing secret (write-only semantics).
+    if (typeof input.smtpPass === "string" && input.smtpPass.length > 0) {
+      if (this.isProduction && !this.settingsEncryptionKeyConfigured) {
+        throw new ValidationError(
+          "SETTINGS_ENCRYPTION_KEY must be configured in production before storing SMTP secrets in the database.",
+          { code: "ENCRYPTION_KEY_MISSING" },
+        );
+      }
+      const primaryKey = this.settingsEncryptionKeys[0];
+      if (!primaryKey) {
+        throw new ValidationError("No settings encryption key is available.", {
+          code: "ENCRYPTION_KEY_MISSING",
+        });
+      }
+      entries.push({
+        settingKey: "smtp_pass",
+        valueText: null,
+        encryptedValue: encryptSettingSecret(input.smtpPass, "smtp_pass", primaryKey),
+        isSecret: true,
+        keyVersion: 1,
+      });
+      // Security invariant: never log plaintext secrets in audit logs
+      auditMetadata.smtp_pass = "[REDACTED]";
+    }
+
+    if (input.emailFrom !== undefined) {
+      const check = validateEmailFromField(input.emailFrom);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: "INVALID_EMAIL_FROM" });
+      }
+      entries.push({
+        settingKey: "email_from",
+        valueText: check.value,
+        encryptedValue: null,
+        isSecret: false,
+        keyVersion: 1,
+      });
+      auditMetadata.email_from = check.value;
+    }
+
+    if (input.emailReplyTo !== undefined) {
+      const check = validateEmailAddressField(input.emailReplyTo, "Reply-To address");
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: "INVALID_EMAIL_REPLY_TO" });
+      }
+      entries.push({
+        settingKey: "email_reply_to",
+        valueText: check.value,
+        encryptedValue: null,
+        isSecret: false,
+        keyVersion: 1,
+      });
+      auditMetadata.email_reply_to = check.value;
+    }
+
+    if (input.emailAuditBcc !== undefined) {
+      const check = validateEmailAddressField(input.emailAuditBcc, "Audit BCC address");
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: "INVALID_EMAIL_AUDIT_BCC" });
+      }
+      entries.push({
+        settingKey: "email_audit_bcc",
+        valueText: check.value,
+        encryptedValue: null,
+        isSecret: false,
+        keyVersion: 1,
+      });
+      auditMetadata.email_audit_bcc = check.value;
+    }
+
+    if (input.safetyAppealEmail !== undefined) {
+      const check = validateEmailAddressField(
+        input.safetyAppealEmail,
+        "Safety appeal email",
+      );
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: "INVALID_SAFETY_APPEAL_EMAIL" });
+      }
+      entries.push({
+        settingKey: "safety_appeal_email",
+        valueText: check.value,
+        encryptedValue: null,
+        isSecret: false,
+        keyVersion: 1,
+      });
+      auditMetadata.safety_appeal_email = check.value;
+    }
+
+    if (entries.length > 0) {
+      await this.emailSettingsRepo.upsertMany(entries, admin.email);
+      await this.repo.insertAuditLog({
+        adminUserId: admin.adminUserId,
+        adminEmail: admin.email,
+        action: "email_settings_updated",
+        targetType: "email_settings",
+        targetId: "email",
+        reason: `Updated ${entries.map((e) => e.settingKey).join(", ")}`,
+        metadata: auditMetadata,
+      });
+    }
+
+    const updated = await this.resolveCurrentEmailSettings();
+    return { ok: true, settings: updated.view };
+  }
+
+  async resetEmailSettings(
+    admin: AdminConsoleActor,
+    input: ConsoleEmailSettingsResetInput,
+  ): Promise<ConsoleEmailSettingsUpdateOutput> {
+    if (!this.emailSettingsRepo) {
+      throw new NotFoundError("Email settings repository is unavailable.");
+    }
+    const keys: ConsoleEmailSettingKey[] | undefined = input.keys;
+    await this.emailSettingsRepo.deleteKeys(keys);
+    await this.repo.insertAuditLog({
+      adminUserId: admin.adminUserId,
+      adminEmail: admin.email,
+      action: "email_settings_reset",
+      targetType: "email_settings",
+      targetId: "email",
+      reason: keys ? `Reset ${keys.join(", ")}` : "Reset all email settings to env defaults",
+      metadata: { keys: keys ?? "all" },
+    });
+    const updated = await this.resolveCurrentEmailSettings();
+    return { ok: true, settings: updated.view };
+  }
+
+  async testEmailSettings(
+    admin: AdminConsoleActor,
+    input: ConsoleEmailSettingsTestInput,
+  ): Promise<ConsoleEmailSettingsTestOutput> {
+    const current = await this.resolveCurrentEmailSettings();
+    const merged = { ...current.config };
+
+    if (input.provider !== undefined) merged.provider = input.provider;
+    if (input.smtpHost !== undefined) {
+      const check = validateSmtpHost(input.smtpHost, this.isProduction);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: "INVALID_SMTP_HOST" });
+      }
+      merged.smtpHost = check.value;
+    }
+    if (input.smtpPort !== undefined) {
+      merged.smtpPort = input.smtpPort ?? undefined;
+    }
+    if (input.smtpSecure !== undefined) {
+      merged.smtpSecure = input.smtpSecure ?? undefined;
+    }
+    if (input.smtpUser !== undefined) merged.smtpUser = input.smtpUser.trim();
+    if (typeof input.smtpPass === "string" && input.smtpPass.length > 0) {
+      merged.smtpPass = input.smtpPass;
+    }
+    if (input.emailFrom !== undefined) {
+      const check = validateEmailFromField(input.emailFrom);
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: "INVALID_EMAIL_FROM" });
+      }
+      merged.emailFrom = check.value;
+    }
+    if (input.emailReplyTo !== undefined) {
+      const check = validateEmailAddressField(input.emailReplyTo, "Reply-To address");
+      if (!check.ok) {
+        throw new ValidationError(check.message, { code: "INVALID_EMAIL_REPLY_TO" });
+      }
+      merged.emailReplyTo = check.value;
+    }
+
+    const sendTestEmail = Boolean(input.sendTestEmail);
+    const candidateAdapter = createEmailSenderFromConfig(merged);
+    const isSmtp = candidateAdapter instanceof NodemailerEmailAdapter;
+    const provider: "smtp" | "console" = isSmtp ? "smtp" : "console";
+
+    let ok = false;
+    let verified = false;
+    let messageId: string | null = null;
+    let detail = "";
+
+    try {
+      if (isSmtp) {
+        await candidateAdapter.verifyConnection();
+        verified = true;
+        if (sendTestEmail) {
+          const rendered = renderAdminNoticeEmail({
+            subject: "DropNote SMTP Test Email",
+            heading: "SMTP configuration verified",
+            message: `This test email was sent to ${admin.email} from DropNote Admin Console to verify outbound SMTP delivery.`,
+            eyebrow: "DropNote Console",
+            appUrl: this.appUrl,
+          });
+          const res = await candidateAdapter.send({
+            to: admin.email,
+            subject: rendered.subject,
+            text: rendered.text,
+            html: rendered.html,
+            category: "admin_manual",
+            skipAuditBcc: true,
+          });
+          messageId = res.messageId ?? null;
+          detail = `SMTP handshake verified and test email sent to ${admin.email}.`;
+        } else {
+          detail = "SMTP handshake and credentials verified successfully.";
+        }
+      } else {
+        verified = true;
+        if (sendTestEmail) {
+          const res = await candidateAdapter.send({
+            to: admin.email,
+            subject: "DropNote Console Email Mode Test",
+            text: "Email delivery is currently set to console mode.",
+            html: "<p>Email delivery is currently set to console mode.</p>",
+            category: "admin_manual",
+            skipAuditBcc: true,
+          });
+          messageId = (res && typeof res === "object" && res.messageId) || null;
+          detail = "Console email mode active — message logged to server terminal.";
+        } else {
+          detail = "Console email mode active (no SMTP host configured).";
+        }
+      }
+      ok = true;
+    } catch (err) {
+      ok = false;
+      detail = sanitizeJobErrorMessage(err);
+    }
+
+    await this.repo.insertAuditLog({
+      adminUserId: admin.adminUserId,
+      adminEmail: admin.email,
+      action: "email_settings_tested",
+      targetType: "email_settings",
+      targetId: "email",
+      reason: ok ? (sendTestEmail ? "Test email sent" : "SMTP verified") : "SMTP test failed",
+      metadata: {
+        provider,
+        sendTestEmail,
+        ok,
+        verified,
+        messageId,
+      },
+    });
+
+    return { ok, provider, verified, messageId, detail };
   }
 }

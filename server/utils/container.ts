@@ -23,7 +23,13 @@ import {
   type RealtimePort,
 } from "@dropnote/backend";
 import { getDbPool, hasConfiguredDatabase } from "./db";
-import { getEmailSender, getEmailTemplatesRepository } from "./email";
+import {
+  getEmailEnvFallback,
+  getEmailSender,
+  getEmailSettingsRepository,
+  getEmailTemplatesRepository,
+  getSettingsEncryptionKeys,
+} from "./email";
 import { resolveDropNoteRuntimeEnv } from "./runtime-env";
 import { getObjectStorage } from "./storage";
 import {
@@ -180,6 +186,8 @@ export function getBackendServices(): BackendServices {
         verifyDeviceSignature(jwk as unknown as JsonWebKey, message, sig),
     };
 
+    const runtimeEnv = resolveDropNoteRuntimeEnv();
+    const enc = getSettingsEncryptionKeys();
     _services = createBackendServices({
       realtime,
       pushChannels: [webPushChannel],
@@ -197,13 +205,18 @@ export function getBackendServices(): BackendServices {
       adminConsoleRepo,
       scheduledJobsRepo,
       emailTemplatesRepo: getEmailTemplatesRepository(),
+      emailSettingsRepo: getEmailSettingsRepository(),
+      emailEnvFallback: getEmailEnvFallback(),
+      settingsEncryptionKeys: enc.keys,
+      settingsEncryptionKeyConfigured: enc.configured,
+      isProduction: runtimeEnv.isProduction,
       deviceCrypto,
       doodleMatcher: new WorkerPoolDoodleMatcher(),
       doodleCacheTtlMs: 5_000,
       objectStorage: getObjectStorage(),
       emailSender: getEmailSender(),
       appUrl: process.env.BETTER_AUTH_URL || process.env.NUXT_PUBLIC_APP_URL || "https://dropnote.ch",
-      adminEmails: resolveDropNoteRuntimeEnv().adminEmails,
+      adminEmails: runtimeEnv.adminEmails,
       emailHmacPepper:
         process.env.EMAIL_HMAC_PEPPER ||
         process.env.BETTER_AUTH_SECRET ||
@@ -214,7 +227,7 @@ export function getBackendServices(): BackendServices {
         process.env.BETTER_AUTH_SECRET ||
         process.env.AUTH_SECRET ||
         "dropnote-dev-unsub-secret",
-      chatRetention: resolveDropNoteRuntimeEnv().chatRetention,
+      chatRetention: runtimeEnv.chatRetention,
       onBackgroundCleanup: () => {
         void maybeRunScheduledCleanup().catch(() => {});
       },

@@ -51,6 +51,12 @@ import type {
   ConsoleAuditLogsListInput,
   ConsoleAuditLogsOutput,
   ConsoleAuthSessionOutput,
+  ConsoleEmailSettingsGetOutput,
+  ConsoleEmailSettingsResetInput,
+  ConsoleEmailSettingsTestInput,
+  ConsoleEmailSettingsTestOutput,
+  ConsoleEmailSettingsUpdateInput,
+  ConsoleEmailSettingsUpdateOutput,
   ConsoleEmailTemplatePreviewInput,
   ConsoleEmailTemplatePreviewOutput,
   ConsoleEmailTemplateResetInput,
@@ -936,6 +942,36 @@ export function createApiClient(options: ApiClientOptions) {
       ): Promise<ConsoleEmailTemplatePreviewOutput> {
         return transport.post<ConsoleEmailTemplatePreviewOutput>(
           joinUrl(baseUrl, "/api/console/email-templates/preview"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      getEmailSettings(): Promise<ConsoleEmailSettingsGetOutput> {
+        return transport.post<ConsoleEmailSettingsGetOutput>(
+          joinUrl(baseUrl, "/api/console/email-settings/get"),
+          {},
+        );
+      },
+      updateEmailSettings(
+        input: ConsoleEmailSettingsUpdateInput,
+      ): Promise<ConsoleEmailSettingsUpdateOutput> {
+        return transport.post<ConsoleEmailSettingsUpdateOutput>(
+          joinUrl(baseUrl, "/api/console/email-settings/update"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      resetEmailSettings(
+        input: ConsoleEmailSettingsResetInput = {},
+      ): Promise<ConsoleEmailSettingsUpdateOutput> {
+        return transport.post<ConsoleEmailSettingsUpdateOutput>(
+          joinUrl(baseUrl, "/api/console/email-settings/reset"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      testEmailSettings(
+        input: ConsoleEmailSettingsTestInput = {},
+      ): Promise<ConsoleEmailSettingsTestOutput> {
+        return transport.post<ConsoleEmailSettingsTestOutput>(
+          joinUrl(baseUrl, "/api/console/email-settings/test-smtp"),
           input as unknown as Record<string, unknown>,
         );
       },

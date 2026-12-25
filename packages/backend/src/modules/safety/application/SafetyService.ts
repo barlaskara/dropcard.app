@@ -25,6 +25,7 @@ export interface SafetyServiceDeps {
   repo: SafetyRepository;
   emailSender?: EmailSenderPort | null;
   emailTemplateStore?: EmailTemplateOverrideProvider | null;
+  getSafetyAppealEmail?: () => Promise<string>;
   appUrl?: string;
 }
 
@@ -48,12 +49,14 @@ export class SafetyService {
   private readonly repo: SafetyRepository;
   private readonly emailSender: EmailSenderPort | null;
   private readonly emailTemplateStore: EmailTemplateOverrideProvider | null;
+  private readonly getSafetyAppealEmail?: () => Promise<string>;
   private readonly appUrl: string;
 
   constructor(deps: SafetyServiceDeps) {
     this.repo = deps.repo;
     this.emailSender = deps.emailSender ?? null;
     this.emailTemplateStore = deps.emailTemplateStore ?? null;
+    this.getSafetyAppealEmail = deps.getSafetyAppealEmail;
     this.appUrl = deps.appUrl ?? "https://dropnote.ch";
   }
 
@@ -118,17 +121,21 @@ export class SafetyService {
 
       if (outcome.suspendedNow && outcome.email && this.emailSender) {
         try {
+          const appealEmail =
+            (await this.getSafetyAppealEmail?.().catch(() => ""))?.trim() ||
+            "safety@dropnote.ch";
           const emailContent = await resolveManagedEmailTemplate({
             key: "enforcement_notice",
             variables: {
               reason: AUTO_SUSPEND_BAN_REASON,
-              appealEmail: "safety@dropnote.ch",
+              appealEmail,
               appUrl: this.appUrl,
             },
             templateStore: this.emailTemplateStore ?? undefined,
             fallback: () =>
               renderEnforcementNoticeEmail({
                 reason: AUTO_SUSPEND_BAN_REASON,
+                appealEmail,
                 appUrl: this.appUrl,
               }),
           });

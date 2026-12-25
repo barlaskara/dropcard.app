@@ -361,6 +361,74 @@ export const consoleEmailTemplatePreviewOutputSchema = z.object({
   text: z.string(),
 });
 
+export const consoleEmailSettingKeySchema = z.enum([
+  "provider",
+  "smtp_host",
+  "smtp_port",
+  "smtp_secure",
+  "smtp_user",
+  "smtp_pass",
+  "email_from",
+  "email_reply_to",
+  "email_audit_bcc",
+  "safety_appeal_email",
+]);
+
+export const consoleEmailSettingSourceSchema = z.enum(["db", "env", "default"]);
+
+export const consoleEmailSettingItemSchema = z.object({
+  key: consoleEmailSettingKeySchema,
+  label: z.string(),
+  description: z.string(),
+  isSecret: z.boolean(),
+  value: z.string().nullable(),
+  hasValue: z.boolean(),
+  maskedPreview: z.string().nullable(),
+  source: consoleEmailSettingSourceSchema,
+  updatedByEmail: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+});
+
+export const consoleEmailSettingsGetOutputSchema = z.object({
+  encryptionKeyConfigured: z.boolean(),
+  effectiveProvider: z.enum(["smtp", "console"]),
+  items: z.array(consoleEmailSettingItemSchema),
+});
+
+export const consoleEmailSettingsUpdateInputSchema = z.object({
+  provider: z.enum(["", "smtp", "console"]).optional(),
+  smtpHost: z.string().trim().max(253).optional(),
+  smtpPort: z.number().int().min(1).max(65535).nullable().optional(),
+  smtpSecure: z.boolean().nullable().optional(),
+  smtpUser: z.string().trim().max(200).optional(),
+  smtpPass: z.string().max(500).optional(),
+  emailFrom: z.string().trim().max(200).optional(),
+  emailReplyTo: z.string().trim().max(160).optional(),
+  emailAuditBcc: z.string().trim().max(160).optional(),
+  safetyAppealEmail: z.string().trim().max(160).optional(),
+});
+
+export const consoleEmailSettingsUpdateOutputSchema = z.object({
+  ok: z.literal(true),
+  settings: consoleEmailSettingsGetOutputSchema,
+});
+
+export const consoleEmailSettingsResetInputSchema = z.object({
+  keys: z.array(consoleEmailSettingKeySchema).min(1).max(10).optional(),
+});
+
+export const consoleEmailSettingsTestInputSchema = consoleEmailSettingsUpdateInputSchema.extend({
+  sendTestEmail: z.boolean().optional(),
+});
+
+export const consoleEmailSettingsTestOutputSchema = z.object({
+  ok: z.boolean(),
+  provider: z.enum(["smtp", "console"]),
+  verified: z.boolean(),
+  messageId: z.string().nullable(),
+  detail: z.string(),
+});
+
 export type ConsoleAdminRoleDto = z.infer<typeof consoleAdminRoleSchema>;
 export type ConsoleAdminUserDto = z.infer<typeof consoleAdminUserDtoSchema>;
 export type ConsoleAuthSessionOutput = z.infer<typeof consoleAuthSessionOutputSchema>;
@@ -413,3 +481,12 @@ export type ConsoleEmailTemplateUpdateOutput = z.infer<typeof consoleEmailTempla
 export type ConsoleEmailTemplateResetInput = z.infer<typeof consoleEmailTemplateResetInputSchema>;
 export type ConsoleEmailTemplatePreviewInput = z.infer<typeof consoleEmailTemplatePreviewInputSchema>;
 export type ConsoleEmailTemplatePreviewOutput = z.infer<typeof consoleEmailTemplatePreviewOutputSchema>;
+export type ConsoleEmailSettingKey = z.infer<typeof consoleEmailSettingKeySchema>;
+export type ConsoleEmailSettingSource = z.infer<typeof consoleEmailSettingSourceSchema>;
+export type ConsoleEmailSettingItemDto = z.infer<typeof consoleEmailSettingItemSchema>;
+export type ConsoleEmailSettingsGetOutput = z.infer<typeof consoleEmailSettingsGetOutputSchema>;
+export type ConsoleEmailSettingsUpdateInput = z.infer<typeof consoleEmailSettingsUpdateInputSchema>;
+export type ConsoleEmailSettingsUpdateOutput = z.infer<typeof consoleEmailSettingsUpdateOutputSchema>;
+export type ConsoleEmailSettingsResetInput = z.infer<typeof consoleEmailSettingsResetInputSchema>;
+export type ConsoleEmailSettingsTestInput = z.infer<typeof consoleEmailSettingsTestInputSchema>;
+export type ConsoleEmailSettingsTestOutput = z.infer<typeof consoleEmailSettingsTestOutputSchema>;

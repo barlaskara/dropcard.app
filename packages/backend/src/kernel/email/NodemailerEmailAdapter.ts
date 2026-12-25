@@ -58,6 +58,10 @@ export class NodemailerEmailAdapter implements EmailSenderPort {
     });
   }
 
+  async verifyConnection(): Promise<void> {
+    await this.transporter.verify();
+  }
+
   async send(message: EmailMessage): Promise<EmailSendResult> {
     const bcc = resolveAuditBcc(this.auditBcc, message);
     const info = await this.transporter.sendMail({

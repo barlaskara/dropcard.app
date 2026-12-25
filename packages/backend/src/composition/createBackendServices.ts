@@ -51,11 +51,16 @@ import {
 } from "../modules/airnotes";
 import {
   AdminConsoleService,
+  DEFAULT_SAFETY_APPEAL_EMAIL,
   InMemoryAdminConsoleRepository,
+  InMemoryEmailSettingsRepository,
   InMemoryEmailTemplatesRepository,
   InMemoryScheduledJobsRepository,
   ScheduledJobsService,
+  resolveEffectiveEmailSettings,
   type AdminConsoleRepository,
+  type EffectiveEmailEnvConfig,
+  type EmailSettingsRepository,
   type EmailTemplatesRepository,
   type ScheduledJobsRepository,
 } from "../modules/admin-console";
@@ -88,6 +93,11 @@ export interface BackendDependencies {
   adminConsoleRepo?: AdminConsoleRepository;
   scheduledJobsRepo?: ScheduledJobsRepository;
   emailTemplatesRepo?: EmailTemplatesRepository;
+  emailSettingsRepo?: EmailSettingsRepository;
+  emailEnvFallback?: EffectiveEmailEnvConfig;
+  settingsEncryptionKeys?: readonly Buffer[];
+  settingsEncryptionKeyConfigured?: boolean;
+  isProduction?: boolean;
   deviceCrypto?: DeviceCryptoPort;
   doodleMatcher?: DoodleMatcherPort;
   doodleCacheTtlMs?: number;
@@ -139,12 +149,31 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
   const adminConsoleRepo = deps.adminConsoleRepo ?? new InMemoryAdminConsoleRepository();
   const scheduledJobsRepo = deps.scheduledJobsRepo ?? new InMemoryScheduledJobsRepository();
   const emailTemplatesRepo = deps.emailTemplatesRepo ?? new InMemoryEmailTemplatesRepository();
+  const emailSettingsRepo = deps.emailSettingsRepo ?? new InMemoryEmailSettingsRepository();
+  const emailEnvFallback = deps.emailEnvFallback ?? {};
+  const settingsEncryptionKeys = deps.settingsEncryptionKeys ?? [];
+  const settingsEncryptionKeyConfigured = Boolean(deps.settingsEncryptionKeyConfigured);
   const deviceCrypto = deps.deviceCrypto ?? new InMemoryDeviceCryptoAdapter();
+
+  const getSafetyAppealEmail = async (): Promise<string> => {
+    try {
+      const rows = await emailSettingsRepo.listAll();
+      return resolveEffectiveEmailSettings({
+        rows,
+        envFallback: emailEnvFallback,
+        decryptKeys: settingsEncryptionKeys,
+        encryptionKeyConfigured: settingsEncryptionKeyConfigured,
+      }).config.safetyAppealEmail;
+    } catch {
+      return emailEnvFallback.safetyAppealEmail?.trim() || DEFAULT_SAFETY_APPEAL_EMAIL;
+    }
+  };
 
   const safety = new SafetyService({
     repo: safetyRepo,
     emailSender: deps.emailSender,
     emailTemplateStore: emailTemplatesRepo,
+    getSafetyAppealEmail,
     appUrl: deps.appUrl,
   });
 
@@ -169,6 +198,12 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
     airNotesRepo,
     emailSender: deps.emailSender,
     emailTemplatesRepo,
+    emailSettingsRepo,
+    emailEnvFallback,
+    settingsEncryptionKeys,
+    settingsEncryptionKeyConfigured,
+    isProduction: deps.isProduction,
+    getSafetyAppealEmail,
     appUrl: deps.appUrl,
     adminEmails: deps.adminEmails,
     emailHmacPepper: deps.emailHmacPepper,

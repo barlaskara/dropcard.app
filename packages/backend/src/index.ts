@@ -1,5 +1,6 @@
 export * from "./kernel/errors";
 export * from "./kernel/context";
+export * from "./kernel/crypto";
 export * from "./kernel/email";
 export * from "./kernel/storage";
 export * from "./kernel/pgHelpers";

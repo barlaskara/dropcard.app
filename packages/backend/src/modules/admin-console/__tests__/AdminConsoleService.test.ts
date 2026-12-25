@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { LINK_NOT_ALLOWED_CODE } from "@dropnote/contracts";
 import { describe, expect, it } from "vitest";
 import { ConsoleEmailAdapter } from "../../../kernel/email";
@@ -5,6 +6,7 @@ import { InMemoryAirNotesRepository } from "../../airnotes";
 import { InMemorySpaceFeedRepository } from "../../space-feed";
 import { AdminConsoleService } from "../application/AdminConsoleService";
 import { InMemoryAdminConsoleRepository } from "../infra/InMemoryAdminConsoleRepository";
+import { InMemoryEmailSettingsRepository } from "../infra/InMemoryEmailSettingsRepository";
 import { InMemoryEmailTemplatesRepository } from "../infra/InMemoryEmailTemplatesRepository";
 
 const ADMIN = { adminUserId: "99999999-9999-4999-8999-999999999999", email: "admin@dropnote.ch" };
@@ -395,5 +397,102 @@ describe("AdminConsoleService", () => {
       operatorEmail: "mod@dropnote.ch",
       role: "moderator",
     });
+  });
+
+  it("encrypts SMTP secrets at rest, never leaks them in responses or audit logs, blocks SSRF, and resets to env", async () => {
+    const repo = new InMemoryAdminConsoleRepository();
+    const emailSettingsRepo = new InMemoryEmailSettingsRepository();
+    const emailSender = new ConsoleEmailAdapter();
+    const encKey = randomBytes(32);
+
+    const service = new AdminConsoleService({
+      repo,
+      emailSettingsRepo,
+      emailSender,
+      emailEnvFallback: {
+        provider: "console",
+        smtpHost: "env.smtp.example.com",
+        smtpPort: 587,
+        safetyAppealEmail: "env-safety@dropnote.ch",
+      },
+      settingsEncryptionKeys: [encKey],
+      settingsEncryptionKeyConfigured: true,
+      isProduction: true,
+      getSafetyAppealEmail: async () => {
+        const current = await emailSettingsRepo.listAll();
+        const found = current.find((r) => r.settingKey === "safety_appeal_email");
+        return found?.valueText || "env-safety@dropnote.ch";
+      },
+    });
+
+    // SSRF protections in production
+    await expect(
+      service.updateEmailSettings(ADMIN, { smtpHost: "127.0.0.1" }),
+    ).rejects.toThrow(/private networks|localhost/i);
+    await expect(
+      service.updateEmailSettings(ADMIN, { smtpHost: "169.254.169.254" }),
+    ).rejects.toThrow(/private networks|localhost/i);
+    await expect(
+      service.updateEmailSettings(ADMIN, { smtpHost: "localhost" }),
+    ).rejects.toThrow(/private networks|localhost/i);
+
+    const updated = await service.updateEmailSettings(ADMIN, {
+      provider: "smtp",
+      smtpHost: "smtp-relay.brevo.com",
+      smtpPort: 587,
+      smtpUser: "relay-user",
+      smtpPass: "top-secret-smtp-password",
+      emailFrom: "DropNote <info@dropnote.ch>",
+      safetyAppealEmail: "appeals@dropnote.ch",
+    });
+
+    expect(updated.settings.effectiveProvider).toBe("smtp");
+    const passItem = updated.settings.items.find((i) => i.key === "smtp_pass");
+    expect(passItem?.isSecret).toBe(true);
+    expect(passItem?.hasValue).toBe(true);
+    expect(passItem?.value).toBeNull();
+    expect(passItem?.maskedPreview).toBe("••••••••");
+    expect(JSON.stringify(updated)).not.toContain("top-secret-smtp-password");
+
+    // Stored encrypted in repo
+    const storedPass = emailSettingsRepo.records.get("smtp_pass");
+    expect(storedPass?.valueText).toBeNull();
+    expect(storedPass?.encryptedValue?.startsWith("v1:")).toBe(true);
+    expect(storedPass?.encryptedValue).not.toContain("top-secret-smtp-password");
+
+    // Audit log redacts secret
+    const logs = await service.listAuditLogs({ action: "email_settings_updated" });
+    expect(logs.logs).toHaveLength(1);
+    expect(logs.logs[0]?.metadata?.smtp_pass).toBe("[REDACTED]");
+    expect(JSON.stringify(logs.logs)).not.toContain("top-secret-smtp-password");
+
+    // Safety appeal email override propagates to enforcement notice
+    const userId = "66666666-6666-4666-8666-666666666666";
+    repo.consumerEmails.set(userId, "alice@gmail.com");
+    await service.setUserBan(ADMIN, { userId, action: "suspend", reason: "Policy violation" });
+    expect(emailSender.sentMessages[0]?.text).toContain("appeals@dropnote.ch");
+
+    // Reset restores env fallback
+    const resetRes = await service.resetEmailSettings(ADMIN, {});
+    expect(resetRes.settings.items.find((i) => i.key === "smtp_host")?.value).toBe(
+      "env.smtp.example.com",
+    );
+    expect(resetRes.settings.items.find((i) => i.key === "smtp_host")?.source).toBe("env");
+  });
+
+  it("fails closed in production when saving smtpPass without SETTINGS_ENCRYPTION_KEY", async () => {
+    const repo = new InMemoryAdminConsoleRepository();
+    const emailSettingsRepo = new InMemoryEmailSettingsRepository();
+    const service = new AdminConsoleService({
+      repo,
+      emailSettingsRepo,
+      settingsEncryptionKeys: [],
+      settingsEncryptionKeyConfigured: false,
+      isProduction: true,
+    });
+
+    await expect(
+      service.updateEmailSettings(ADMIN, { smtpPass: "my-secret" }),
+    ).rejects.toThrow(/SETTINGS_ENCRYPTION_KEY/);
   });
 });

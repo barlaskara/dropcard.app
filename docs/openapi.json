@@ -18590,6 +18590,642 @@
           }
         }
       }
+    },
+    "/api/console/email-settings/get": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Read effective email/SMTP delivery configuration with masked secrets (super_admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "encryptionKeyConfigured": {
+                      "type": "boolean"
+                    },
+                    "effectiveProvider": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "console"
+                      ]
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "provider",
+                              "smtp_host",
+                              "smtp_port",
+                              "smtp_secure",
+                              "smtp_user",
+                              "smtp_pass",
+                              "email_from",
+                              "email_reply_to",
+                              "email_audit_bcc",
+                              "safety_appeal_email"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "isSecret": {
+                            "type": "boolean"
+                          },
+                          "value": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "hasValue": {
+                            "type": "boolean"
+                          },
+                          "maskedPreview": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "db",
+                              "env",
+                              "default"
+                            ]
+                          },
+                          "updatedByEmail": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "updatedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "description",
+                          "isSecret",
+                          "value",
+                          "hasValue",
+                          "maskedPreview",
+                          "source",
+                          "updatedByEmail",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "encryptionKeyConfigured",
+                    "effectiveProvider",
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/email-settings/update": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Update DB-backed email/SMTP settings with AES-256-GCM encrypted secrets (super_admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "settings": {
+                      "type": "object",
+                      "properties": {
+                        "encryptionKeyConfigured": {
+                          "type": "boolean"
+                        },
+                        "effectiveProvider": {
+                          "type": "string",
+                          "enum": [
+                            "smtp",
+                            "console"
+                          ]
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "enum": [
+                                  "provider",
+                                  "smtp_host",
+                                  "smtp_port",
+                                  "smtp_secure",
+                                  "smtp_user",
+                                  "smtp_pass",
+                                  "email_from",
+                                  "email_reply_to",
+                                  "email_audit_bcc",
+                                  "safety_appeal_email"
+                                ]
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "isSecret": {
+                                "type": "boolean"
+                              },
+                              "value": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "hasValue": {
+                                "type": "boolean"
+                              },
+                              "maskedPreview": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": [
+                                  "db",
+                                  "env",
+                                  "default"
+                                ]
+                              },
+                              "updatedByEmail": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "updatedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label",
+                              "description",
+                              "isSecret",
+                              "value",
+                              "hasValue",
+                              "maskedPreview",
+                              "source",
+                              "updatedByEmail",
+                              "updatedAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "encryptionKeyConfigured",
+                        "effectiveProvider",
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "settings"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "",
+                      "smtp",
+                      "console"
+                    ]
+                  },
+                  "smtpHost": {
+                    "type": "string",
+                    "maxLength": 253
+                  },
+                  "smtpPort": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 65535
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "smtpSecure": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "smtpUser": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "smtpPass": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "emailFrom": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "emailReplyTo": {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  "emailAuditBcc": {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  "safetyAppealEmail": {
+                    "type": "string",
+                    "maxLength": 160
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/email-settings/reset": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Remove DB email/SMTP overrides and restore runtime env fallbacks (super_admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "settings": {
+                      "type": "object",
+                      "properties": {
+                        "encryptionKeyConfigured": {
+                          "type": "boolean"
+                        },
+                        "effectiveProvider": {
+                          "type": "string",
+                          "enum": [
+                            "smtp",
+                            "console"
+                          ]
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "enum": [
+                                  "provider",
+                                  "smtp_host",
+                                  "smtp_port",
+                                  "smtp_secure",
+                                  "smtp_user",
+                                  "smtp_pass",
+                                  "email_from",
+                                  "email_reply_to",
+                                  "email_audit_bcc",
+                                  "safety_appeal_email"
+                                ]
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "isSecret": {
+                                "type": "boolean"
+                              },
+                              "value": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "hasValue": {
+                                "type": "boolean"
+                              },
+                              "maskedPreview": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": [
+                                  "db",
+                                  "env",
+                                  "default"
+                                ]
+                              },
+                              "updatedByEmail": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "updatedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label",
+                              "description",
+                              "isSecret",
+                              "value",
+                              "hasValue",
+                              "maskedPreview",
+                              "source",
+                              "updatedByEmail",
+                              "updatedAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "encryptionKeyConfigured",
+                        "effectiveProvider",
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "settings"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "keys": {
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "provider",
+                        "smtp_host",
+                        "smtp_port",
+                        "smtp_secure",
+                        "smtp_user",
+                        "smtp_pass",
+                        "email_from",
+                        "email_reply_to",
+                        "email_audit_bcc",
+                        "safety_appeal_email"
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/email-settings/test-smtp": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Verify SMTP connection and optionally send a test email to the authenticated super_admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "console"
+                      ]
+                    },
+                    "verified": {
+                      "type": "boolean"
+                    },
+                    "messageId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "provider",
+                    "verified",
+                    "messageId",
+                    "detail"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "",
+                      "smtp",
+                      "console"
+                    ]
+                  },
+                  "smtpHost": {
+                    "type": "string",
+                    "maxLength": 253
+                  },
+                  "smtpPort": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 65535
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "smtpSecure": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "smtpUser": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "smtpPass": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "emailFrom": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "emailReplyTo": {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  "emailAuditBcc": {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  "safetyAppealEmail": {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  "sendTestEmail": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
