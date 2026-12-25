@@ -144,6 +144,10 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + PostgreSQL (`pg.Pool` + S3-compatible obj
    - Wire scheduled external `public.purge_expired_data()` cron (every 15–30 min via Vercel Cron / GitHub Actions + dedicated `dropnote_maintenance` role or secret-protected endpoint) and add 90-day stale `push_subscriptions` pruning.
    - Add GitHub Actions PR gate running `npm run db:migrate && npm run db:check` against ephemeral `postgres:17-alpine` / `18-alpine`, plus Neon copy-on-write branch previews before prod migrations.
    - Automate nightly encrypted `npm run db:backup` uploads to an independent Swiss/EU S3/R2/Infomaniak bucket with monthly restore drills.
+9. **Retire `legacy_anon_token` & `anon_token_*` Columns (Dedicated Refactor + Migration `13+`):**
+   - Switch `IdentityService.require()` and `ActorIdentity` (`evaluateDeviceAccess`) to rely strictly on `deviceId` / `userId` instead of requiring `anonToken`, and remove `app/utils/anon.ts` + client fallback plumbing.
+   - Remove `anon_token_a`, `anon_token_b`, and `owner_anon_token` reads/writes across `notes`, `chats`, `contacts`, `radar`, `identity`, and `server/utils/contacts.ts` (all rows already carry `device_a`/`device_b`/`owner_device_id` and `participant_*`/`owner_id`).
+   - Use Expand → Verify → Contract in a future migration (`13+`): update `cleanup_expired_anonymous_devices` and `purge_expired_data` to drop their `legacy_anon_token` / `anon_token_*` branches, verify zero references remain, then drop `devices.legacy_anon_token`, `chats.anon_token_a`, `chats.anon_token_b`, `qr_codes.owner_anon_token`, and their indexes.
 
 ---
 
