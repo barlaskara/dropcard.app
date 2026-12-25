@@ -359,4 +359,46 @@ describe("IdentityService & IdentityPolicy", () => {
     expect(realtime.inboxEvents.some((e) => e.event.type === "chat_removed")).toBe(true);
     expect(realtime.inboxEvents.some((e) => e.event.type === "account_deleted")).toBe(true);
   });
+
+  it("updates user lastActive on bindDeviceToAccount and resolve() with or without a device cookie", async () => {
+    const nowMs = 1_700_000_000_000;
+    const nowIso = new Date(nowMs).toISOString();
+    const { repo, service } = setupIdentity(nowMs);
+
+    // Resolve without a device cookie still records user activity
+    await service.resolve({
+      sessionToken: null,
+      authUserId: "user-no-cookie",
+      hasAuthHeader: true,
+    });
+    expect(repo.userLastActive.get("user-no-cookie")).toBe(nowIso);
+
+    // Bind device immediately stamps user activity
+    repo.seedDevice({
+      id: "dev-bind",
+      user_id: null,
+      legacy_anon_token: "anon-bind",
+      revoked_at: null,
+    });
+    await service.bindDeviceToAccount({
+      userId: "user-bound",
+      identity: {
+        deviceId: "dev-bind",
+        userId: "user-bound",
+        anonToken: "anon-bind",
+        requiresRotation: false,
+        deviceMismatch: false,
+      },
+    });
+    expect(repo.userLastActive.get("user-bound")).toBe(nowIso);
+
+    // Resolve with bound device updates user activity independently of device window
+    repo.userLastActive.delete("user-bound");
+    await service.resolve({
+      sessionToken: "sess:dev-bind",
+      authUserId: "user-bound",
+      hasAuthHeader: true,
+    });
+    expect(repo.userLastActive.get("user-bound")).toBe(nowIso);
+  });
 });

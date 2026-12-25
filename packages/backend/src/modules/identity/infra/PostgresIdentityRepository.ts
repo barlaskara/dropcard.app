@@ -43,7 +43,22 @@ export class PostgresIdentityRepository implements IdentityRepository {
     } as DeviceRecord;
   }
 
-  async touchDeviceLastSeen(deviceId: string, nowIso: string): Promise<void> {
+  async touchUserLastActive(userId: string, nowIso: string): Promise<void> {
+    const pool = this.deps.getPool();
+    await pool.query(
+      `UPDATE public.users
+       SET last_active_at = $2::timestamptz
+       WHERE id = $1::uuid
+         AND (last_active_at IS NULL OR last_active_at < $2::timestamptz - INTERVAL '5 minutes')`,
+      [userId, nowIso],
+    );
+  }
+
+  async touchDeviceLastSeen(
+    deviceId: string,
+    nowIso: string,
+    explicitUserId?: string | null,
+  ): Promise<void> {
     const pool = this.deps.getPool();
     const res = await pool.query(
       `UPDATE public.devices
@@ -53,15 +68,10 @@ export class PostgresIdentityRepository implements IdentityRepository {
        RETURNING user_id`,
       [deviceId, nowIso],
     );
-    const userId = (res.rows[0] as { user_id?: string | null } | undefined)?.user_id;
-    if (userId) {
-      await pool.query(
-        `UPDATE public.users
-         SET last_active_at = $2::timestamptz
-         WHERE id = $1::uuid
-           AND (last_active_at IS NULL OR last_active_at < $2::timestamptz - INTERVAL '15 minutes')`,
-        [userId, nowIso],
-      );
+    const returnedUserId = (res.rows[0] as { user_id?: string | null } | undefined)?.user_id;
+    const targetUserId = explicitUserId ?? returnedUserId;
+    if (targetUserId) {
+      await this.touchUserLastActive(targetUserId, nowIso);
     }
   }
 
@@ -153,6 +163,10 @@ export class PostgresIdentityRepository implements IdentityRepository {
     await pool.query(
       `UPDATE public.devices SET user_id = $2::uuid, last_seen_at = $3::timestamptz WHERE id = $1::uuid`,
       [deviceId, userId, nowIso],
+    );
+    await pool.query(
+      `UPDATE public.users SET last_active_at = $2::timestamptz WHERE id = $1::uuid`,
+      [userId, nowIso],
     );
 
     const aClauses: string[] = [];

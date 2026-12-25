@@ -18,7 +18,8 @@ export interface DeletedChatTarget {
 
 export interface IdentityRepository {
   findDeviceById(deviceId: string): Promise<DeviceRecord | null>;
-  touchDeviceLastSeen(deviceId: string, nowIso: string): Promise<void>;
+  touchDeviceLastSeen(deviceId: string, nowIso: string, userId?: string | null): Promise<void>;
+  touchUserLastActive?(userId: string, nowIso: string): Promise<void>;
   createDeviceAndChallenge(input: {
     publicKeyJwk: Record<string, unknown>;
     platform: string | null;

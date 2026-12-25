@@ -44,6 +44,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   }> = [];
   readonly detachedDeviceIds: string[] = [];
   readonly deletedAccounts: string[] = [];
+  readonly userLastActive = new Map<string, string>();
   private seq = 1;
 
   seedDevice(dev: DeviceRecord): void {
@@ -54,9 +55,21 @@ export class InMemoryIdentityRepository implements IdentityRepository {
     return this.devices.get(deviceId) ?? null;
   }
 
-  async touchDeviceLastSeen(deviceId: string, nowIso: string): Promise<void> {
+  async touchUserLastActive(userId: string, nowIso: string): Promise<void> {
+    this.userLastActive.set(userId, nowIso);
+  }
+
+  async touchDeviceLastSeen(
+    deviceId: string,
+    nowIso: string,
+    userId?: string | null,
+  ): Promise<void> {
     const dev = this.devices.get(deviceId);
     if (dev) dev.last_seen_at = nowIso;
+    const targetUserId = userId ?? dev?.user_id;
+    if (targetUserId) {
+      this.userLastActive.set(targetUserId, nowIso);
+    }
   }
 
   async createDeviceAndChallenge(input: {
@@ -122,6 +135,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       dev.user_id = input.userId;
       dev.last_seen_at = input.nowIso;
     }
+    this.userLastActive.set(input.userId, input.nowIso);
   }
 
   async listUserDevices(

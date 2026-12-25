@@ -9,7 +9,6 @@ import ConsoleEmptyState from "~/components/console/ConsoleEmptyState.vue";
 import ConsolePageHeader from "~/components/console/ConsolePageHeader.vue";
 import ConsoleStatusBadge from "~/components/console/ConsoleStatusBadge.vue";
 import { useConsoleSession } from "~/composables/useConsoleSession";
-import { timeAgo } from "~~/shared/matchbox/time";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { cn } from "~~/shared/utils";
 
@@ -71,17 +70,12 @@ async function confirmBanAction() {
   }
 }
 
-function formatDate(ms: number | null): string {
+function formatDateTime(ms: number | null): string {
   if (!ms) return "—";
-  try {
-    return new Date(ms).toLocaleDateString(undefined, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
-  } catch {
-    return "—";
-  }
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "—";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 onMounted(() => {
@@ -172,10 +166,12 @@ onMounted(() => {
               </td>
               <td class="px-4 py-3 font-mono tabular-nums">{{ u.strikeCount }}</td>
               <td class="px-4 py-3 font-mono tabular-nums">{{ u.passkeyCount }}</td>
-              <td class="px-4 py-3 text-muted-foreground">
-                {{ u.lastActiveAt ? timeAgo(u.lastActiveAt) : "—" }}
+              <td class="px-4 py-3 font-mono tabular-nums whitespace-nowrap text-muted-foreground">
+                {{ formatDateTime(u.lastActiveAt) }}
               </td>
-              <td class="px-4 py-3 text-muted-foreground">{{ formatDate(u.createdAt) }}</td>
+              <td class="px-4 py-3 font-mono tabular-nums whitespace-nowrap text-muted-foreground">
+                {{ formatDateTime(u.createdAt) }}
+              </td>
               <td v-if="isSuperAdmin" class="px-4 py-3">
                 <div class="flex justify-end gap-1.5">
                   <NuxtLink

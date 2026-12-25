@@ -65,7 +65,11 @@ export class IdentityService {
     legacyAnonToken?: string | null;
   }): Promise<ActorIdentity> {
     const cookieDeviceId = await this.crypto.verifySessionToken(input.sessionToken);
+    const nowIso = new Date(this.now()).toISOString();
     if (!cookieDeviceId) {
+      if (input.authUserId) {
+        void this.repo.touchUserLastActive?.(input.authUserId, nowIso).catch(() => {});
+      }
       return {
         deviceId: null,
         userId: input.authUserId,
@@ -85,8 +89,10 @@ export class IdentityService {
 
     if (access.deviceId) {
       void this.repo
-        .touchDeviceLastSeen(access.deviceId, new Date(this.now()).toISOString())
+        .touchDeviceLastSeen(access.deviceId, nowIso, access.userId)
         .catch(() => {});
+    } else if (access.userId) {
+      void this.repo.touchUserLastActive?.(access.userId, nowIso).catch(() => {});
     }
 
     return access;
@@ -189,11 +195,13 @@ export class IdentityService {
     }
 
     const sessionToken = await this.crypto.mintSessionToken(device.id);
-    await this.repo.touchDeviceLastSeen(device.id, new Date(nowMs).toISOString());
+    const verifiedUserId =
+      device.user_id && device.user_id === input.authUserId ? device.user_id : null;
+    await this.repo.touchDeviceLastSeen(device.id, new Date(nowMs).toISOString(), verifiedUserId);
 
     return {
       deviceId: device.id,
-      userId: device.user_id && device.user_id === input.authUserId ? device.user_id : null,
+      userId: verifiedUserId,
       sessionToken,
     };
   }

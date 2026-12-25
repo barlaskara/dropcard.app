@@ -552,6 +552,16 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
               }
             }
           },
+          after: async (session) => {
+            try {
+              await pool.query(
+                `UPDATE public.users SET last_active_at = now() WHERE id = $1::uuid`,
+                [session.userId],
+              );
+            } catch {
+              // non-fatal: preserve sign-in availability if activity stamp fails transiently
+            }
+          },
         },
       },
     },
