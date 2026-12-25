@@ -18061,6 +18061,37 @@
                               "null"
                             ]
                           },
+                          "defaults": {
+                            "type": "object",
+                            "properties": {
+                              "subject": {
+                                "type": "string"
+                              },
+                              "eyebrow": {
+                                "type": "string"
+                              },
+                              "heading": {
+                                "type": "string"
+                              },
+                              "bodyText": {
+                                "type": "string"
+                              },
+                              "footerNote": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "subject",
+                              "eyebrow",
+                              "heading",
+                              "bodyText",
+                              "footerNote"
+                            ],
+                            "additionalProperties": false
+                          },
                           "updatedByEmail": {
                             "type": [
                               "string",
@@ -18078,6 +18109,9 @@
                           },
                           "previewHtml": {
                             "type": "string"
+                          },
+                          "previewText": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -18093,10 +18127,12 @@
                           "heading",
                           "bodyText",
                           "footerNote",
+                          "defaults",
                           "updatedByEmail",
                           "updatedAt",
                           "previewSubject",
-                          "previewHtml"
+                          "previewHtml",
+                          "previewText"
                         ],
                         "additionalProperties": false
                       }
@@ -18207,6 +18243,37 @@
                             "null"
                           ]
                         },
+                        "defaults": {
+                          "type": "object",
+                          "properties": {
+                            "subject": {
+                              "type": "string"
+                            },
+                            "eyebrow": {
+                              "type": "string"
+                            },
+                            "heading": {
+                              "type": "string"
+                            },
+                            "bodyText": {
+                              "type": "string"
+                            },
+                            "footerNote": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "subject",
+                            "eyebrow",
+                            "heading",
+                            "bodyText",
+                            "footerNote"
+                          ],
+                          "additionalProperties": false
+                        },
                         "updatedByEmail": {
                           "type": [
                             "string",
@@ -18224,6 +18291,9 @@
                         },
                         "previewHtml": {
                           "type": "string"
+                        },
+                        "previewText": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -18239,10 +18309,12 @@
                         "heading",
                         "bodyText",
                         "footerNote",
+                        "defaults",
                         "updatedByEmail",
                         "updatedAt",
                         "previewSubject",
-                        "previewHtml"
+                        "previewHtml",
+                        "previewText"
                       ],
                       "additionalProperties": false
                     }
@@ -18403,6 +18475,37 @@
                             "null"
                           ]
                         },
+                        "defaults": {
+                          "type": "object",
+                          "properties": {
+                            "subject": {
+                              "type": "string"
+                            },
+                            "eyebrow": {
+                              "type": "string"
+                            },
+                            "heading": {
+                              "type": "string"
+                            },
+                            "bodyText": {
+                              "type": "string"
+                            },
+                            "footerNote": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "subject",
+                            "eyebrow",
+                            "heading",
+                            "bodyText",
+                            "footerNote"
+                          ],
+                          "additionalProperties": false
+                        },
                         "updatedByEmail": {
                           "type": [
                             "string",
@@ -18420,6 +18523,9 @@
                         },
                         "previewHtml": {
                           "type": "string"
+                        },
+                        "previewText": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -18435,10 +18541,12 @@
                         "heading",
                         "bodyText",
                         "footerNote",
+                        "defaults",
                         "updatedByEmail",
                         "updatedAt",
                         "previewSubject",
-                        "previewHtml"
+                        "previewHtml",
+                        "previewText"
                       ],
                       "additionalProperties": false
                     }
@@ -18520,6 +18628,118 @@
                     "subject",
                     "html",
                     "text"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "enum": [
+                      "otp_login",
+                      "welcome",
+                      "passkey_changed",
+                      "account_deleted",
+                      "enforcement_notice",
+                      "unread_reminder"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "eyebrow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "heading": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "bodyText": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "footerNote": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "subject",
+                  "eyebrow",
+                  "heading",
+                  "bodyText"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/email-templates/test-send": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Send a test render of a managed email template strictly to the authenticated operator's email (super_admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "sentTo": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string"
+                    },
+                    "messageId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "sentTo",
+                    "provider",
+                    "messageId"
                   ],
                   "additionalProperties": false
                 }

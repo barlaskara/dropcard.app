@@ -60,6 +60,8 @@ import type {
   ConsoleEmailTemplatePreviewInput,
   ConsoleEmailTemplatePreviewOutput,
   ConsoleEmailTemplateResetInput,
+  ConsoleEmailTemplateTestSendInput,
+  ConsoleEmailTemplateTestSendOutput,
   ConsoleEmailTemplateUpdateInput,
   ConsoleEmailTemplateUpdateOutput,
   ConsoleEmailTemplatesListOutput,
@@ -942,6 +944,14 @@ export function createApiClient(options: ApiClientOptions) {
       ): Promise<ConsoleEmailTemplatePreviewOutput> {
         return transport.post<ConsoleEmailTemplatePreviewOutput>(
           joinUrl(baseUrl, "/api/console/email-templates/preview"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      testSendEmailTemplate(
+        input: ConsoleEmailTemplateTestSendInput,
+      ): Promise<ConsoleEmailTemplateTestSendOutput> {
+        return transport.post<ConsoleEmailTemplateTestSendOutput>(
+          joinUrl(baseUrl, "/api/console/email-templates/test-send"),
           input as unknown as Record<string, unknown>,
         );
       },

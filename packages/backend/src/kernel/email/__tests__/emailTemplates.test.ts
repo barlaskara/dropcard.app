@@ -151,4 +151,50 @@ describe("emailTemplates", () => {
     });
     expect(fromBrokenStore).toEqual(fallback);
   });
+
+  it("renders welcome bullets, enforcement red callout, and passkey timestamp code with escaping", () => {
+    const welcome = renderManagedEmailTemplate(
+      "welcome",
+      {
+        ...EMAIL_TEMPLATE_SPECS.welcome.defaults,
+        bodyText: `${EMAIL_TEMPLATE_SPECS.welcome.defaults.bodyText}\n\n- Safety: <script>alert(1)</script>`,
+      },
+      EMAIL_TEMPLATE_SPECS.welcome.sampleVariables,
+    );
+    expect(welcome.html).toContain("<ul");
+    expect(welcome.html).toContain("<li");
+    expect(welcome.html).toContain("<strong>1-Tap Passkey:</strong>");
+    expect(welcome.html).not.toContain("<script>");
+    expect(welcome.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+
+    const enforcement = renderManagedEmailTemplate(
+      "enforcement_notice",
+      EMAIL_TEMPLATE_SPECS.enforcement_notice.defaults,
+      {
+        reason: "Abuse <img onerror=1>",
+        appealEmail: "appeals@dropnote.ch",
+        appUrl: "https://dropnote.ch",
+      },
+    );
+    expect(enforcement.html).toContain("#fef2f2");
+    expect(enforcement.html).toContain("#991b1b");
+    expect(enforcement.html).toContain("&lt;img onerror=1&gt;");
+    expect(enforcement.html).not.toContain("<img");
+    expect(enforcement.html).toContain("appeals@dropnote.ch");
+
+    const passkey = renderManagedEmailTemplate(
+      "passkey_changed",
+      EMAIL_TEMPLATE_SPECS.passkey_changed.defaults,
+      {
+        action: "added",
+        passkeyName: "YubiKey 5C <tag>",
+        timestampIso: "2026-12-25T12:00:00.000Z",
+        appUrl: "https://dropnote.ch",
+      },
+    );
+    expect(passkey.html).toContain("<code");
+    expect(passkey.html).toContain("2026-12-25T12:00:00.000Z</code>");
+    expect(passkey.html).toContain("&lt;tag&gt;");
+    expect(passkey.html).not.toContain("<tag>");
+  });
 });

@@ -18,6 +18,8 @@ import {
   type ConsoleEmailTemplatePreviewInput,
   type ConsoleEmailTemplatePreviewOutput,
   type ConsoleEmailTemplateResetInput,
+  type ConsoleEmailTemplateTestSendInput,
+  type ConsoleEmailTemplateTestSendOutput,
   type ConsoleEmailTemplateUpdateInput,
   type ConsoleEmailTemplateUpdateOutput,
   type ConsoleEmailTemplatesListOutput,
@@ -631,9 +633,22 @@ export class AdminConsoleService {
     return { ok: true, messageId };
   }
 
+  private buildTemplateSampleVariables(
+    key: ManagedEmailTemplateKey,
+    appealEmail?: string,
+  ): Record<string, string> {
+    const spec = EMAIL_TEMPLATE_SPECS[key];
+    return {
+      ...spec.sampleVariables,
+      appUrl: this.appUrl,
+      ...(key === "enforcement_notice" && appealEmail ? { appealEmail } : {}),
+    };
+  }
+
   private buildEmailTemplateItem(
     key: ManagedEmailTemplateKey,
     override: EmailTemplateOverrideRecord | null,
+    appealEmail?: string,
   ): ConsoleEmailTemplateItemDto {
     const spec = EMAIL_TEMPLATE_SPECS[key];
     const fields: EmailTemplateFields = override
@@ -645,10 +660,11 @@ export class AdminConsoleService {
           footerNote: override.footerNote,
         }
       : spec.defaults;
-    const preview = renderManagedEmailTemplate(key, fields, {
-      ...spec.sampleVariables,
-      appUrl: this.appUrl,
-    });
+    const preview = renderManagedEmailTemplate(
+      key,
+      fields,
+      this.buildTemplateSampleVariables(key, appealEmail),
+    );
     return {
       key,
       label: spec.label,
@@ -662,21 +678,24 @@ export class AdminConsoleService {
       heading: fields.heading,
       bodyText: fields.bodyText,
       footerNote: fields.footerNote,
+      defaults: { ...spec.defaults },
       updatedByEmail: override?.updatedByEmail ?? null,
       updatedAt: override?.updatedAt ?? null,
       previewSubject: preview.subject,
       previewHtml: preview.html,
+      previewText: preview.text,
     };
   }
 
   async listEmailTemplates(): Promise<ConsoleEmailTemplatesListOutput> {
-    const overrides = this.emailTemplatesRepo
-      ? await this.emailTemplatesRepo.listOverrides()
-      : [];
+    const [overrides, appealEmail] = await Promise.all([
+      this.emailTemplatesRepo ? this.emailTemplatesRepo.listOverrides() : Promise.resolve([]),
+      this.resolveAppealEmail(),
+    ]);
     const byKey = new Map(overrides.map((o) => [o.templateKey, o]));
     return {
       templates: MANAGED_EMAIL_TEMPLATE_KEYS.map((key) =>
-        this.buildEmailTemplateItem(key, byKey.get(key) ?? null),
+        this.buildEmailTemplateItem(key, byKey.get(key) ?? null, appealEmail),
       ),
     };
   }
@@ -699,7 +718,10 @@ export class AdminConsoleService {
     if (!validation.ok) {
       throw new ValidationError(validation.message, { code: "INVALID_EMAIL_TEMPLATE" });
     }
-    const saved = await this.emailTemplatesRepo.upsertOverride(input.key, fields, admin.email);
+    const [saved, appealEmail] = await Promise.all([
+      this.emailTemplatesRepo.upsertOverride(input.key, fields, admin.email),
+      this.resolveAppealEmail(),
+    ]);
     await this.repo.insertAuditLog({
       adminUserId: admin.adminUserId,
       adminEmail: admin.email,
@@ -711,7 +733,7 @@ export class AdminConsoleService {
     });
     return {
       ok: true,
-      template: this.buildEmailTemplateItem(input.key, saved),
+      template: this.buildEmailTemplateItem(input.key, saved, appealEmail),
     };
   }
 
@@ -723,6 +745,7 @@ export class AdminConsoleService {
       throw new NotFoundError("Email templates repository is unavailable.");
     }
     await this.emailTemplatesRepo.deleteOverride(input.key);
+    const appealEmail = await this.resolveAppealEmail();
     await this.repo.insertAuditLog({
       adminUserId: admin.adminUserId,
       adminEmail: admin.email,
@@ -734,7 +757,7 @@ export class AdminConsoleService {
     });
     return {
       ok: true,
-      template: this.buildEmailTemplateItem(input.key, null),
+      template: this.buildEmailTemplateItem(input.key, null, appealEmail),
     };
   }
 
@@ -752,16 +775,78 @@ export class AdminConsoleService {
     if (!validation.ok) {
       throw new ValidationError(validation.message, { code: "INVALID_EMAIL_TEMPLATE" });
     }
-    const spec = EMAIL_TEMPLATE_SPECS[input.key];
-    const preview = renderManagedEmailTemplate(input.key, fields, {
-      ...spec.sampleVariables,
-      appUrl: this.appUrl,
-    });
+    const appealEmail =
+      input.key === "enforcement_notice" ? await this.resolveAppealEmail() : undefined;
+    const preview = renderManagedEmailTemplate(
+      input.key,
+      fields,
+      this.buildTemplateSampleVariables(input.key, appealEmail),
+    );
     return {
       ok: true,
       subject: preview.subject,
       html: preview.html,
       text: preview.text,
+    };
+  }
+
+  async testSendEmailTemplate(
+    admin: AdminConsoleActor,
+    input: ConsoleEmailTemplateTestSendInput,
+  ): Promise<ConsoleEmailTemplateTestSendOutput> {
+    if (!this.emailSender) {
+      throw new ValidationError("Email sender is not configured.");
+    }
+    const fields: EmailTemplateFields = {
+      subject: input.subject.trim(),
+      eyebrow: input.eyebrow.trim(),
+      heading: input.heading.trim(),
+      bodyText: input.bodyText.trim(),
+      footerNote: input.footerNote?.trim() || null,
+    };
+    const validation = validateEmailTemplateFields(input.key, fields);
+    if (!validation.ok) {
+      throw new ValidationError(validation.message, { code: "INVALID_EMAIL_TEMPLATE" });
+    }
+    const appealEmail =
+      input.key === "enforcement_notice" ? await this.resolveAppealEmail() : undefined;
+    const rendered = renderManagedEmailTemplate(
+      input.key,
+      fields,
+      this.buildTemplateSampleVariables(input.key, appealEmail),
+    );
+    const sendRes = await this.emailSender.send({
+      to: admin.email,
+      subject: `[TEST] ${rendered.subject}`,
+      html: rendered.html,
+      text: rendered.text,
+      category: "admin_manual",
+      skipAuditBcc: true,
+    });
+    const messageId =
+      sendRes && typeof sendRes === "object" && typeof sendRes.messageId === "string"
+        ? sendRes.messageId
+        : null;
+
+    await this.repo.insertAuditLog({
+      adminUserId: admin.adminUserId,
+      adminEmail: admin.email,
+      action: "email_template_test_sent",
+      targetType: "email_template",
+      targetId: input.key,
+      reason: "Sent template test email to operator",
+      metadata: {
+        key: input.key,
+        provider: this.emailSender.providerName,
+        messageId,
+      },
+    });
+
+    return {
+      ok: true,
+      sentTo: admin.email,
+      provider: this.emailSender.providerName,
+      messageId,
     };
   }
 

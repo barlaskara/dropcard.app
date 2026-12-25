@@ -304,6 +304,14 @@ export const consoleEmailTemplateKeySchema = z.enum([
   "unread_reminder",
 ]);
 
+export const consoleEmailTemplateDefaultsSchema = z.object({
+  subject: z.string(),
+  eyebrow: z.string(),
+  heading: z.string(),
+  bodyText: z.string(),
+  footerNote: z.string().nullable(),
+});
+
 export const consoleEmailTemplateItemSchema = z.object({
   key: consoleEmailTemplateKeySchema,
   label: z.string(),
@@ -317,10 +325,12 @@ export const consoleEmailTemplateItemSchema = z.object({
   heading: z.string(),
   bodyText: z.string(),
   footerNote: z.string().nullable(),
+  defaults: consoleEmailTemplateDefaultsSchema,
   updatedByEmail: z.string().nullable(),
   updatedAt: z.string().nullable(),
   previewSubject: z.string(),
   previewHtml: z.string(),
+  previewText: z.string(),
 });
 
 export const consoleEmailTemplatesListOutputSchema = z.object({
@@ -359,6 +369,15 @@ export const consoleEmailTemplatePreviewOutputSchema = z.object({
   subject: z.string(),
   html: z.string(),
   text: z.string(),
+});
+
+export const consoleEmailTemplateTestSendInputSchema = consoleEmailTemplatePreviewInputSchema;
+
+export const consoleEmailTemplateTestSendOutputSchema = z.object({
+  ok: z.literal(true),
+  sentTo: z.string(),
+  provider: z.string(),
+  messageId: z.string().nullable(),
 });
 
 export const consoleEmailSettingKeySchema = z.enum([
@@ -474,6 +493,7 @@ export type ConsoleSendEmailTemplateKey = z.infer<typeof consoleSendEmailTemplat
 export type ConsoleSendEmailInput = z.infer<typeof consoleSendEmailInputSchema>;
 export type ConsoleSendEmailOutput = z.infer<typeof consoleSendEmailOutputSchema>;
 export type ConsoleEmailTemplateKey = z.infer<typeof consoleEmailTemplateKeySchema>;
+export type ConsoleEmailTemplateDefaultsDto = z.infer<typeof consoleEmailTemplateDefaultsSchema>;
 export type ConsoleEmailTemplateItemDto = z.infer<typeof consoleEmailTemplateItemSchema>;
 export type ConsoleEmailTemplatesListOutput = z.infer<typeof consoleEmailTemplatesListOutputSchema>;
 export type ConsoleEmailTemplateUpdateInput = z.infer<typeof consoleEmailTemplateUpdateInputSchema>;
@@ -481,6 +501,8 @@ export type ConsoleEmailTemplateUpdateOutput = z.infer<typeof consoleEmailTempla
 export type ConsoleEmailTemplateResetInput = z.infer<typeof consoleEmailTemplateResetInputSchema>;
 export type ConsoleEmailTemplatePreviewInput = z.infer<typeof consoleEmailTemplatePreviewInputSchema>;
 export type ConsoleEmailTemplatePreviewOutput = z.infer<typeof consoleEmailTemplatePreviewOutputSchema>;
+export type ConsoleEmailTemplateTestSendInput = z.infer<typeof consoleEmailTemplateTestSendInputSchema>;
+export type ConsoleEmailTemplateTestSendOutput = z.infer<typeof consoleEmailTemplateTestSendOutputSchema>;
 export type ConsoleEmailSettingKey = z.infer<typeof consoleEmailSettingKeySchema>;
 export type ConsoleEmailSettingSource = z.infer<typeof consoleEmailSettingSourceSchema>;
 export type ConsoleEmailSettingItemDto = z.infer<typeof consoleEmailSettingItemSchema>;

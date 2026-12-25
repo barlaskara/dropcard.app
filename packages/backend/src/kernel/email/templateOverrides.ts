@@ -46,7 +46,8 @@ export const EMAIL_TEMPLATE_SPECS: Record<ManagedEmailTemplateKey, EmailTemplate
   otp_login: {
     key: "otp_login",
     label: "Login OTP Code",
-    description: "6-digit passwordless verification code sent for Consumer, Host Portal, and Console sign-in.",
+    description:
+      "6-digit passwordless verification code sent for Consumer and Host Portal sign-in (Admin Console OTP remains built-in for operator safety).",
     requiredTokens: ["code"],
     allowedTokens: ["code", "expiresMinutes", "appUrl"],
     forbiddenTokens: [],
@@ -83,9 +84,11 @@ export const EMAIL_TEMPLATE_SPECS: Record<ManagedEmailTemplateKey, EmailTemplate
       heading: "You're verified & ready.",
       bodyText: [
         "Your verified email is now linked. Strangers on DropNote never see your email address or identity.",
-        "1-Tap Passkey: Use Face ID, Touch ID, or device unlock to sign in without waiting for codes.",
-        "Strictly text-only: Notes and chats block external URLs and media uploads for everyone's safety.",
-        "Auto-cleanup promise: Pending unjoined notes archive after 7 days and delete after 30 days; your joined chats and contacts stay until you delete them.",
+        [
+          "- 1-Tap Passkey: Use Face ID, Touch ID, or device unlock to sign in without waiting for codes.",
+          "- Strictly text-only: Notes and chats block external URLs and media uploads for everyone's safety.",
+          "- Auto-cleanup promise: Pending unjoined notes archive after 7 days and delete after 30 days; your joined chats and contacts stay until you delete them.",
+        ].join("\n"),
         "Learn more at {{appUrl}}/about.",
       ].join("\n\n"),
       footerNote: null,
@@ -275,6 +278,27 @@ function interpolateTokens(template: string, variables: Record<string, string>):
   });
 }
 
+function renderInlineEscapedHtml(rawLine: string, variables: Record<string, string>): string {
+  let out = "";
+  let lastIndex = 0;
+  for (const match of rawLine.matchAll(TOKEN_RE)) {
+    const idx = match.index ?? 0;
+    const rawToken = match[1] ?? "";
+    out += escapeHtml(rawLine.slice(lastIndex, idx));
+    const value = Object.prototype.hasOwnProperty.call(variables, rawToken)
+      ? (variables[rawToken] ?? "")
+      : "";
+    if (rawToken === "timestampIso") {
+      out += `<code style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;background-color:#f4f4f5;padding:1px 5px;border-radius:4px;">${escapeHtml(value)}</code>`;
+    } else {
+      out += escapeHtml(value);
+    }
+    lastIndex = idx + match[0].length;
+  }
+  out += escapeHtml(rawLine.slice(lastIndex));
+  return out;
+}
+
 export function renderManagedEmailTemplate(
   key: ManagedEmailTemplateKey,
   fields: EmailTemplateFields,
@@ -288,10 +312,10 @@ export function renderManagedEmailTemplate(
   const footerNote = footerRaw.length > 0 ? footerRaw : undefined;
 
   const renderedBodyText = interpolateTokens(fields.bodyText, variables).trim();
-  const paragraphs = renderedBodyText
+  const rawBlocks = fields.bodyText
     .replace(/\r\n/g, "\n")
     .split(/\n{2,}/)
-    .map((p) => p.trim())
+    .map((b) => b.trim())
     .filter(Boolean);
 
   let extraHtml = "";
@@ -318,17 +342,48 @@ export function renderManagedEmailTemplate(
       </p>`;
   }
 
-  const bodyParagraphsHtml = paragraphs
-    .map(
-      (p) =>
-        `<p style="margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#3f3f46;">${escapeHtml(p).replace(/\n/g, "<br />")}</p>`,
-    )
+  const bodyBlocksHtml = rawBlocks
+    .map((rawBlock) => {
+      if (key === "enforcement_notice" && /^\{\{\s*reason\s*\}\}$/.test(rawBlock)) {
+        const renderedReason = interpolateTokens(rawBlock, variables).trim();
+        return `<div style="margin:0 0 16px 0;padding:12px 14px;border-radius:10px;background-color:#fef2f2;border:1px solid #fecaca;font-size:13px;line-height:1.55;color:#991b1b;">${escapeHtml(renderedReason).replace(/\n/g, "<br />")}</div>`;
+      }
+
+      const lines = rawBlock
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      if (lines.length > 0 && lines.every((l) => /^-\s+/.test(l))) {
+        const itemsHtml = lines
+          .map((line) => {
+            const itemRaw = line.replace(/^-\s+/, "");
+            const prefixMatch = itemRaw.match(/^([^:\n]{1,40}):\s+(.+)$/);
+            if (prefixMatch) {
+              const labelRaw = prefixMatch[1] ?? "";
+              const restRaw = prefixMatch[2] ?? "";
+              const interpolatedLabel = interpolateTokens(labelRaw, variables).trim();
+              if (!/^https?$/i.test(interpolatedLabel)) {
+                return `<li style="margin:0 0 6px 0;"><strong>${escapeHtml(interpolatedLabel)}:</strong> ${renderInlineEscapedHtml(restRaw, variables)}</li>`;
+              }
+            }
+            return `<li style="margin:0 0 6px 0;">${renderInlineEscapedHtml(itemRaw, variables)}</li>`;
+          })
+          .join("\n");
+        return `<ul style="margin:0 0 16px 0;padding-left:18px;font-size:13px;line-height:1.65;color:#3f3f46;">\n${itemsHtml}\n</ul>`;
+      }
+
+      const paragraphHtml = lines
+        .map((line) => renderInlineEscapedHtml(line, variables))
+        .join("<br />");
+      return `<p style="margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#3f3f46;">${paragraphHtml}</p>`;
+    })
     .join("\n");
 
   const bodyHtml =
     key === "otp_login"
-      ? `${extraHtml}\n${bodyParagraphsHtml}`
-      : `${bodyParagraphsHtml}\n${extraHtml}`;
+      ? `${extraHtml}\n${bodyBlocksHtml}`
+      : `${bodyBlocksHtml}\n${extraHtml}`;
 
   const textParts = [renderedBodyText];
   if (key === "unread_reminder") {

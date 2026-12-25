@@ -495,4 +495,59 @@ describe("AdminConsoleService", () => {
       service.updateEmailSettings(ADMIN, { smtpPass: "my-secret" }),
     ).rejects.toThrow(/SETTINGS_ENCRYPTION_KEY/);
   });
+
+  it("exposes defaults/previewText, uses live safety_appeal_email, and sends test-send strictly to admin email", async () => {
+    const repo = new InMemoryAdminConsoleRepository();
+    const emailTemplatesRepo = new InMemoryEmailTemplatesRepository();
+    const emailSender = new ConsoleEmailAdapter();
+    const service = new AdminConsoleService({
+      repo,
+      emailTemplatesRepo,
+      emailSender,
+      appUrl: "https://dropnote.ch",
+      getSafetyAppealEmail: async () => "live-appeals@dropnote.ch",
+    });
+
+    const list = await service.listEmailTemplates();
+    for (const tpl of list.templates) {
+      expect(tpl.defaults.subject.length).toBeGreaterThan(0);
+      expect(tpl.defaults.bodyText.length).toBeGreaterThan(0);
+      expect(tpl.previewText.length).toBeGreaterThan(0);
+    }
+    const enf = list.templates.find((t) => t.key === "enforcement_notice");
+    expect(enf?.previewHtml).toContain("live-appeals@dropnote.ch");
+    expect(enf?.previewText).toContain("live-appeals@dropnote.ch");
+
+    await expect(
+      service.testSendEmailTemplate(ADMIN, {
+        key: "unread_reminder",
+        subject: "Reminder {{summaryPhrase}}",
+        eyebrow: "DropNote",
+        heading: "Unread",
+        bodyText: "Peek {{messageBody}} {{unsubscribeUrl}}",
+        footerNote: null,
+      }),
+    ).rejects.toThrow(/peer-blind/i);
+
+    const testRes = await service.testSendEmailTemplate(ADMIN, {
+      key: "enforcement_notice",
+      subject: "Important notice",
+      eyebrow: "Safety",
+      heading: "Statement",
+      bodyText: "Reason:\n\n{{reason}}\n\nAppeal: {{appealEmail}}",
+      footerNote: null,
+    });
+    expect(testRes.ok).toBe(true);
+    expect(testRes.sentTo).toBe(ADMIN.email);
+    expect(emailSender.sentMessages).toHaveLength(1);
+    expect(emailSender.sentMessages[0]?.to).toBe(ADMIN.email);
+    expect(emailSender.sentMessages[0]?.subject).toBe("[TEST] Important notice");
+    expect(emailSender.sentMessages[0]?.skipAuditBcc).toBe(true);
+    expect(emailSender.sentMessages[0]?.html).toContain("live-appeals@dropnote.ch");
+
+    const logs = await service.listAuditLogs({ action: "email_template_test_sent" });
+    expect(logs.logs).toHaveLength(1);
+    expect(logs.logs[0]?.targetId).toBe("enforcement_notice");
+    expect(JSON.stringify(logs.logs)).not.toContain("Important notice");
+  });
 });

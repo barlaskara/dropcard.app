@@ -197,7 +197,6 @@ export function getConsoleAdminAuth(): DropNoteConsoleAuth {
     _consoleAuth = createConsoleAdminAuth({
       pool: getDbPool(),
       emailSender: getEmailSender(),
-      emailTemplateStore: getEmailTemplatesRepository(),
       secret,
       baseURL,
       trustedOrigins,
