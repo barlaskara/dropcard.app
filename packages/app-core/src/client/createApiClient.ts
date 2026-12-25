@@ -80,6 +80,10 @@ import type {
   ConsoleOperatorUpdateOutput,
   ConsoleOperatorsListOutput,
   ConsoleOverviewOutput,
+  ConsolePrepareEmailInput,
+  ConsolePrepareEmailOutput,
+  ConsolePreviewSendEmailInput,
+  ConsolePreviewSendEmailOutput,
   ConsoleSafetyReportsOutput,
   ConsoleSendEmailInput,
   ConsoleSendEmailOutput,
@@ -914,6 +918,20 @@ export function createApiClient(options: ApiClientOptions) {
       sendEmail(input: ConsoleSendEmailInput): Promise<ConsoleSendEmailOutput> {
         return transport.post<ConsoleSendEmailOutput>(
           joinUrl(baseUrl, "/api/console/email/send"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      prepareEmailDraft(input: ConsolePrepareEmailInput): Promise<ConsolePrepareEmailOutput> {
+        return transport.post<ConsolePrepareEmailOutput>(
+          joinUrl(baseUrl, "/api/console/email/prepare"),
+          input as unknown as Record<string, unknown>,
+        );
+      },
+      previewSendEmail(
+        input: ConsolePreviewSendEmailInput,
+      ): Promise<ConsolePreviewSendEmailOutput> {
+        return transport.post<ConsolePreviewSendEmailOutput>(
+          joinUrl(baseUrl, "/api/console/email/preview-send"),
           input as unknown as Record<string, unknown>,
         );
       },

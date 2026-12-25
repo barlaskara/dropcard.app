@@ -44,6 +44,8 @@ export const consoleHostOrgItemSchema = hostOrganizationDtoSchema.extend({
 
 export const consoleHostsListInputSchema = z.object({
   status: hostVerificationStatusSchema.optional(),
+  search: z.string().trim().max(120).optional(),
+  limit: z.number().int().min(1).max(200).optional(),
 });
 
 export const consoleHostsListOutputSchema = z.object({
@@ -276,23 +278,82 @@ export const consoleJobRunOutputSchema = z.object({
 
 export const consoleSendEmailTemplateKeySchema = z.enum([
   "admin_notice",
-  "enforcement_notice",
   "host_followup",
+  "enforcement_notice",
+  "welcome",
+  "passkey_changed",
+  "account_deleted",
+  "unread_reminder",
 ]);
 
 export const consoleSendEmailInputSchema = z.object({
   targetType: z.enum(["user", "host_org"]),
   targetId: z.string().uuid(),
   templateKey: consoleSendEmailTemplateKeySchema,
-  subject: z.string().trim().min(3).max(140).optional(),
+  subject: z.string().trim().min(3).max(160).optional(),
+  eyebrow: z.string().trim().min(2).max(60).optional(),
   heading: z.string().trim().min(3).max(120).optional(),
-  message: z.string().trim().min(5).max(2000),
+  message: z.string().trim().min(5).max(4000),
+  footerNote: z.string().trim().max(300).nullable().optional(),
   reason: z.string().trim().max(200).optional(),
 });
 
 export const consoleSendEmailOutputSchema = z.object({
   ok: z.literal(true),
   messageId: z.string().nullable(),
+});
+
+export const consolePrepareEmailInputSchema = z.object({
+  targetType: z.enum(["user", "host_org"]),
+  targetId: z.string().uuid(),
+  templateKey: consoleSendEmailTemplateKeySchema,
+});
+
+export const consolePrepareEmailOutputSchema = z.object({
+  ok: z.literal(true),
+  recipient: z.object({
+    targetType: z.enum(["user", "host_org"]),
+    targetId: z.string().uuid(),
+    email: z.string(),
+    displayLabel: z.string(),
+    statusBadge: z.string(),
+    summary: z.string(),
+  }),
+  templateKey: consoleSendEmailTemplateKeySchema,
+  isCustomizedTemplate: z.boolean(),
+  draft: z.object({
+    subject: z.string(),
+    eyebrow: z.string(),
+    heading: z.string(),
+    bodyText: z.string(),
+    footerNote: z.string().nullable(),
+  }),
+  resolvedVariables: z.record(z.string(), z.string()),
+  warnings: z.array(z.string()),
+  preview: z.object({
+    subject: z.string(),
+    html: z.string(),
+    text: z.string(),
+  }),
+});
+
+export const consolePreviewSendEmailInputSchema = z.object({
+  targetType: z.enum(["user", "host_org"]),
+  targetId: z.string().uuid(),
+  templateKey: consoleSendEmailTemplateKeySchema,
+  subject: z.string().trim().min(1).max(160),
+  eyebrow: z.string().trim().min(1).max(60).optional(),
+  heading: z.string().trim().min(1).max(120).optional(),
+  bodyText: z.string().trim().min(1).max(4000),
+  footerNote: z.string().trim().max(300).nullable().optional(),
+});
+
+export const consolePreviewSendEmailOutputSchema = z.object({
+  ok: z.literal(true),
+  recipientEmail: z.string(),
+  subject: z.string(),
+  html: z.string(),
+  text: z.string(),
 });
 
 export const consoleEmailTemplateKeySchema = z.enum([
@@ -312,6 +373,14 @@ export const consoleEmailTemplateDefaultsSchema = z.object({
   footerNote: z.string().nullable(),
 });
 
+export const consoleEmailTokenMetaSchema = z.object({
+  token: z.string(),
+  label: z.string(),
+  description: z.string(),
+  sampleValue: z.string(),
+  required: z.boolean(),
+});
+
 export const consoleEmailTemplateItemSchema = z.object({
   key: consoleEmailTemplateKeySchema,
   label: z.string(),
@@ -320,6 +389,7 @@ export const consoleEmailTemplateItemSchema = z.object({
   requiredTokens: z.array(z.string()),
   allowedTokens: z.array(z.string()),
   forbiddenTokens: z.array(z.string()),
+  tokenMeta: z.array(consoleEmailTokenMetaSchema),
   subject: z.string(),
   eyebrow: z.string(),
   heading: z.string(),
@@ -492,6 +562,11 @@ export type ConsoleJobRunOutput = z.infer<typeof consoleJobRunOutputSchema>;
 export type ConsoleSendEmailTemplateKey = z.infer<typeof consoleSendEmailTemplateKeySchema>;
 export type ConsoleSendEmailInput = z.infer<typeof consoleSendEmailInputSchema>;
 export type ConsoleSendEmailOutput = z.infer<typeof consoleSendEmailOutputSchema>;
+export type ConsolePrepareEmailInput = z.infer<typeof consolePrepareEmailInputSchema>;
+export type ConsolePrepareEmailOutput = z.infer<typeof consolePrepareEmailOutputSchema>;
+export type ConsolePreviewSendEmailInput = z.infer<typeof consolePreviewSendEmailInputSchema>;
+export type ConsolePreviewSendEmailOutput = z.infer<typeof consolePreviewSendEmailOutputSchema>;
+export type ConsoleEmailTokenMetaDto = z.infer<typeof consoleEmailTokenMetaSchema>;
 export type ConsoleEmailTemplateKey = z.infer<typeof consoleEmailTemplateKeySchema>;
 export type ConsoleEmailTemplateDefaultsDto = z.infer<typeof consoleEmailTemplateDefaultsSchema>;
 export type ConsoleEmailTemplateItemDto = z.infer<typeof consoleEmailTemplateItemSchema>;

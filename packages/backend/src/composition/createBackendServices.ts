@@ -207,6 +207,7 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
     appUrl: deps.appUrl,
     adminEmails: deps.adminEmails,
     emailHmacPepper: deps.emailHmacPepper,
+    unsubscribeSecret: deps.unsubscribeSecret,
   });
 
   const scheduledJobs = new ScheduledJobsService({

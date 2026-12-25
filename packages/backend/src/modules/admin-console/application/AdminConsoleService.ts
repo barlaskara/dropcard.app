@@ -33,9 +33,14 @@ import {
   type ConsoleOperatorUpdateOutput,
   type ConsoleOperatorsListOutput,
   type ConsoleOverviewOutput,
+  type ConsolePrepareEmailInput,
+  type ConsolePrepareEmailOutput,
+  type ConsolePreviewSendEmailInput,
+  type ConsolePreviewSendEmailOutput,
   type ConsoleSafetyReportsOutput,
   type ConsoleSendEmailInput,
   type ConsoleSendEmailOutput,
+  type ConsoleSendEmailTemplateKey,
   type ConsoleSpaceUpdateInput,
   type ConsoleSpaceUpdateOutput,
   type ConsoleSpacesListInput,
@@ -53,10 +58,13 @@ import {
   MANAGED_EMAIL_TEMPLATE_KEYS,
   NodemailerEmailAdapter,
   createEmailSenderFromConfig,
+  getEmailTemplateTokenMeta,
+  interpolateEmailTokens,
   renderAdminNoticeEmail,
   renderEnforcementNoticeEmail,
   renderManagedEmailTemplate,
   resolveManagedEmailTemplate,
+  signUnsubscribeToken,
   validateEmailTemplateFields,
   type EmailSenderPort,
   type EmailTemplateFields,
@@ -80,6 +88,8 @@ import {
 import type {
   AdminConsoleActor,
   AdminConsoleRepository,
+  ConsoleConsumerEmailContext,
+  ConsoleHostOrgEmailContext,
 } from "../ports/AdminConsoleRepository";
 import type {
   EmailSettingsRepository,
@@ -103,6 +113,7 @@ export interface AdminConsoleServiceDeps {
   appUrl?: string;
   adminEmails?: readonly string[];
   emailHmacPepper?: string;
+  unsubscribeSecret?: string;
   now?: () => number;
 }
 
@@ -198,6 +209,7 @@ export class AdminConsoleService {
   private readonly appUrl: string;
   private readonly adminEmailSet: Set<string>;
   private readonly emailHmacPepper: string;
+  private readonly unsubscribeSecret: string;
   private readonly now: () => number;
 
   constructor(deps: AdminConsoleServiceDeps) {
@@ -215,6 +227,7 @@ export class AdminConsoleService {
     this.appUrl = deps.appUrl ?? "https://dropnote.ch";
     this.adminEmailSet = buildNormalizedAdminEmailSet([...(deps.adminEmails ?? [])]);
     this.emailHmacPepper = deps.emailHmacPepper?.trim() || "dropnote-dev-only-email-hmac-pepper";
+    this.unsubscribeSecret = deps.unsubscribeSecret?.trim() || "dropnote-dev-unsub-secret";
     this.now = deps.now ?? (() => Date.now());
   }
 
@@ -235,7 +248,10 @@ export class AdminConsoleService {
   }
 
   async listHosts(input: ConsoleHostsListInput): Promise<ConsoleHostsListOutput> {
-    const organizations = await this.repo.listHostOrganizations(input.status);
+    const organizations = await this.repo.listHostOrganizations(input.status, {
+      search: input.search,
+      limit: input.limit,
+    });
     return { organizations };
   }
 
@@ -541,6 +557,340 @@ export class AdminConsoleService {
     return { ok: true };
   }
 
+  private formatUnreadSummaryPhrase(
+    unreadChatCount: number,
+    pendingRequestCount: number,
+  ): string {
+    const chats = Math.max(0, Math.floor(unreadChatCount));
+    const requests = Math.max(0, Math.floor(pendingRequestCount));
+    const parts: string[] = [];
+    if (chats > 0) parts.push(`${chats} unread chat${chats === 1 ? "" : "s"}`);
+    if (requests > 0) parts.push(`${requests} pending request${requests === 1 ? "" : "s"}`);
+    return parts.length > 0 ? parts.join(" and ") : "unread activity";
+  }
+
+  private assertTemplateAllowedForTarget(
+    templateKey: string,
+    targetType: "user" | "host_org",
+  ): void {
+    if (templateKey === "otp_login") {
+      throw new ValidationError(
+        "Login OTP codes cannot be resolved or sent manually from the Admin Console.",
+        { code: "OTP_MANUAL_SEND_FORBIDDEN" },
+      );
+    }
+    if (targetType === "user" && templateKey === "host_followup") {
+      throw new ValidationError(
+        "Host follow-up template can only be sent to a host organization.",
+        { code: "INVALID_TEMPLATE_TARGET" },
+      );
+    }
+    if (
+      targetType === "host_org" &&
+      (templateKey === "unread_reminder" ||
+        templateKey === "welcome" ||
+        templateKey === "passkey_changed" ||
+        templateKey === "account_deleted")
+    ) {
+      throw new ValidationError(
+        `Template "${templateKey}" is only available for consumer user accounts.`,
+        { code: "INVALID_TEMPLATE_TARGET" },
+      );
+    }
+  }
+
+  private buildUnsubscribeUrlForUser(userId: string): string {
+    const token = signUnsubscribeToken(userId, this.unsubscribeSecret);
+    return `${this.appUrl}/api/email/unsubscribe?token=${encodeURIComponent(token)}`;
+  }
+
+  private async resolveRecipientEmailContext(
+    targetType: "user" | "host_org",
+    targetId: string,
+  ): Promise<
+    | { kind: "user"; email: string; user: ConsoleConsumerEmailContext }
+    | { kind: "host_org"; email: string; org: ConsoleHostOrgEmailContext }
+  > {
+    if (targetType === "user") {
+      if (this.repo.getConsumerEmailContext) {
+        const ctx = await this.repo.getConsumerEmailContext(targetId);
+        if (!ctx) throw new NotFoundError("Consumer user email not found.");
+        return { kind: "user", email: ctx.email, user: ctx };
+      }
+      const basic = await this.repo.findConsumerUserEmailById?.(targetId);
+      if (!basic?.email) throw new NotFoundError("Consumer user email not found.");
+      return {
+        kind: "user",
+        email: basic.email,
+        user: {
+          id: basic.id,
+          email: basic.email,
+          emailVerified: true,
+          bannedAt: null,
+          banReason: null,
+          strikeCount: 0,
+          passkeyCount: 0,
+          latestPasskeyName: null,
+          emailRemindersEnabled: true,
+          unreadChatCount: 0,
+          pendingRequestCount: 0,
+        },
+      };
+    }
+
+    if (this.repo.getHostOrgEmailContext) {
+      const ctx = await this.repo.getHostOrgEmailContext(targetId);
+      if (!ctx) throw new NotFoundError("Host organization owner email not found.");
+      return { kind: "host_org", email: ctx.ownerEmail, org: ctx };
+    }
+    const basic = await this.repo.findHostOrgOwnerEmailById?.(targetId);
+    if (!basic?.email) throw new NotFoundError("Host organization owner email not found.");
+    return {
+      kind: "host_org",
+      email: basic.email,
+      org: {
+        orgId: basic.orgId,
+        businessName: basic.businessName,
+        businessType: "other",
+        city: null,
+        country: "CH",
+        planTier: "starter",
+        subscriptionStatus: "trialing",
+        verificationStatus: "unverified",
+        verificationNote: null,
+        spacesCount: 0,
+        ownerEmail: basic.email,
+      },
+    };
+  }
+
+  private renderComposedTemplate(input: {
+    templateKey: ConsoleSendEmailTemplateKey;
+    subject: string;
+    eyebrow?: string;
+    heading?: string;
+    bodyText: string;
+    footerNote?: string | null;
+    unsubscribeUrl?: string;
+    defaultBusinessName?: string;
+  }) {
+    if (input.templateKey === "admin_notice" || input.templateKey === "host_followup") {
+      const isHost = input.templateKey === "host_followup";
+      const fallbackSubject =
+        isHost && input.defaultBusinessName
+          ? `DropNote Host Portal · ${input.defaultBusinessName}`
+          : "Message from DropNote";
+      const fallbackHeading =
+        isHost && input.defaultBusinessName
+          ? `Regarding ${input.defaultBusinessName}`
+          : "Message from DropNote";
+      return renderAdminNoticeEmail({
+        subject: input.subject.trim() || fallbackSubject,
+        heading: input.heading?.trim() || fallbackHeading,
+        eyebrow: input.eyebrow?.trim() || (isHost ? "DropNote Host Portal" : "DropNote Team"),
+        message: input.bodyText,
+        appUrl: this.appUrl,
+      });
+    }
+
+    const spec = EMAIL_TEMPLATE_SPECS[input.templateKey];
+    const vars: Record<string, string> = {
+      appUrl: this.appUrl,
+      ...(input.templateKey === "unread_reminder" && input.unsubscribeUrl
+        ? { unsubscribeUrl: input.unsubscribeUrl }
+        : {}),
+    };
+    return renderManagedEmailTemplate(
+      input.templateKey,
+      {
+        subject: input.subject.trim() || spec.defaults.subject,
+        eyebrow: input.eyebrow?.trim() || spec.defaults.eyebrow,
+        heading: input.heading?.trim() || spec.defaults.heading,
+        bodyText: input.bodyText,
+        footerNote:
+          input.footerNote !== undefined ? (input.footerNote?.trim() || null) : spec.defaults.footerNote,
+      },
+      vars,
+    );
+  }
+
+  async prepareEmailDraft(
+    input: ConsolePrepareEmailInput,
+  ): Promise<ConsolePrepareEmailOutput> {
+    this.assertTemplateAllowedForTarget(input.templateKey, input.targetType);
+    const recipientCtx = await this.resolveRecipientEmailContext(
+      input.targetType,
+      input.targetId,
+    );
+    const appealEmail = await this.resolveAppealEmail();
+    const nowIso = new Date(this.now()).toISOString();
+    const warnings: string[] = [];
+
+    let recipientMeta: ConsolePrepareEmailOutput["recipient"];
+    const resolvedVariables: Record<string, string> = { appUrl: this.appUrl };
+
+    if (recipientCtx.kind === "user") {
+      const u = recipientCtx.user;
+      recipientMeta = {
+        targetType: "user",
+        targetId: u.id,
+        email: u.email,
+        displayLabel: u.email,
+        statusBadge: u.bannedAt ? "suspended" : "active",
+        summary: `${u.strikeCount} strike${u.strikeCount === 1 ? "" : "s"} · ${u.passkeyCount} passkey${u.passkeyCount === 1 ? "" : "s"} · ${u.unreadChatCount} unread chat${u.unreadChatCount === 1 ? "" : "s"} · ${u.pendingRequestCount} pending request${u.pendingRequestCount === 1 ? "" : "s"}`,
+      };
+      if (u.bannedAt && input.templateKey !== "enforcement_notice" && input.templateKey !== "account_deleted") {
+        warnings.push("This consumer account is currently suspended.");
+      }
+      if (input.templateKey === "unread_reminder") {
+        if (!u.emailRemindersEnabled) {
+          warnings.push("This user has unread email reminders turned off in Account Settings.");
+        }
+        if (u.unreadChatCount === 0 && u.pendingRequestCount === 0) {
+          warnings.push("This user currently has 0 unread chats and 0 pending requests.");
+        }
+      }
+      resolvedVariables.timestampIso = nowIso;
+      resolvedVariables.appealEmail = appealEmail;
+      resolvedVariables.reason =
+        u.banReason?.trim() || "Policy violation reviewed by DropNote Safety.";
+      resolvedVariables.action = u.passkeyCount > 0 ? "added" : "removed";
+      resolvedVariables.passkeyName = u.latestPasskeyName?.trim() || "Device Passkey";
+      resolvedVariables.unreadChatCount = String(u.unreadChatCount);
+      resolvedVariables.pendingRequestCount = String(u.pendingRequestCount);
+      resolvedVariables.summaryPhrase = this.formatUnreadSummaryPhrase(
+        u.unreadChatCount,
+        u.pendingRequestCount,
+      );
+      resolvedVariables.unsubscribeUrl = this.buildUnsubscribeUrlForUser(u.id);
+    } else {
+      const o = recipientCtx.org;
+      const location = [o.city, o.country].filter(Boolean).join(", ");
+      recipientMeta = {
+        targetType: "host_org",
+        targetId: o.orgId,
+        email: o.ownerEmail,
+        displayLabel: o.businessName,
+        statusBadge: o.verificationStatus,
+        summary: `${o.planTier.toUpperCase()} (${o.subscriptionStatus}) · ${o.spacesCount} space${o.spacesCount === 1 ? "" : "s"}${location ? ` · ${location}` : ""}`,
+      };
+      if (o.verificationStatus === "suspended" && input.templateKey !== "enforcement_notice") {
+        warnings.push("This host organization is currently suspended.");
+      }
+      resolvedVariables.appealEmail = appealEmail;
+      resolvedVariables.reason =
+        o.verificationNote?.trim() || "Host organization review by DropNote Safety.";
+      resolvedVariables.businessName = o.businessName;
+      resolvedVariables.verificationStatus = o.verificationStatus;
+      resolvedVariables.planTier = o.planTier;
+      resolvedVariables.spacesCount = String(o.spacesCount);
+    }
+
+    let isCustomizedTemplate = false;
+    let draft: ConsolePrepareEmailOutput["draft"];
+
+    if (input.templateKey === "admin_notice") {
+      draft = {
+        subject: "Notice from DropNote",
+        eyebrow: "DropNote Team",
+        heading: "Message from DropNote",
+        bodyText: "Hello,\n\nWe are reaching out regarding your DropNote account.",
+        footerNote: null,
+      };
+    } else if (input.templateKey === "host_followup") {
+      const o = recipientCtx.kind === "host_org" ? recipientCtx.org : null;
+      const location = o ? [o.city, o.country].filter(Boolean).join(", ") : "";
+      draft = {
+        subject: o
+          ? `DropNote Host Portal · ${o.businessName}`
+          : "DropNote Host Portal follow-up",
+        eyebrow: "DropNote Host Portal",
+        heading: o ? `Regarding ${o.businessName}` : "Host Portal follow-up",
+        bodyText: o
+          ? [
+              `Hello ${o.businessName} team,`,
+              `We are following up regarding your Host Portal organization (${o.verificationStatus}, ${o.planTier} plan, ${o.spacesCount} space${o.spacesCount === 1 ? "" : "s"}${location ? `, ${location}` : ""}).`,
+              "Please reply if you have any questions or updated venue details.",
+            ].join("\n\n")
+          : "Hello,\n\nWe are following up regarding your Host Portal organization.",
+        footerNote: null,
+      };
+    } else {
+      const spec = EMAIL_TEMPLATE_SPECS[input.templateKey];
+      const override = this.emailTemplatesRepo
+        ? await this.emailTemplatesRepo.getOverride(input.templateKey).catch(() => null)
+        : null;
+      const validOverride =
+        override && validateEmailTemplateFields(input.templateKey, override).ok ? override : null;
+      isCustomizedTemplate = Boolean(validOverride);
+      const baseFields = validOverride ?? spec.defaults;
+      draft = {
+        subject: interpolateEmailTokens(baseFields.subject, resolvedVariables).trim(),
+        eyebrow: interpolateEmailTokens(baseFields.eyebrow, resolvedVariables).trim(),
+        heading: interpolateEmailTokens(baseFields.heading, resolvedVariables).trim(),
+        bodyText: interpolateEmailTokens(baseFields.bodyText, resolvedVariables).trim(),
+        footerNote: baseFields.footerNote
+          ? interpolateEmailTokens(baseFields.footerNote, resolvedVariables).trim() || null
+          : null,
+      };
+    }
+
+    const preview = this.renderComposedTemplate({
+      templateKey: input.templateKey,
+      subject: draft.subject,
+      eyebrow: draft.eyebrow,
+      heading: draft.heading,
+      bodyText: draft.bodyText,
+      footerNote: draft.footerNote,
+      unsubscribeUrl: resolvedVariables.unsubscribeUrl,
+      defaultBusinessName:
+        recipientCtx.kind === "host_org" ? recipientCtx.org.businessName : undefined,
+    });
+
+    return {
+      ok: true,
+      recipient: recipientMeta,
+      templateKey: input.templateKey,
+      isCustomizedTemplate,
+      draft,
+      resolvedVariables,
+      warnings,
+      preview,
+    };
+  }
+
+  async previewComposedEmail(
+    input: ConsolePreviewSendEmailInput,
+  ): Promise<ConsolePreviewSendEmailOutput> {
+    this.assertTemplateAllowedForTarget(input.templateKey, input.targetType);
+    const recipientCtx = await this.resolveRecipientEmailContext(
+      input.targetType,
+      input.targetId,
+    );
+    const unsubscribeUrl =
+      input.templateKey === "unread_reminder" && recipientCtx.kind === "user"
+        ? this.buildUnsubscribeUrlForUser(recipientCtx.user.id)
+        : undefined;
+    const preview = this.renderComposedTemplate({
+      templateKey: input.templateKey,
+      subject: input.subject,
+      eyebrow: input.eyebrow,
+      heading: input.heading,
+      bodyText: input.bodyText,
+      footerNote: input.footerNote,
+      unsubscribeUrl,
+      defaultBusinessName:
+        recipientCtx.kind === "host_org" ? recipientCtx.org.businessName : undefined,
+    });
+    return {
+      ok: true,
+      recipientEmail: recipientCtx.email,
+      subject: preview.subject,
+      html: preview.html,
+      text: preview.text,
+    };
+  }
+
   async sendEmail(
     admin: AdminConsoleActor,
     input: ConsoleSendEmailInput,
@@ -548,38 +898,32 @@ export class AdminConsoleService {
     if (!this.emailSender) {
       throw new ValidationError("Email sender is not configured.");
     }
+    this.assertTemplateAllowedForTarget(input.templateKey, input.targetType);
 
-    let recipientEmail: string;
-    let defaultHeading = "Message from DropNote";
-    let defaultSubject = "Message from DropNote";
-    let eyebrow = "DropNote Team";
+    const recipientCtx = await this.resolveRecipientEmailContext(
+      input.targetType,
+      input.targetId,
+    );
+    const recipientEmail = recipientCtx.email;
+    const unsubscribeUrl =
+      input.templateKey === "unread_reminder" && recipientCtx.kind === "user"
+        ? this.buildUnsubscribeUrlForUser(recipientCtx.user.id)
+        : undefined;
 
-    if (input.targetType === "user") {
-      const user = await this.repo.findConsumerUserEmailById?.(input.targetId);
-      if (!user?.email) {
-        throw new NotFoundError("Consumer user email not found.");
-      }
-      recipientEmail = user.email;
-    } else {
-      const org = await this.repo.findHostOrgOwnerEmailById?.(input.targetId);
-      if (!org?.email) {
-        throw new NotFoundError("Host organization owner email not found.");
-      }
-      recipientEmail = org.email;
-      defaultHeading = `Regarding ${org.businessName}`;
-      defaultSubject = `DropNote Host Portal · ${org.businessName}`;
-      eyebrow = "DropNote Host Portal";
-    }
+    const isLegacyEnforcementCall =
+      input.templateKey === "enforcement_notice" &&
+      !input.subject?.trim() &&
+      !input.eyebrow?.trim() &&
+      !input.heading?.trim();
 
-    const appealEmail =
-      input.templateKey === "enforcement_notice" ? await this.resolveAppealEmail() : undefined;
-    const rendered =
-      input.templateKey === "enforcement_notice"
-        ? await resolveManagedEmailTemplate({
+    const rendered = isLegacyEnforcementCall
+      ? await (async () => {
+          const appealEmail = await this.resolveAppealEmail();
+          return resolveManagedEmailTemplate({
             key: "enforcement_notice",
             variables: {
               reason: input.message,
-              appealEmail: appealEmail ?? DEFAULT_SAFETY_APPEAL_EMAIL,
+              appealEmail,
               appUrl: this.appUrl,
             },
             templateStore: this.emailTemplatesRepo,
@@ -589,18 +933,27 @@ export class AdminConsoleService {
                 appealEmail,
                 appUrl: this.appUrl,
               }),
-          })
-        : renderAdminNoticeEmail({
-            subject:
-              input.subject?.trim() ||
-              (input.templateKey === "host_followup"
-                ? defaultSubject
-                : "Notice from DropNote"),
-            heading: input.heading?.trim() || defaultHeading,
-            message: input.message,
-            eyebrow,
-            appUrl: this.appUrl,
           });
+        })()
+      : this.renderComposedTemplate({
+          templateKey: input.templateKey,
+          subject: input.subject ?? "",
+          eyebrow: input.eyebrow,
+          heading: input.heading,
+          bodyText: input.message,
+          footerNote: input.footerNote,
+          unsubscribeUrl,
+          defaultBusinessName:
+            recipientCtx.kind === "host_org" ? recipientCtx.org.businessName : undefined,
+        });
+
+    const headers =
+      input.templateKey === "unread_reminder" && unsubscribeUrl
+        ? {
+            "List-Unsubscribe": `<${unsubscribeUrl}>`,
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+          }
+        : undefined;
 
     const sendRes = await this.emailSender.send({
       to: recipientEmail,
@@ -608,6 +961,7 @@ export class AdminConsoleService {
       html: rendered.html,
       text: rendered.text,
       category: "admin_manual",
+      headers,
     });
 
     const messageId =
@@ -660,11 +1014,8 @@ export class AdminConsoleService {
           footerNote: override.footerNote,
         }
       : spec.defaults;
-    const preview = renderManagedEmailTemplate(
-      key,
-      fields,
-      this.buildTemplateSampleVariables(key, appealEmail),
-    );
+    const sampleVars = this.buildTemplateSampleVariables(key, appealEmail);
+    const preview = renderManagedEmailTemplate(key, fields, sampleVars);
     return {
       key,
       label: spec.label,
@@ -673,6 +1024,7 @@ export class AdminConsoleService {
       requiredTokens: [...spec.requiredTokens],
       allowedTokens: [...spec.allowedTokens],
       forbiddenTokens: [...spec.forbiddenTokens],
+      tokenMeta: getEmailTemplateTokenMeta(key, sampleVars),
       subject: fields.subject,
       eyebrow: fields.eyebrow,
       heading: fields.heading,

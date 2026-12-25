@@ -550,4 +550,162 @@ describe("AdminConsoleService", () => {
     expect(logs.logs[0]?.targetId).toBe("enforcement_notice");
     expect(JSON.stringify(logs.logs)).not.toContain("Important notice");
   });
+
+  it("prepares live recipient drafts, previews edited copy, enforces target/OTP rules, and sends unread_reminder with unsubscribe headers", async () => {
+    const repo = new InMemoryAdminConsoleRepository();
+    const emailTemplatesRepo = new InMemoryEmailTemplatesRepository();
+    const emailSender = new ConsoleEmailAdapter();
+    const service = new AdminConsoleService({
+      repo,
+      emailTemplatesRepo,
+      emailSender,
+      appUrl: "https://dropnote.ch",
+      unsubscribeSecret: "test-unsub-secret-123",
+    });
+
+    // tokenMeta present on every template
+    const tplList = await service.listEmailTemplates();
+    const unreadTpl = tplList.templates.find((t) => t.key === "unread_reminder");
+    expect(unreadTpl?.tokenMeta.some((m) => m.token === "unsubscribeUrl" && m.required)).toBe(true);
+    expect(unreadTpl?.tokenMeta.every((m) => m.label.length > 0 && m.description.length > 0)).toBe(true);
+
+    const userId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    repo.seedConsumerUser({
+      id: userId,
+      email: "reader@gmail.com",
+      emailVerified: true,
+      role: "user",
+      strikeCount: 1,
+      bannedAt: null,
+      banReason: null,
+      passkeyCount: 2,
+      emailRemindersEnabled: false,
+      lastActiveAt: Date.now() - 86_400_000,
+      createdAt: Date.now() - 100_000,
+    });
+    repo.consumerUnreadCounts.set(userId, {
+      unreadChatCount: 3,
+      pendingRequestCount: 1,
+      latestPasskeyName: "YubiKey 5C",
+    });
+
+    const orgId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    repo.seedHostOrg(
+      {
+        id: orgId,
+        owner_host_user_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        business_name: "Linden Bar",
+        business_type: "bar",
+        address_line: null,
+        city: "Zurich",
+        country: "CH",
+        website_url: null,
+        contact_phone: null,
+        tax_or_reg_id: null,
+        plan_tier: "pro",
+        subscription_status: "active",
+        verification_status: "verified",
+        verified_at: new Date().toISOString(),
+        verified_by_email: ADMIN.email,
+        verification_note: null,
+        pos_provider: null,
+        erp_external_ref: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      "hello@lindenbar.ch",
+      4,
+    );
+
+    // Rejects manual OTP and incompatible template/target pairs
+    await expect(
+      service.prepareEmailDraft({
+        targetType: "user",
+        targetId: userId,
+        templateKey: "otp_login" as never,
+      }),
+    ).rejects.toThrow(/OTP/i);
+    await expect(
+      service.prepareEmailDraft({
+        targetType: "user",
+        targetId: userId,
+        templateKey: "host_followup",
+      }),
+    ).rejects.toThrow(/host organization/i);
+    await expect(
+      service.prepareEmailDraft({
+        targetType: "host_org",
+        targetId: orgId,
+        templateKey: "unread_reminder",
+      }),
+    ).rejects.toThrow(/consumer user/i);
+
+    // Consumer unread_reminder resolves live peer-blind counts & warns when reminders off
+    const preparedUser = await service.prepareEmailDraft({
+      targetType: "user",
+      targetId: userId,
+      templateKey: "unread_reminder",
+    });
+    expect(preparedUser.ok).toBe(true);
+    expect(preparedUser.recipient.email).toBe("reader@gmail.com");
+    expect(preparedUser.resolvedVariables.unreadChatCount).toBe("3");
+    expect(preparedUser.resolvedVariables.pendingRequestCount).toBe("1");
+    expect(preparedUser.resolvedVariables.summaryPhrase).toBe("3 unread chats and 1 pending request");
+    expect(preparedUser.resolvedVariables.unsubscribeUrl).toContain("/api/email/unsubscribe?token=");
+    expect(preparedUser.draft.subject).toContain("3 unread chats and 1 pending request");
+    expect(preparedUser.warnings.some((w) => /turned off/i.test(w))).toBe(true);
+    expect(preparedUser.preview.html).toContain("Open DropNote Inbox");
+
+    // Host followup resolves live org metadata
+    const preparedHost = await service.prepareEmailDraft({
+      targetType: "host_org",
+      targetId: orgId,
+      templateKey: "host_followup",
+    });
+    expect(preparedHost.recipient.displayLabel).toBe("Linden Bar");
+    expect(preparedHost.draft.subject).toContain("Linden Bar");
+    expect(preparedHost.draft.bodyText).toContain("4 spaces");
+    expect(preparedHost.draft.bodyText).toContain("Zurich, CH");
+
+    // Preview composed edited copy for unread_reminder
+    const preview = await service.previewComposedEmail({
+      targetType: "user",
+      targetId: userId,
+      templateKey: "unread_reminder",
+      subject: "Quick nudge from DropNote",
+      eyebrow: "Reminder",
+      heading: "Come say hi",
+      bodyText: "You have 3 unread chats and 1 pending request waiting.",
+      footerNote: "Custom footer.",
+    });
+    expect(preview.recipientEmail).toBe("reader@gmail.com");
+    expect(preview.subject).toBe("Quick nudge from DropNote");
+    expect(preview.html).toContain("/api/email/unsubscribe?token=");
+    expect(preview.html).toContain("Open DropNote Inbox");
+
+    // Send edited unread_reminder attaches RFC 8058 headers and logs metadata only
+    const sendRes = await service.sendEmail(ADMIN, {
+      targetType: "user",
+      targetId: userId,
+      templateKey: "unread_reminder",
+      subject: "Quick nudge from DropNote",
+      eyebrow: "Reminder",
+      heading: "Come say hi",
+      message: "You have 3 unread chats waiting — confidential-draft-body-marker.",
+      footerNote: "Custom footer.",
+      reason: "Support follow-up #12",
+    });
+    expect(sendRes.ok).toBe(true);
+    expect(emailSender.sentMessages[0]?.to).toBe("reader@gmail.com");
+    expect(emailSender.sentMessages[0]?.headers?.["List-Unsubscribe-Post"]).toBe(
+      "List-Unsubscribe=One-Click",
+    );
+    expect(emailSender.sentMessages[0]?.headers?.["List-Unsubscribe"]).toContain(
+      "/api/email/unsubscribe?token=",
+    );
+
+    const logs = await service.listAuditLogs({ action: "email_sent" });
+    expect(logs.logs).toHaveLength(1);
+    expect(JSON.stringify(logs.logs)).not.toContain("confidential-draft-body-marker");
+  });
 });

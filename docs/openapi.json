@@ -15097,6 +15097,15 @@
                       "verified",
                       "suspended"
                     ]
+                  },
+                  "search": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200
                   }
                 },
                 "additionalProperties": false
@@ -17944,14 +17953,23 @@
                     "type": "string",
                     "enum": [
                       "admin_notice",
+                      "host_followup",
                       "enforcement_notice",
-                      "host_followup"
+                      "welcome",
+                      "passkey_changed",
+                      "account_deleted",
+                      "unread_reminder"
                     ]
                   },
                   "subject": {
                     "type": "string",
                     "minLength": 3,
-                    "maxLength": 140
+                    "maxLength": 160
+                  },
+                  "eyebrow": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 60
                   },
                   "heading": {
                     "type": "string",
@@ -17961,7 +17979,18 @@
                   "message": {
                     "type": "string",
                     "minLength": 5,
-                    "maxLength": 2000
+                    "maxLength": 4000
+                  },
+                  "footerNote": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "reason": {
                     "type": "string",
@@ -17973,6 +18002,335 @@
                   "targetId",
                   "templateKey",
                   "message"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/email/prepare": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Resolve live recipient variables and pre-fill an editable email draft without sending (super_admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "recipient": {
+                      "type": "object",
+                      "properties": {
+                        "targetType": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "host_org"
+                          ]
+                        },
+                        "targetId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "email": {
+                          "type": "string"
+                        },
+                        "displayLabel": {
+                          "type": "string"
+                        },
+                        "statusBadge": {
+                          "type": "string"
+                        },
+                        "summary": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "targetType",
+                        "targetId",
+                        "email",
+                        "displayLabel",
+                        "statusBadge",
+                        "summary"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "templateKey": {
+                      "type": "string",
+                      "enum": [
+                        "admin_notice",
+                        "host_followup",
+                        "enforcement_notice",
+                        "welcome",
+                        "passkey_changed",
+                        "account_deleted",
+                        "unread_reminder"
+                      ]
+                    },
+                    "isCustomizedTemplate": {
+                      "type": "boolean"
+                    },
+                    "draft": {
+                      "type": "object",
+                      "properties": {
+                        "subject": {
+                          "type": "string"
+                        },
+                        "eyebrow": {
+                          "type": "string"
+                        },
+                        "heading": {
+                          "type": "string"
+                        },
+                        "bodyText": {
+                          "type": "string"
+                        },
+                        "footerNote": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "subject",
+                        "eyebrow",
+                        "heading",
+                        "bodyText",
+                        "footerNote"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "resolvedVariables": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "preview": {
+                      "type": "object",
+                      "properties": {
+                        "subject": {
+                          "type": "string"
+                        },
+                        "html": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "subject",
+                        "html",
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "recipient",
+                    "templateKey",
+                    "isCustomizedTemplate",
+                    "draft",
+                    "resolvedVariables",
+                    "warnings",
+                    "preview"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetType": {
+                    "type": "string",
+                    "enum": [
+                      "user",
+                      "host_org"
+                    ]
+                  },
+                  "targetId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "templateKey": {
+                    "type": "string",
+                    "enum": [
+                      "admin_notice",
+                      "host_followup",
+                      "enforcement_notice",
+                      "welcome",
+                      "passkey_changed",
+                      "account_deleted",
+                      "unread_reminder"
+                    ]
+                  }
+                },
+                "required": [
+                  "targetType",
+                  "targetId",
+                  "templateKey"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/email/preview-send": {
+      "post": {
+        "tags": [
+          "AdminConsole"
+        ],
+        "summary": "Render an exact preview of an edited email draft for a specific recipient without sending (super_admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "recipientEmail": {
+                      "type": "string"
+                    },
+                    "subject": {
+                      "type": "string"
+                    },
+                    "html": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "recipientEmail",
+                    "subject",
+                    "html",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetType": {
+                    "type": "string",
+                    "enum": [
+                      "user",
+                      "host_org"
+                    ]
+                  },
+                  "targetId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "templateKey": {
+                    "type": "string",
+                    "enum": [
+                      "admin_notice",
+                      "host_followup",
+                      "enforcement_notice",
+                      "welcome",
+                      "passkey_changed",
+                      "account_deleted",
+                      "unread_reminder"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "eyebrow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "heading": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "bodyText": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "footerNote": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "targetType",
+                  "targetId",
+                  "templateKey",
+                  "subject",
+                  "bodyText"
                 ],
                 "additionalProperties": false
               }
@@ -18041,6 +18399,37 @@
                             "type": "array",
                             "items": {
                               "type": "string"
+                            }
+                          },
+                          "tokenMeta": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "token": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "sampleValue": {
+                                  "type": "string"
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "token",
+                                "label",
+                                "description",
+                                "sampleValue",
+                                "required"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "subject": {
@@ -18122,6 +18511,7 @@
                           "requiredTokens",
                           "allowedTokens",
                           "forbiddenTokens",
+                          "tokenMeta",
                           "subject",
                           "eyebrow",
                           "heading",
@@ -18225,6 +18615,37 @@
                             "type": "string"
                           }
                         },
+                        "tokenMeta": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "token": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "sampleValue": {
+                                "type": "string"
+                              },
+                              "required": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "token",
+                              "label",
+                              "description",
+                              "sampleValue",
+                              "required"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
                         "subject": {
                           "type": "string"
                         },
@@ -18304,6 +18725,7 @@
                         "requiredTokens",
                         "allowedTokens",
                         "forbiddenTokens",
+                        "tokenMeta",
                         "subject",
                         "eyebrow",
                         "heading",
@@ -18457,6 +18879,37 @@
                             "type": "string"
                           }
                         },
+                        "tokenMeta": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "token": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "sampleValue": {
+                                "type": "string"
+                              },
+                              "required": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "token",
+                              "label",
+                              "description",
+                              "sampleValue",
+                              "required"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
                         "subject": {
                           "type": "string"
                         },
@@ -18536,6 +18989,7 @@
                         "requiredTokens",
                         "allowedTokens",
                         "forbiddenTokens",
+                        "tokenMeta",
                         "subject",
                         "eyebrow",
                         "heading",

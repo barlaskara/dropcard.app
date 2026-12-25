@@ -209,6 +209,87 @@ export const EMAIL_TEMPLATE_SPECS: Record<ManagedEmailTemplateKey, EmailTemplate
   },
 };
 
+export interface EmailTokenMetadata {
+  token: string;
+  label: string;
+  description: string;
+  sampleValue: string;
+  required: boolean;
+}
+
+export const EMAIL_TOKEN_DESCRIPTIONS: Record<
+  string,
+  { label: string; description: string }
+> = {
+  code: {
+    label: "OTP Verification Code",
+    description: "6-digit one-time sign-in code generated automatically by auth.",
+  },
+  expiresMinutes: {
+    label: "Expiry (minutes)",
+    description: "How long the OTP code stays valid before expiring.",
+  },
+  appUrl: {
+    label: "App Base URL",
+    description: "Canonical DropNote URL (e.g. https://dropnote.ch).",
+  },
+  action: {
+    label: "Passkey Action",
+    description: "Whether the passkey was 'added' or 'removed'.",
+  },
+  passkeyName: {
+    label: "Passkey Nickname",
+    description: "Descriptive label of the affected passkey or authenticator.",
+  },
+  timestampIso: {
+    label: "UTC Timestamp",
+    description: "ISO-8601 UTC timestamp of when the security event happened.",
+  },
+  reason: {
+    label: "Enforcement Reason",
+    description: "Statement of reasons shown inside the safety notice callout.",
+  },
+  appealEmail: {
+    label: "Safety Appeal Email",
+    description: "Live appeal inbox resolved from Email Settings or env.",
+  },
+  summaryPhrase: {
+    label: "Unread Summary Phrase",
+    description: "Peer-blind count summary (e.g. '2 unread chats and 1 pending request').",
+  },
+  unreadChatCount: {
+    label: "Unread Chat Count",
+    description: "Number of chats with unread peer messages (no message text).",
+  },
+  pendingRequestCount: {
+    label: "Pending Request Count",
+    description: "Number of pending contact requests waiting for the user.",
+  },
+  unsubscribeUrl: {
+    label: "One-Click Unsubscribe URL",
+    description: "HMAC-signed RFC 8058 unsubscribe link for this recipient.",
+  },
+};
+
+export function getEmailTemplateTokenMeta(
+  key: ManagedEmailTemplateKey,
+  sampleOverrides?: Record<string, string>,
+): EmailTokenMetadata[] {
+  const spec = EMAIL_TEMPLATE_SPECS[key];
+  const requiredSet = new Set(spec.requiredTokens);
+  const samples = { ...spec.sampleVariables, ...(sampleOverrides ?? {}) };
+  return spec.allowedTokens.map((token) => {
+    const desc = EMAIL_TOKEN_DESCRIPTIONS[token];
+    return {
+      token,
+      label: desc?.label ?? token,
+      description: desc?.description ?? `Auto-filled value for {{${token}}}.`,
+      sampleValue: samples[token] ?? "",
+      required: requiredSet.has(token),
+    };
+  });
+}
+
 export const MANAGED_EMAIL_TEMPLATE_KEYS = Object.keys(
   EMAIL_TEMPLATE_SPECS,
 ) as ManagedEmailTemplateKey[];
@@ -270,12 +351,19 @@ export function validateEmailTemplateFields(
   return { ok: true };
 }
 
-function interpolateTokens(template: string, variables: Record<string, string>): string {
+export function interpolateEmailTokens(
+  template: string,
+  variables: Record<string, string>,
+): string {
   return template.replace(TOKEN_RE, (_full, rawToken: string) => {
     return Object.prototype.hasOwnProperty.call(variables, rawToken)
       ? (variables[rawToken] ?? "")
       : "";
   });
+}
+
+function interpolateTokens(template: string, variables: Record<string, string>): string {
+  return interpolateEmailTokens(template, variables);
 }
 
 function renderInlineEscapedHtml(rawLine: string, variables: Record<string, string>): string {

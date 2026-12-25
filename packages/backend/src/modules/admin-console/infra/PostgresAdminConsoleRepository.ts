@@ -21,6 +21,8 @@ import { parseDevicePresence } from "../../radar";
 import type { SpaceFeedPostRow } from "../../space-feed";
 import type {
   AdminConsoleRepository,
+  ConsoleConsumerEmailContext,
+  ConsoleHostOrgEmailContext,
   ConsoleOperatorRow,
 } from "../ports/AdminConsoleRepository";
 
@@ -106,8 +108,12 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
 
   async listHostOrganizations(
     status?: HostVerificationStatusDto,
+    options?: { search?: string; limit?: number },
   ): Promise<ConsoleHostOrgItemDto[]> {
     const pool = this.getPool();
+    const limit = Math.min(200, Math.max(1, Math.floor(options?.limit ?? 150)));
+    const trimmedSearch = options?.search?.trim() || null;
+    const likePattern = trimmedSearch ? `%${trimmedSearch}%` : null;
     const res = await pool.query(
       `SELECT o.*,
               u.email AS owner_email,
@@ -115,9 +121,16 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
        FROM public.host_organizations o
        JOIN public.host_users u ON u.id = o.owner_host_user_id
        WHERE ($1::text IS NULL OR o.verification_status = $1)
+         AND (
+           $2::text IS NULL
+           OR o.id::text = $2
+           OR o.business_name ILIKE $3
+           OR u.email ILIKE $3
+           OR COALESCE(o.city, '') ILIKE $3
+         )
        ORDER BY o.created_at DESC
-       LIMIT 150`,
-      [status ?? null],
+       LIMIT $4`,
+      [status ?? null, trimmedSearch, likePattern, limit],
     );
 
     return res.rows.map((r) => {
@@ -604,6 +617,133 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
       orgId: row.org_id,
       businessName: String(row.business_name ?? "Host Organization"),
       email: row.email,
+    };
+  }
+
+  async getConsumerEmailContext(userId: string): Promise<ConsoleConsumerEmailContext | null> {
+    // Peer-blind query: strictly numeric unread/request counts and passkey label.
+    // Never selects message bodies or peer identities.
+    const res = await this.getPool().query(
+      `SELECT
+         u.id,
+         u.email,
+         u.email_verified,
+         u.banned_at,
+         u.ban_reason,
+         COALESCE(u.strike_count, 0)::int AS strike_count,
+         u.email_reminders_enabled,
+         (
+           SELECT count(*)::int
+           FROM public.user_passkeys p
+           WHERE p.user_id = u.id
+         ) AS passkey_count,
+         (
+           SELECT p.name
+           FROM public.user_passkeys p
+           WHERE p.user_id = u.id
+           ORDER BY p.created_at DESC
+           LIMIT 1
+         ) AS latest_passkey_name,
+         (
+           SELECT count(*)::int
+           FROM public.contact_requests cr
+           WHERE cr.to_user = u.id
+             AND cr.status = 'pending'
+         ) AS pending_request_count,
+         (
+           SELECT count(DISTINCT c.id)::int
+           FROM public.chats c
+           WHERE (
+             (c.participant_a_id = u.id AND c.left_a_at IS NULL)
+             OR (c.participant_b_id = u.id AND c.left_b_at IS NULL)
+           )
+           AND c.frozen_at IS NULL
+           AND EXISTS (
+             SELECT 1
+             FROM public.messages m
+             WHERE m.chat_id = c.id
+               AND m.deleted_at IS NULL
+               AND (
+                 (
+                   c.participant_a_id = u.id
+                   AND m.sender_slot = 'b'
+                   AND m.created_at > COALESCE(c.last_read_a_at, '-infinity'::timestamptz)
+                 )
+                 OR (
+                   c.participant_b_id = u.id
+                   AND m.sender_slot = 'a'
+                   AND m.created_at > COALESCE(c.last_read_b_at, '-infinity'::timestamptz)
+                 )
+               )
+           )
+           AND NOT EXISTS (
+             SELECT 1
+             FROM public.user_blocks ub
+             WHERE (
+               ub.blocker_user_id = u.id
+               AND ub.blocked_user_id = CASE WHEN c.participant_a_id = u.id THEN c.participant_b_id ELSE c.participant_a_id END
+             )
+             OR (
+               ub.blocked_user_id = u.id
+               AND ub.blocker_user_id = CASE WHEN c.participant_a_id = u.id THEN c.participant_b_id ELSE c.participant_a_id END
+             )
+           )
+         ) AS unread_chat_count
+       FROM public.users u
+       WHERE u.id = $1::uuid
+       LIMIT 1`,
+      [userId],
+    );
+    const r = res.rows[0] as Record<string, unknown> | undefined;
+    if (!r?.id || !r.email) return null;
+    return {
+      id: String(r.id),
+      email: String(r.email),
+      emailVerified: Boolean(r.email_verified),
+      bannedAt: r.banned_at ? Date.parse(toIso(r.banned_at as string | Date)) : null,
+      banReason: (r.ban_reason as string | null) ?? null,
+      strikeCount: Number(r.strike_count ?? 0),
+      passkeyCount: Number(r.passkey_count ?? 0),
+      latestPasskeyName: (r.latest_passkey_name as string | null) ?? null,
+      emailRemindersEnabled: r.email_reminders_enabled !== false,
+      unreadChatCount: Number(r.unread_chat_count ?? 0),
+      pendingRequestCount: Number(r.pending_request_count ?? 0),
+    };
+  }
+
+  async getHostOrgEmailContext(orgId: string): Promise<ConsoleHostOrgEmailContext | null> {
+    const res = await this.getPool().query(
+      `SELECT o.id AS org_id,
+              o.business_name,
+              o.business_type,
+              o.city,
+              o.country,
+              o.plan_tier,
+              o.subscription_status,
+              o.verification_status,
+              o.verification_note,
+              u.email AS owner_email,
+              (SELECT count(*)::int FROM public.spaces s WHERE s.host_org_id = o.id) AS spaces_count
+       FROM public.host_organizations o
+       JOIN public.host_users u ON u.id = o.owner_host_user_id
+       WHERE o.id = $1::uuid
+       LIMIT 1`,
+      [orgId],
+    );
+    const r = res.rows[0] as Record<string, unknown> | undefined;
+    if (!r?.org_id || !r.owner_email) return null;
+    return {
+      orgId: String(r.org_id),
+      businessName: String(r.business_name ?? "Host Organization"),
+      businessType: String(r.business_type ?? "other"),
+      city: (r.city as string | null) ?? null,
+      country: String(r.country ?? "CH"),
+      planTier: String(r.plan_tier ?? "starter"),
+      subscriptionStatus: String(r.subscription_status ?? "trialing"),
+      verificationStatus: (r.verification_status as HostVerificationStatusDto) ?? "unverified",
+      verificationNote: (r.verification_note as string | null) ?? null,
+      spacesCount: Number(r.spaces_count ?? 0),
+      ownerEmail: String(r.owner_email),
     };
   }
 

@@ -137,6 +137,14 @@ async function insertToken(token: string) {
   el.setSelectionRange(nextPos, nextPos);
 }
 
+function onPickInsertToken(event: Event) {
+  const select = event.target as HTMLSelectElement | null;
+  const token = select?.value?.trim();
+  if (!token) return;
+  void insertToken(token);
+  if (select) select.value = "";
+}
+
 async function loadTemplates() {
   loading.value = true;
   try {
@@ -255,6 +263,18 @@ onMounted(() => {
         description="Edit structured transactional and reminder copy safely. HTML is escaped automatically, placeholders are validated, and built-in templates remain the fallback."
       >
         <template #actions>
+          <NuxtLink
+            v-if="selected && selected.key !== 'otp_login'"
+            :to="{
+              path: '/console/email/send',
+              query: { templateKey: selected.key },
+            }"
+          >
+            <UiButton variant="outline" size="sm">
+              <Send class="size-3.5" aria-hidden="true" />
+              <span>Send to a Recipient</span>
+            </UiButton>
+          </NuxtLink>
           <UiButton variant="secondary" size="sm" :loading="loading" @click="loadTemplates">
             <RefreshCw class="size-3.5" aria-hidden="true" />
             <span>Refresh</span>
@@ -303,38 +323,53 @@ onMounted(() => {
               </span>
             </div>
 
-            <div class="space-y-1.5 rounded-xl border border-border bg-secondary/40 px-3 py-2.5 text-[11px]">
-              <p class="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                Click a token to insert into {{ lastFocusedField === 'subject' ? 'subject' : 'body' }}
+            <div class="space-y-2 rounded-xl border border-border bg-secondary/40 px-3 py-2.5 text-[11px]">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-[10px] font-semibold uppercase tracking-wide text-foreground">
+                  Dynamic Variables (Auto-Filled When Sent)
+                </p>
+                <span
+                  v-if="selected.key === 'otp_login'"
+                  class="rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+                >
+                  Built-in for Admin Console · Auto-sent only
+                </span>
+              </div>
+              <p class="text-[11px] leading-relaxed text-muted-foreground">
+                Placeholders like <code class="rounded bg-background px-1 font-mono">&#123;&#123;...&#125;&#125;</code> are automatically replaced with each recipient's live values when sent. Click any variable to insert it into <strong>{{ lastFocusedField === 'subject' ? 'Subject' : 'Body' }}</strong>.
               </p>
-              <div v-if="selected.requiredTokens.length > 0" class="flex flex-wrap items-center gap-1">
-                <span class="font-semibold text-foreground">Required:</span>
+              <div class="grid gap-1.5 sm:grid-cols-2">
                 <button
-                  v-for="tk in selected.requiredTokens"
-                  :key="tk"
+                  v-for="meta in selected.tokenMeta"
+                  :key="meta.token"
                   type="button"
-                  :title="`Insert {{${tk}}}`"
-                  class="rounded border border-primary/30 bg-background px-1.5 py-0.5 font-mono text-primary hover:bg-accent"
-                  @click="insertToken(tk)"
+                  :title="`Click to insert {{${meta.token}}} into ${lastFocusedField === 'subject' ? 'Subject' : 'Body'}`"
+                  :class="
+                    cn(
+                      'flex flex-col items-start gap-0.5 rounded-lg border bg-background px-2.5 py-2 text-left hover:border-primary/50',
+                      meta.required ? 'border-primary/35' : 'border-border',
+                    )
+                  "
+                  @click="insertToken(meta.token)"
                 >
-                  &#123;&#123;{{ tk }}&#125;&#125;
+                  <div class="flex w-full items-center justify-between gap-1">
+                    <code class="font-mono text-[11px] font-semibold text-primary">&#123;&#123;{{ meta.token }}&#125;&#125;</code>
+                    <span
+                      v-if="meta.required"
+                      class="rounded bg-primary/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-primary"
+                    >
+                      Required
+                    </span>
+                  </div>
+                  <span class="text-[10px] font-semibold text-foreground">{{ meta.label }}</span>
+                  <span class="text-[10px] leading-snug text-muted-foreground">{{ meta.description }}</span>
+                  <span v-if="meta.sampleValue" class="truncate text-[10px] text-muted-foreground/80">
+                    e.g. <code class="font-mono">{{ meta.sampleValue }}</code>
+                  </span>
                 </button>
               </div>
-              <div class="flex flex-wrap items-center gap-1">
-                <span class="font-semibold text-foreground">Allowed:</span>
-                <button
-                  v-for="tk in selected.allowedTokens"
-                  :key="tk"
-                  type="button"
-                  :title="`Insert {{${tk}}}`"
-                  class="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-muted-foreground hover:border-primary/40 hover:text-foreground"
-                  @click="insertToken(tk)"
-                >
-                  &#123;&#123;{{ tk }}&#125;&#125;
-                </button>
-              </div>
-              <div v-if="selected.forbiddenTokens.length > 0" class="flex flex-wrap items-center gap-1 text-destructive">
-                <span class="font-semibold">Forbidden (privacy):</span>
+              <div v-if="selected.forbiddenTokens.length > 0" class="flex flex-wrap items-center gap-1 pt-1 text-destructive">
+                <span class="font-semibold">Forbidden (peer-blind privacy):</span>
                 <code
                   v-for="tk in selected.forbiddenTokens"
                   :key="tk"
@@ -355,9 +390,21 @@ onMounted(() => {
             </div>
 
             <div class="space-y-1">
-              <label class="block text-[11px] font-medium text-muted-foreground" for="tpl-body-textarea">
-                Body text (blank line = new paragraph, "- " = bullet list)
-              </label>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="block text-[11px] font-medium text-muted-foreground" for="tpl-body-textarea">
+                  Body text (blank line = new paragraph, "- " = bullet list)
+                </label>
+                <select
+                  aria-label="Insert dynamic variable"
+                  class="h-7 rounded-lg border border-border bg-background px-2 text-[11px] text-foreground outline-none focus:border-ring"
+                  @change="onPickInsertToken"
+                >
+                  <option value="">Insert variable…</option>
+                  <option v-for="meta in selected.tokenMeta" :key="meta.token" :value="meta.token">
+                    &#123;&#123;{{ meta.token }}&#125;&#125; — {{ meta.label }}
+                  </option>
+                </select>
+              </div>
               <textarea
                 id="tpl-body-textarea"
                 ref="bodyTextareaRef"

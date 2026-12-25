@@ -14,6 +14,8 @@ import type { HostOrganizationRow } from "../../host-portal";
 import type { SpaceFeedPostRow } from "../../space-feed";
 import type {
   AdminConsoleRepository,
+  ConsoleConsumerEmailContext,
+  ConsoleHostOrgEmailContext,
   ConsoleOperatorRow,
 } from "../ports/AdminConsoleRepository";
 
@@ -26,6 +28,10 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
   bannedUsers = new Set<string>();
   consumerEmails = new Map<string, string>();
   consumerUsers = new Map<string, ConsoleUserItemDto>();
+  consumerUnreadCounts = new Map<
+    string,
+    { unreadChatCount: number; pendingRequestCount: number; latestPasskeyName?: string | null }
+  >();
   operators = new Map<string, ConsoleOperatorRow>();
   pausedOrgIds = new Set<string>();
   auditLogs: ConsoleAuditLogDto[] = [];
@@ -57,10 +63,22 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
 
   async listHostOrganizations(
     status?: HostVerificationStatusDto,
+    options?: { search?: string; limit?: number },
   ): Promise<ConsoleHostOrgItemDto[]> {
+    const q = options?.search?.trim().toLowerCase() ?? "";
+    const limit = Math.min(200, Math.max(1, Math.floor(options?.limit ?? 150)));
     const out: ConsoleHostOrgItemDto[] = [];
     for (const { org, ownerEmail, spacesCount } of this.hostOrgs.values()) {
       if (status && org.verification_status !== status) continue;
+      if (
+        q &&
+        org.id.toLowerCase() !== q &&
+        !org.business_name.toLowerCase().includes(q) &&
+        !ownerEmail.toLowerCase().includes(q) &&
+        !(org.city ?? "").toLowerCase().includes(q)
+      ) {
+        continue;
+      }
       out.push({
         id: org.id,
         ownerHostUserId: org.owner_host_user_id,
@@ -85,7 +103,7 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
         spacesCount,
       });
     }
-    return out;
+    return out.slice(0, limit);
   }
 
   async findHostOrganizationById(orgId: string): Promise<HostOrganizationRow | null> {
@@ -232,6 +250,44 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
       orgId: entry.org.id,
       businessName: entry.org.business_name,
       email: entry.ownerEmail,
+    };
+  }
+
+  async getConsumerEmailContext(userId: string): Promise<ConsoleConsumerEmailContext | null> {
+    const user = this.consumerUsers.get(userId);
+    const email = user?.email ?? this.consumerEmails.get(userId);
+    if (!email) return null;
+    const stats = this.consumerUnreadCounts.get(userId);
+    return {
+      id: userId,
+      email,
+      emailVerified: user?.emailVerified ?? true,
+      bannedAt: user?.bannedAt ?? (this.bannedUsers.has(userId) ? Date.now() : null),
+      banReason: user?.banReason ?? null,
+      strikeCount: user?.strikeCount ?? 0,
+      passkeyCount: user?.passkeyCount ?? 0,
+      latestPasskeyName: stats?.latestPasskeyName ?? null,
+      emailRemindersEnabled: user?.emailRemindersEnabled ?? true,
+      unreadChatCount: stats?.unreadChatCount ?? 0,
+      pendingRequestCount: stats?.pendingRequestCount ?? 0,
+    };
+  }
+
+  async getHostOrgEmailContext(orgId: string): Promise<ConsoleHostOrgEmailContext | null> {
+    const entry = this.hostOrgs.get(orgId);
+    if (!entry) return null;
+    return {
+      orgId: entry.org.id,
+      businessName: entry.org.business_name,
+      businessType: entry.org.business_type,
+      city: entry.org.city,
+      country: entry.org.country,
+      planTier: entry.org.plan_tier,
+      subscriptionStatus: entry.org.subscription_status,
+      verificationStatus: entry.org.verification_status,
+      verificationNote: entry.org.verification_note,
+      spacesCount: entry.spacesCount,
+      ownerEmail: entry.ownerEmail,
     };
   }
 

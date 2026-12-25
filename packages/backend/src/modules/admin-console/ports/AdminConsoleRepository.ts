@@ -28,9 +28,40 @@ export interface ConsoleOperatorRow {
   createdAt: number;
 }
 
+export interface ConsoleConsumerEmailContext {
+  id: string;
+  email: string;
+  emailVerified: boolean;
+  bannedAt: number | null;
+  banReason: string | null;
+  strikeCount: number;
+  passkeyCount: number;
+  latestPasskeyName: string | null;
+  emailRemindersEnabled: boolean;
+  unreadChatCount: number;
+  pendingRequestCount: number;
+}
+
+export interface ConsoleHostOrgEmailContext {
+  orgId: string;
+  businessName: string;
+  businessType: string;
+  city: string | null;
+  country: string;
+  planTier: string;
+  subscriptionStatus: string;
+  verificationStatus: HostVerificationStatusDto;
+  verificationNote: string | null;
+  spacesCount: number;
+  ownerEmail: string;
+}
+
 export interface AdminConsoleRepository {
   getOverviewCounts(nowIso: string): Promise<ConsoleOverviewOutput>;
-  listHostOrganizations(status?: HostVerificationStatusDto): Promise<ConsoleHostOrgItemDto[]>;
+  listHostOrganizations(
+    status?: HostVerificationStatusDto,
+    options?: { search?: string; limit?: number },
+  ): Promise<ConsoleHostOrgItemDto[]>;
   findHostOrganizationById(orgId: string): Promise<HostOrganizationRow | null>;
   updateHostOrganizationReview(input: {
     orgId: string;
@@ -77,6 +108,8 @@ export interface AdminConsoleRepository {
   findHostOrgOwnerEmailById?(
     orgId: string,
   ): Promise<{ orgId: string; businessName: string; email: string } | null>;
+  getConsumerEmailContext?(userId: string): Promise<ConsoleConsumerEmailContext | null>;
+  getHostOrgEmailContext?(orgId: string): Promise<ConsoleHostOrgEmailContext | null>;
   insertAuditLog(input: {
     adminUserId: string;
     adminEmail: string;
