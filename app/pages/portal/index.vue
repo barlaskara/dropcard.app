@@ -482,7 +482,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+  <main class="mx-auto max-w-4xl px-4 pt-14 pb-6 sm:px-6 lg:pt-6">
     <div v-if="loading" class="surface-card flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground">
       <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
       <span>Loading Host Portal…</span>

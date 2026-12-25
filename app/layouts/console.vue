@@ -12,15 +12,12 @@ import {
   MapPin,
   Menu,
   MessageSquare,
-  Monitor,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   ScrollText,
   Send,
   ShieldAlert,
   ShieldCheck,
-  Sun,
   Users,
   X,
 } from "lucide-vue-next";
@@ -32,17 +29,16 @@ import {
   DialogTitle,
   VisuallyHidden,
 } from "reka-ui";
+import ThemeToggle from "~/components/ThemeToggle.vue";
 import ConsoleStatusBadge from "~/components/console/ConsoleStatusBadge.vue";
 import OfflineIndicator from "~/components/matchbox/OfflineIndicator.vue";
 import { useConsoleSession } from "~/composables/useConsoleSession";
-import { useConsoleTheme } from "~/composables/useConsoleTheme";
 import { cn } from "~~/shared/utils";
 
 const SIDEBAR_STORAGE_KEY = "dropnote.console_sidebar.v1";
 
 const route = useRoute();
 const { admin, initialized, loading, isSuperAdmin, ensureSession, signOut } = useConsoleSession();
-const { preference, initConsoleTheme, setConsoleTheme, cycleConsoleTheme } = useConsoleTheme();
 
 const collapsed = ref(false);
 const mobileOpen = ref(false);
@@ -158,7 +154,6 @@ watch(
 );
 
 onMounted(() => {
-  initConsoleTheme();
   try {
     collapsed.value = localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
   } catch {
@@ -171,6 +166,7 @@ onMounted(() => {
 <template>
   <div class="flex min-h-screen bg-background font-sans text-foreground">
     <ClientOnly>
+      <ThemeToggle />
       <OfflineIndicator />
     </ClientOnly>
 
@@ -239,36 +235,6 @@ onMounted(() => {
         <div v-if="!collapsed && admin" class="space-y-1 px-1">
           <p class="truncate text-xs font-medium text-foreground">{{ admin.email }}</p>
           <ConsoleStatusBadge :status="admin.role" />
-        </div>
-
-        <div
-          v-if="!collapsed"
-          role="group"
-          aria-label="Console theme"
-          class="grid grid-cols-3 gap-1 rounded-lg border border-border bg-secondary/60 p-0.5 text-[11px]"
-        >
-          <button
-            v-for="opt in [
-              { id: 'system', label: 'Sys', icon: Monitor },
-              { id: 'light', label: 'Light', icon: Sun },
-              { id: 'dark', label: 'Dark', icon: Moon },
-            ]"
-            :key="opt.id"
-            type="button"
-            :aria-pressed="preference === opt.id"
-            :class="
-              cn(
-                'flex items-center justify-center gap-1 rounded-md py-1 font-medium',
-                preference === opt.id
-                  ? 'bg-card text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground',
-              )
-            "
-            @click="setConsoleTheme(opt.id as 'system' | 'light' | 'dark')"
-          >
-            <component :is="opt.icon" class="size-3" aria-hidden="true" />
-            <span>{{ opt.label }}</span>
-          </button>
         </div>
 
         <button
@@ -357,7 +323,7 @@ onMounted(() => {
 
     <!-- Main Column -->
     <div class="flex min-w-0 flex-1 flex-col">
-      <header class="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-card/90 px-4 backdrop-blur sm:px-6">
+      <header class="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-card/90 pl-4 pr-16 backdrop-blur sm:pl-6 sm:pr-16">
         <div class="flex min-w-0 items-center gap-2">
           <button
             type="button"
@@ -386,17 +352,6 @@ onMounted(() => {
         </div>
 
         <div class="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            :title="`Theme: ${preference} (click to switch)`"
-            class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-            @click="cycleConsoleTheme"
-          >
-            <Monitor v-if="preference === 'system'" class="size-3.5" aria-hidden="true" />
-            <Sun v-else-if="preference === 'light'" class="size-3.5" aria-hidden="true" />
-            <Moon v-else class="size-3.5" aria-hidden="true" />
-            <span class="hidden capitalize sm:inline">{{ preference }}</span>
-          </button>
           <NuxtLink
             v-if="admin"
             to="/console/account"

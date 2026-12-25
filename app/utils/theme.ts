@@ -1,6 +1,5 @@
 import {
   DEFAULT_THEME,
-  LEGACY_THEME_STORAGE_KEY,
   THEMES,
   THEME_STORAGE_KEY,
   getThemeMeta,
@@ -11,7 +10,6 @@ import {
 export {
   DEFAULT_THEME,
   DEFAULT_THEME_META,
-  LEGACY_THEME_STORAGE_KEY,
   THEMES,
   THEME_STORAGE_KEY,
   getThemeMeta,
@@ -22,8 +20,7 @@ export {
 export function readSavedTheme(): ThemeName {
   if (typeof localStorage === "undefined") return DEFAULT_THEME;
   try {
-    const raw =
-      localStorage.getItem(THEME_STORAGE_KEY) ?? localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
+    const raw = localStorage.getItem(THEME_STORAGE_KEY);
     return normalizeThemeId(raw);
   } catch {
     return DEFAULT_THEME;
@@ -34,7 +31,6 @@ export function writeSavedTheme(id: ThemeName): void {
   if (typeof localStorage === "undefined") return;
   try {
     localStorage.setItem(THEME_STORAGE_KEY, id);
-    localStorage.removeItem(LEGACY_THEME_STORAGE_KEY);
   } catch {
     // ignore
   }
@@ -44,7 +40,6 @@ export function clearSavedTheme(): void {
   if (typeof localStorage === "undefined") return;
   try {
     localStorage.removeItem(THEME_STORAGE_KEY);
-    localStorage.removeItem(LEGACY_THEME_STORAGE_KEY);
   } catch {
     // ignore
   }

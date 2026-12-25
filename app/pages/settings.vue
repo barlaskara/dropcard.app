@@ -127,7 +127,7 @@ onMounted(() => {
             Choose a high-contrast dark or daylight theme for indoor or outdoor scanning.
           </p>
         </div>
-        <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <button
             v-for="t in themes"
             :key="t.id"

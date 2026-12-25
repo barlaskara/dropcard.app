@@ -2,7 +2,6 @@ import { computed } from "vue";
 import { useMatchbox } from "~/composables/useMatchbox";
 import {
   DEFAULT_THEME,
-  LEGACY_THEME_STORAGE_KEY,
   THEMES,
   THEME_STORAGE_KEY,
   applyDocumentTheme,
@@ -42,7 +41,7 @@ export function useTheme() {
     if (!storageListenerAttached && typeof window !== "undefined") {
       storageListenerAttached = true;
       window.addEventListener("storage", (e) => {
-        if (e.key === THEME_STORAGE_KEY || e.key === LEGACY_THEME_STORAGE_KEY) {
+        if (e.key === THEME_STORAGE_KEY) {
           syncResolvedTheme(readSavedTheme());
         }
       });

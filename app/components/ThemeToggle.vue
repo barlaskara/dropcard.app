@@ -37,7 +37,7 @@ function pick(id: ThemeName) {
 
     <template v-if="open">
       <div class="fixed inset-0 -z-10" @click="open = false" />
-      <div class="absolute right-0 mt-2 w-44 rounded-2xl border border-border bg-card p-1.5 text-card-foreground shadow-lift">
+      <div class="absolute right-0 mt-2 w-48 rounded-2xl border border-border bg-card p-1.5 text-card-foreground shadow-lift">
         <button
           v-for="t in themes"
           :key="t.id"

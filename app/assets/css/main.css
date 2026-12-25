@@ -84,39 +84,43 @@
   --ring: #f43f5e;
 }
 
-/* Night — neon festival night */
+/* Night — neutral charcoal dark with emerald interactive accents */
 .theme-night {
-  --radius: 0.875rem;
-  --color-night: #09090b;
+  --radius: 0.75rem;
+  --color-night: #111113;
   --color-embers: #18181b;
-  --color-embers-2: #27272a;
-  --color-flare: #fbbf24;
-  --color-flare-soft: rgba(251, 191, 36, 0.12);
-  --color-pulse: #f43f5e;
+  --color-embers-2: #222226;
+  --color-flare: #3ecf8e;
+  --color-flare-soft: rgba(62, 207, 142, 0.12);
+  --color-pulse: #3ecf8e;
   --color-ink: #f4f4f5;
   --color-ink-muted: #a1a1aa;
   --color-ink-dim: #71717a;
-  --color-hairline: rgba(255, 255, 255, 0.08);
+  --color-hairline: rgba(255, 255, 255, 0.09);
 
-  --background: #09090b;
+  --background: #111113;
   --foreground: #f4f4f5;
   --card: #18181b;
   --card-foreground: #f4f4f5;
   --popover: #18181b;
   --popover-foreground: #f4f4f5;
-  --primary: #fbbf24;
-  --primary-foreground: #09090b;
-  --secondary: #27272a;
+  --primary: #3ecf8e;
+  --primary-foreground: #052e16;
+  --secondary: #222226;
   --secondary-foreground: #f4f4f5;
-  --muted: #18181b;
+  --muted: #1c1c20;
   --muted-foreground: #a1a1aa;
-  --accent: #27272a;
-  --accent-foreground: #f4f4f5;
+  --accent: #1f2d27;
+  --accent-foreground: #3ecf8e;
   --destructive: #f43f5e;
-  --destructive-foreground: #f4f4f5;
-  --border: rgba(255, 255, 255, 0.08);
-  --input: rgba(255, 255, 255, 0.1);
-  --ring: #fbbf24;
+  --destructive-foreground: #ffffff;
+  --border: rgba(255, 255, 255, 0.09);
+  --input: rgba(255, 255, 255, 0.12);
+  --ring: #3ecf8e;
+}
+
+.theme-night .surface-card {
+  box-shadow: none;
 }
 
 /* Ember — deep warm dark (rose ash) */
@@ -151,74 +155,6 @@
   --border: rgba(255, 255, 255, 0.09);
   --input: rgba(255, 255, 255, 0.1);
   --ring: #fb7185;
-}
-
-/* Paper — daytime festival paper */
-.theme-paper {
-  --color-night: #fafaf9;        /* page background */
-  --color-embers: #ffffff;       /* card surface */
-  --color-embers-2: #f4f4f5;     /* secondary surface */
-  --color-flare: #d97706;        /* amber accent (darker for contrast) */
-  --color-flare-soft: rgba(217, 119, 6, 0.1);
-  --color-pulse: #e11d48;
-  --color-ink: #0a0a0a;          /* primary text */
-  --color-ink-muted: #52525b;
-  --color-ink-dim: #71717a;
-  --color-hairline: rgba(0, 0, 0, 0.08);
-
-  --background: #fafaf9;
-  --foreground: #0a0a0a;
-  --card: #ffffff;
-  --card-foreground: #0a0a0a;
-  --popover: #ffffff;
-  --popover-foreground: #0a0a0a;
-  --primary: #d97706;
-  --primary-foreground: #ffffff;
-  --secondary: #f4f4f5;
-  --secondary-foreground: #0a0a0a;
-  --muted: #f4f4f5;
-  --muted-foreground: #52525b;
-  --accent: #f4f4f5;
-  --accent-foreground: #0a0a0a;
-  --destructive: #e11d48;
-  --destructive-foreground: #ffffff;
-  --border: rgba(0, 0, 0, 0.08);
-  --input: rgba(0, 0, 0, 0.08);
-  --ring: #d97706;
-}
-
-/* Mint — cool light (sea glass) */
-.theme-mint {
-  --color-night: #f2f8f6;
-  --color-embers: #ffffff;
-  --color-embers-2: #e3efeb;
-  --color-flare: #0d9488;
-  --color-flare-soft: rgba(13, 148, 136, 0.12);
-  --color-pulse: #db2777;
-  --color-ink: #06231f;
-  --color-ink-muted: #46635d;
-  --color-ink-dim: #6b837e;
-  --color-hairline: rgba(6, 35, 31, 0.1);
-
-  --background: #f2f8f6;
-  --foreground: #06231f;
-  --card: #ffffff;
-  --card-foreground: #06231f;
-  --popover: #ffffff;
-  --popover-foreground: #06231f;
-  --primary: #0d9488;
-  --primary-foreground: #ffffff;
-  --secondary: #e3efeb;
-  --secondary-foreground: #06231f;
-  --muted: #e3efeb;
-  --muted-foreground: #46635d;
-  --accent: #e3efeb;
-  --accent-foreground: #06231f;
-  --destructive: #db2777;
-  --destructive-foreground: #ffffff;
-  --border: rgba(6, 35, 31, 0.1);
-  --input: rgba(6, 35, 31, 0.1);
-  --ring: #0d9488;
 }
 
 /* Brutal — dark neo-brutalist hybrid (deep indigo + lime/cyan) */
@@ -267,16 +203,16 @@
   letter-spacing: -0.02em;
 }
 
-/* Soft Editorial — literary ivory, serif warmth, terracotta tone */
-.theme-editorial {
-  --radius: 0.5rem;
-  --color-night: #fbf8f3;        /* warm bookish cream */
-  --color-embers: #ffffff;       /* paper card */
-  --color-embers-2: #f2ede4;     /* subtle cream border/badge */
-  --color-flare: #9a3412;        /* burnished terracotta */
-  --color-flare-soft: rgba(154, 52, 18, 0.1);
-  --color-pulse: #0f766e;        /* deep forest pine */
-  --color-ink: #292524;          /* warm espresso charcoal */
+/* Editorial Mint — warm bookish ivory with matte pale olive-mint accents */
+.theme-editorial-mint {
+  --radius: 0.625rem;
+  --color-night: #fbf8f3;
+  --color-embers: #ffffff;
+  --color-embers-2: #f2ede4;
+  --color-flare: #5c947a;
+  --color-flare-soft: rgba(107, 164, 137, 0.18);
+  --color-pulse: #4c7c66;
+  --color-ink: #292524;
   --color-ink-muted: #57534e;
   --color-ink-dim: #78716c;
   --color-hairline: rgba(41, 37, 36, 0.1);
@@ -287,97 +223,23 @@
   --card-foreground: #292524;
   --popover: #ffffff;
   --popover-foreground: #292524;
-  --primary: #9a3412;
-  --primary-foreground: #ffffff;
+  --primary: #6ba489;
+  --primary-foreground: #102018;
   --secondary: #f2ede4;
   --secondary-foreground: #292524;
   --muted: #f2ede4;
   --muted-foreground: #57534e;
-  --accent: #0f766e;
-  --accent-foreground: #ffffff;
+  --accent: #e6f0ea;
+  --accent-foreground: #264d3b;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
-  --border: rgba(41, 37, 36, 0.12);
+  --border: rgba(41, 37, 36, 0.11);
   --input: rgba(41, 37, 36, 0.12);
-  --ring: #9a3412;
+  --ring: #6ba489;
 }
 
-/* Admin Console — neutral Supabase-inspired light palette */
-.theme-console-light {
-  --radius: 0.625rem;
-  --color-night: #f8f9fa;
-  --color-embers: #ffffff;
-  --color-embers-2: #f1f3f5;
-  --color-flare: #059669;
-  --color-flare-soft: rgba(5, 150, 105, 0.1);
-  --color-pulse: #059669;
-  --color-ink: #111827;
-  --color-ink-muted: #64748b;
-  --color-ink-dim: #94a3b8;
-  --color-hairline: rgba(15, 23, 42, 0.1);
-
-  --background: #f8f9fa;
-  --foreground: #111827;
-  --card: #ffffff;
-  --card-foreground: #111827;
-  --popover: #ffffff;
-  --popover-foreground: #111827;
-  --primary: #059669;
-  --primary-foreground: #ffffff;
-  --secondary: #f1f3f5;
-  --secondary-foreground: #111827;
-  --muted: #f1f3f5;
-  --muted-foreground: #64748b;
-  --accent: #ecfdf5;
-  --accent-foreground: #065f46;
-  --destructive: #dc2626;
-  --destructive-foreground: #ffffff;
-  --border: rgba(15, 23, 42, 0.1);
-  --input: rgba(15, 23, 42, 0.12);
-  --ring: #059669;
-}
-
-.theme-console-light .surface-card {
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
-}
-
-/* Admin Console — neutral Supabase-inspired dark palette */
-.theme-console-dark {
-  --radius: 0.625rem;
-  --color-night: #111113;
-  --color-embers: #18181b;
-  --color-embers-2: #222226;
-  --color-flare: #3ecf8e;
-  --color-flare-soft: rgba(62, 207, 142, 0.12);
-  --color-pulse: #3ecf8e;
-  --color-ink: #f4f4f5;
-  --color-ink-muted: #a1a1aa;
-  --color-ink-dim: #71717a;
-  --color-hairline: rgba(255, 255, 255, 0.09);
-
-  --background: #111113;
-  --foreground: #f4f4f5;
-  --card: #18181b;
-  --card-foreground: #f4f4f5;
-  --popover: #18181b;
-  --popover-foreground: #f4f4f5;
-  --primary: #3ecf8e;
-  --primary-foreground: #052e16;
-  --secondary: #222226;
-  --secondary-foreground: #f4f4f5;
-  --muted: #1c1c20;
-  --muted-foreground: #a1a1aa;
-  --accent: #1f2d27;
-  --accent-foreground: #3ecf8e;
-  --destructive: #f43f5e;
-  --destructive-foreground: #ffffff;
-  --border: rgba(255, 255, 255, 0.09);
-  --input: rgba(255, 255, 255, 0.12);
-  --ring: #3ecf8e;
-}
-
-.theme-console-dark .surface-card {
-  box-shadow: none;
+.theme-editorial-mint .surface-card {
+  box-shadow: 0 2px 10px -4px rgba(41, 37, 36, 0.08);
 }
 
 
