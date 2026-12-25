@@ -190,9 +190,9 @@ export const authClient = {
   },
 
   async addPasskey(input?: { name?: string }): Promise<AuthActionResult> {
+    const customName = input?.name?.trim();
     const res = await client().passkey.addPasskey({
-      name: input?.name,
-      authenticatorAttachment: "platform",
+      ...(customName ? { name: customName } : {}),
     });
     if (res.error) {
       return { data: null, error: normalizeError(res.error, "Could not create Passkey on this device.") };
@@ -213,9 +213,32 @@ export const authClient = {
         deviceType: typeof p.deviceType === "string" ? p.deviceType : "multiDevice",
         backedUp: Boolean(p.backedUp),
         createdAt: p.createdAt ? new Date(p.createdAt).toISOString() : null,
+        aaguid: typeof p.aaguid === "string" && p.aaguid.trim() ? p.aaguid : null,
       })),
       error: null,
     };
+  },
+
+  async updatePasskey(
+    id: string,
+    name: string,
+  ): Promise<AuthActionResult<{ passkey?: AuthPasskeySummaryDto }>> {
+    const res = await client().passkey.updatePasskey({ id, name: name.trim() });
+    if (res.error) {
+      return { data: null, error: normalizeError(res.error, "Could not rename passkey.") };
+    }
+    const raw = (res.data as { passkey?: Record<string, unknown> } | null)?.passkey;
+    const passkey: AuthPasskeySummaryDto | undefined = raw
+      ? {
+          id: String(raw.id),
+          name: typeof raw.name === "string" && raw.name.trim() ? raw.name : null,
+          deviceType: typeof raw.deviceType === "string" ? raw.deviceType : "multiDevice",
+          backedUp: Boolean(raw.backedUp),
+          createdAt: raw.createdAt ? new Date(String(raw.createdAt)).toISOString() : null,
+          aaguid: typeof raw.aaguid === "string" && raw.aaguid.trim() ? raw.aaguid : null,
+        }
+      : undefined;
+    return { data: { passkey }, error: null };
   },
 
   async deletePasskey(id: string): Promise<AuthActionResult<{ status: boolean }>> {
@@ -230,6 +253,10 @@ export const authClient = {
     await client().signOut();
   },
 };
+
+export function isWebAuthnPasskeySupported(): boolean {
+  return typeof window !== "undefined" && typeof window.PublicKeyCredential !== "undefined";
+}
 
 export async function isPlatformPasskeyAvailable(): Promise<boolean> {
   if (typeof window === "undefined" || typeof window.PublicKeyCredential === "undefined") {

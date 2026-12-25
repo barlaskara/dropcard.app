@@ -13,6 +13,10 @@ import {
 import { buildNormalizedAdminEmailSet } from "../domain/AuthAbusePolicy";
 import { resolveEffectiveConsoleRole } from "../domain/consoleRolePolicy";
 import { computeEmailHmac } from "../domain/EmailHmac";
+import {
+  buildDefaultPasskeyNickname,
+  validatePasskeyNickname,
+} from "../domain/passkeyLabel";
 
 export interface ConsoleAuthAuditEvent {
   adminUserId: string | null;
@@ -275,6 +279,23 @@ export function createConsoleAdminAuth(config: ConsoleAdminAuthConfig) {
           residentKey: "required",
           userVerification: "required",
         },
+        registration: {
+          afterVerification: async ({ ctx, verification, user, clientData }) => {
+            const info = verification.registrationInfo;
+            const sessionEmail =
+              (ctx.context.session?.user as { email?: string | null } | undefined)?.email ??
+              (user.name?.includes("@") ? user.name : null);
+            const name = buildDefaultPasskeyNickname({
+              aaguid: info?.aaguid,
+              backedUp: info?.credentialBackedUp,
+              deviceType: info?.credentialDeviceType,
+              transports: clientData.response.transports,
+              headers: ctx.headers ?? ctx.request?.headers,
+              email: sessionEmail,
+            });
+            return { name };
+          },
+        },
         schema: {
           passkey: {
             modelName: "console_passkeys",
@@ -292,6 +313,24 @@ export function createConsoleAdminAuth(config: ConsoleAdminAuthConfig) {
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/passkey/update-passkey") {
+          const body = ctx.body as Record<string, unknown> | undefined;
+          const check = validatePasskeyNickname(body?.name);
+          if (!check.ok) {
+            throw new APIError("BAD_REQUEST", {
+              code: "INVALID_PASSKEY_NAME",
+              message: check.message,
+            });
+          }
+          return {
+            context: {
+              body: {
+                ...body,
+                name: check.name,
+              },
+            },
+          };
+        }
         if (!ctx.path || !CONSOLE_EMAIL_PATHS.has(ctx.path)) {
           return;
         }

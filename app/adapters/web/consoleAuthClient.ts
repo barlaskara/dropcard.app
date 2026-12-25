@@ -1,6 +1,7 @@
 import { createAuthClient } from "better-auth/client";
 import { emailOTPClient } from "better-auth/client/plugins";
 import { passkeyClient } from "@better-auth/passkey/client";
+import type { AuthPasskeySummaryDto } from "@dropnote/contracts";
 import type { AuthActionResult } from "./authClient";
 
 function normalizeError(
@@ -67,14 +68,63 @@ export const consoleAuthClient = {
   },
 
   async addPasskey(name?: string): Promise<AuthActionResult> {
+    const customName = name?.trim();
     const res = await client().passkey.addPasskey({
-      name: name ?? "Console Admin Passkey",
-      authenticatorAttachment: "platform",
+      ...(customName ? { name: customName } : {}),
     });
     if (res.error) {
       return { data: null, error: normalizeError(res.error, "Could not enroll Console Passkey.") };
     }
     return { data: res.data, error: null };
+  },
+
+  async listPasskeys(): Promise<AuthActionResult<AuthPasskeySummaryDto[]>> {
+    const res = await client().passkey.listUserPasskeys();
+    if (res.error) {
+      return { data: null, error: normalizeError(res.error, "Could not load Console Passkeys.") };
+    }
+    const items = Array.isArray(res.data) ? res.data : [];
+    return {
+      data: items.map((p) => ({
+        id: String(p.id),
+        name: typeof p.name === "string" && p.name.trim() ? p.name : null,
+        deviceType: typeof p.deviceType === "string" ? p.deviceType : "multiDevice",
+        backedUp: Boolean(p.backedUp),
+        createdAt: p.createdAt ? new Date(p.createdAt).toISOString() : null,
+        aaguid: typeof p.aaguid === "string" && p.aaguid.trim() ? p.aaguid : null,
+      })),
+      error: null,
+    };
+  },
+
+  async updatePasskey(
+    id: string,
+    name: string,
+  ): Promise<AuthActionResult<{ passkey?: AuthPasskeySummaryDto }>> {
+    const res = await client().passkey.updatePasskey({ id, name: name.trim() });
+    if (res.error) {
+      return { data: null, error: normalizeError(res.error, "Could not rename Console Passkey.") };
+    }
+    const raw = (res.data as { passkey?: Record<string, unknown> } | null)?.passkey;
+    const passkey: AuthPasskeySummaryDto | undefined = raw
+      ? {
+          id: String(raw.id),
+          name: typeof raw.name === "string" && raw.name.trim() ? raw.name : null,
+          deviceType: typeof raw.deviceType === "string" ? raw.deviceType : "multiDevice",
+          backedUp: Boolean(raw.backedUp),
+          createdAt: raw.createdAt ? new Date(String(raw.createdAt)).toISOString() : null,
+          aaguid: typeof raw.aaguid === "string" && raw.aaguid.trim() ? raw.aaguid : null,
+        }
+      : undefined;
+    return { data: { passkey }, error: null };
+  },
+
+  async deletePasskey(id: string): Promise<AuthActionResult<{ status: boolean }>> {
+    const res = await client().passkey.deletePasskey({ id });
+    if (res.error) {
+      return { data: null, error: normalizeError(res.error, "Could not remove Console Passkey.") };
+    }
+    return { data: res.data ?? { status: true }, error: null };
   },
 
   async signOut(): Promise<void> {

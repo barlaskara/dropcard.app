@@ -16,6 +16,10 @@ import {
   recordDisposableEmailAttempt,
 } from "../domain/AuthAbusePolicy";
 import { computeEmailHmac } from "../domain/EmailHmac";
+import {
+  buildDefaultPasskeyNickname,
+  validatePasskeyNickname,
+} from "../domain/passkeyLabel";
 
 export interface HostPortalAuthConfig {
   pool: Pool;
@@ -132,6 +136,23 @@ export function createHostPortalAuth(config: HostPortalAuthConfig) {
       authenticatorSelection: {
         residentKey: "required",
         userVerification: "preferred",
+      },
+      registration: {
+        afterVerification: async ({ ctx, verification, user, clientData }) => {
+          const info = verification.registrationInfo;
+          const sessionEmail =
+            (ctx.context.session?.user as { email?: string | null } | undefined)?.email ??
+            (user.name?.includes("@") ? user.name : null);
+          const name = buildDefaultPasskeyNickname({
+            aaguid: info?.aaguid,
+            backedUp: info?.credentialBackedUp,
+            deviceType: info?.credentialDeviceType,
+            transports: clientData.response.transports,
+            headers: ctx.headers ?? ctx.request?.headers,
+            email: sessionEmail,
+          });
+          return { name };
+        },
       },
       schema: {
         passkey: {
@@ -276,6 +297,24 @@ export function createHostPortalAuth(config: HostPortalAuthConfig) {
     plugins,
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/passkey/update-passkey") {
+          const body = ctx.body as Record<string, unknown> | undefined;
+          const check = validatePasskeyNickname(body?.name);
+          if (!check.ok) {
+            throw new APIError("BAD_REQUEST", {
+              code: "INVALID_PASSKEY_NAME",
+              message: check.message,
+            });
+          }
+          return {
+            context: {
+              body: {
+                ...body,
+                name: check.name,
+              },
+            },
+          };
+        }
         if (!ctx.path || !HOST_EMAIL_PATHS.has(ctx.path)) {
           return;
         }

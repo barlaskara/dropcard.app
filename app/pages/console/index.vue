@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import type {
   AirNoteDto,
+  AuthPasskeySummaryDto,
   ConsoleAbuseReportItemDto,
   ConsoleAdminUserDto,
   ConsoleAuditLogDto,
@@ -40,7 +41,10 @@ import {
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
+import { isWebAuthnPasskeySupported } from "~/adapters/web/authClient";
 import { consoleAuthClient } from "~/adapters/web/consoleAuthClient";
+import BaseModal from "~/components/BaseModal.vue";
+import PasskeyListManager from "~/components/auth/PasskeyListManager.vue";
 import VenueLocationPicker from "~/components/location/VenueLocationPicker.vue";
 import { formatCoordsShort } from "~/features/location/geo";
 import { timeAgo } from "~~/shared/matchbox/time";
@@ -512,14 +516,96 @@ async function toggleUserBan(userId: string, action: "suspend" | "unban") {
   }
 }
 
-async function enrollPasskey() {
-  const res = await consoleAuthClient.addPasskey("Console Operator Passkey");
-  if (res.error) {
-    toast.error(res.error.message);
-    return;
+const consolePasskeysOpen = ref(false);
+const consolePasskeys = ref<AuthPasskeySummaryDto[]>([]);
+const consolePasskeysLoading = ref(false);
+const consolePasskeyBusy = ref(false);
+const consolePasskeyError = ref<string | null>(null);
+const consolePasskeySupported = ref(false);
+
+async function loadConsolePasskeys() {
+  consolePasskeysLoading.value = true;
+  consolePasskeyError.value = null;
+  try {
+    const res = await consoleAuthClient.listPasskeys();
+    if (res.error) throw new Error(res.error.message);
+    consolePasskeys.value = res.data ?? [];
+    if (admin.value) {
+      admin.value = {
+        ...admin.value,
+        hasPasskey: consolePasskeys.value.length > 0,
+        passkeyCount: consolePasskeys.value.length,
+      };
+    }
+  } catch (e) {
+    consolePasskeyError.value = sanitizeErrorMessage(e, "Could not load Console Passkeys.");
+  } finally {
+    consolePasskeysLoading.value = false;
   }
-  toast.success("Console Passkey added.");
-  await refreshAll();
+}
+
+async function openPasskeysModal() {
+  consolePasskeySupported.value = isWebAuthnPasskeySupported();
+  consolePasskeysOpen.value = true;
+  await loadConsolePasskeys();
+}
+
+async function enrollPasskey() {
+  if (consolePasskeyBusy.value) return;
+  consolePasskeyBusy.value = true;
+  consolePasskeyError.value = null;
+  try {
+    const res = await consoleAuthClient.addPasskey();
+    if (res.error) throw new Error(res.error.message);
+    toast.success("Console Passkey added.");
+    await loadConsolePasskeys();
+  } catch (e) {
+    consolePasskeyError.value = sanitizeErrorMessage(e, "Could not enroll Console Passkey.");
+  } finally {
+    consolePasskeyBusy.value = false;
+  }
+}
+
+async function renameConsolePasskey(id: string, name: string) {
+  if (consolePasskeyBusy.value) return;
+  consolePasskeyBusy.value = true;
+  consolePasskeyError.value = null;
+  try {
+    const res = await consoleAuthClient.updatePasskey(id, name);
+    if (res.error) throw new Error(res.error.message);
+    const savedName = res.data?.passkey?.name ?? name;
+    consolePasskeys.value = consolePasskeys.value.map((p) =>
+      p.id === id ? { ...p, name: savedName } : p,
+    );
+    toast.success("Console Passkey renamed.");
+  } catch (e) {
+    consolePasskeyError.value = sanitizeErrorMessage(e, "Could not rename Console Passkey.");
+  } finally {
+    consolePasskeyBusy.value = false;
+  }
+}
+
+async function deleteConsolePasskey(id: string) {
+  if (consolePasskeyBusy.value) return;
+  consolePasskeyBusy.value = true;
+  consolePasskeyError.value = null;
+  try {
+    const res = await consoleAuthClient.deletePasskey(id);
+    if (res.error) throw new Error(res.error.message);
+    consolePasskeys.value = consolePasskeys.value.filter((p) => p.id !== id);
+    if (admin.value) {
+      admin.value = {
+        ...admin.value,
+        hasPasskey: consolePasskeys.value.length > 0,
+        passkeyCount: consolePasskeys.value.length,
+      };
+    }
+    toast.success("Console Passkey removed.");
+  } catch (e) {
+    consolePasskeyError.value = sanitizeErrorMessage(e, "Could not remove Console Passkey.");
+  } finally {
+    consolePasskeyBusy.value = false;
+  }
 }
 
 async function signOutConsole() {
@@ -553,7 +639,7 @@ onMounted(() => {
           <button
             type="button"
             class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold"
-            @click="enrollPasskey"
+            @click="openPasskeysModal"
           >
             <Fingerprint class="size-3.5 text-primary" aria-hidden="true" />
             <span>Passkeys ({{ admin?.passkeyCount ?? 0 }})</span>
@@ -1471,5 +1557,40 @@ onMounted(() => {
         </div>
       </section>
     </div>
+
+    <BaseModal
+      :open="consolePasskeysOpen"
+      label="Manage Console Passkeys"
+      variant="dialog"
+      panel-class="max-w-lg space-y-4 p-5"
+      @close="consolePasskeysOpen = false"
+    >
+      <div class="space-y-1">
+        <h2 class="font-display text-base font-bold text-foreground">Console Operator Passkeys</h2>
+        <p class="text-xs text-muted-foreground">
+          Manage platform biometrics and hardware security keys (e.g. YubiKey) for <strong>{{ admin?.email }}</strong>.
+        </p>
+      </div>
+      <PasskeyListManager
+        :passkeys="consolePasskeys"
+        :loading="consolePasskeysLoading"
+        :busy="consolePasskeyBusy"
+        :supported="consolePasskeySupported"
+        :error="consolePasskeyError"
+        add-label="Add Passkey / Security Key"
+        @add="enrollPasskey"
+        @rename="renameConsolePasskey"
+        @remove="deleteConsolePasskey"
+      />
+      <div class="flex justify-end">
+        <button
+          type="button"
+          class="min-h-9 rounded-xl border border-border bg-secondary px-3.5 text-xs font-semibold"
+          @click="consolePasskeysOpen = false"
+        >
+          Close
+        </button>
+      </div>
+    </BaseModal>
   </main>
 </template>

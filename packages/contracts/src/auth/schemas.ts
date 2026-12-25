@@ -20,12 +20,15 @@ export const authSessionOutputSchema = z.object({
   features: authFeatureFlagsSchema,
 });
 
+export const PASSKEY_NAME_MAX_LENGTH = 80;
+
 export const authPasskeySummarySchema = z.object({
   id: z.string(),
   name: z.string().nullable(),
   deviceType: z.string(),
   backedUp: z.boolean(),
   createdAt: z.string().nullable(),
+  aaguid: z.string().nullable().optional(),
 });
 
 export const authPasskeyListOutputSchema = z.object({

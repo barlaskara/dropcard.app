@@ -19,6 +19,10 @@ import {
   recordDisposableEmailAttempt,
 } from "../domain/AuthAbusePolicy";
 import { computeEmailHmac } from "../domain/EmailHmac";
+import {
+  buildDefaultPasskeyNickname,
+  validatePasskeyNickname,
+} from "../domain/passkeyLabel";
 
 export interface DropNoteAuthConfig {
   pool: Pool;
@@ -151,6 +155,23 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
       authenticatorSelection: {
         residentKey: "required",
         userVerification: "preferred",
+      },
+      registration: {
+        afterVerification: async ({ ctx, verification, user, clientData }) => {
+          const info = verification.registrationInfo;
+          const sessionEmail =
+            (ctx.context.session?.user as { email?: string | null } | undefined)?.email ??
+            (user.name?.includes("@") ? user.name : null);
+          const name = buildDefaultPasskeyNickname({
+            aaguid: info?.aaguid,
+            backedUp: info?.credentialBackedUp,
+            deviceType: info?.credentialDeviceType,
+            transports: clientData.response.transports,
+            headers: ctx.headers ?? ctx.request?.headers,
+            email: sessionEmail,
+          });
+          return { name };
+        },
       },
       schema: {
         passkey: {
@@ -312,6 +333,24 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
     plugins,
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/passkey/update-passkey") {
+          const body = ctx.body as Record<string, unknown> | undefined;
+          const check = validatePasskeyNickname(body?.name);
+          if (!check.ok) {
+            throw new APIError("BAD_REQUEST", {
+              code: "INVALID_PASSKEY_NAME",
+              message: check.message,
+            });
+          }
+          return {
+            context: {
+              body: {
+                ...body,
+                name: check.name,
+              },
+            },
+          };
+        }
         if (!ctx.path || !OTP_EMAIL_PATHS.has(ctx.path)) {
           return;
         }
@@ -382,7 +421,22 @@ export function createDropNoteAuth(config: DropNoteAuthConfig) {
 
         const action = ctx.path === "/passkey/verify-registration" ? "added" : "removed";
         const body = ctx.body as Record<string, unknown> | undefined;
-        const passkeyName = typeof body?.name === "string" ? body.name : null;
+        const returnedObj =
+          returned && typeof returned === "object"
+            ? (returned as Record<string, unknown>)
+            : null;
+        const nestedPasskey =
+          returnedObj?.passkey && typeof returnedObj.passkey === "object"
+            ? (returnedObj.passkey as Record<string, unknown>)
+            : null;
+        const passkeyName =
+          (typeof returnedObj?.name === "string" && returnedObj.name.trim()
+            ? returnedObj.name.trim()
+            : null) ??
+          (typeof nestedPasskey?.name === "string" && nestedPasskey.name.trim()
+            ? nestedPasskey.name.trim()
+            : null) ??
+          (typeof body?.name === "string" && body.name.trim() ? body.name.trim() : null);
 
         const timestampIso = new Date().toISOString();
         const rendered = await resolveManagedEmailTemplate({

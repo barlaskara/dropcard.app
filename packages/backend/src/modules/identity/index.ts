@@ -22,6 +22,13 @@ export {
   type ResolveConsoleRoleInput,
 } from "./domain/consoleRolePolicy";
 export {
+  buildDefaultPasskeyNickname,
+  detectClientDeviceAndBrowser,
+  resolvePasskeyAuthenticatorName,
+  validatePasskeyNickname,
+  type BuildPasskeyNicknameInput,
+} from "./domain/passkeyLabel";
+export {
   createDropNoteAuth,
   type DropNoteAuth,
   type DropNoteAuthConfig,

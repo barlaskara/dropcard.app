@@ -4,15 +4,19 @@ import { toast } from "vue-sonner";
 import type { AuthPasskeySummaryDto } from "@dropnote/contracts";
 import {
   AlertTriangle,
+  Check,
   Fingerprint,
   Loader2,
   LogOut,
   Mail,
+  Pencil,
   Plus,
   ShieldCheck,
   Trash2,
   WifiOff,
+  X,
 } from "lucide-vue-next";
+import { PASSKEY_NAME_MAX_LENGTH } from "@dropnote/contracts";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import {
@@ -21,7 +25,7 @@ import {
   extractPasskeyIdFromResult,
   getDevicePasskeyState,
   isAlreadyRegisteredPasskeyError,
-  isPlatformPasskeyAvailable,
+  isWebAuthnPasskeySupported,
   markDevicePasskeyPresent,
 } from "~/adapters/web/authClient";
 import { apiClient } from "~/adapters/web/apiClient";
@@ -64,16 +68,39 @@ const deleteAccountOpen = ref(false);
 const deleteConfirmText = ref("");
 const deletingAccount = ref(false);
 const deleteAccountError = ref<string | null>(null);
+const renamingPasskeyId = ref<string | null>(null);
+const renamePasskeyDraft = ref("");
 
-function defaultPasskeyLabel(): string {
-  if (typeof navigator === "undefined") return "This device";
-  const ua = navigator.userAgent;
-  if (/iPhone/i.test(ua)) return "iPhone Passkey";
-  if (/iPad/i.test(ua)) return "iPad Passkey";
-  if (/Macintosh/i.test(ua)) return "Mac Passkey";
-  if (/Android/i.test(ua)) return "Android Passkey";
-  if (/Windows/i.test(ua)) return "Windows Passkey";
-  return "Browser Passkey";
+function startRenamePasskey(pk: AuthPasskeySummaryDto) {
+  renamingPasskeyId.value = pk.id;
+  renamePasskeyDraft.value = pk.name || "";
+}
+
+function cancelRenamePasskey() {
+  renamingPasskeyId.value = null;
+  renamePasskeyDraft.value = "";
+}
+
+async function handleRenamePasskey(id: string) {
+  const nextName = renamePasskeyDraft.value.trim();
+  if (!nextName || passkeyBusy.value || !isOnline.value) return;
+  passkeyBusy.value = true;
+  passkeyError.value = null;
+  try {
+    const res = await authClient.updatePasskey(id, nextName);
+    if (res.error) {
+      throw new Error(res.error.message);
+    }
+    const savedName = res.data?.passkey?.name ?? nextName;
+    passkeys.value = passkeys.value.map((p) => (p.id === id ? { ...p, name: savedName } : p));
+    renamingPasskeyId.value = null;
+    renamePasskeyDraft.value = "";
+    toast.success("Passkey renamed");
+  } catch (e) {
+    passkeyError.value = sanitizeErrorMessage(e, "Could not rename Passkey.");
+  } finally {
+    passkeyBusy.value = false;
+  }
 }
 
 function formatDate(iso: string | null): string {
@@ -166,7 +193,7 @@ watch(
       return;
     }
     email.value = sessEmail;
-    passkeySupported.value = await isPlatformPasskeyAvailable();
+    passkeySupported.value = isWebAuthnPasskeySupported();
     await Promise.all([loadPasskeys(), loadEmailRemindersPref()]);
   },
   { immediate: true },
@@ -190,9 +217,7 @@ async function handleAddPasskey() {
   passkeyError.value = null;
   const userId = session.value?.user?.id ?? null;
   try {
-    const res = await authClient.addPasskey({
-      name: defaultPasskeyLabel(),
-    });
+    const res = await authClient.addPasskey();
     if (res.error) {
       if (isAlreadyRegisteredPasskeyError(res.error)) {
         if (userId) markDevicePasskeyPresent(userId);
@@ -421,31 +446,33 @@ async function handleDeleteAccount() {
               </p>
             </div>
 
-            <span
-              v-if="passkeySupported && hasPasskeyOnThisDevice && !loadingPasskeys"
-              class="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-600 dark:text-emerald-400"
-            >
-              <ShieldCheck class="size-3.5" aria-hidden="true" />
-              <span>Active on this device</span>
-            </span>
+            <div class="flex shrink-0 flex-wrap items-center gap-2">
+              <span
+                v-if="hasPasskeyOnThisDevice && !loadingPasskeys"
+                class="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-600 dark:text-emerald-400"
+              >
+                <ShieldCheck class="size-3.5" aria-hidden="true" />
+                <span>Active on this device</span>
+              </span>
 
-            <button
-              v-else-if="passkeySupported && !loadingPasskeys"
-              type="button"
-              :disabled="passkeyBusy || !isOnline"
-              class="theme-motion inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-soft disabled:opacity-50"
-              @click="handleAddPasskey"
-            >
-              <Plus class="size-3.5" aria-hidden="true" />
-              <span>{{ passkeyBusy ? "Adding…" : "Add Passkey" }}</span>
-            </button>
+              <button
+                v-if="passkeySupported && !loadingPasskeys"
+                type="button"
+                :disabled="passkeyBusy || !isOnline"
+                class="theme-motion inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-soft disabled:opacity-50"
+                @click="handleAddPasskey"
+              >
+                <Plus class="size-3.5" aria-hidden="true" />
+                <span>{{ passkeyBusy ? "Adding…" : "Add Passkey / Key" }}</span>
+              </button>
+            </div>
           </div>
 
           <p
             v-if="hasPasskeyOnThisDevice"
             class="rounded-xl border border-border bg-surface-2 px-3 py-2 text-xs text-muted-foreground"
           >
-            This device already has an active Passkey. Remove it below first if you want to re-register it.
+            This device already has an active Passkey. You can still add a backup hardware security key or passkey on another device.
           </p>
 
           <p
@@ -474,25 +501,69 @@ async function handleDeleteAccount() {
             <li
               v-for="pk in passkeys"
               :key="pk.id"
-              class="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-2 px-3.5 py-2.5"
+              class="rounded-xl border border-border bg-surface-2 px-3.5 py-2.5"
             >
-              <div class="min-w-0">
-                <p class="truncate text-xs font-semibold text-foreground">
-                  {{ pk.name || "Device Passkey" }}
-                </p>
-                <p class="text-[11px] text-muted-foreground">
-                  {{ pk.backedUp ? "Synced" : "On-device" }} · Added {{ formatDate(pk.createdAt) }}
-                </p>
-              </div>
-              <button
-                type="button"
-                :disabled="passkeyBusy || !isOnline"
-                class="theme-motion inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-destructive/25 bg-destructive/10 px-2.5 text-[11px] font-semibold text-destructive hover:bg-destructive/20 disabled:opacity-50"
-                @click="handleDeletePasskey(pk.id)"
+              <form
+                v-if="renamingPasskeyId === pk.id"
+                class="flex flex-wrap items-center gap-2"
+                @submit.prevent="handleRenamePasskey(pk.id)"
               >
-                <Trash2 class="size-3" aria-hidden="true" />
-                <span>Remove</span>
-              </button>
+                <input
+                  v-model="renamePasskeyDraft"
+                  type="text"
+                  :maxlength="PASSKEY_NAME_MAX_LENGTH"
+                  required
+                  aria-label="Passkey nickname"
+                  class="min-h-9 min-w-[160px] flex-1 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground outline-none focus-visible:border-ring"
+                  @keydown.esc.prevent="cancelRenamePasskey"
+                />
+                <button
+                  type="submit"
+                  :disabled="passkeyBusy || !isOnline || !renamePasskeyDraft.trim()"
+                  class="theme-motion inline-flex min-h-8 items-center gap-1 rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground disabled:opacity-50"
+                >
+                  <Check class="size-3" aria-hidden="true" />
+                  <span>Save</span>
+                </button>
+                <button
+                  type="button"
+                  class="theme-motion inline-flex min-h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                  @click="cancelRenamePasskey"
+                >
+                  <X class="size-3" aria-hidden="true" />
+                  <span>Cancel</span>
+                </button>
+              </form>
+              <div v-else class="flex flex-wrap items-center justify-between gap-2.5">
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-xs font-semibold text-foreground">
+                    {{ pk.name || "Device Passkey" }}
+                  </p>
+                  <p class="text-[11px] text-muted-foreground">
+                    {{ pk.backedUp ? "Synced" : "On-device" }} · Added {{ formatDate(pk.createdAt) }}
+                  </p>
+                </div>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    :disabled="passkeyBusy || !isOnline"
+                    class="theme-motion inline-flex min-h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-[11px] font-semibold text-foreground hover:bg-secondary disabled:opacity-50"
+                    @click="startRenamePasskey(pk)"
+                  >
+                    <Pencil class="size-3" aria-hidden="true" />
+                    <span>Rename</span>
+                  </button>
+                  <button
+                    type="button"
+                    :disabled="passkeyBusy || !isOnline"
+                    class="theme-motion inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-destructive/25 bg-destructive/10 px-2.5 text-[11px] font-semibold text-destructive hover:bg-destructive/20 disabled:opacity-50"
+                    @click="handleDeletePasskey(pk.id)"
+                  >
+                    <Trash2 class="size-3" aria-hidden="true" />
+                    <span>Remove</span>
+                  </button>
+                </div>
+              </div>
             </li>
           </ul>
         </section>

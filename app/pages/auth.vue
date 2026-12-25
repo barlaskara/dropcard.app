@@ -58,17 +58,6 @@ function sanitizeNextPath(raw: unknown): string {
   return trimmed;
 }
 
-function defaultPasskeyLabel(): string {
-  if (typeof navigator === "undefined") return "This device";
-  const ua = navigator.userAgent;
-  if (/iPhone/i.test(ua)) return "iPhone Passkey";
-  if (/iPad/i.test(ua)) return "iPad Passkey";
-  if (/Macintosh/i.test(ua)) return "Mac Passkey";
-  if (/Android/i.test(ua)) return "Android Passkey";
-  if (/Windows/i.test(ua)) return "Windows Passkey";
-  return "Browser Passkey";
-}
-
 const safeNext = computed(() => sanitizeNextPath(route.query.next));
 
 const isOnline = useOnlineStatus();
@@ -539,9 +528,7 @@ async function enrollPasskey() {
 
   const activeUserId = session.value?.user?.id ?? null;
   try {
-    const res = await authClient.addPasskey({
-      name: defaultPasskeyLabel(),
-    });
+    const res = await authClient.addPasskey();
     if (res.error) {
       if (isAlreadyRegisteredPasskeyError(res.error)) {
         if (activeUserId) markDevicePasskeyPresent(activeUserId);

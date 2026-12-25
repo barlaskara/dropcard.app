@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import type {
+  AuthPasskeySummaryDto,
   HostBusinessTypeDto,
   HostOrganizationDto,
   HostPlanTierDto,
@@ -32,7 +33,9 @@ import {
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
+import { isWebAuthnPasskeySupported } from "~/adapters/web/authClient";
 import { hostAuthClient } from "~/adapters/web/hostAuthClient";
+import PasskeyListManager from "~/components/auth/PasskeyListManager.vue";
 import VenueLocationPicker from "~/components/location/VenueLocationPicker.vue";
 import { formatCoordsShort } from "~/features/location/geo";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
@@ -51,6 +54,11 @@ const loading = ref(true);
 const user = ref<HostPortalUserDto | null>(null);
 const organization = ref<HostOrganizationDto | null>(null);
 const spaces = ref<RadarPoolSummaryDto[]>([]);
+const hostPasskeys = ref<AuthPasskeySummaryDto[]>([]);
+const loadingPasskeys = ref(false);
+const passkeyBusy = ref(false);
+const passkeyError = ref<string | null>(null);
+const passkeySupported = ref(false);
 const tab = ref<"spaces" | "business" | "account">("spaces");
 
 // Business org form
@@ -144,9 +152,16 @@ async function loadAll() {
       return;
     }
     user.value = sess.user;
-    const res = await apiClient.hostPortal.listSpaces();
+    passkeySupported.value = isWebAuthnPasskeySupported();
+    const [res, pkRes] = await Promise.all([
+      apiClient.hostPortal.listSpaces(),
+      hostAuthClient.listPasskeys(),
+    ]);
     organization.value = res.organization;
     spaces.value = res.spaces;
+    if (!pkRes.error) {
+      hostPasskeys.value = pkRes.data ?? [];
+    }
     if (res.organization) {
       hydrateOrgForm(res.organization);
     } else {
@@ -355,14 +370,85 @@ async function savePromo(shortId: string) {
   }
 }
 
-async function enrollHostPasskey() {
-  const res = await hostAuthClient.addPasskey(`${bizName.value || "Venue"} Passkey`);
-  if (res.error) {
-    toast.error(res.error.message);
-    return;
+async function loadHostPasskeys() {
+  loadingPasskeys.value = true;
+  passkeyError.value = null;
+  try {
+    const res = await hostAuthClient.listPasskeys();
+    if (res.error) throw new Error(res.error.message);
+    hostPasskeys.value = res.data ?? [];
+    if (user.value) {
+      user.value = {
+        ...user.value,
+        hasPasskey: hostPasskeys.value.length > 0,
+        passkeyCount: hostPasskeys.value.length,
+      };
+    }
+  } catch (e) {
+    passkeyError.value = sanitizeErrorMessage(e, "Could not load Host Passkeys.");
+  } finally {
+    loadingPasskeys.value = false;
   }
-  toast.success("Host Passkey registered on this device.");
-  await loadAll();
+}
+
+async function enrollHostPasskey() {
+  if (passkeyBusy.value) return;
+  passkeyBusy.value = true;
+  passkeyError.value = null;
+  try {
+    const res = await hostAuthClient.addPasskey();
+    if (res.error) {
+      throw new Error(res.error.message);
+    }
+    toast.success("Host Passkey registered.");
+    await loadHostPasskeys();
+  } catch (e) {
+    passkeyError.value = sanitizeErrorMessage(e, "Could not add Host Passkey.");
+  } finally {
+    passkeyBusy.value = false;
+  }
+}
+
+async function renameHostPasskey(id: string, name: string) {
+  if (passkeyBusy.value) return;
+  passkeyBusy.value = true;
+  passkeyError.value = null;
+  try {
+    const res = await hostAuthClient.updatePasskey(id, name);
+    if (res.error) throw new Error(res.error.message);
+    const savedName = res.data?.passkey?.name ?? name;
+    hostPasskeys.value = hostPasskeys.value.map((p) =>
+      p.id === id ? { ...p, name: savedName } : p,
+    );
+    toast.success("Host Passkey renamed.");
+  } catch (e) {
+    passkeyError.value = sanitizeErrorMessage(e, "Could not rename Host Passkey.");
+  } finally {
+    passkeyBusy.value = false;
+  }
+}
+
+async function deleteHostPasskey(id: string) {
+  if (passkeyBusy.value) return;
+  passkeyBusy.value = true;
+  passkeyError.value = null;
+  try {
+    const res = await hostAuthClient.deletePasskey(id);
+    if (res.error) throw new Error(res.error.message);
+    hostPasskeys.value = hostPasskeys.value.filter((p) => p.id !== id);
+    if (user.value) {
+      user.value = {
+        ...user.value,
+        hasPasskey: hostPasskeys.value.length > 0,
+        passkeyCount: hostPasskeys.value.length,
+      };
+    }
+    toast.success("Host Passkey removed.");
+  } catch (e) {
+    passkeyError.value = sanitizeErrorMessage(e, "Could not remove Host Passkey.");
+  } finally {
+    passkeyBusy.value = false;
+  }
 }
 
 async function signOutPortal() {
@@ -962,23 +1048,13 @@ onMounted(() => {
 
       <!-- TAB 3: Account & Security -->
       <section v-else class="surface-card space-y-4 p-5">
-        <div class="space-y-1">
-          <h2 class="font-display text-base font-bold text-foreground">Host Portal Security</h2>
-          <p class="text-xs text-muted-foreground">
-            Signed in as <strong class="text-foreground">{{ user?.email }}</strong> ({{ user?.passkeyCount ?? 0 }} Host Passkeys).
-          </p>
-        </div>
-
-        <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            class="theme-motion inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground"
-            @click="enrollHostPasskey"
-          >
-            <Fingerprint class="size-4" aria-hidden="true" />
-            <span>Add Host Passkey on this device</span>
-          </button>
-
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="space-y-1">
+            <h2 class="font-display text-base font-bold text-foreground">Host Portal Security</h2>
+            <p class="text-xs text-muted-foreground">
+              Signed in as <strong class="text-foreground">{{ user?.email }}</strong> ({{ user?.passkeyCount ?? 0 }} Host Passkeys). Supports device biometrics and hardware security keys (e.g. YubiKey).
+            </p>
+          </div>
           <NuxtLink
             to="/print"
             class="theme-motion inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground"
@@ -987,6 +1063,18 @@ onMounted(() => {
             <span>Open Card &amp; Puzzle Print Studio</span>
           </NuxtLink>
         </div>
+
+        <PasskeyListManager
+          :passkeys="hostPasskeys"
+          :loading="loadingPasskeys"
+          :busy="passkeyBusy"
+          :supported="passkeySupported"
+          :error="passkeyError"
+          add-label="Add Host Passkey / Security Key"
+          @add="enrollHostPasskey"
+          @rename="renameHostPasskey"
+          @remove="deleteHostPasskey"
+        />
       </section>
     </div>
   </main>
