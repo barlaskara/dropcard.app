@@ -11,7 +11,6 @@ export interface MapTileRuntimeConfig {
   provider?: string | null;
   apiKey?: string | null;
   tileUrl?: string | null;
-  tileUrlLight?: string | null;
   attribution?: string | null;
 }
 
@@ -61,7 +60,7 @@ export function resolveMapTileConfig(
 ): ResolvedMapTileConfig {
   const rawProvider = (config.provider ?? "").trim().toLowerCase();
   const apiKey = (config.apiKey ?? "").trim();
-  const customUrl = (config.tileUrl ?? config.tileUrlLight ?? "").trim();
+  const customUrl = (config.tileUrl ?? "").trim();
   const attribution = (config.attribution ?? "").trim();
 
   if ((rawProvider === "custom" || customUrl.length > 0) && customUrl.length > 0) {

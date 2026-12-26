@@ -133,11 +133,7 @@ export default defineNuxtConfig({
       mapProvider: process.env.NUXT_PUBLIC_MAP_PROVIDER || process.env.MAP_PROVIDER || "",
       mapApiKey: process.env.NUXT_PUBLIC_MAP_API_KEY || process.env.MAP_API_KEY || "",
       mapTileUrl:
-        process.env.NUXT_PUBLIC_MAP_TILE_URL ||
-        process.env.MAP_TILE_URL ||
-        process.env.NUXT_PUBLIC_MAP_TILE_URL_LIGHT ||
-        process.env.MAP_TILE_URL_LIGHT ||
-        "",
+        process.env.NUXT_PUBLIC_MAP_TILE_URL || process.env.MAP_TILE_URL || "",
       mapAttribution:
         process.env.NUXT_PUBLIC_MAP_ATTRIBUTION || process.env.MAP_ATTRIBUTION || "",
       chatRetention: resolveChatRetentionConfig(process.env),

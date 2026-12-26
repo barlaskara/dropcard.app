@@ -90,7 +90,7 @@ describe("resolveMapTileConfig", () => {
     expect(maptilerMissing.usedFallback).toBe(true);
   });
 
-  it("supports custom tileUrl and tileUrlLight fallback with {apiKey} substitution", () => {
+  it("supports custom tileUrl with {apiKey} substitution", () => {
     const fromTileUrl = resolveMapTileConfig({
       provider: "custom",
       apiKey: "k+1",
@@ -104,13 +104,5 @@ describe("resolveMapTileConfig", () => {
       maxZoom: 19,
       usedFallback: false,
     });
-
-    const fromLegacyLight = resolveMapTileConfig({
-      apiKey: "secret",
-      tileUrlLight: "https://tiles.example.ch/light/{z}/{x}/{y}.png?key={APIKEY}",
-    });
-    expect(fromLegacyLight.provider).toBe("custom");
-    expect(fromLegacyLight.url).toBe("https://tiles.example.ch/light/{z}/{x}/{y}.png?key=secret");
-    expect(fromLegacyLight.attribution).toBe("&copy; OpenStreetMap contributors");
   });
 });
