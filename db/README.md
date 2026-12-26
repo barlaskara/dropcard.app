@@ -21,7 +21,7 @@ The baseline targets **standard PostgreSQL 17+** (zero `auth.users`, `auth.uid()
    - Isolated Better Auth tables for `console.dropnote.ch` (`console_users`, `console_sessions`, `console_accounts`, `console_verifications`, `console_passkeys`) + immutable `admin_audit_logs`.
 5. **`20261220000005_05_spaces_and_feed.sql`**
    - `spaces` (linked to consumer `host_id` or B2B `host_org_id` / `host_portal_user_id`), `pool_checkins` (QR+GPS verification & pause-on-exit + `spaces_cleanup_checkins_on_disable` trigger).
-   - Multi-promo `space_offers`, `offer_redemptions`, coarse geo-scoped `space_posts` (`edited_at`), `space_post_comments` (`edited_at`), `space_post_votes`, and `space_member_mutes`.
+   - Multi-promo `space_offers`, `offer_redemptions`, `space_posts` (`edited_at`; Open Space geo columns retired in Migration 15), `space_post_comments` (`edited_at`), `space_post_votes`, and `space_member_mutes`.
 6. **`20261220000006_06_airnotes.sql`**
    - Proximity-locked `air_notes` (`edited_at`), `air_note_comments` (`edited_at`), and `air_note_votes`.
 7. **`20261220000007_07_security_rpcs_and_maintenance.sql`**
@@ -36,8 +36,8 @@ The baseline targets **standard PostgreSQL 17+** (zero `auth.users`, `auth.uid()
      - `cleanup_expired_anonymous_devices(UUID[], TEXT[], BOOLEAN, INT)`
      - `purge_expired_data(INT, INT)`
    - Guarded `EXECUTE` privileges and guarded `pg_cron` 15-minute schedule (`'matchbox-purge-expired-data'`).
-8. **`20261224000008_08_scaling_rate_limits_and_hardening.sql` – `20261225000014_14_retire_pairing_codes_and_unused_columns.sql`**
-   - Shared Postgres rate limiting (`rate_limit_buckets`, `auth_rate_limits`, `consume_rate_limit_atomic`), `dropnote_maintenance` role grants, email reminders & `scheduled_job_configs`, `email_templates`, console RBAC roles, `email_settings`, retirement of `legacy_anon_token` / `anon_token_*` (Migration 13), and retirement of `pairing_codes`, `chats.expires_at`, and `profiles.cartoon_url` (Migration 14).
+8. **`20261224000008_08_scaling_rate_limits_and_hardening.sql` – `20261226000015_15_retire_open_space_feed.sql`**
+   - Shared Postgres rate limiting (`rate_limit_buckets`, `auth_rate_limits`, `consume_rate_limit_atomic`), `dropnote_maintenance` role grants, email reminders & `scheduled_job_configs`, `email_templates`, console RBAC roles, `email_settings`, retirement of `legacy_anon_token` / `anon_token_*` (Migration 13), retirement of `pairing_codes`, `chats.expires_at`, and `profiles.cartoon_url` (Migration 14), and retirement of Open Space public feed rows, `space_posts_open_geo_idx`, and `space_posts.{lat,lng,location_label}` (Migration 15).
 9. **`20261225000013_13_retire_legacy_anon_tokens.sql`**
    - Idempotently backfills any NULL `device_a`/`device_b`/`owner_device_id` via `devices.legacy_anon_token`, updates `cleanup_after_chat_delete()` and `chats_pending_unjoined_note_idx`, replaces 4-arg `cleanup_expired_anonymous_devices` with 3-arg `(UUID[], BOOLEAN, INT)` and updates `purge_expired_data(INT, INT)` (preserving Migration `08` advisory lock, 90d push pruning, and rate-limit cleanup), then drops `devices.legacy_anon_token`, `chats.anon_token_a`, `chats.anon_token_b`, `qr_codes.owner_anon_token`, and their indexes.
 

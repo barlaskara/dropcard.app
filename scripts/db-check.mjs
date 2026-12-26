@@ -339,6 +339,41 @@ if (migrationUrl) {
       } else {
         pass("no retired Migration 14 artifacts", "0 found");
       }
+
+      // Retired Open Space public feed data, index & geo columns audit (Migration 15)
+      const mig15Res = await client.query(`
+        SELECT item FROM (
+          SELECT CASE WHEN to_regclass('public.space_posts_open_geo_idx') IS NOT NULL THEN 'index:space_posts_open_geo_idx' END AS item
+          UNION ALL
+          SELECT table_name || '.' || column_name AS item
+          FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'space_posts'
+            AND column_name IN ('lat', 'lng', 'location_label')
+          UNION ALL
+          SELECT CASE WHEN EXISTS (
+            SELECT 1 FROM public.space_posts sp
+            JOIN public.spaces s ON s.id = sp.space_id
+            WHERE lower(s.short_id) = 'open'
+          ) THEN 'rows:space_posts(open)' END AS item
+          UNION ALL
+          SELECT CASE WHEN EXISTS (
+            SELECT 1 FROM public.space_member_mutes sm
+            JOIN public.spaces s ON s.id = sm.space_id
+            WHERE lower(s.short_id) = 'open'
+          ) THEN 'rows:space_member_mutes(open)' END AS item
+        ) t
+        WHERE item IS NOT NULL
+        ORDER BY 1
+      `);
+      if (mig15Res.rows.length > 0) {
+        fail(
+          "no retired Migration 15 artifacts",
+          `still present: ${mig15Res.rows.map((r) => r.item).join(", ")}`,
+        );
+      } else {
+        pass("no retired Migration 15 artifacts", "0 found");
+      }
     } finally {
       client.release();
     }

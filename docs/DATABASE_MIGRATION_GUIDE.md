@@ -380,9 +380,9 @@ Once production traffic is live, avoid locking DDL (`ALTER TABLE ... ADD COLUMN 
 - Enable and review `pg_stat_statements` in Neon to track slowest queries, highest call volumes, and index bloat across hot paths:
   - `messages(chat_id, updated_at)`
   - `chats` participant/activity lookups
-  - `air_notes` and `space_posts` proximity queries
+  - `air_notes` proximity queries
   - `qr_scan_events` / `qr_codes` claim paths
 
 ### Geospatial & Large-Table Scaling Triggers
-- **Geospatial (`air_notes`, `space_posts`):** Current bounding-box + `haversine_m()` indexing performs well through tens of thousands of active rows. Once geospatial row density scales significantly beyond that threshold, migrate those two tables to PostGIS `geography(Point, 4326)` with a `GIST` index.
+- **Geospatial (`air_notes`):** Current bounding-box + `haversine_m()` indexing performs well through tens of thousands of active rows. Once geospatial row density scales significantly beyond that threshold, migrate `air_notes` to PostGIS `geography(Point, 4326)` with a `GIST` index.
 - **High-Growth Tables (`admin_audit_logs`, `messages`):** If either table grows into multi-million rows, introduce monthly range partitioning (`PARTITION BY RANGE (created_at)`) so expired or archived partitions can be dropped in milliseconds rather than vacuuming large `DELETE` batches.

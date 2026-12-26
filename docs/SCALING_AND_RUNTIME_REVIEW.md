@@ -24,7 +24,7 @@ DropNote is **ready to scale horizontally across multiple stateless Node.js/Nitr
 - **Pool resilience & TLS:** `server/utils/db.ts` attaches an idle `pg.Pool` `'error'` listener (prevents crashes on scale-to-zero/PgBouncer resets), respects `sslmode=verify-full`/`verify-ca` TLS verification, and classifies transient outages via `isDatabaseUnavailableError()`.
 - **Coordinated retention:** `purge_expired_data()` is guarded by `pg_try_advisory_xact_lock`, supports `DISABLE_IN_REQUEST_CLEANUP=true` when an external cron owns cleanup, and prunes stale `push_subscriptions` older than 90 days.
 - **Shared PostgreSQL rate limits:** Atomic `consume_rate_limit_atomic` RPC (`rate_limit_buckets`) and Better Auth `rateLimit.storage: "database"` (`auth_rate_limits`) enforce limits consistently across `N` instances.
-- **Write & query efficiency:** Conditional `devices.last_seen_at` throttling (`> 5 minutes`), SQL `geoBounds` bounding-box filtering on Open Space & AirNotes, `messages_touch_updated_at` trigger safety net, and anonymous `abuse_reports` deduplication index.
+- **Write & query efficiency:** Conditional `devices.last_seen_at` throttling (`> 5 minutes`), SQL `geoBounds` bounding-box filtering on AirNotes, `messages_touch_updated_at` trigger safety net, and anonymous `abuse_reports` deduplication index.
 
 ---
 
@@ -91,4 +91,4 @@ DropNote is **ready to scale horizontally across multiple stateless Node.js/Nitr
 1. **Durable background job queue for Push & SMTP:** Chat push delivery is fire-and-forget in-process (no durable retry if a process restarts mid-send), and `NodemailerEmailAdapter` still opens unpooled SMTP connections (`pool: false`) inside OTP/auth request handlers.
 2. **Shared cross-node cache & geocoder:** `NoteService`'s `5s` doodle cache, `OsmGeocoderAdapter`'s LRU/TTL cache, and Nitro's default in-memory `swr` storage are per-instance; swap to Redis/shared Nitro storage and a commercial or self-hosted geocoder at higher traffic.
 3. **Push-based realtime transport:** Wire the `server/utils/realtime.ts` `RealtimePort` seam to Redis Pub/Sub or PostgreSQL `LISTEN/NOTIFY` + Nitro SSE/WebSockets when concurrent chat volume outgrows adaptive polling.
-4. **Large-table DB & Node threadpool tuning:** Add PostGIS `GIST` indexes for `air_notes`/`space_posts` (past tens of thousands of active rows), consider monthly partitioning for `messages`/`admin_audit_logs` (multi-million rows), bound concurrency / review the query plan on `findCandidateChatsForActor()`, and tune `UV_THREADPOOL_SIZE=8..16` under heavy concurrent `scrypt`/crypto load.
+4. **Large-table DB & Node threadpool tuning:** Add PostGIS `GIST` indexes for `air_notes` (past tens of thousands of active rows), consider monthly partitioning for `messages`/`admin_audit_logs` (multi-million rows), bound concurrency / review the query plan on `findCandidateChatsForActor()`, and tune `UV_THREADPOOL_SIZE=8..16` under heavy concurrent `scrypt`/crypto load.
