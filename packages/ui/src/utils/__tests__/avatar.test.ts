@@ -14,6 +14,7 @@ import {
   avatarArt,
   generateRandomAvatarConfig,
   hashSeed,
+  toggleAvatarAccessory,
   type AvatarPresetAgeBand,
   type AvatarPresetGender,
 } from "../avatar";
@@ -45,7 +46,41 @@ describe("@dropnote/ui avatar utilities", () => {
     expect(legacy.eyes).toBe(2);
     expect(legacy.mouth).toBe(1);
     expect(legacy.accessory).toBe(3);
+    expect(legacy.accessories).toEqual([3]);
     expect(legacy.facialHair).toBe(0);
+  });
+
+  it("supports stacking multiple accessories across slots and auto-swapping exclusive slots", () => {
+    let acc: number[] = [];
+    // Stack across distinct slots: eyewear(1) + headwear(2) + face(3) + earrings(8) + audio(7) + face(10)
+    acc = toggleAvatarAccessory(acc, 1);
+    acc = toggleAvatarAccessory(acc, 2);
+    acc = toggleAvatarAccessory(acc, 3);
+    acc = toggleAvatarAccessory(acc, 8);
+    acc = toggleAvatarAccessory(acc, 7);
+    acc = toggleAvatarAccessory(acc, 10);
+    expect(acc).toEqual([1, 2, 3, 7, 8, 10]);
+
+    // Auto-swap within exclusive eyewear slot (1 -> 5) without dropping other slots
+    acc = toggleAvatarAccessory(acc, 5);
+    expect(acc).toEqual([2, 3, 5, 7, 8, 10]);
+
+    // Auto-swap headwear (2 -> 6) and earrings (8 -> 9)
+    acc = toggleAvatarAccessory(acc, 6);
+    acc = toggleAvatarAccessory(acc, 9);
+    expect(acc).toEqual([3, 5, 6, 7, 9, 10]);
+
+    // Toggle off individual item
+    acc = toggleAvatarAccessory(acc, 5);
+    expect(acc).toEqual([3, 6, 7, 9, 10]);
+
+    // Clear all with 0
+    expect(toggleAvatarAccessory(acc, 0)).toEqual([]);
+
+    // avatarArt respects explicit multi-accessory list
+    const multi = avatarArt("seed-multi", { accessories: [9, 2, 1, 10, 2] });
+    expect(multi.accessories).toEqual([1, 2, 9, 10]);
+    expect(multi.accessory).toBe(1);
   });
 
   it("resolves all expanded realistic traits deterministically", () => {
@@ -76,7 +111,8 @@ describe("@dropnote/ui avatar utilities", () => {
     expect(custom.outfit).toBe(AVATAR_OUTFIT_STYLES.length - 1);
     expect(custom.outfitColor).toBe(AVATAR_OUTFIT_COLORS[7]);
     expect(custom.outfitColorIndex).toBe(7);
-    expect(custom.accessory).toBe(AVATAR_ACCESSORY_STYLES.length - 1);
+    expect(custom.accessory).toBe(7);
+    expect(custom.accessories).toEqual([7]);
   });
 
   it("generates valid in-bounds configs across gender and age-band presets", () => {
@@ -112,6 +148,7 @@ describe("@dropnote/ui avatar utilities", () => {
           expect(cfg.outfitColor).toBeLessThan(AVATAR_OUTFIT_COLORS.length);
           expect(cfg.accessory).toBeGreaterThanOrEqual(0);
           expect(cfg.accessory).toBeLessThan(AVATAR_ACCESSORY_STYLES.length);
+          expect(Array.isArray(cfg.accessories)).toBe(true);
           if (gender === "feminine") {
             expect(cfg.facialHair).toBe(0);
           }

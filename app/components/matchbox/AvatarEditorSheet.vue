@@ -8,7 +8,7 @@ import { useAvatarUpload } from "~/features/profile/useAvatarUpload";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import {
-  AVATAR_ACCESSORY_STYLES,
+  AVATAR_ACCESSORY_ITEMS,
   AVATAR_BACKS,
   AVATAR_EYEBROW_STYLES,
   AVATAR_EYE_STYLES,
@@ -22,6 +22,7 @@ import {
   AVATAR_SKINS,
   avatarArt,
   generateRandomAvatarConfig,
+  toggleAvatarAccessory,
   type AvatarPresetAgeBand,
   type AvatarPresetGender,
 } from "~~/shared/identity/avatar";
@@ -122,7 +123,29 @@ function makeInitialConfig(): AvatarCustomConfig {
     facialHair: props.identity.avatarConfig?.facialHair ?? base.facialHair,
     outfit: props.identity.avatarConfig?.outfit ?? base.outfit,
     outfitColor: props.identity.avatarConfig?.outfitColor ?? base.outfitColorIndex,
-    accessory: props.identity.avatarConfig?.accessory ?? base.accessory,
+    accessory: base.accessories[0] ?? 0,
+    accessories: [...base.accessories],
+  };
+}
+
+function isAccessoryActive(id: number): boolean {
+  return (config.value.accessories ?? []).includes(id);
+}
+
+function handleToggleAccessory(id: number) {
+  const next = toggleAvatarAccessory(config.value.accessories ?? [], id);
+  config.value = {
+    ...config.value,
+    accessories: next,
+    accessory: next[0] ?? 0,
+  };
+}
+
+function clearAccessories() {
+  config.value = {
+    ...config.value,
+    accessories: [],
+    accessory: 0,
   };
 }
 
@@ -716,23 +739,37 @@ function handleSave() {
         </div>
 
         <div>
-          <p class="mb-1.5 text-xs font-medium text-muted-foreground">Accessory</p>
+          <div class="mb-1.5 flex items-center justify-between gap-2">
+            <p class="text-xs font-medium text-muted-foreground">
+              Accessories <span class="font-normal opacity-80">(combine multiple)</span>
+            </p>
+            <button
+              v-if="(config.accessories?.length ?? 0) > 0"
+              type="button"
+              class="text-[11px] font-semibold text-primary hover:underline"
+              @click="clearAccessories"
+            >
+              Clear
+            </button>
+          </div>
           <div class="flex flex-wrap gap-1.5">
             <button
-              v-for="(label, i) in AVATAR_ACCESSORY_STYLES"
-              :key="label"
+              v-for="item in AVATAR_ACCESSORY_ITEMS"
+              :key="item.id"
               type="button"
+              :aria-pressed="isAccessoryActive(item.id) ? 'true' : 'false'"
               :class="
                 cn(
-                  'min-h-9 rounded-lg border px-3 text-xs font-medium',
-                  config.accessory === i
+                  'theme-motion inline-flex min-h-9 items-center gap-1 rounded-lg border px-3 text-xs font-medium',
+                  isAccessoryActive(item.id)
                     ? 'border-primary bg-primary text-primary-foreground'
                     : 'border-border bg-secondary/70 text-foreground hover:bg-secondary',
                 )
               "
-              @click="config = { ...config, accessory: i }"
+              @click="handleToggleAccessory(item.id)"
             >
-              {{ label }}
+              <Check v-if="isAccessoryActive(item.id)" class="size-3" aria-hidden="true" />
+              <span>{{ item.label }}</span>
             </button>
           </div>
         </div>

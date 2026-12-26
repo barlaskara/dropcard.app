@@ -139,7 +139,84 @@ export const AVATAR_ACCESSORY_STYLES = [
   "Sunglasses",
   "Cap",
   "Headphones",
+  "Hoop Earrings",
+  "Stud Earrings",
+  "Beauty Mark",
 ] as const;
+
+export type AvatarAccessorySlot = "eyewear" | "headwear" | "earrings" | "audio" | "face";
+
+export interface AvatarAccessoryItem {
+  id: number;
+  label: string;
+  slot: AvatarAccessorySlot;
+  exclusive: boolean;
+}
+
+export const AVATAR_ACCESSORY_ITEMS: readonly AvatarAccessoryItem[] = [
+  { id: 1, label: "Round Glasses", slot: "eyewear", exclusive: true },
+  { id: 4, label: "Square Glasses", slot: "eyewear", exclusive: true },
+  { id: 5, label: "Sunglasses", slot: "eyewear", exclusive: true },
+  { id: 2, label: "Beanie", slot: "headwear", exclusive: true },
+  { id: 6, label: "Cap", slot: "headwear", exclusive: true },
+  { id: 8, label: "Hoop Earrings", slot: "earrings", exclusive: true },
+  { id: 9, label: "Stud Earrings", slot: "earrings", exclusive: true },
+  { id: 7, label: "Headphones", slot: "audio", exclusive: false },
+  { id: 3, label: "Freckles", slot: "face", exclusive: false },
+  { id: 10, label: "Beauty Mark", slot: "face", exclusive: false },
+] as const;
+
+const ACCESSORY_ITEM_BY_ID = new Map<number, AvatarAccessoryItem>(
+  AVATAR_ACCESSORY_ITEMS.map((item) => [item.id, item]),
+);
+
+/**
+ * Toggles an accessory ID while allowing free stacking across different body
+ * slots (e.g. Beanie + Glasses + Freckles + Earrings + Headphones) and only
+ * auto-swapping items that physically occupy the same exclusive slot.
+ */
+export function toggleAvatarAccessory(current: readonly number[], id: number): number[] {
+  if (id <= 0) return [];
+  const next = new Set(current.filter((x) => x > 0 && ACCESSORY_ITEM_BY_ID.has(x)));
+  if (next.has(id)) {
+    next.delete(id);
+    return Array.from(next).sort((a, b) => a - b);
+  }
+  const target = ACCESSORY_ITEM_BY_ID.get(id);
+  if (!target) return Array.from(next).sort((a, b) => a - b);
+  if (target.exclusive) {
+    for (const existingId of Array.from(next)) {
+      if (ACCESSORY_ITEM_BY_ID.get(existingId)?.slot === target.slot) {
+        next.delete(existingId);
+      }
+    }
+  }
+  next.add(id);
+  return Array.from(next).sort((a, b) => a - b);
+}
+
+function normalizeAccessories(
+  seedHash: number,
+  config?: AvatarConfigDto,
+): number[] {
+  const maxId = AVATAR_ACCESSORY_STYLES.length - 1;
+  if (Array.isArray(config?.accessories)) {
+    const out = new Set<number>();
+    for (const raw of config.accessories) {
+      if (typeof raw === "number" && Number.isInteger(raw) && raw >= 1 && raw <= maxId) {
+        out.add(raw);
+      }
+    }
+    return Array.from(out).sort((a, b) => a - b);
+  }
+  if (config?.accessory !== undefined) {
+    const normalized = Math.abs(config.accessory) % AVATAR_ACCESSORY_STYLES.length;
+    return normalized > 0 ? [normalized] : [];
+  }
+  // Deterministic default: 50% clean, 50% a single classic accessory (1..7)
+  if (((seedHash >>> 25) & 1) === 0) return [];
+  return [1 + ((seedHash >>> 26) % 7)];
+}
 
 export interface AvatarArt {
   back: string;
@@ -155,6 +232,7 @@ export interface AvatarArt {
   outfitColor: string;
   outfitColorIndex: number;
   accessory: number;
+  accessories: number[];
 }
 
 export function avatarArt(seed: string, config?: AvatarConfigDto): AvatarArt {
@@ -167,12 +245,13 @@ export function avatarArt(seed: string, config?: AvatarConfigDto): AvatarArt {
   const mouthCount = AVATAR_MOUTH_STYLES.length;
   const facialHairCount = AVATAR_FACIAL_HAIR_STYLES.length;
   const outfitCount = AVATAR_OUTFIT_STYLES.length;
-  const accessoryCount = AVATAR_ACCESSORY_STYLES.length;
 
   const outfitColorIndex =
     config?.outfitColor !== undefined
       ? Math.abs(config.outfitColor) % AVATAR_OUTFIT_COLORS.length
       : Math.abs(h2 >>> 11) % AVATAR_OUTFIT_COLORS.length;
+
+  const accessories = normalizeAccessories(h, config);
 
   return {
     back:
@@ -218,10 +297,8 @@ export function avatarArt(seed: string, config?: AvatarConfigDto): AvatarArt {
         : (h2 >>> 15) % outfitCount,
     outfitColor: AVATAR_OUTFIT_COLORS[outfitColorIndex]!,
     outfitColorIndex,
-    accessory:
-      config?.accessory !== undefined
-        ? Math.abs(config.accessory) % accessoryCount
-        : (h >>> 25) % accessoryCount,
+    accessory: accessories[0] ?? 0,
+    accessories,
   };
 }
 
@@ -384,8 +461,9 @@ export function generateRandomAvatarConfig(options?: {
         : [0, 1, 2, 3, 4];
   const outfit = pickFromList(outfitPool, rng);
 
-  // Accessories: 0 None, 1 Round Glasses, 2 Beanie, 3 Freckles, 4 Square Glasses, 5 Sunglasses, 6 Cap, 7 Headphones
-  const accessory = pickWeighted(
+  // Accessories: compose 0-2 compatible accessories across slots
+  let accessories: number[] = [];
+  const primaryAcc = pickWeighted(
     ageBand === "45+"
       ? [
           { value: 0, weight: 5 },
@@ -393,7 +471,6 @@ export function generateRandomAvatarConfig(options?: {
           { value: 4, weight: 3 },
           { value: 5, weight: 1.5 },
           { value: 2, weight: 0.5 },
-          { value: 3, weight: 0.5 },
           { value: 6, weight: 0.5 },
         ]
       : ageBand === "18-29"
@@ -419,6 +496,17 @@ export function generateRandomAvatarConfig(options?: {
           ],
     rng,
   );
+  if (primaryAcc > 0) {
+    accessories = toggleAvatarAccessory(accessories, primaryAcc);
+  }
+  if (gender === "feminine" && rng() < 0.45) {
+    accessories = toggleAvatarAccessory(accessories, rng() < 0.5 ? 8 : 9);
+  } else if (gender === "neutral" && rng() < 0.25) {
+    accessories = toggleAvatarAccessory(accessories, rng() < 0.5 ? 8 : 9);
+  }
+  if (rng() < 0.2) {
+    accessories = toggleAvatarAccessory(accessories, rng() < 0.55 ? 3 : 10);
+  }
 
   return {
     backIndex: pickRandomIndex(AVATAR_BACKS.length, rng),
@@ -432,6 +520,7 @@ export function generateRandomAvatarConfig(options?: {
     facialHair,
     outfit,
     outfitColor: pickRandomIndex(AVATAR_OUTFIT_COLORS.length, rng),
-    accessory,
+    accessory: accessories[0] ?? 0,
+    accessories,
   };
 }

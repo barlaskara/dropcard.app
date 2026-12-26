@@ -73,6 +73,7 @@ export const avatarConfigSchema = z
     outfit: z.number().int().min(0).max(10).optional(),
     outfitColor: z.number().int().min(0).max(20).optional(),
     accessory: z.number().int().min(0).max(15).optional(),
+    accessories: z.array(z.number().int().min(1).max(15)).max(8).optional(),
   })
   .strict();
 

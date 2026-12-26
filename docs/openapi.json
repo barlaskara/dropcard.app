@@ -1288,6 +1288,15 @@
                                             "type": "integer",
                                             "minimum": 0,
                                             "maximum": 15
+                                          },
+                                          "accessories": {
+                                            "maxItems": 8,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "integer",
+                                              "minimum": 1,
+                                              "maximum": 15
+                                            }
                                           }
                                         },
                                         "additionalProperties": false
@@ -1616,6 +1625,15 @@
                                           "type": "integer",
                                           "minimum": 0,
                                           "maximum": 15
+                                        },
+                                        "accessories": {
+                                          "maxItems": 8,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 15
+                                          }
                                         }
                                       },
                                       "additionalProperties": false
@@ -4041,6 +4059,15 @@
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 15
+                                  },
+                                  "accessories": {
+                                    "maxItems": 8,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 15
+                                    }
                                   }
                                 },
                                 "additionalProperties": false
@@ -4317,6 +4344,15 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 15
+                            },
+                            "accessories": {
+                              "maxItems": 8,
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 15
+                              }
                             }
                           },
                           "additionalProperties": false
@@ -4647,6 +4683,15 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 15
+                          },
+                          "accessories": {
+                            "maxItems": 8,
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 15
+                            }
                           }
                         },
                         "additionalProperties": false
@@ -4968,6 +5013,15 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 15
+                      },
+                      "accessories": {
+                        "maxItems": 8,
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 15
+                        }
                       }
                     },
                     "additionalProperties": false
@@ -6863,6 +6917,15 @@
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 15
+                                  },
+                                  "accessories": {
+                                    "maxItems": 8,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 15
+                                    }
                                   }
                                 },
                                 "additionalProperties": false
@@ -7145,6 +7208,15 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
+                                },
+                                "accessories": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 15
+                                  }
                                 }
                               },
                               "additionalProperties": false
@@ -7391,6 +7463,15 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
+                                },
+                                "accessories": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 15
+                                  }
                                 }
                               },
                               "additionalProperties": false
@@ -7635,6 +7716,15 @@
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 15
+                                  },
+                                  "accessories": {
+                                    "maxItems": 8,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 15
+                                    }
                                   }
                                 },
                                 "additionalProperties": false
@@ -7821,6 +7911,15 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
+                                },
+                                "accessories": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 15
+                                  }
                                 }
                               },
                               "additionalProperties": false
@@ -8018,6 +8117,15 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
+                                },
+                                "accessories": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 15
+                                  }
                                 }
                               },
                               "additionalProperties": false
@@ -8896,6 +9004,15 @@
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 15
+                                  },
+                                  "accessories": {
+                                    "maxItems": 8,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 15
+                                    }
                                   }
                                 },
                                 "additionalProperties": false
@@ -10059,6 +10176,15 @@
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 15
+                                  },
+                                  "accessories": {
+                                    "maxItems": 8,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 15
+                                    }
                                   }
                                 },
                                 "additionalProperties": false
@@ -10396,6 +10522,15 @@
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 15
+                                  },
+                                  "accessories": {
+                                    "maxItems": 8,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 15
+                                    }
                                   }
                                 },
                                 "additionalProperties": false
@@ -10664,6 +10799,15 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
+                                },
+                                "accessories": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 15
+                                  }
                                 }
                               },
                               "additionalProperties": false
@@ -10982,6 +11126,15 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
+                                },
+                                "accessories": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 15
+                                  }
                                 }
                               },
                               "additionalProperties": false
@@ -11288,6 +11441,15 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
+                                },
+                                "accessories": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 15
+                                  }
                                 }
                               },
                               "additionalProperties": false
@@ -11715,6 +11877,15 @@
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 15
+                                  },
+                                  "accessories": {
+                                    "maxItems": 8,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 15
+                                    }
                                   }
                                 },
                                 "additionalProperties": false
@@ -11922,6 +12093,15 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
+                                },
+                                "accessories": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 15
+                                  }
                                 }
                               },
                               "additionalProperties": false
@@ -12132,6 +12312,15 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
+                                },
+                                "accessories": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 15
+                                  }
                                 }
                               },
                               "additionalProperties": false
@@ -14801,6 +14990,15 @@
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 15
+                                  },
+                                  "accessories": {
+                                    "maxItems": 8,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 15
+                                    }
                                   }
                                 },
                                 "additionalProperties": false
@@ -16572,6 +16770,15 @@
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 15
+                                  },
+                                  "accessories": {
+                                    "maxItems": 8,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 15
+                                    }
                                   }
                                 },
                                 "additionalProperties": false

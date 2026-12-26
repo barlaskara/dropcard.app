@@ -11,6 +11,7 @@ export interface AvatarCustomConfig {
   outfit?: number;
   outfitColor?: number;
   accessory?: number;
+  accessories?: number[];
 }
 
 export interface Identity {

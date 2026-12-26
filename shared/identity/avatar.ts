@@ -1,4 +1,5 @@
 export {
+  AVATAR_ACCESSORY_ITEMS,
   AVATAR_ACCESSORY_STYLES,
   AVATAR_BACKS,
   AVATAR_EYEBROW_STYLES,
@@ -14,6 +15,9 @@ export {
   avatarArt,
   generateRandomAvatarConfig,
   hashSeed,
+  toggleAvatarAccessory,
+  type AvatarAccessoryItem,
+  type AvatarAccessorySlot,
   type AvatarArt,
   type AvatarPresetAgeBand,
   type AvatarPresetGender,
