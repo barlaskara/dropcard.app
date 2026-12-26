@@ -1,6 +1,10 @@
 import { computed, watch } from "vue";
-import type { ChatSummaryDto } from "@dropnote/contracts";
+import type { ChatSummaryDto, ContactRequestItemDto } from "@dropnote/contracts";
 import { apiClient } from "~/adapters/web/apiClient";
+import {
+  TTL_CHAT_LIST_STALE_MS,
+  TTL_CONTACT_REQUESTS_STALE_MS,
+} from "~/config/cacheTtls";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
 import { extractChatIdFromUrl } from "~/features/chats/notificationRouting";
 import {
@@ -78,8 +82,9 @@ let engineBooted = false;
 let syncChatsPromise: Promise<void> | null = null;
 let lastChatsSyncedAt = 0;
 let lastChatsFingerprint: string | null = null;
-const CHATS_STALE_MS = 5_000;
 let syncRequestsPromise: Promise<void> | null = null;
+let lastRequestsSyncedAt = 0;
+let lastRequestsFingerprint: string | null = null;
 let activeTeardown: (() => void) | null = null;
 
 function clearChatSystemNotifications(chatId: string): void {
@@ -145,6 +150,7 @@ export function useNotifications() {
   const chatsSnapshot = useState<ChatSummaryRow[]>("dn-chats-snapshot", () => []);
   const chatsLoaded = useState<boolean>("dn-chats-loaded", () => false);
   const chatsError = useState<string | null>("dn-chats-error", () => null);
+  const pendingRequests = useState<ContactRequestItemDto[]>("dn-pending-requests", () => []);
   const pendingRequestsCount = usePendingRequestCount();
   const activeChatId = useState<string | null>("dn-active-chat-id", () => null);
   const realtimeConnected = useState<boolean>("dn-realtime-connected", () => false);
@@ -367,7 +373,7 @@ export function useNotifications() {
       !options?.force &&
       chatsLoaded.value &&
       lastChatsSyncedAt > 0 &&
-      Date.now() - lastChatsSyncedAt < CHATS_STALE_MS
+      Date.now() - lastChatsSyncedAt < TTL_CHAT_LIST_STALE_MS
     ) {
       return;
     }
@@ -410,18 +416,30 @@ export function useNotifications() {
     return syncChatsPromise;
   }
 
-  async function syncPendingRequests(): Promise<void> {
+  async function syncPendingRequests(options?: { force?: boolean }): Promise<void> {
     if (syncRequestsPromise) return syncRequestsPromise;
     if (!deviceReady.value) return;
+    if (
+      !options?.force &&
+      lastRequestsSyncedAt > 0 &&
+      Date.now() - lastRequestsSyncedAt < TTL_CONTACT_REQUESTS_STALE_MS
+    ) {
+      return;
+    }
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     syncRequestsPromise = (async () => {
       try {
         const res = await apiClient.contacts.listRequests();
-        const nextLen = res.requests.length;
-        if (pendingRequestsCount.value !== nextLen) {
-          pendingRequestsCount.value = nextLen;
+        lastRequestsSyncedAt = Date.now();
+        const nextFingerprint = res.requests
+          .map((r) => `${r.id}:${r.created_at}`)
+          .join("|");
+        if (lastRequestsFingerprint !== nextFingerprint) {
+          lastRequestsFingerprint = nextFingerprint;
+          pendingRequests.value = res.requests;
+          pendingRequestsCount.value = res.requests.length;
+          requestsRevision.value += 1;
         }
-        requestsRevision.value += 1;
       } catch {
         // ignore offline errors
       } finally {
@@ -432,7 +450,10 @@ export function useNotifications() {
   }
 
   async function syncAll(): Promise<void> {
-    await Promise.all([syncChats({ force: true }), syncPendingRequests()]);
+    await Promise.all([
+      syncChats({ force: true }),
+      syncPendingRequests({ force: true }),
+    ]);
   }
 
   function resetNotifications() {
@@ -443,6 +464,9 @@ export function useNotifications() {
     chatsError.value = null;
     lastChatsSyncedAt = 0;
     lastChatsFingerprint = null;
+    pendingRequests.value = [];
+    lastRequestsSyncedAt = 0;
+    lastRequestsFingerprint = null;
     pendingRequestsCount.value = 0;
     activeChatId.value = null;
     realtimeConnected.value = false;
@@ -598,6 +622,7 @@ export function useNotifications() {
     chatsSnapshot,
     chatsLoaded,
     chatsError,
+    pendingRequests,
     pendingRequestsCount,
     requestsRevision,
     unreadByChat,

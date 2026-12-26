@@ -11,26 +11,17 @@ export type RequestRow = ContactRequestItemDto;
 
 export function useContactRequests(onChanged?: () => void) {
   const { ready } = useDeviceIdentity();
-  const { pendingRequestsCount, requestsRevision, realtimeConnected, syncPendingRequests } =
-    useNotifications();
+  const { pendingRequests, realtimeConnected, syncPendingRequests } = useNotifications();
   const isOnline = useOnlineStatus();
 
-  const requests = ref<RequestRow[]>([]);
   const busy = ref<string | null>(null);
   let timer: ReturnType<typeof setInterval> | null = null;
 
-  async function load() {
-    if (!isOnline.value) return;
-    const res = await apiClient.contacts.listRequests();
-    requests.value = res.requests;
-    pendingRequestsCount.value = res.requests.length;
-  }
-
   watch(
-    [ready, requestsRevision],
-    ([isReady]) => {
+    ready,
+    (isReady) => {
       if (!isReady) return;
-      load().catch(() => {});
+      void syncPendingRequests();
     },
     { immediate: true },
   );
@@ -43,7 +34,9 @@ export function useContactRequests(onChanged?: () => void) {
         timer = null;
       }
       if (!isReady || isConnected || !online) return;
-      timer = setInterval(() => load().catch(() => {}), 15_000);
+      timer = setInterval(() => {
+        void syncPendingRequests({ force: true });
+      }, 15_000);
     },
     { immediate: true },
   );
@@ -63,8 +56,7 @@ export function useContactRequests(onChanged?: () => void) {
         requestId: req.id,
         accept,
       });
-      await load();
-      await syncPendingRequests();
+      await syncPendingRequests({ force: true });
       onChanged?.();
       if (accept && res?.chatId) {
         toast.success("Request accepted — opening chat");
@@ -80,7 +72,7 @@ export function useContactRequests(onChanged?: () => void) {
   }
 
   return {
-    requests,
+    requests: pendingRequests,
     busy,
     answer,
   };

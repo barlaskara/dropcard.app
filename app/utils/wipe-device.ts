@@ -1,5 +1,6 @@
 import { clearAllChatCaches, deleteChatCacheDatabase } from "./chat-cache";
 import { postNotificationsBroadcast } from "./broadcast-channel";
+import { clearAllViewCaches } from "./view-cache";
 import { clearStoredUserLocation } from "~/features/location/useUserLocation";
 import { clearDeviceIdentityStorage } from "./device-identity";
 import { getActiveNuxtApp, runInNuxtContext } from "./nuxt-context";
@@ -61,6 +62,7 @@ export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean
   const nuxtApp = getActiveNuxtApp();
 
   await clearAllChatCaches();
+  clearAllViewCaches();
   clearStoredUserLocation();
 
   try {
@@ -160,6 +162,7 @@ export async function wipeAllDeviceData(): Promise<void> {
 
   broadcastCloseChatDb();
   await clearAllChatCaches();
+  clearAllViewCaches();
   await deleteChatCacheDatabase();
   await clearAndDeleteIdentityIndexedDb();
 

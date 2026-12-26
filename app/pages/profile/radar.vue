@@ -12,6 +12,10 @@ import { useAuthed } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { apiClient } from "~/adapters/web/apiClient";
+import {
+  fetchProfileCached,
+  invalidateCachedProfile,
+} from "~/features/profile/useCachedProfile";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { saveCryptoIdentity } from "~~/shared/identity/identity";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
@@ -82,8 +86,7 @@ watch(
   (isAuthed) => {
     if (!isAuthed) return;
     loadingProfile.value = true;
-    apiClient.profile
-      .get()
+    fetchProfileCached()
       .then((p) => {
         if (!p) return;
         firstName.value = p.first_name ?? "";
@@ -143,6 +146,7 @@ async function handleSaveRadarProfile() {
       avatarMode: avatarMode.value,
       interests: interests.value,
     });
+    invalidateCachedProfile();
     setPresence({ checkedInAt: Date.now() });
     toast.success("Radar profile saved & synced");
   } catch (e) {
@@ -198,6 +202,7 @@ async function handleAvatarSave(patch: {
       anonymity: patch.anonymity,
       avatarSeed: identity.value.avatarSeed || identity.value.publicKeyHex,
     });
+    invalidateCachedProfile();
     toast.success("Avatar synced to Profile & Radar");
   } catch {
     toast.success("Avatar saved locally");

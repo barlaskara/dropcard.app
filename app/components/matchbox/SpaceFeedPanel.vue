@@ -59,6 +59,13 @@ watch(
   { immediate: true },
 );
 
+defineExpose({
+  refresh: () =>
+    props.shortId
+      ? loadFeed(props.shortId, props.includePending, { force: true })
+      : Promise.resolve(),
+});
+
 async function handlePublish() {
   if (publishing.value || !postDraft.value.trim() || linkWarning.value) return;
   publishing.value = true;
@@ -116,7 +123,7 @@ async function handlePublish() {
           type="button"
           aria-label="Refresh feed"
           class="inline-flex min-h-8 items-center rounded-xl border border-border bg-secondary px-2 text-xs text-secondary-foreground hover:bg-secondary/80"
-          @click="void loadFeed(shortId, includePending)"
+          @click="void loadFeed(shortId, includePending, { force: true })"
         >
           <RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" aria-hidden="true" />
         </button>

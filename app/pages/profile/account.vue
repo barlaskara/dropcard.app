@@ -29,6 +29,10 @@ import {
   markDevicePasskeyPresent,
 } from "~/adapters/web/authClient";
 import { apiClient } from "~/adapters/web/apiClient";
+import {
+  fetchProfileCached,
+  invalidateCachedProfile,
+} from "~/features/profile/useCachedProfile";
 import { refreshAuthSession, useAuthed } from "~/composables/useAuthed";
 import {
   rotateDeviceIdentity,
@@ -153,7 +157,7 @@ async function loadEmailRemindersPref() {
   if (!authed.value || !isOnline.value) return;
   emailRemindersLoading.value = true;
   try {
-    const profile = await apiClient.profile.get();
+    const profile = await fetchProfileCached();
     emailRemindersEnabled.value = profile.email_reminders_enabled !== false;
   } catch {
     // non-fatal
@@ -168,6 +172,7 @@ async function handleToggleEmailReminders() {
   emailRemindersBusy.value = true;
   try {
     await apiClient.profile.update({ emailRemindersEnabled: nextVal });
+    invalidateCachedProfile();
     emailRemindersEnabled.value = nextVal;
     toast.success(
       nextVal

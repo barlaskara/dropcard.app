@@ -9,7 +9,29 @@ import {
 } from "@dropnote/contracts";
 import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
+import {
+  TTL_SPACE_FEED_COMMENTS_MS,
+  TTL_SPACE_FEED_POSTS_MS,
+} from "~/config/cacheTtls";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import {
+  dedupeInflight,
+  invalidateViewCachePrefix,
+  readViewCache,
+  writeViewCache,
+} from "~/utils/view-cache";
+
+const FEED_CACHE_PREFIX = "space-feed:list:";
+const FEED_COMMENTS_PREFIX = "space-feed:comments:";
+
+interface CachedSpaceFeedPayload {
+  posts: SpaceFeedPostDto[];
+  canPost: boolean;
+  canModerate: boolean;
+  feedPaused: boolean;
+  requirePreapproval: boolean;
+  checkinStatus: SpaceFeedListOutput["checkinStatus"];
+}
 
 export function useSpaceFeed() {
   const posts = ref<SpaceFeedPostDto[]>([]);
@@ -23,26 +45,66 @@ export function useSpaceFeed() {
   const checkinStatus = ref<SpaceFeedListOutput["checkinStatus"]>("not_checked_in");
   const commentsByPost = ref<Record<string, SpaceFeedCommentDto[]>>({});
   const loadingCommentsByPost = ref<Record<string, boolean>>({});
+  const lastFeedKey = ref<string | null>(null);
 
-  async function loadFeed(shortId: string, includePending = false) {
+  function buildFeedKey(shortId: string, includePending: boolean): string {
+    return `${FEED_CACHE_PREFIX}${shortId}:${sort.value}:${includePending ? "1" : "0"}`;
+  }
+
+  function applyFeedPayload(payload: CachedSpaceFeedPayload) {
+    posts.value = payload.posts;
+    canPost.value = payload.canPost;
+    canModerate.value = payload.canModerate;
+    feedPaused.value = payload.feedPaused;
+    requirePreapproval.value = payload.requirePreapproval;
+    checkinStatus.value = payload.checkinStatus;
+  }
+
+  async function loadFeed(
+    shortId: string,
+    includePending = false,
+    options?: { force?: boolean },
+  ) {
+    const cacheKey = buildFeedKey(shortId, includePending);
+    lastFeedKey.value = cacheKey;
+
+    const cached = readViewCache<CachedSpaceFeedPayload>(cacheKey, TTL_SPACE_FEED_POSTS_MS);
+    if (cached) {
+      applyFeedPayload(cached.data);
+      error.value = null;
+      if (!options?.force && cached.fresh) {
+        return;
+      }
+    }
+
     loading.value = true;
     error.value = null;
     try {
-      const res = await apiClient.spaceFeed.list({
-        shortId,
-        sort: sort.value,
-        includePending,
-        limit: 50,
-      });
-      posts.value = res.posts;
-      canPost.value = res.canPost;
-      canModerate.value = res.canModerate;
-      feedPaused.value = res.feedPaused;
-      requirePreapproval.value = res.requirePreapproval;
-      checkinStatus.value = res.checkinStatus;
+      const fetchFn = () =>
+        apiClient.spaceFeed.list({
+          shortId,
+          sort: sort.value,
+          includePending,
+          limit: 50,
+        });
+      const res = options?.force ? await fetchFn() : await dedupeInflight(cacheKey, fetchFn);
+      const payload: CachedSpaceFeedPayload = {
+        posts: res.posts,
+        canPost: res.canPost,
+        canModerate: res.canModerate,
+        feedPaused: res.feedPaused,
+        requirePreapproval: res.requirePreapproval,
+        checkinStatus: res.checkinStatus,
+      };
+      if (lastFeedKey.value === cacheKey) {
+        applyFeedPayload(payload);
+      }
+      writeViewCache(cacheKey, payload);
     } catch (e) {
-      error.value = sanitizeErrorMessage(e, "Could not load Space feed right now.");
-      posts.value = [];
+      if (posts.value.length === 0) {
+        error.value = sanitizeErrorMessage(e, "Could not load Space feed right now.");
+        posts.value = [];
+      }
     } finally {
       loading.value = false;
     }
@@ -62,6 +124,7 @@ export function useSpaceFeed() {
         body: trimmed,
       });
       posts.value = [res.post, ...posts.value];
+      invalidateViewCachePrefix(FEED_CACHE_PREFIX);
       toast.success(
         res.post.status === "pending"
           ? "Submitted for host approval"
@@ -85,6 +148,7 @@ export function useSpaceFeed() {
     try {
       const res = await apiClient.spaceFeed.editPost({ postId, body: trimmed });
       posts.value = posts.value.map((p) => (p.id === postId ? res.post : p));
+      invalidateViewCachePrefix(FEED_CACHE_PREFIX);
       toast.success("Post updated.");
       return true;
     } catch (e) {
@@ -111,18 +175,32 @@ export function useSpaceFeed() {
             }
           : p,
       );
+      invalidateViewCachePrefix(FEED_CACHE_PREFIX);
     } catch (e) {
       toast.error(sanitizeErrorMessage(e, "Could not save vote."));
     }
   }
 
-  async function loadComments(postId: string) {
+  async function loadComments(postId: string, options?: { force?: boolean }) {
+    const cacheKey = `${FEED_COMMENTS_PREFIX}${postId}`;
+    const cached = readViewCache<SpaceFeedCommentDto[]>(cacheKey, TTL_SPACE_FEED_COMMENTS_MS);
+    if (cached) {
+      commentsByPost.value = { ...commentsByPost.value, [postId]: cached.data };
+      if (!options?.force && cached.fresh) {
+        return;
+      }
+    }
+
     loadingCommentsByPost.value = { ...loadingCommentsByPost.value, [postId]: true };
     try {
-      const res = await apiClient.spaceFeed.listComments({ postId });
+      const fetchFn = () => apiClient.spaceFeed.listComments({ postId });
+      const res = options?.force ? await fetchFn() : await dedupeInflight(cacheKey, fetchFn);
       commentsByPost.value = { ...commentsByPost.value, [postId]: res.comments };
+      writeViewCache(cacheKey, res.comments);
     } catch (e) {
-      toast.error(sanitizeErrorMessage(e, "Could not load comments."));
+      if (!commentsByPost.value[postId]?.length) {
+        toast.error(sanitizeErrorMessage(e, "Could not load comments."));
+      }
     } finally {
       loadingCommentsByPost.value = { ...loadingCommentsByPost.value, [postId]: false };
     }
@@ -143,6 +221,8 @@ export function useSpaceFeed() {
       posts.value = posts.value.map((p) =>
         p.id === postId ? { ...p, commentsCount: res.commentsCount } : p,
       );
+      invalidateViewCachePrefix(FEED_COMMENTS_PREFIX);
+      invalidateViewCachePrefix(FEED_CACHE_PREFIX);
       return true;
     } catch (e) {
       toast.error(sanitizeErrorMessage(e, "Could not add comment."));
@@ -165,6 +245,7 @@ export function useSpaceFeed() {
         ...commentsByPost.value,
         [postId]: prev.map((c) => (c.id === commentId ? res.comment : c)),
       };
+      invalidateViewCachePrefix(FEED_COMMENTS_PREFIX);
       toast.success("Comment updated.");
       return true;
     } catch (e) {
@@ -181,8 +262,9 @@ export function useSpaceFeed() {
   ) {
     try {
       await apiClient.spaceFeed.moderate({ shortId, action, targetId });
+      invalidateViewCachePrefix("space-feed:");
       toast.success("Moderation updated");
-      await loadFeed(shortId, includePending);
+      await loadFeed(shortId, includePending, { force: true });
     } catch (e) {
       toast.error(sanitizeErrorMessage(e, "Moderation action failed."));
     }

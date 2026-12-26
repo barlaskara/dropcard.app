@@ -7,8 +7,25 @@ import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
+import {
+  TTL_RADAR_CHECKIN_HEARTBEAT_MS,
+  TTL_RADAR_FOREGROUND_POLL_MS,
+  TTL_RADAR_PEERS_STALE_MS,
+} from "~/config/cacheTtls";
 import { reverseGeocodeLabel, useUserLocation } from "~/features/location/useUserLocation";
 import { isNetworkOfflineError, sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { dedupeInflight, readViewCache, writeViewCache } from "~/utils/view-cache";
+
+const RADAR_PEERS_PREFIX = "radar:peers:";
+const RADAR_CHECKIN_PREFIX = "radar:checkin:";
+
+interface RadarPeersSnapshot {
+  peers: RadarPeerView[];
+  needsLocation: boolean;
+  openNeedsLocation: boolean;
+  allPaused: boolean;
+  pausedAwayShortIds: string[];
+}
 import {
   DEFAULT_MAX_AGE,
   DEFAULT_MIN_AGE,
@@ -52,6 +69,7 @@ export function useRadarFeed() {
     remoteAvatarMode,
     setRemoteBalance,
     setPresence,
+    syncPools,
     pendingMatches,
   } = useMatchbox();
 
@@ -83,14 +101,38 @@ export function useRadarFeed() {
   const manualView = ref<RadarView | null>(null);
   const index = ref(0);
   const livePeers = ref<RadarPeerView[]>([]);
-  const loadingPeers = ref(true);
+  const loadingPeers = ref(false);
   const radarError = ref<string | null>(null);
   const needsLocation = ref(false);
   const openNeedsLocation = ref(false);
   const allPaused = ref(false);
   const pausedAwayShortIds = ref<string[]>([]);
+  const hasLoadedPeers = ref(false);
   const passedIds = ref<Set<string>>(new Set());
   const sendingWaveId = ref<string | null>(null);
+
+  function currentSnapshot(): RadarPeersSnapshot {
+    return {
+      peers: livePeers.value,
+      needsLocation: needsLocation.value,
+      openNeedsLocation: openNeedsLocation.value,
+      allPaused: allPaused.value,
+      pausedAwayShortIds: pausedAwayShortIds.value,
+    };
+  }
+
+  function applySnapshot(snapshot: RadarPeersSnapshot): void {
+    livePeers.value = snapshot.peers;
+    needsLocation.value = snapshot.needsLocation;
+    openNeedsLocation.value = snapshot.openNeedsLocation;
+    allPaused.value = snapshot.allPaused;
+    pausedAwayShortIds.value = snapshot.pausedAwayShortIds;
+    hasLoadedPeers.value = true;
+  }
+
+  function persistCurrentSnapshot(): void {
+    writeViewCache(`${RADAR_PEERS_PREFIX}${buildRadarQueryKey()}`, currentSnapshot());
+  }
 
   const filterSheetOpen = ref(false);
   const dmTargetPeer = ref<RadarPeerView | null>(null);
@@ -174,7 +216,19 @@ export function useRadarFeed() {
     }
   });
 
-  async function refreshRadar() {
+  function buildRadarQueryKey(): string {
+    const loc = currentLocation.value;
+    const filters = currentFilters.value;
+    const locPart = loc
+      ? `${roundCoarseCoord(loc.lat)},${roundCoarseCoord(loc.lng)}`
+      : "noloc";
+    const genders = [...filters.genders].sort().join(",");
+    return `${activeSpaceIds.value.join(",")}|${locPart}|${currentRadiusKm.value}|${genders}:${filters.minAge}-${filters.maxAge}`;
+  }
+
+  async function refreshRadar(
+    options: { force?: boolean; forceCheckin?: boolean } = {},
+  ) {
     if (!isOnline.value) {
       loadingPeers.value = false;
       return;
@@ -194,87 +248,166 @@ export function useRadarFeed() {
       allPaused.value = true;
       needsLocation.value = false;
       openNeedsLocation.value = false;
+      hasLoadedPeers.value = true;
       loadingPeers.value = false;
       radarError.value = null;
       return;
     }
 
-    radarError.value = null;
-
-    try {
-      const checkinRes = await apiClient.radar.checkin({
-        shortIds: activeIds,
-        joinedSpaceIds: joinedSpaceIds.value,
-        activeSpaceIds: activeIds,
-        caption: state.value.presence.caption,
-        anonymity: state.value.presence.anonymity,
-        avatarSeed: state.value.identity?.avatarSeed || state.value.identity?.publicKeyHex,
-        avatarConfig: state.value.identity?.avatarConfig,
-        displayHint: state.value.identity?.id,
-        ...(loc
-          ? {
-              lat: roundCoarseCoord(loc.lat),
-              lng: roundCoarseCoord(loc.lng),
-              locationLabel: loc.label,
-            }
-          : {}),
-        radiusKm: currentRadiusKm.value,
-        filterGenders: filters.genders,
-        filterMinAge: filters.minAge,
-        filterMaxAge: filters.maxAge,
-      });
-      if (checkinRes?.balance) setRemoteBalance(checkinRes.balance);
-      if (checkinRes?.missingShortIds?.length) {
-        markSpacesRemoved(checkinRes.missingShortIds, true);
+    const queryKey = buildRadarQueryKey();
+    const peersCacheKey = `${RADAR_PEERS_PREFIX}${queryKey}`;
+    const cached = readViewCache<RadarPeersSnapshot>(peersCacheKey, TTL_RADAR_PEERS_STALE_MS);
+    if (cached) {
+      applySnapshot(cached.data);
+      if (!options.force && cached.fresh) {
+        loadingPeers.value = false;
+        return;
       }
-    } catch {
-      // keep reading peers even if heartbeat skipped
     }
 
-    try {
-      const res = await apiClient.radar.peers({
-        shortIds: activeSpaceIds.value,
-        ...(loc ? { lat: roundCoarseCoord(loc.lat), lng: roundCoarseCoord(loc.lng) } : {}),
-        radiusKm: currentRadiusKm.value,
-        filterGenders: filters.genders,
-        filterMinAge: filters.minAge,
-        filterMaxAge: filters.maxAge,
-      });
-      if (res?.balance) {
-        setRemoteBalance(res.balance);
+    const checkinKey = `${RADAR_CHECKIN_PREFIX}${queryKey}`;
+    const shouldCheckin =
+      Boolean(options.forceCheckin) ||
+      !readViewCache<boolean>(checkinKey, TTL_RADAR_CHECKIN_HEARTBEAT_MS)?.fresh;
+
+    const run = async () => {
+      loadingPeers.value = true;
+      radarError.value = null;
+
+      if (shouldCheckin) {
+        try {
+          const checkinRes = await apiClient.radar.checkin({
+            shortIds: activeIds,
+            joinedSpaceIds: joinedSpaceIds.value,
+            activeSpaceIds: activeIds,
+            caption: state.value.presence.caption,
+            anonymity: state.value.presence.anonymity,
+            avatarSeed: state.value.identity?.avatarSeed || state.value.identity?.publicKeyHex,
+            avatarConfig: state.value.identity?.avatarConfig,
+            displayHint: state.value.identity?.id,
+            ...(loc
+              ? {
+                  lat: roundCoarseCoord(loc.lat),
+                  lng: roundCoarseCoord(loc.lng),
+                  locationLabel: loc.label,
+                }
+              : {}),
+            radiusKm: currentRadiusKm.value,
+            filterGenders: filters.genders,
+            filterMinAge: filters.minAge,
+            filterMaxAge: filters.maxAge,
+          });
+          writeViewCache(checkinKey, true);
+          if (checkinRes?.balance) setRemoteBalance(checkinRes.balance);
+          if (checkinRes?.missingShortIds?.length) {
+            markSpacesRemoved(checkinRes.missingShortIds, true);
+          }
+        } catch {
+          // keep reading peers even if heartbeat skipped
+        }
       }
-      if (res?.missingShortIds?.length) {
-        markSpacesRemoved(res.missingShortIds, true);
-      }
-      if (res?.pausedByHostShortIds?.length) {
-        markSpacesHostPaused(res.pausedByHostShortIds);
-      }
-      pausedAwayShortIds.value = res?.pausedAwayShortIds ?? [];
-      if (res?.myLocation && !state.value.presence.location) {
-        setPresence({
-          location: {
-            lat: roundCoarseCoord(res.myLocation.lat),
-            lng: roundCoarseCoord(res.myLocation.lng),
-            label: res.myLocation.label,
-          },
+
+      try {
+        const res = await apiClient.radar.peers({
+          shortIds: activeSpaceIds.value,
+          ...(loc ? { lat: roundCoarseCoord(loc.lat), lng: roundCoarseCoord(loc.lng) } : {}),
+          radiusKm: currentRadiusKm.value,
+          filterGenders: filters.genders,
+          filterMinAge: filters.minAge,
+          filterMaxAge: filters.maxAge,
         });
+        if (res?.balance) {
+          setRemoteBalance(res.balance);
+        }
+        if (res?.missingShortIds?.length) {
+          markSpacesRemoved(res.missingShortIds, true);
+        }
+        if (res?.pausedByHostShortIds?.length) {
+          markSpacesHostPaused(res.pausedByHostShortIds);
+        }
+        if (res?.myLocation && !state.value.presence.location) {
+          setPresence({
+            location: {
+              lat: roundCoarseCoord(res.myLocation.lat),
+              lng: roundCoarseCoord(res.myLocation.lng),
+              label: res.myLocation.label,
+            },
+          });
+        }
+        const snapshot: RadarPeersSnapshot = {
+          peers: res?.peers ?? livePeers.value,
+          needsLocation: Boolean(res?.needsLocation),
+          openNeedsLocation: Boolean(res?.openNeedsLocation),
+          allPaused: Boolean(res?.allPaused),
+          pausedAwayShortIds: res?.pausedAwayShortIds ?? [],
+        };
+        applySnapshot(snapshot);
+        writeViewCache(`${RADAR_PEERS_PREFIX}${buildRadarQueryKey()}`, snapshot);
+      } catch (e) {
+        if (!isNetworkOfflineError(e)) {
+          radarError.value = sanitizeErrorMessage(e, "Could not load nearby visitors right now.");
+        }
+      } finally {
+        loadingPeers.value = false;
       }
-      needsLocation.value = Boolean(res?.needsLocation);
-      openNeedsLocation.value = Boolean(res?.openNeedsLocation);
-      allPaused.value = Boolean(res?.allPaused);
-      if (res?.peers) {
-        livePeers.value = res.peers;
-      }
-    } catch (e) {
-      if (!isNetworkOfflineError(e)) {
-        radarError.value = sanitizeErrorMessage(e, "Could not load nearby visitors right now.");
-      }
-    } finally {
-      loadingPeers.value = false;
+    };
+
+    if (options.force) {
+      await run();
+    } else {
+      await dedupeInflight("radar:refresh", run);
     }
   }
 
-  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+  let unmounted = false;
+
+  function clearPollTimer() {
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function isTabVisible(): boolean {
+    if (typeof document === "undefined") return true;
+    return document.visibilityState === "visible";
+  }
+
+  function scheduleNextPoll() {
+    clearPollTimer();
+    if (
+      unmounted ||
+      !authReady.value ||
+      !authed.value ||
+      !canAccessRadarSpaces.value ||
+      !deviceReady.value ||
+      !isOnline.value ||
+      !isTabVisible()
+    ) {
+      return;
+    }
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      if (unmounted || !isOnline.value || !isTabVisible()) return;
+      void refreshRadar({ force: true }).finally(() => {
+        scheduleNextPoll();
+      });
+    }, TTL_RADAR_FOREGROUND_POLL_MS);
+  }
+
+  function onVisibilityChange() {
+    if (isTabVisible()) {
+      void refreshRadar();
+      scheduleNextPoll();
+    } else {
+      clearPollTimer();
+    }
+  }
+
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
 
   async function handleRetryRadar() {
     loadingPeers.value = true;
@@ -284,27 +417,30 @@ export function useRadarFeed() {
       toast.error("Still offline — check your mobile data or Wi-Fi.");
       return;
     }
-    await refreshRadar();
+    await Promise.all([
+      syncPools({ force: true }),
+      refreshRadar({ force: true, forceCheckin: true }),
+    ]);
   }
+
+  let previousSpaceKey: string | null = null;
 
   watch(
     [authReady, authed, canAccessRadarSpaces, deviceReady, () => activeSpaceIds.value.join(",")],
-    ([isAuthReady, isAuthed, canUseRadar, isDeviceReady]) => {
-      if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-      }
+    ([isAuthReady, isAuthed, canUseRadar, isDeviceReady, spaceKey]) => {
+      clearPollTimer();
       if (!isAuthReady || !isAuthed || !canUseRadar) {
         livePeers.value = [];
         loadingPeers.value = false;
+        previousSpaceKey = null;
         return;
       }
       if (!isDeviceReady) return;
-      loadingPeers.value = true;
-      void refreshRadar();
-      pollTimer = setInterval(() => {
-        if (isOnline.value) void refreshRadar();
-      }, 12_000);
+      const spacesChanged = previousSpaceKey !== null && previousSpaceKey !== spaceKey;
+      previousSpaceKey = spaceKey;
+      void syncPools();
+      void refreshRadar(spacesChanged ? { force: true, forceCheckin: true } : undefined);
+      scheduleNextPoll();
     },
     { immediate: true },
   );
@@ -318,13 +454,19 @@ export function useRadarFeed() {
       canAccessRadarSpaces.value &&
       deviceReady.value
     ) {
-      loadingPeers.value = true;
       void refreshRadar();
+      scheduleNextPoll();
+    } else if (!online) {
+      clearPollTimer();
     }
   });
 
   onUnmounted(() => {
-    if (pollTimer) clearInterval(pollTimer);
+    unmounted = true;
+    clearPollTimer();
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
   });
 
   const peers = computed(() => {
@@ -377,8 +519,7 @@ export function useRadarFeed() {
     needsLocation.value = false;
     openNeedsLocation.value = false;
     toast.success(`Location set to ${label} (~1.1 km grid)`);
-    loadingPeers.value = true;
-    setTimeout(() => void refreshRadar(), 150);
+    setTimeout(() => void refreshRadar({ force: true, forceCheckin: true }), 150);
   }
 
   function handleApplyFilters(payload: {
@@ -402,9 +543,8 @@ export function useRadarFeed() {
       checkedInAt: Date.now(),
     });
     index.value = 0;
-    loadingPeers.value = true;
     toast.success("Location & filters updated");
-    setTimeout(() => void refreshRadar(), 150);
+    setTimeout(() => void refreshRadar({ force: true, forceCheckin: true }), 150);
   }
 
   function handleSavePresence() {
@@ -415,7 +555,7 @@ export function useRadarFeed() {
     });
     editingPresence.value = false;
     toast.success("Presence updated across your active spaces");
-    setTimeout(() => void refreshRadar(), 200);
+    setTimeout(() => void refreshRadar({ force: true }), 200);
   }
 
   async function handleWave(targetDeviceId: string) {
@@ -437,6 +577,7 @@ export function useRadarFeed() {
         livePeers.value = livePeers.value.map((p) =>
           p.id === targetDeviceId ? { ...p, alreadySentByMe: true, mutualChatId: res.chatId } : p,
         );
+        persistCurrentSnapshot();
         const chatId = res.chatId;
         toast.success("It's mutual!", {
           description: "You both Waved — opening your private chat.",
@@ -449,6 +590,7 @@ export function useRadarFeed() {
         livePeers.value = livePeers.value.map((p) =>
           p.id === targetDeviceId ? { ...p, alreadySentByMe: true } : p,
         );
+        persistCurrentSnapshot();
         toast.success("Wave sent silently", {
           description: "Costs 1 Wave · refunds automatically in 24h if unanswered.",
         });
@@ -476,6 +618,7 @@ export function useRadarFeed() {
           }
         : p,
     );
+    persistCurrentSnapshot();
   }
 
   function handlePassCurrent() {
@@ -503,6 +646,7 @@ export function useRadarFeed() {
     current,
     view,
     headerSubtitle,
+    hasLoadedPeers,
     loadingPeers,
     radarError,
     needsLocation,
@@ -523,6 +667,7 @@ export function useRadarFeed() {
     currentFilters,
     activeFilterCount,
     myAvatarUrl,
+    syncPools,
     refreshRadar,
     handleRetryRadar,
     handleDetectGps,

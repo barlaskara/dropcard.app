@@ -53,6 +53,7 @@ const {
   current,
   view,
   headerSubtitle,
+  hasLoadedPeers,
   loadingPeers,
   radarError,
   needsLocation,
@@ -73,6 +74,7 @@ const {
   currentFilters,
   activeFilterCount,
   myAvatarUrl,
+  syncPools,
   refreshRadar,
   handleRetryRadar,
   handleDetectGps,
@@ -99,6 +101,23 @@ const canShowSpaceFeed = computed(() => activeFeedSpace.value !== null);
 const effectiveSubMode = computed<"people" | "feed">(() =>
   canShowSpaceFeed.value ? radarSubMode.value : "people",
 );
+
+const spaceFeedRef = ref<InstanceType<typeof SpaceFeedPanel> | null>(null);
+const syncing = ref(false);
+
+async function handleManualSync() {
+  if (syncing.value) return;
+  syncing.value = true;
+  try {
+    await Promise.all([
+      refreshRadar({ force: true, forceCheckin: true }),
+      syncPools({ force: true }),
+      ...(effectiveSubMode.value === "feed" ? [spaceFeedRef.value?.refresh()] : []),
+    ]);
+  } finally {
+    syncing.value = false;
+  }
+}
 </script>
 
 <template>
@@ -106,11 +125,12 @@ const effectiveSubMode = computed<"people" | "feed">(() =>
     <template v-if="authed" #right>
       <button
         type="button"
+        :disabled="syncing"
         aria-label="Refresh Radar"
-        class="theme-motion inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-xs font-medium text-secondary-foreground hover:bg-secondary/80"
-        @click="void refreshRadar()"
+        class="theme-motion inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-xs font-medium text-secondary-foreground hover:bg-secondary/80 disabled:opacity-60"
+        @click="void handleManualSync()"
       >
-        <RefreshCw :class="cn('size-3.5', loadingPeers && 'animate-spin')" aria-hidden="true" />
+        <RefreshCw :class="cn('size-3.5', (loadingPeers || syncing) && 'animate-spin')" aria-hidden="true" />
         <span class="hidden sm:inline">Sync</span>
       </button>
     </template>
@@ -254,6 +274,7 @@ const effectiveSubMode = computed<"people" | "feed">(() =>
           </div>
 
           <SpaceFeedPanel
+            ref="spaceFeedRef"
             :short-id="activeFeedSpace.id"
             :space-name="activeFeedSpace.name"
           />
@@ -489,7 +510,7 @@ const effectiveSubMode = computed<"people" | "feed">(() =>
         />
 
         <div
-          v-else-if="loadingPeers && peers.length === 0"
+          v-else-if="loadingPeers && !hasLoadedPeers && peers.length === 0"
           class="surface-card flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
         >
           <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
@@ -505,7 +526,7 @@ const effectiveSubMode = computed<"people" | "feed">(() =>
           <button
             type="button"
             class="theme-motion inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
-            @click="void refreshRadar()"
+            @click="void refreshRadar({ force: true, forceCheckin: true })"
           >
             <RefreshCw class="size-3.5" aria-hidden="true" />
             <span>Retry</span>

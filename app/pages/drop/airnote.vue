@@ -9,6 +9,7 @@ import LocationContextBar from "~/components/location/LocationContextBar.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import { useAuthed } from "~/composables/useAuthed";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
+import { invalidateAirNotesCache } from "~/features/airnotes/useAirNotes";
 import { useUserLocation } from "~/features/location/useUserLocation";
 import LeafletMapCanvas, { type MapMarkerItem } from "~/features/map/LeafletMapCanvas.vue";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
@@ -149,6 +150,7 @@ async function handleSubmit() {
       visibility: visibility.value,
       expiresInDays: expiresInDays.value,
     });
+    invalidateAirNotesCache();
     toast.success(`AirNote dropped (${res.note.radiusM}m radius).`);
     await navigateTo("/airnotes?tab=mine");
   } catch (e: unknown) {

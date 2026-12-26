@@ -94,6 +94,10 @@ const mapMarkers = computed<MapMarkerItem[]>(() =>
   })),
 );
 
+const hasCachedForActiveTab = computed(() =>
+  activeTab.value === "mine" ? myNotes.value.length > 0 : notes.value.length > 0,
+);
+
 function handleSelectTab(tab: "nearby" | "mine") {
   activeTab.value = tab;
   if (tab === "mine") {
@@ -127,14 +131,20 @@ function handlePickMapSpot(picked: { lat: number; lng: number }) {
   pinMode.value = false;
   toast.success("Pinned search area on map.");
   if (sameCoords) {
-    void refreshNearby({ lat: picked.lat, lng: picked.lng, accuracyM: null });
+    void refreshNearby({ lat: picked.lat, lng: picked.lng, accuracyM: null }, { force: true });
   }
 }
 
 watch(
   () => [userCoords.value?.lat, userCoords.value?.lng] as const,
   ([lat, lng], [prevLat, prevLng]) => {
-    if (typeof lat === "number" && typeof lng === "number" && (lat !== prevLat || lng !== prevLng)) {
+    if (
+      prevLat !== undefined &&
+      prevLng !== undefined &&
+      typeof lat === "number" &&
+      typeof lng === "number" &&
+      (lat !== prevLat || lng !== prevLng)
+    ) {
       void refreshNearby({ lat, lng, accuracyM: userCoords.value?.accuracyM ?? null });
     }
   },
@@ -166,14 +176,29 @@ onMounted(async () => {
 
 <template>
   <OfflineFallbackCard
-    v-if="!isOnline"
+    v-if="!isOnline && !hasCachedForActiveTab"
     title="You are currently offline"
     description="AirNotes require a connection to unlock nearby location-bound messages."
-    :retrying="loading"
-    @retry="void detectLocationAndLoad()"
+    :retrying="loading || loadingMine"
+    @retry="activeTab === 'mine' ? void refreshMyNotes({ force: true }) : void detectLocationAndLoad()"
   />
 
   <div v-else class="space-y-4">
+    <div
+      v-if="!isOnline && hasCachedForActiveTab"
+      class="surface-card flex items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 p-3.5 text-xs"
+    >
+      <p class="text-foreground">
+        You are offline — showing cached AirNotes. Reconnect to unlock or refresh.
+      </p>
+      <button
+        type="button"
+        class="theme-motion min-h-9 shrink-0 rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground"
+        @click="activeTab === 'mine' ? void refreshMyNotes({ force: true }) : void refreshNearby(undefined, { force: true })"
+      >
+        Retry
+      </button>
+    </div>
     <!-- Top Mode Switcher (Nearby vs My AirNotes) -->
     <div
       v-if="authed"
@@ -271,9 +296,9 @@ onMounted(async () => {
             <button
               type="button"
               :disabled="loading || geoStatus === 'locating'"
-              aria-label="Refresh GPS & AirNotes"
+              aria-label="Refresh AirNotes"
               class="theme-motion inline-flex min-h-8 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-[11px] font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50"
-              @click="void detectLocationAndLoad(true)"
+              @click="userCoords ? void refreshNearby(undefined, { force: true }) : void detectLocationAndLoad(true)"
             >
               <RefreshCw :class="cn('size-3', loading && 'animate-spin')" aria-hidden="true" />
             </button>
@@ -481,7 +506,22 @@ onMounted(async () => {
 
     <!-- My AirNotes Tab -->
     <template v-else>
-      <div v-if="loadingMine" class="surface-card flex items-center justify-center gap-2 p-8 text-xs text-muted-foreground">
+      <div class="flex items-center justify-between gap-2 px-0.5">
+        <p class="text-xs font-semibold text-muted-foreground tabular-nums">
+          Your AirNotes ({{ myNotes.length }})
+        </p>
+        <button
+          type="button"
+          :disabled="loadingMine"
+          aria-label="Refresh My AirNotes"
+          class="theme-motion inline-flex min-h-8 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-[11px] font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50"
+          @click="void refreshMyNotes({ force: true })"
+        >
+          <RefreshCw :class="cn('size-3', loadingMine && 'animate-spin')" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div v-if="loadingMine && myNotes.length === 0" class="surface-card flex items-center justify-center gap-2 p-8 text-xs text-muted-foreground">
         <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
         <span>Loading your AirNotes…</span>
       </div>

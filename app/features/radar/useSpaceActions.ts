@@ -1,6 +1,8 @@
 import type { ComputedRef, Ref } from "vue";
 import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
+import { TTL_SPACES_SNAPSHOT_MS } from "~/config/cacheTtls";
+import { dedupeInflight, readViewCache, writeViewCache } from "~/utils/view-cache";
 import { OPEN_POOL } from "~~/shared/matchbox/seed";
 import {
   DEFAULT_CHECKIN_TTL_MINUTES,
@@ -29,6 +31,8 @@ export interface SpaceActionsDeps {
   activeSpaceIds: ComputedRef<string[]>;
   isSpaceActive: (poolId: string) => boolean;
 }
+
+const POOLS_SYNCED_CACHE_KEY = "spaces:snapshot:synced";
 
 export function useSpaceActions(deps: SpaceActionsDeps) {
   const {
@@ -116,72 +120,90 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
     }
   };
 
-  const syncPools = async () => {
+  const syncPools = async (options?: { force?: boolean }) => {
     if (!authed.value || !radarSpacesEnabled.value) return;
-    try {
-      const currentJoinedNonOpen = joinedSpaceIds.value.filter((id) => id !== "open");
-      const res = await apiClient.radar.snapshot({
-        joinedShortIds: currentJoinedNonOpen,
-      });
-      if (!res) return;
+    if (!options?.force && state.value.pools.length > 0) {
+      const marker = readViewCache<boolean>(POOLS_SYNCED_CACHE_KEY, TTL_SPACES_SNAPSHOT_MS);
+      if (marker?.fresh) {
+        return;
+      }
+    }
 
-      const s = state.value;
-      const existingById = new Map(s.pools.map((p) => [p.id, p]));
-      const nextPools: MatchPool[] = [];
-
-      const remoteOpen = (res.pools ?? []).find((p) => p.id === "open");
-      const existingOpen = existingById.get("open") ?? { ...OPEN_POOL };
-      nextPools.push({
-        ...existingOpen,
-        remoteVisitors: remoteOpen?.liveVisitors ?? existingOpen.remoteVisitors ?? 0,
-      });
-
-      const joinedSet = new Set(normalizeSpaceLists(s.presence).joinedSpaceIds);
-
-      for (const remote of res.pools ?? []) {
-        if (remote.id === "open") continue;
-        if (!remote.hostedByMe && !joinedSet.has(remote.id)) continue;
-
-        const existing = existingById.get(remote.id);
-        nextPools.push({
-          id: remote.id,
-          name: remote.name,
-          kind: "space",
-          category: (remote.category as PoolCategory) ?? existing?.category ?? "other",
-          blurb: remote.blurb || existing?.blurb || "",
-          hostedByMe: remote.hostedByMe,
-          active: remote.active,
-          createdAt: existing?.createdAt ?? remote.createdAt,
-          remoteVisitors: remote.liveVisitors,
-          lat: remote.lat ?? existing?.lat ?? null,
-          lng: remote.lng ?? existing?.lng ?? null,
-          radiusM: remote.radiusM ?? existing?.radiusM ?? 300,
-          discoverableOnMap: remote.discoverableOnMap ?? existing?.discoverableOnMap ?? true,
-          requirePreapproval: remote.requirePreapproval ?? existing?.requirePreapproval ?? false,
-          feedPaused: remote.feedPaused ?? existing?.feedPaused ?? false,
-          checkinTtlMinutes:
-            remote.checkinTtlMinutes ?? existing?.checkinTtlMinutes ?? DEFAULT_CHECKIN_TTL_MINUTES,
-          endsAt: remote.endsAt ?? existing?.endsAt ?? null,
-          offers: remote.offers ?? existing?.offers,
-          offer: remote.offer
-            ? {
-                ...remote.offer,
-                redemptions: Math.max(
-                  remote.offer.redemptions,
-                  existing?.offer?.redemptions ?? 0,
-                ),
-              }
-            : undefined,
+    const run = async () => {
+      try {
+        const currentJoinedNonOpen = joinedSpaceIds.value.filter((id) => id !== "open");
+        const res = await apiClient.radar.snapshot({
+          joinedShortIds: currentJoinedNonOpen,
         });
-      }
+        if (!res) return;
 
-      state.value = { ...s, pools: nextPools };
+        writeViewCache(POOLS_SYNCED_CACHE_KEY, true);
+        const s = state.value;
+        const existingById = new Map(s.pools.map((p) => [p.id, p]));
+        const nextPools: MatchPool[] = [];
 
-      if (res.missingShortIds && res.missingShortIds.length > 0) {
-        markSpacesRemoved(res.missingShortIds, true);
+        const remoteOpen = (res.pools ?? []).find((p) => p.id === "open");
+        const existingOpen = existingById.get("open") ?? { ...OPEN_POOL };
+        nextPools.push({
+          ...existingOpen,
+          remoteVisitors: remoteOpen?.liveVisitors ?? existingOpen.remoteVisitors ?? 0,
+        });
+
+        const joinedSet = new Set(normalizeSpaceLists(s.presence).joinedSpaceIds);
+
+        for (const remote of res.pools ?? []) {
+          if (remote.id === "open") continue;
+          if (!remote.hostedByMe && !joinedSet.has(remote.id)) continue;
+
+          const existing = existingById.get(remote.id);
+          nextPools.push({
+            id: remote.id,
+            name: remote.name,
+            kind: "space",
+            category: (remote.category as PoolCategory) ?? existing?.category ?? "other",
+            blurb: remote.blurb || existing?.blurb || "",
+            hostedByMe: remote.hostedByMe,
+            active: remote.active,
+            createdAt: existing?.createdAt ?? remote.createdAt,
+            remoteVisitors: remote.liveVisitors,
+            lat: remote.lat ?? existing?.lat ?? null,
+            lng: remote.lng ?? existing?.lng ?? null,
+            radiusM: remote.radiusM ?? existing?.radiusM ?? 300,
+            discoverableOnMap: remote.discoverableOnMap ?? existing?.discoverableOnMap ?? true,
+            requirePreapproval: remote.requirePreapproval ?? existing?.requirePreapproval ?? false,
+            feedPaused: remote.feedPaused ?? existing?.feedPaused ?? false,
+            checkinTtlMinutes:
+              remote.checkinTtlMinutes ?? existing?.checkinTtlMinutes ?? DEFAULT_CHECKIN_TTL_MINUTES,
+            endsAt: remote.endsAt ?? existing?.endsAt ?? null,
+            offers: remote.offers ?? existing?.offers,
+            offer: remote.offer
+              ? {
+                  ...remote.offer,
+                  redemptions: Math.max(
+                    remote.offer.redemptions,
+                    existing?.offer?.redemptions ?? 0,
+                  ),
+                }
+              : undefined,
+          });
+        }
+
+        if (JSON.stringify(s.pools) !== JSON.stringify(nextPools)) {
+          state.value = { ...s, pools: nextPools };
+        }
+
+        if (res.missingShortIds && res.missingShortIds.length > 0) {
+          markSpacesRemoved(res.missingShortIds, true);
+        }
+      } catch {
+        /* ignore offline / mock errors */
       }
-    } catch {
-      /* ignore offline / mock errors */
+    };
+
+    if (options?.force) {
+      await run();
+    } else {
+      await dedupeInflight("matchbox:syncPools", run);
     }
   };
 

@@ -19,10 +19,18 @@ import { apiClient } from "~/adapters/web/apiClient";
 import LocationContextBar from "~/components/location/LocationContextBar.vue";
 import PoolCategoryIcon from "~/components/matchbox/PoolCategoryIcon.vue";
 import { useUserLocation } from "~/features/location/useUserLocation";
+import { TTL_SPACES_NEARBY_MAP_MS } from "~/config/cacheTtls";
 import LeafletMapCanvas, { type MapMarkerItem } from "~/features/map/LeafletMapCanvas.vue";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import {
+  dedupeInflight,
+  readViewCache,
+  writeViewCache,
+} from "~/utils/view-cache";
 import { POOL_CATEGORY_LABELS, type PoolCategory } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
+
+const NEARBY_SPACES_CACHE_PREFIX = "spaces:nearby:";
 
 const {
   coords: userCoords,
@@ -32,14 +40,22 @@ const {
   detectGps,
   setManualLocation,
 } = useUserLocation();
-const radiusKm = ref<number>(10);
-const viewMode = ref<"map" | "list">("map");
+const radiusKm = useState<number>("dn:spaces:nearby:radius", () => 10);
+const viewMode = useState<"map" | "list">("dn:spaces:nearby:view", () => "map");
 const loading = ref(false);
 const loadError = ref<string | null>(null);
 const spaces = ref<NearbySpacePinDto[]>([]);
 const selectedSpaceId = ref<string | null>(null);
 const pinMode = ref(false);
 let requestSeq = 0;
+
+if (userCoords.value) {
+  const initialKey = `${NEARBY_SPACES_CACHE_PREFIX}${userCoords.value.lat.toFixed(3)},${userCoords.value.lng.toFixed(3)}:${radiusKm.value}`;
+  const cachedInitial = readViewCache<NearbySpacePinDto[]>(initialKey, TTL_SPACES_NEARBY_MAP_MS);
+  if (cachedInitial) {
+    applySpaces(cachedInitial.data);
+  }
+}
 
 const selectedSpace = computed(
   () => spaces.value.find((s) => s.id === selectedSpaceId.value) ?? spaces.value[0] ?? null,
@@ -68,26 +84,48 @@ function formatDistance(distanceM: number): string {
   return `${(distanceM / 1000).toFixed(1)} km`;
 }
 
-async function fetchNearby(coords: { lat: number; lng: number }) {
+function applySpaces(next: NearbySpacePinDto[]) {
+  spaces.value = next;
+  if (next.length > 0 && !next.some((s) => s.id === selectedSpaceId.value)) {
+    selectedSpaceId.value = next[0]!.id;
+  } else if (next.length === 0) {
+    selectedSpaceId.value = null;
+  }
+}
+
+async function fetchNearby(
+  coords: { lat: number; lng: number },
+  options?: { force?: boolean },
+) {
+  const cacheKey = `${NEARBY_SPACES_CACHE_PREFIX}${coords.lat.toFixed(3)},${coords.lng.toFixed(3)}:${radiusKm.value}`;
+  const cached = readViewCache<NearbySpacePinDto[]>(cacheKey, TTL_SPACES_NEARBY_MAP_MS);
+  if (cached) {
+    applySpaces(cached.data);
+    loadError.value = null;
+    if (!options?.force && cached.fresh) {
+      return;
+    }
+  }
+
   const seq = ++requestSeq;
   loading.value = true;
   loadError.value = null;
   try {
-    const res = await apiClient.radar.nearby({
-      lat: coords.lat,
-      lng: coords.lng,
-      radiusKm: radiusKm.value,
-    });
+    const fetchFn = () =>
+      apiClient.radar.nearby({
+        lat: coords.lat,
+        lng: coords.lng,
+        radiusKm: radiusKm.value,
+      });
+    const res = options?.force ? await fetchFn() : await dedupeInflight(cacheKey, fetchFn);
     if (seq !== requestSeq) return;
-    spaces.value = res.spaces;
-    if (res.spaces.length > 0 && !res.spaces.some((s) => s.id === selectedSpaceId.value)) {
-      selectedSpaceId.value = res.spaces[0]!.id;
-    } else if (res.spaces.length === 0) {
-      selectedSpaceId.value = null;
-    }
+    applySpaces(res.spaces);
+    writeViewCache(cacheKey, res.spaces);
   } catch (e) {
     if (seq !== requestSeq) return;
-    loadError.value = sanitizeErrorMessage(e, "Could not load nearby Spaces right now.");
+    if (spaces.value.length === 0) {
+      loadError.value = sanitizeErrorMessage(e, "Could not load nearby Spaces right now.");
+    }
   } finally {
     if (seq === requestSeq) {
       loading.value = false;
@@ -96,16 +134,12 @@ async function fetchNearby(coords: { lat: number; lng: number }) {
 }
 
 async function detectAndLoad(forceFresh = false) {
-  const prevLat = userCoords.value?.lat;
-  const prevLng = userCoords.value?.lng;
   const next = forceFresh ? await detectGps({ forceFresh: true }) : await ensureLocation();
   if (!next) {
     if (geoError.value) toast.error(geoError.value);
     return;
   }
-  if (next.lat === prevLat && next.lng === prevLng) {
-    await fetchNearby({ lat: next.lat, lng: next.lng });
-  }
+  await fetchNearby({ lat: next.lat, lng: next.lng }, { force: forceFresh });
 }
 
 function handlePickMapSpot(picked: { lat: number; lng: number }) {
@@ -119,14 +153,20 @@ function handlePickMapSpot(picked: { lat: number; lng: number }) {
   pinMode.value = false;
   toast.success("Pinned search area on map.");
   if (sameCoords) {
-    void fetchNearby({ lat: picked.lat, lng: picked.lng });
+    void fetchNearby({ lat: picked.lat, lng: picked.lng }, { force: true });
   }
 }
 
 watch(
   () => [userCoords.value?.lat, userCoords.value?.lng] as const,
   ([lat, lng], [prevLat, prevLng]) => {
-    if (typeof lat === "number" && typeof lng === "number" && (lat !== prevLat || lng !== prevLng)) {
+    if (
+      prevLat !== undefined &&
+      prevLng !== undefined &&
+      typeof lat === "number" &&
+      typeof lng === "number" &&
+      (lat !== prevLat || lng !== prevLng)
+    ) {
       void fetchNearby({ lat, lng });
     }
   },
@@ -214,7 +254,7 @@ onMounted(() => {
             :disabled="loading || geoStatus === 'locating'"
             aria-label="Refresh nearby map"
             class="theme-motion inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-60"
-            @click="userCoords ? void fetchNearby(userCoords) : void detectAndLoad(true)"
+            @click="userCoords ? void fetchNearby(userCoords, { force: true }) : void detectAndLoad(true)"
           >
             <RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" aria-hidden="true" />
           </button>

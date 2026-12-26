@@ -1,6 +1,6 @@
 import { computed, watch } from "vue";
-import { apiClient } from "~/adapters/web/apiClient";
 import { useAuthed } from "~/composables/useAuthed";
+import { fetchProfileCached } from "~/features/profile/useCachedProfile";
 import {
   hydrateMatchboxState,
   normalizeSpaceLists,
@@ -67,7 +67,7 @@ export function useMatchbox() {
       return;
     }
     try {
-      const res = await apiClient.profile.get();
+      const res = await fetchProfileCached();
       if (res?.balance) {
         remoteBalance.value = res.balance;
       }
@@ -170,16 +170,6 @@ export function useMatchbox() {
       { immediate: true },
     );
 
-    setInterval(() => {
-      if (
-        authed.value &&
-        canAccessRadarSpaces.value &&
-        (typeof navigator === "undefined" || navigator.onLine !== false) &&
-        (typeof document === "undefined" || document.visibilityState !== "hidden")
-      ) {
-        void spaceActions.syncPools();
-      }
-    }, 30_000);
     setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       const next = reconcileAppState(state.value);

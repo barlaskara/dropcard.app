@@ -28,6 +28,10 @@ import { useAuthed } from "~/composables/useAuthed";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { useSignOut } from "~/composables/useSignOut";
 import { apiClient } from "~/adapters/web/apiClient";
+import {
+  fetchProfileCached,
+  invalidateCachedProfile,
+} from "~/features/profile/useCachedProfile";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { saveCryptoIdentity } from "~~/shared/identity/identity";
 import type { AvatarCustomConfig } from "~~/shared/identity/types";
@@ -130,8 +134,7 @@ watch(
       gender.value = "";
       return;
     }
-    apiClient.profile
-      .get()
+    fetchProfileCached()
       .then((p) => {
         if (!p) return;
         firstName.value = p.first_name ?? "";
@@ -220,6 +223,7 @@ async function handleAvatarSave(patch: {
         anonymity: patch.anonymity,
         avatarSeed: identity.value.avatarSeed || identity.value.publicKeyHex,
       });
+      invalidateCachedProfile();
       toast.success(canAccessRadarSpaces.value ? "Avatar synced to Profile & Radar" : "Avatar synced to Profile");
     } catch {
       toast.success("Avatar saved locally");

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
-import { Compass, Layers, Loader2, Store } from "lucide-vue-next";
+import { onMounted, ref, watch } from "vue";
+import { Compass, Layers, Loader2, RefreshCw, Store } from "lucide-vue-next";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import FeatureUnavailableCard from "~/components/matchbox/FeatureUnavailableCard.vue";
 import NearbySpacesMap from "~/components/matchbox/NearbySpacesMap.vue";
@@ -9,6 +9,7 @@ import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
 import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
 import SpacesManager from "~/components/matchbox/SpacesManager.vue";
 import { useAuthed } from "~/composables/useAuthed";
+import { useMatchbox } from "~/composables/useMatchbox";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import type { MatchPool } from "~~/shared/matchbox/types";
 import { cn } from "~~/shared/utils";
@@ -23,9 +24,34 @@ useSeoMeta({
 
 const route = useRoute();
 const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
+const { syncPools } = useMatchbox();
 const isOnline = useOnlineStatus();
 const retrying = ref(false);
+const refreshingSpaces = ref(false);
 const spacesTab = ref<"mine" | "map">(route.query.view === "map" ? "map" : "mine");
+const mapEverOpened = ref(spacesTab.value === "map");
+
+watch(spacesTab, (tab) => {
+  if (tab === "map") {
+    mapEverOpened.value = true;
+  }
+});
+
+async function handleRefreshSpaces() {
+  if (refreshingSpaces.value) return;
+  refreshingSpaces.value = true;
+  try {
+    await syncPools({ force: true });
+  } finally {
+    refreshingSpaces.value = false;
+  }
+}
+
+onMounted(() => {
+  if (authed.value && canAccessRadarSpaces.value) {
+    void syncPools();
+  }
+});
 
 async function retryConnection() {
   if (retrying.value) return;
@@ -68,13 +94,24 @@ function handleOpenFeed(pool: MatchPool) {
 <template>
   <AppShell title="Spaces" subtitle="Venue Spaces &amp; Nearby Map">
     <template v-if="authed && canAccessRadarSpaces" #right>
-      <NuxtLink
-        to="/host"
-        class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
-      >
-        <Store class="size-3.5 text-primary" aria-hidden="true" />
-        <span>Host Mode</span>
-      </NuxtLink>
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          :disabled="refreshingSpaces"
+          aria-label="Refresh Spaces"
+          class="theme-motion inline-flex min-h-9 items-center justify-center rounded-xl border border-border bg-secondary px-2.5 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-60"
+          @click="void handleRefreshSpaces()"
+        >
+          <RefreshCw :class="cn('size-3.5', refreshingSpaces && 'animate-spin')" aria-hidden="true" />
+        </button>
+        <NuxtLink
+          to="/host"
+          class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
+        >
+          <Store class="size-3.5 text-primary" aria-hidden="true" />
+          <span>Host Mode</span>
+        </NuxtLink>
+      </div>
     </template>
 
     <template v-if="authed && canAccessRadarSpaces" #tabs>
@@ -146,9 +183,9 @@ function handleOpenFeed(pool: MatchPool) {
         </button>
       </div>
 
-      <NearbySpacesMap v-if="spacesTab === 'map'" />
+      <NearbySpacesMap v-if="mapEverOpened" v-show="spacesTab === 'map'" />
 
-      <template v-else>
+      <div v-show="spacesTab === 'mine'" class="space-y-4">
         <OfflineFallbackCard
           v-if="!isOnline && (!authReady || !authed)"
           title="You are currently offline"
@@ -177,7 +214,7 @@ function handleOpenFeed(pool: MatchPool) {
           @open-radar="handleOpenRadar"
           @open-feed="handleOpenFeed"
         />
-      </template>
+      </div>
     </div>
   </AppShell>
 </template>
