@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AVATAR_ACCESSORY_STYLES,
   AVATAR_BACKS,
+  AVATAR_EYE_COLORS,
   AVATAR_EYE_STYLES,
   AVATAR_FACIAL_HAIR_STYLES,
   AVATAR_HAIRS,
@@ -89,6 +90,7 @@ describe("@dropnote/ui avatar utilities", () => {
       skinIndex: 8,
       hairIndex: 10,
       hairStyle: 9,
+      eyeColor: 4,
       eyebrows: 4,
       eyes: 5,
       nose: 3,
@@ -99,10 +101,20 @@ describe("@dropnote/ui avatar utilities", () => {
       accessory: 7,
     });
 
+    const hex6 = /^#[0-9a-f]{6}$/i;
     expect(custom.back).toBe(AVATAR_BACKS[9]);
+    expect(custom.backAccent).toMatch(hex6);
+    expect(custom.backDeep).toMatch(hex6);
     expect(custom.skin).toBe(AVATAR_SKINS[8]);
+    expect(custom.skinShadow).toMatch(hex6);
+    expect(custom.skinHighlight).toMatch(hex6);
+    expect(custom.lipColor).toMatch(hex6);
     expect(custom.hair).toBe(AVATAR_HAIRS[10]);
+    expect(custom.hairDark).toMatch(hex6);
+    expect(custom.hairLight).toMatch(hex6);
     expect(custom.hairStyle).toBe(AVATAR_HAIR_STYLES.length - 1);
+    expect(custom.eyeColorIndex).toBe(4);
+    expect(custom.eyeColor).toBe(AVATAR_EYE_COLORS[4]);
     expect(custom.eyebrows).toBe(4);
     expect(custom.eyes).toBe(AVATAR_EYE_STYLES.length - 1);
     expect(custom.nose).toBe(AVATAR_NOSE_STYLES.length - 1);
@@ -110,6 +122,8 @@ describe("@dropnote/ui avatar utilities", () => {
     expect(custom.facialHair).toBe(AVATAR_FACIAL_HAIR_STYLES.length - 1);
     expect(custom.outfit).toBe(AVATAR_OUTFIT_STYLES.length - 1);
     expect(custom.outfitColor).toBe(AVATAR_OUTFIT_COLORS[7]);
+    expect(custom.outfitDark).toMatch(hex6);
+    expect(custom.outfitLight).toMatch(hex6);
     expect(custom.outfitColorIndex).toBe(7);
     expect(custom.accessory).toBe(7);
     expect(custom.accessories).toEqual([7]);
@@ -136,6 +150,8 @@ describe("@dropnote/ui avatar utilities", () => {
           expect(cfg.hairIndex).toBeLessThan(AVATAR_HAIRS.length);
           expect(cfg.hairStyle).toBeGreaterThanOrEqual(0);
           expect(cfg.hairStyle).toBeLessThan(AVATAR_HAIR_STYLES.length);
+          expect(cfg.eyeColor).toBeGreaterThanOrEqual(0);
+          expect(cfg.eyeColor).toBeLessThan(AVATAR_EYE_COLORS.length);
           expect(cfg.eyes).toBeGreaterThanOrEqual(0);
           expect(cfg.eyes).toBeLessThan(AVATAR_EYE_STYLES.length);
           expect(cfg.nose).toBeGreaterThanOrEqual(0);

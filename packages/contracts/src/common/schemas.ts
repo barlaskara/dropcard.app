@@ -65,6 +65,7 @@ export const avatarConfigSchema = z
     skinIndex: z.number().int().min(0).max(20).optional(),
     hairIndex: z.number().int().min(0).max(20).optional(),
     hairStyle: z.number().int().min(0).max(15).optional(),
+    eyeColor: z.number().int().min(0).max(15).optional(),
     eyebrows: z.number().int().min(0).max(10).optional(),
     eyes: z.number().int().min(0).max(10).optional(),
     nose: z.number().int().min(0).max(10).optional(),

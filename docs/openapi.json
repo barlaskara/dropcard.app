@@ -1249,6 +1249,11 @@
                                             "minimum": 0,
                                             "maximum": 15
                                           },
+                                          "eyeColor": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 15
+                                          },
                                           "eyebrows": {
                                             "type": "integer",
                                             "minimum": 0,
@@ -1582,6 +1587,11 @@
                                           "maximum": 20
                                         },
                                         "hairStyle": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 15
+                                        },
+                                        "eyeColor": {
                                           "type": "integer",
                                           "minimum": 0,
                                           "maximum": 15
@@ -4020,6 +4030,11 @@
                                     "minimum": 0,
                                     "maximum": 15
                                   },
+                                  "eyeColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
+                                  },
                                   "eyebrows": {
                                     "type": "integer",
                                     "minimum": 0,
@@ -4301,6 +4316,11 @@
                               "maximum": 20
                             },
                             "hairStyle": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 15
+                            },
+                            "eyeColor": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 15
@@ -4644,6 +4664,11 @@
                             "minimum": 0,
                             "maximum": 15
                           },
+                          "eyeColor": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 15
+                          },
                           "eyebrows": {
                             "type": "integer",
                             "minimum": 0,
@@ -4970,6 +4995,11 @@
                         "maximum": 20
                       },
                       "hairStyle": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 15
+                      },
+                      "eyeColor": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 15
@@ -6878,6 +6908,11 @@
                                     "minimum": 0,
                                     "maximum": 15
                                   },
+                                  "eyeColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
+                                  },
                                   "eyebrows": {
                                     "type": "integer",
                                     "minimum": 0,
@@ -7169,6 +7204,11 @@
                                   "minimum": 0,
                                   "maximum": 15
                                 },
+                                "eyeColor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
+                                },
                                 "eyebrows": {
                                   "type": "integer",
                                   "minimum": 0,
@@ -7420,6 +7460,11 @@
                                   "maximum": 20
                                 },
                                 "hairStyle": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyeColor": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
@@ -7677,6 +7722,11 @@
                                     "minimum": 0,
                                     "maximum": 15
                                   },
+                                  "eyeColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
+                                  },
                                   "eyebrows": {
                                     "type": "integer",
                                     "minimum": 0,
@@ -7868,6 +7918,11 @@
                                   "maximum": 20
                                 },
                                 "hairStyle": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyeColor": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
@@ -8074,6 +8129,11 @@
                                   "maximum": 20
                                 },
                                 "hairStyle": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyeColor": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
@@ -8961,6 +9021,11 @@
                                     "maximum": 20
                                   },
                                   "hairStyle": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
+                                  },
+                                  "eyeColor": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 15
@@ -10137,6 +10202,11 @@
                                     "minimum": 0,
                                     "maximum": 15
                                   },
+                                  "eyeColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
+                                  },
                                   "eyebrows": {
                                     "type": "integer",
                                     "minimum": 0,
@@ -10483,6 +10553,11 @@
                                     "minimum": 0,
                                     "maximum": 15
                                   },
+                                  "eyeColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
+                                  },
                                   "eyebrows": {
                                     "type": "integer",
                                     "minimum": 0,
@@ -10756,6 +10831,11 @@
                                   "maximum": 20
                                 },
                                 "hairStyle": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyeColor": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
@@ -11087,6 +11167,11 @@
                                   "minimum": 0,
                                   "maximum": 15
                                 },
+                                "eyeColor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
+                                },
                                 "eyebrows": {
                                   "type": "integer",
                                   "minimum": 0,
@@ -11398,6 +11483,11 @@
                                   "maximum": 20
                                 },
                                 "hairStyle": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyeColor": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
@@ -11838,6 +11928,11 @@
                                     "minimum": 0,
                                     "maximum": 15
                                   },
+                                  "eyeColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
+                                  },
                                   "eyebrows": {
                                     "type": "integer",
                                     "minimum": 0,
@@ -12050,6 +12145,11 @@
                                   "maximum": 20
                                 },
                                 "hairStyle": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyeColor": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
@@ -12269,6 +12369,11 @@
                                   "maximum": 20
                                 },
                                 "hairStyle": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyeColor": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 15
@@ -14951,6 +15056,11 @@
                                     "minimum": 0,
                                     "maximum": 15
                                   },
+                                  "eyeColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
+                                  },
                                   "eyebrows": {
                                     "type": "integer",
                                     "minimum": 0,
@@ -16727,6 +16837,11 @@
                                     "maximum": 20
                                   },
                                   "hairStyle": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
+                                  },
+                                  "eyeColor": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 15

@@ -67,6 +67,44 @@ export const AVATAR_OUTFIT_COLORS = [
   "#64748B",
 ] as const;
 
+export const AVATAR_EYE_COLORS = [
+  "#3E2723",
+  "#6D4C2D",
+  "#8B6B2E",
+  "#3D7A5A",
+  "#2F6DA8",
+  "#4B5563",
+] as const;
+
+const HEX6_RE = /^#([0-9a-fA-F]{6})$/;
+
+function parseHexRgb(hex: string): [number, number, number] | null {
+  const m = HEX6_RE.exec(hex.trim());
+  if (!m) return null;
+  const n = Number.parseInt(m[1]!, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function toHex2(n: number): string {
+  return Math.max(0, Math.min(255, Math.round(n)))
+    .toString(16)
+    .padStart(2, "0");
+}
+
+/**
+ * Pure zero-dependency RGB color mixer. Blends `hexA` toward `hexB` by `ratio` (clamped 0..1).
+ */
+export function mixHex(hexA: string, hexB: string, ratio: number): string {
+  const a = parseHexRgb(hexA);
+  const b = parseHexRgb(hexB);
+  if (!a || !b) return hexA;
+  const t = Math.max(0, Math.min(1, ratio));
+  const r = a[0] + (b[0] - a[0]) * t;
+  const g = a[1] + (b[1] - a[1]) * t;
+  const bl = a[2] + (b[2] - a[2]) * t;
+  return `#${toHex2(r)}${toHex2(g)}${toHex2(bl)}`;
+}
+
 export const AVATAR_HAIR_STYLES = [
   "Classic",
   "Wavy",
@@ -220,9 +258,18 @@ function normalizeAccessories(
 
 export interface AvatarArt {
   back: string;
+  backAccent: string;
+  backDeep: string;
   skin: string;
+  skinShadow: string;
+  skinHighlight: string;
+  lipColor: string;
   hair: string;
+  hairDark: string;
+  hairLight: string;
   hairStyle: number;
+  eyeColor: string;
+  eyeColorIndex: number;
   eyebrows: number;
   eyes: number;
   nose: number;
@@ -230,6 +277,8 @@ export interface AvatarArt {
   facialHair: number;
   outfit: number;
   outfitColor: string;
+  outfitDark: string;
+  outfitLight: string;
   outfitColorIndex: number;
   accessory: number;
   accessories: number[];
@@ -246,30 +295,50 @@ export function avatarArt(seed: string, config?: AvatarConfigDto): AvatarArt {
   const facialHairCount = AVATAR_FACIAL_HAIR_STYLES.length;
   const outfitCount = AVATAR_OUTFIT_STYLES.length;
 
+  const back =
+    config?.backIndex !== undefined
+      ? AVATAR_BACKS[Math.abs(config.backIndex) % AVATAR_BACKS.length]!
+      : pick(AVATAR_BACKS, h >>> 2);
+  const skin =
+    config?.skinIndex !== undefined
+      ? AVATAR_SKINS[Math.abs(config.skinIndex) % AVATAR_SKINS.length]!
+      : pick(AVATAR_SKINS, h >>> 5);
+  const hair =
+    config?.hairIndex !== undefined
+      ? AVATAR_HAIRS[Math.abs(config.hairIndex) % AVATAR_HAIRS.length]!
+      : pick(AVATAR_HAIRS, h >>> 9);
+
+  const eyeColorIndex =
+    config?.eyeColor !== undefined
+      ? Math.abs(config.eyeColor) % AVATAR_EYE_COLORS.length
+      : Math.abs(h2 >>> 19) % AVATAR_EYE_COLORS.length;
+  const eyeColor = AVATAR_EYE_COLORS[eyeColorIndex]!;
+
   const outfitColorIndex =
     config?.outfitColor !== undefined
       ? Math.abs(config.outfitColor) % AVATAR_OUTFIT_COLORS.length
       : Math.abs(h2 >>> 11) % AVATAR_OUTFIT_COLORS.length;
+  const outfitColor = AVATAR_OUTFIT_COLORS[outfitColorIndex]!;
 
   const accessories = normalizeAccessories(h, config);
 
   return {
-    back:
-      config?.backIndex !== undefined
-        ? AVATAR_BACKS[Math.abs(config.backIndex) % AVATAR_BACKS.length]!
-        : pick(AVATAR_BACKS, h >>> 2),
-    skin:
-      config?.skinIndex !== undefined
-        ? AVATAR_SKINS[Math.abs(config.skinIndex) % AVATAR_SKINS.length]!
-        : pick(AVATAR_SKINS, h >>> 5),
-    hair:
-      config?.hairIndex !== undefined
-        ? AVATAR_HAIRS[Math.abs(config.hairIndex) % AVATAR_HAIRS.length]!
-        : pick(AVATAR_HAIRS, h >>> 9),
+    back,
+    backAccent: mixHex(back, "#FFFFFF", 0.45),
+    backDeep: mixHex(back, "#334155", 0.14),
+    skin,
+    skinShadow: mixHex(skin, "#6B2D1A", 0.26),
+    skinHighlight: mixHex(skin, "#FFFFFF", 0.24),
+    lipColor: mixHex(skin, "#B84A4A", 0.44),
+    hair,
+    hairDark: mixHex(hair, "#0B0912", 0.34),
+    hairLight: mixHex(hair, "#FFFFFF", 0.26),
     hairStyle:
       config?.hairStyle !== undefined
         ? Math.abs(config.hairStyle) % hairCount
         : (h >>> 13) % hairCount,
+    eyeColor,
+    eyeColorIndex,
     eyebrows:
       config?.eyebrows !== undefined
         ? Math.abs(config.eyebrows) % browCount
@@ -295,7 +364,9 @@ export function avatarArt(seed: string, config?: AvatarConfigDto): AvatarArt {
       config?.outfit !== undefined
         ? Math.abs(config.outfit) % outfitCount
         : (h2 >>> 15) % outfitCount,
-    outfitColor: AVATAR_OUTFIT_COLORS[outfitColorIndex]!,
+    outfitColor,
+    outfitDark: mixHex(outfitColor, "#09090B", 0.28),
+    outfitLight: mixHex(outfitColor, "#FFFFFF", 0.22),
     outfitColorIndex,
     accessory: accessories[0] ?? 0,
     accessories,
@@ -508,11 +579,25 @@ export function generateRandomAvatarConfig(options?: {
     accessories = toggleAvatarAccessory(accessories, rng() < 0.55 ? 3 : 10);
   }
 
+  // Eye color: weighted toward natural browns/hazel/green/blue
+  const eyeColor = pickWeighted(
+    [
+      { value: 0, weight: 3.5 },
+      { value: 1, weight: 3 },
+      { value: 2, weight: 2 },
+      { value: 3, weight: 1.5 },
+      { value: 4, weight: 1.5 },
+      { value: 5, weight: 0.7 },
+    ],
+    rng,
+  );
+
   return {
     backIndex: pickRandomIndex(AVATAR_BACKS.length, rng),
     skinIndex: pickRandomIndex(AVATAR_SKINS.length, rng),
     hairIndex,
     hairStyle,
+    eyeColor,
     eyebrows,
     eyes,
     nose: pickRandomIndex(AVATAR_NOSE_STYLES.length, rng),

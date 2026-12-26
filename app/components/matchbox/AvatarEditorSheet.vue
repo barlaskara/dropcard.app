@@ -11,6 +11,7 @@ import {
   AVATAR_ACCESSORY_ITEMS,
   AVATAR_BACKS,
   AVATAR_EYEBROW_STYLES,
+  AVATAR_EYE_COLORS,
   AVATAR_EYE_STYLES,
   AVATAR_FACIAL_HAIR_STYLES,
   AVATAR_HAIRS,
@@ -116,6 +117,7 @@ function makeInitialConfig(): AvatarCustomConfig {
       props.identity.avatarConfig?.hairIndex ??
       Math.max(0, AVATAR_HAIRS.indexOf(base.hair as (typeof AVATAR_HAIRS)[number])),
     hairStyle: props.identity.avatarConfig?.hairStyle ?? base.hairStyle,
+    eyeColor: props.identity.avatarConfig?.eyeColor ?? base.eyeColorIndex,
     eyebrows: props.identity.avatarConfig?.eyebrows ?? base.eyebrows,
     eyes: props.identity.avatarConfig?.eyes ?? base.eyes,
     nose: props.identity.avatarConfig?.nose ?? base.nose,
@@ -494,10 +496,10 @@ function handleSave() {
       </div>
 
       <!-- Colors -->
-      <div v-if="cartoonSection === 'colors'" class="space-y-3">
+      <div v-if="cartoonSection === 'colors'" class="space-y-2.5">
         <div>
-          <p class="mb-1.5 text-xs font-medium text-muted-foreground">Backdrop</p>
-          <div class="flex flex-wrap gap-2">
+          <p class="mb-1 text-xs font-medium text-muted-foreground">Backdrop</p>
+          <div class="flex flex-wrap gap-1.5">
             <button
               v-for="(hex, i) in AVATAR_BACKS"
               :key="hex"
@@ -505,7 +507,7 @@ function handleSave() {
               :aria-label="`Background color ${i + 1}`"
               :class="
                 cn(
-                  'size-9 rounded-full border-2 transition-transform',
+                  'size-8 rounded-full border-2 transition-transform',
                   config.backIndex === i ? 'scale-110 border-primary' : 'border-transparent',
                 )
               "
@@ -516,8 +518,8 @@ function handleSave() {
         </div>
 
         <div>
-          <p class="mb-1.5 text-xs font-medium text-muted-foreground">Skin tone</p>
-          <div class="flex flex-wrap gap-2">
+          <p class="mb-1 text-xs font-medium text-muted-foreground">Skin tone</p>
+          <div class="flex flex-wrap gap-1.5">
             <button
               v-for="(hex, i) in AVATAR_SKINS"
               :key="hex"
@@ -525,7 +527,7 @@ function handleSave() {
               :aria-label="`Skin tone ${i + 1}`"
               :class="
                 cn(
-                  'size-9 rounded-full border-2 transition-transform',
+                  'size-8 rounded-full border-2 transition-transform',
                   config.skinIndex === i ? 'scale-110 border-primary' : 'border-transparent',
                 )
               "
@@ -536,8 +538,8 @@ function handleSave() {
         </div>
 
         <div>
-          <p class="mb-1.5 text-xs font-medium text-muted-foreground">Hair color</p>
-          <div class="flex flex-wrap gap-2">
+          <p class="mb-1 text-xs font-medium text-muted-foreground">Hair color</p>
+          <div class="flex flex-wrap gap-1.5">
             <button
               v-for="(hex, i) in AVATAR_HAIRS"
               :key="hex"
@@ -545,7 +547,7 @@ function handleSave() {
               :aria-label="`Hair color ${i + 1}`"
               :class="
                 cn(
-                  'size-9 rounded-full border-2 transition-transform',
+                  'size-8 rounded-full border-2 transition-transform',
                   config.hairIndex === i ? 'scale-110 border-primary' : 'border-transparent',
                 )
               "
@@ -556,8 +558,28 @@ function handleSave() {
         </div>
 
         <div>
-          <p class="mb-1.5 text-xs font-medium text-muted-foreground">Outfit color</p>
-          <div class="flex flex-wrap gap-2">
+          <p class="mb-1 text-xs font-medium text-muted-foreground">Eye color</p>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="(hex, i) in AVATAR_EYE_COLORS"
+              :key="hex"
+              type="button"
+              :aria-label="`Eye color ${i + 1}`"
+              :class="
+                cn(
+                  'size-8 rounded-full border-2 transition-transform',
+                  config.eyeColor === i ? 'scale-110 border-primary' : 'border-transparent',
+                )
+              "
+              :style="{ backgroundColor: hex }"
+              @click="config = { ...config, eyeColor: i }"
+            />
+          </div>
+        </div>
+
+        <div>
+          <p class="mb-1 text-xs font-medium text-muted-foreground">Outfit color</p>
+          <div class="flex flex-wrap gap-1.5">
             <button
               v-for="(hex, i) in AVATAR_OUTFIT_COLORS"
               :key="hex"
@@ -565,7 +587,7 @@ function handleSave() {
               :aria-label="`Outfit color ${i + 1}`"
               :class="
                 cn(
-                  'size-9 rounded-full border-2 transition-transform',
+                  'size-8 rounded-full border-2 transition-transform',
                   config.outfitColor === i ? 'scale-110 border-primary' : 'border-transparent',
                 )
               "
