@@ -52,6 +52,7 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
               COALESCE(feed_paused, false) AS feed_paused
        FROM public.spaces
        WHERE lower(short_id) = lower($1)
+         AND lower(short_id) <> 'open'
        LIMIT 1`,
       [shortId.trim()],
     );
@@ -83,6 +84,7 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
        FROM public.space_posts sp
        JOIN public.spaces s ON s.id = sp.space_id
        WHERE sp.id = $1
+         AND lower(s.short_id) <> 'open'
        LIMIT 1`,
       [postId],
     );
@@ -114,6 +116,7 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
        FROM public.space_post_comments c
        JOIN public.spaces s ON s.id = c.space_id
        WHERE c.id = $1
+         AND lower(s.short_id) <> 'open'
        LIMIT 1`,
       [commentId],
     );

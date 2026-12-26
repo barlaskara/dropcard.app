@@ -99,15 +99,6 @@ export class SpaceFeedService {
     this.now = deps.now ?? (() => Date.now());
   }
 
-  private assertNotOpenSpace(shortId: string): void {
-    if (shortId.trim().toLowerCase() === "open") {
-      throw new ForbiddenError(
-        "Open Space does not have a public feed. Use AirNotes for location-bound public posts.",
-        { code: "OPEN_SPACE_FEED_DISABLED" },
-      );
-    }
-  }
-
   private resolveModeratorContext(
     space: SpaceFeedSpaceInfo,
     actor: SpaceFeedActor,
@@ -133,13 +124,11 @@ export class SpaceFeedService {
   }
 
   async listFeed(actor: SpaceFeedActor, input: SpaceFeedListInput): Promise<SpaceFeedListOutput> {
-    this.assertNotOpenSpace(input.shortId);
     const space = await this.repo.findSpaceByShortId(input.shortId);
     const nowMs = this.now();
     if (!space || !space.active || isSpaceExpired(space.ends_at, nowMs)) {
       throw new NotFoundError("This Space is unavailable or has expired.");
     }
-    this.assertNotOpenSpace(space.short_id);
 
     const modCtx = this.resolveModeratorContext(space, actor);
     const canModerate = modCtx !== null;
@@ -198,7 +187,6 @@ export class SpaceFeedService {
     space: SpaceFeedSpaceInfo,
     actor: SpaceFeedActor,
   ): Promise<{ isModerator: boolean }> {
-    this.assertNotOpenSpace(space.short_id);
     const nowMs = this.now();
     if (!space.active || isSpaceExpired(space.ends_at, nowMs)) {
       throw new NotFoundError("This Space is unavailable or has expired.");
@@ -236,7 +224,6 @@ export class SpaceFeedService {
     actor: SpaceFeedActor,
     input: SpacePostCreateInput,
   ): Promise<SpacePostCreateOutput> {
-    this.assertNotOpenSpace(input.shortId);
     const check = validateTextNoLinks(input.body);
     if (!check.ok) {
       throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
@@ -357,7 +344,6 @@ export class SpaceFeedService {
     if (!space) {
       throw new NotFoundError("Post not found.");
     }
-    this.assertNotOpenSpace(space.short_id);
 
     const modCtx = this.resolveModeratorContext(space, actor);
     const nowMs = this.now();
@@ -466,12 +452,10 @@ export class SpaceFeedService {
     actor: SpaceFeedActor,
     input: SpaceFeedModerateInput,
   ): Promise<SpaceFeedModerateOutput> {
-    this.assertNotOpenSpace(input.shortId);
     const space = await this.repo.findSpaceByShortId(input.shortId);
     if (!space) {
       throw new NotFoundError("Space not found.");
     }
-    this.assertNotOpenSpace(space.short_id);
 
     const modCtx = this.resolveModeratorContext(space, actor);
     if (!modCtx) {

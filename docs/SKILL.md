@@ -74,7 +74,7 @@ DropNote is a Nuxt 4 + Vue 3 + Nitro + PostgreSQL (`pg.Pool` + S3-compatible obj
 2. **Spaces 2.0 (`modules/radar`, `modules/space-feed`, `modules/host-portal`):**
    - Physical QR + GPS geofenced check-in with automatic pause-on-exit/resume (`space_checkins` / `pool_checkins`).
    - Mutuality action is **`Wave`** (supporting multi-promo Space offers & hosted venue Space Feed posts/comments/votes filtered by active check-in).
-   - **Open Space (`short_id === "open"`) has no public feed** (`OPEN_SPACE_FEED_DISABLED` on reads/posts/moderation); all location-bound public posts live exclusively in **AirNotes**. Open Nearby remains available for Radar people discovery.
+   - **Open Space (`short_id === "open"`) has no public feed** (excluded in `SpaceFeedRepository`); all location-bound public posts live exclusively in **AirNotes**. Open Nearby remains available for Radar people discovery.
    - Author-only inline editing (`POST /api/spaces/feed/post-edit`, `POST /api/spaces/feed/comment-edit`) enforces `assertCanWriteToSpace` + `validateTextNoLinks` and sets explicit `edited_at`.
    - Nearby discovery (`NearbySpacesMap.vue` + `RadarService`) surfaces anonymized live headcounts and Console Admin-approved `verifiedVenue` badges (`Verified`), with `RadarFilterSheet.vue` supporting OSM address search alongside `useUserLocation`.
 2. **AirNotes (`/airnotes`, `/drop/airnote`, `modules/airnotes`, `Migrations 13, 15`):**

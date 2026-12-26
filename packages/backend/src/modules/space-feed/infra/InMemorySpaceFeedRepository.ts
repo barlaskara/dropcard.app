@@ -34,19 +34,22 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
 
   async findSpaceByShortId(shortId: string): Promise<SpaceFeedSpaceInfo | null> {
     const lower = shortId.trim().toLowerCase();
+    if (lower === "open") return null;
     return this.spaces.find((s) => s.short_id.toLowerCase() === lower) ?? null;
   }
 
   async findSpaceByPostId(postId: string): Promise<SpaceFeedSpaceInfo | null> {
     const post = this.posts.find((p) => p.id === postId);
     if (!post) return null;
-    return this.spaces.find((s) => s.id === post.space_id) ?? null;
+    const space = this.spaces.find((s) => s.id === post.space_id) ?? null;
+    return space && space.short_id.toLowerCase() !== "open" ? space : null;
   }
 
   async findSpaceByCommentId(commentId: string): Promise<SpaceFeedSpaceInfo | null> {
     const comment = this.comments.find((c) => c.id === commentId);
     if (!comment) return null;
-    return this.spaces.find((s) => s.id === comment.space_id) ?? null;
+    const space = this.spaces.find((s) => s.id === comment.space_id) ?? null;
+    return space && space.short_id.toLowerCase() !== "open" ? space : null;
   }
 
   async findUserCheckinState(

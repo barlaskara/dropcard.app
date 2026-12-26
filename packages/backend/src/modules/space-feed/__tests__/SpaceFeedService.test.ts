@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LINK_NOT_ALLOWED_CODE } from "@dropnote/contracts";
-import { ForbiddenError, ValidationError } from "../../../kernel/errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "../../../kernel/errors";
 import { InMemorySpaceFeedRepository, SpaceFeedService } from "../index";
 
 function setupSpaceFeed(nowMs = 1_700_000_000_000) {
@@ -186,40 +186,38 @@ describe("SpaceFeedService", () => {
     expect(await repo.isUserMuted("space-cafe", "user-1", nowIso)).toBe(true);
   });
 
-  it("rejects Open Space feed reads, posts, and moderation with OPEN_SPACE_FEED_DISABLED", async () => {
-    const { service } = setupSpaceFeed();
+  it("treats the Open Space as non-existent in SpaceFeedRepository even with an active check-in", async () => {
+    const { repo, service, nowMs } = setupSpaceFeed();
+    const nowIso = new Date(nowMs).toISOString();
+    repo.spaces.push({
+      id: "space-open",
+      short_id: "open",
+      host_id: null,
+      host_device_id: null,
+      active: true,
+      ends_at: null,
+      require_preapproval: false,
+      feed_paused: false,
+    });
+    repo.checkins.push({
+      space_id: "space-open",
+      user_id: "user-1",
+      paused_at: null,
+      expires_at: new Date(nowMs + 3600_000).toISOString(),
+      last_seen_at: nowIso,
+    });
 
     for (const slug of ["open", "OPEN"]) {
       await expect(
         service.listFeed({ userId: "user-1", deviceId: "dev-1" }, { shortId: slug }),
-      ).rejects.toMatchObject({
-        name: "ForbiddenError",
-        details: { code: "OPEN_SPACE_FEED_DISABLED" },
-      });
+      ).rejects.toBeInstanceOf(NotFoundError);
 
       await expect(
         service.createPost(
           { userId: "user-1", deviceId: "dev-1" },
-          { shortId: slug, body: "Trying to post in open space" },
+          { shortId: slug, body: "Should not be allowed in open space" },
         ),
-      ).rejects.toMatchObject({
-        name: "ForbiddenError",
-        details: { code: "OPEN_SPACE_FEED_DISABLED" },
-      });
-
-      await expect(
-        service.moderate(
-          { userId: "user-admin", deviceId: "dev-admin", role: "admin" },
-          {
-            shortId: slug,
-            action: "hide_post",
-            targetId: "00000000-0000-4000-8000-000000000001",
-          },
-        ),
-      ).rejects.toMatchObject({
-        name: "ForbiddenError",
-        details: { code: "OPEN_SPACE_FEED_DISABLED" },
-      });
+      ).rejects.toBeInstanceOf(NotFoundError);
     }
   });
 
