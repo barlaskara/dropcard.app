@@ -1247,9 +1247,19 @@
                                           "hairStyle": {
                                             "type": "integer",
                                             "minimum": 0,
+                                            "maximum": 15
+                                          },
+                                          "eyebrows": {
+                                            "type": "integer",
+                                            "minimum": 0,
                                             "maximum": 10
                                           },
                                           "eyes": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 10
+                                          },
+                                          "nose": {
                                             "type": "integer",
                                             "minimum": 0,
                                             "maximum": 10
@@ -1259,10 +1269,25 @@
                                             "minimum": 0,
                                             "maximum": 10
                                           },
-                                          "accessory": {
+                                          "facialHair": {
                                             "type": "integer",
                                             "minimum": 0,
                                             "maximum": 10
+                                          },
+                                          "outfit": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 10
+                                          },
+                                          "outfitColor": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 20
+                                          },
+                                          "accessory": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 15
                                           }
                                         },
                                         "additionalProperties": false
@@ -1550,9 +1575,19 @@
                                         "hairStyle": {
                                           "type": "integer",
                                           "minimum": 0,
+                                          "maximum": 15
+                                        },
+                                        "eyebrows": {
+                                          "type": "integer",
+                                          "minimum": 0,
                                           "maximum": 10
                                         },
                                         "eyes": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 10
+                                        },
+                                        "nose": {
                                           "type": "integer",
                                           "minimum": 0,
                                           "maximum": 10
@@ -1562,10 +1597,25 @@
                                           "minimum": 0,
                                           "maximum": 10
                                         },
-                                        "accessory": {
+                                        "facialHair": {
                                           "type": "integer",
                                           "minimum": 0,
                                           "maximum": 10
+                                        },
+                                        "outfit": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 10
+                                        },
+                                        "outfitColor": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 20
+                                        },
+                                        "accessory": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 15
                                         }
                                       },
                                       "additionalProperties": false
@@ -3950,9 +4000,19 @@
                                   "hairStyle": {
                                     "type": "integer",
                                     "minimum": 0,
+                                    "maximum": 15
+                                  },
+                                  "eyebrows": {
+                                    "type": "integer",
+                                    "minimum": 0,
                                     "maximum": 10
                                   },
                                   "eyes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "nose": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
@@ -3962,10 +4022,25 @@
                                     "minimum": 0,
                                     "maximum": 10
                                   },
-                                  "accessory": {
+                                  "facialHair": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
+                                  },
+                                  "outfit": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "outfitColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "accessory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
                                   }
                                 },
                                 "additionalProperties": false
@@ -4201,9 +4276,19 @@
                             "hairStyle": {
                               "type": "integer",
                               "minimum": 0,
+                              "maximum": 15
+                            },
+                            "eyebrows": {
+                              "type": "integer",
+                              "minimum": 0,
                               "maximum": 10
                             },
                             "eyes": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10
+                            },
+                            "nose": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10
@@ -4213,10 +4298,25 @@
                               "minimum": 0,
                               "maximum": 10
                             },
-                            "accessory": {
+                            "facialHair": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10
+                            },
+                            "outfit": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10
+                            },
+                            "outfitColor": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 20
+                            },
+                            "accessory": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 15
                             }
                           },
                           "additionalProperties": false
@@ -4506,9 +4606,19 @@
                           "hairStyle": {
                             "type": "integer",
                             "minimum": 0,
+                            "maximum": 15
+                          },
+                          "eyebrows": {
+                            "type": "integer",
+                            "minimum": 0,
                             "maximum": 10
                           },
                           "eyes": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10
+                          },
+                          "nose": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10
@@ -4518,10 +4628,25 @@
                             "minimum": 0,
                             "maximum": 10
                           },
-                          "accessory": {
+                          "facialHair": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10
+                          },
+                          "outfit": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10
+                          },
+                          "outfitColor": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 20
+                          },
+                          "accessory": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 15
                           }
                         },
                         "additionalProperties": false
@@ -4802,9 +4927,19 @@
                       "hairStyle": {
                         "type": "integer",
                         "minimum": 0,
+                        "maximum": 15
+                      },
+                      "eyebrows": {
+                        "type": "integer",
+                        "minimum": 0,
                         "maximum": 10
                       },
                       "eyes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10
+                      },
+                      "nose": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 10
@@ -4814,10 +4949,25 @@
                         "minimum": 0,
                         "maximum": 10
                       },
-                      "accessory": {
+                      "facialHair": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 10
+                      },
+                      "outfit": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10
+                      },
+                      "outfitColor": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 20
+                      },
+                      "accessory": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 15
                       }
                     },
                     "additionalProperties": false
@@ -6672,9 +6822,19 @@
                                   "hairStyle": {
                                     "type": "integer",
                                     "minimum": 0,
+                                    "maximum": 15
+                                  },
+                                  "eyebrows": {
+                                    "type": "integer",
+                                    "minimum": 0,
                                     "maximum": 10
                                   },
                                   "eyes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "nose": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
@@ -6684,10 +6844,25 @@
                                     "minimum": 0,
                                     "maximum": 10
                                   },
-                                  "accessory": {
+                                  "facialHair": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
+                                  },
+                                  "outfit": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "outfitColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "accessory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
                                   }
                                 },
                                 "additionalProperties": false
@@ -6929,9 +7104,19 @@
                                 "hairStyle": {
                                   "type": "integer",
                                   "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyebrows": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 10
                                 },
                                 "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "nose": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
@@ -6941,10 +7126,25 @@
                                   "minimum": 0,
                                   "maximum": 10
                                 },
-                                "accessory": {
+                                "facialHair": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
+                                },
+                                "outfit": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "outfitColor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
                                 }
                               },
                               "additionalProperties": false
@@ -7150,9 +7350,19 @@
                                 "hairStyle": {
                                   "type": "integer",
                                   "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyebrows": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 10
                                 },
                                 "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "nose": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
@@ -7162,10 +7372,25 @@
                                   "minimum": 0,
                                   "maximum": 10
                                 },
-                                "accessory": {
+                                "facialHair": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
+                                },
+                                "outfit": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "outfitColor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
                                 }
                               },
                               "additionalProperties": false
@@ -7369,9 +7594,19 @@
                                   "hairStyle": {
                                     "type": "integer",
                                     "minimum": 0,
+                                    "maximum": 15
+                                  },
+                                  "eyebrows": {
+                                    "type": "integer",
+                                    "minimum": 0,
                                     "maximum": 10
                                   },
                                   "eyes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "nose": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
@@ -7381,10 +7616,25 @@
                                     "minimum": 0,
                                     "maximum": 10
                                   },
-                                  "accessory": {
+                                  "facialHair": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
+                                  },
+                                  "outfit": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "outfitColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "accessory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
                                   }
                                 },
                                 "additionalProperties": false
@@ -7530,9 +7780,19 @@
                                 "hairStyle": {
                                   "type": "integer",
                                   "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyebrows": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 10
                                 },
                                 "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "nose": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
@@ -7542,10 +7802,25 @@
                                   "minimum": 0,
                                   "maximum": 10
                                 },
-                                "accessory": {
+                                "facialHair": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
+                                },
+                                "outfit": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "outfitColor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
                                 }
                               },
                               "additionalProperties": false
@@ -7702,9 +7977,19 @@
                                 "hairStyle": {
                                   "type": "integer",
                                   "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyebrows": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 10
                                 },
                                 "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "nose": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
@@ -7714,10 +7999,25 @@
                                   "minimum": 0,
                                   "maximum": 10
                                 },
-                                "accessory": {
+                                "facialHair": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
+                                },
+                                "outfit": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "outfitColor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
                                 }
                               },
                               "additionalProperties": false
@@ -8555,9 +8855,19 @@
                                   "hairStyle": {
                                     "type": "integer",
                                     "minimum": 0,
+                                    "maximum": 15
+                                  },
+                                  "eyebrows": {
+                                    "type": "integer",
+                                    "minimum": 0,
                                     "maximum": 10
                                   },
                                   "eyes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "nose": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
@@ -8567,10 +8877,25 @@
                                     "minimum": 0,
                                     "maximum": 10
                                   },
-                                  "accessory": {
+                                  "facialHair": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
+                                  },
+                                  "outfit": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "outfitColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "accessory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
                                   }
                                 },
                                 "additionalProperties": false
@@ -9693,9 +10018,19 @@
                                   "hairStyle": {
                                     "type": "integer",
                                     "minimum": 0,
+                                    "maximum": 15
+                                  },
+                                  "eyebrows": {
+                                    "type": "integer",
+                                    "minimum": 0,
                                     "maximum": 10
                                   },
                                   "eyes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "nose": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
@@ -9705,10 +10040,25 @@
                                     "minimum": 0,
                                     "maximum": 10
                                   },
-                                  "accessory": {
+                                  "facialHair": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
+                                  },
+                                  "outfit": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "outfitColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "accessory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
                                   }
                                 },
                                 "additionalProperties": false
@@ -10005,9 +10355,19 @@
                                   "hairStyle": {
                                     "type": "integer",
                                     "minimum": 0,
+                                    "maximum": 15
+                                  },
+                                  "eyebrows": {
+                                    "type": "integer",
+                                    "minimum": 0,
                                     "maximum": 10
                                   },
                                   "eyes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "nose": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
@@ -10017,10 +10377,25 @@
                                     "minimum": 0,
                                     "maximum": 10
                                   },
-                                  "accessory": {
+                                  "facialHair": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
+                                  },
+                                  "outfit": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "outfitColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "accessory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
                                   }
                                 },
                                 "additionalProperties": false
@@ -10248,9 +10623,19 @@
                                 "hairStyle": {
                                   "type": "integer",
                                   "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyebrows": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 10
                                 },
                                 "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "nose": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
@@ -10260,10 +10645,25 @@
                                   "minimum": 0,
                                   "maximum": 10
                                 },
-                                "accessory": {
+                                "facialHair": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
+                                },
+                                "outfit": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "outfitColor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
                                 }
                               },
                               "additionalProperties": false
@@ -10541,9 +10941,19 @@
                                 "hairStyle": {
                                   "type": "integer",
                                   "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyebrows": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 10
                                 },
                                 "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "nose": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
@@ -10553,10 +10963,25 @@
                                   "minimum": 0,
                                   "maximum": 10
                                 },
-                                "accessory": {
+                                "facialHair": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
+                                },
+                                "outfit": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "outfitColor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
                                 }
                               },
                               "additionalProperties": false
@@ -10822,9 +11247,19 @@
                                 "hairStyle": {
                                   "type": "integer",
                                   "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyebrows": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 10
                                 },
                                 "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "nose": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
@@ -10834,10 +11269,25 @@
                                   "minimum": 0,
                                   "maximum": 10
                                 },
-                                "accessory": {
+                                "facialHair": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
+                                },
+                                "outfit": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "outfitColor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
                                 }
                               },
                               "additionalProperties": false
@@ -11224,9 +11674,19 @@
                                   "hairStyle": {
                                     "type": "integer",
                                     "minimum": 0,
+                                    "maximum": 15
+                                  },
+                                  "eyebrows": {
+                                    "type": "integer",
+                                    "minimum": 0,
                                     "maximum": 10
                                   },
                                   "eyes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "nose": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
@@ -11236,10 +11696,25 @@
                                     "minimum": 0,
                                     "maximum": 10
                                   },
-                                  "accessory": {
+                                  "facialHair": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
+                                  },
+                                  "outfit": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "outfitColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "accessory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
                                   }
                                 },
                                 "additionalProperties": false
@@ -11406,9 +11881,19 @@
                                 "hairStyle": {
                                   "type": "integer",
                                   "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyebrows": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 10
                                 },
                                 "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "nose": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
@@ -11418,10 +11903,25 @@
                                   "minimum": 0,
                                   "maximum": 10
                                 },
-                                "accessory": {
+                                "facialHair": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
+                                },
+                                "outfit": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "outfitColor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
                                 }
                               },
                               "additionalProperties": false
@@ -11591,9 +12091,19 @@
                                 "hairStyle": {
                                   "type": "integer",
                                   "minimum": 0,
+                                  "maximum": 15
+                                },
+                                "eyebrows": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 10
                                 },
                                 "eyes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "nose": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
@@ -11603,10 +12113,25 @@
                                   "minimum": 0,
                                   "maximum": 10
                                 },
-                                "accessory": {
+                                "facialHair": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 10
+                                },
+                                "outfit": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10
+                                },
+                                "outfitColor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 20
+                                },
+                                "accessory": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 15
                                 }
                               },
                               "additionalProperties": false
@@ -14235,9 +14760,19 @@
                                   "hairStyle": {
                                     "type": "integer",
                                     "minimum": 0,
+                                    "maximum": 15
+                                  },
+                                  "eyebrows": {
+                                    "type": "integer",
+                                    "minimum": 0,
                                     "maximum": 10
                                   },
                                   "eyes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "nose": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
@@ -14247,10 +14782,25 @@
                                     "minimum": 0,
                                     "maximum": 10
                                   },
-                                  "accessory": {
+                                  "facialHair": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
+                                  },
+                                  "outfit": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "outfitColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "accessory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
                                   }
                                 },
                                 "additionalProperties": false
@@ -15981,9 +16531,19 @@
                                   "hairStyle": {
                                     "type": "integer",
                                     "minimum": 0,
+                                    "maximum": 15
+                                  },
+                                  "eyebrows": {
+                                    "type": "integer",
+                                    "minimum": 0,
                                     "maximum": 10
                                   },
                                   "eyes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "nose": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
@@ -15993,10 +16553,25 @@
                                     "minimum": 0,
                                     "maximum": 10
                                   },
-                                  "accessory": {
+                                  "facialHair": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 10
+                                  },
+                                  "outfit": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10
+                                  },
+                                  "outfitColor": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 20
+                                  },
+                                  "accessory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
                                   }
                                 },
                                 "additionalProperties": false

@@ -8,18 +8,62 @@ import { useAvatarUpload } from "~/features/profile/useAvatarUpload";
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import {
+  AVATAR_ACCESSORY_STYLES,
   AVATAR_BACKS,
+  AVATAR_EYEBROW_STYLES,
+  AVATAR_EYE_STYLES,
+  AVATAR_FACIAL_HAIR_STYLES,
   AVATAR_HAIRS,
+  AVATAR_HAIR_STYLES,
+  AVATAR_MOUTH_STYLES,
+  AVATAR_NOSE_STYLES,
+  AVATAR_OUTFIT_COLORS,
+  AVATAR_OUTFIT_STYLES,
   AVATAR_SKINS,
   avatarArt,
+  generateRandomAvatarConfig,
+  type AvatarPresetAgeBand,
+  type AvatarPresetGender,
 } from "~~/shared/identity/avatar";
 import type { AvatarCustomConfig, Identity } from "~~/shared/identity/types";
 import { cn } from "~~/shared/utils";
 
-const HAIR_LABELS = ["Classic", "Wavy", "Buns", "Fringe", "Swoop"] as const;
-const EYE_LABELS = ["Calm", "Happy", "Bright", "Soft"] as const;
-const MOUTH_LABELS = ["Smile", "Chill", "Cheer", "Tiny"] as const;
-const ACCESSORY_LABELS = ["None", "Glasses", "Beanie", "Star", "Minimal"] as const;
+type CartoonSection = "colors" | "hair" | "face" | "style";
+
+const CARTOON_SECTIONS: ReadonlyArray<{ id: CartoonSection; label: string }> = [
+  { id: "colors", label: "Colors" },
+  { id: "hair", label: "Hair" },
+  { id: "face", label: "Face" },
+  { id: "style", label: "Style" },
+];
+
+const PRESET_GENDERS: ReadonlyArray<{ id: AvatarPresetGender; label: string }> = [
+  { id: "any", label: "Any" },
+  { id: "feminine", label: "Feminine" },
+  { id: "masculine", label: "Masculine" },
+  { id: "neutral", label: "Neutral" },
+];
+
+const PRESET_AGES: ReadonlyArray<{ id: AvatarPresetAgeBand; label: string }> = [
+  { id: "any", label: "Any" },
+  { id: "18-29", label: "18–29" },
+  { id: "30-44", label: "30–44" },
+  { id: "45+", label: "45+" },
+];
+
+function mapInitialGender(raw?: string | null): AvatarPresetGender {
+  if (raw === "woman") return "feminine";
+  if (raw === "man") return "masculine";
+  if (raw === "nonbinary" || raw === "other") return "neutral";
+  return "any";
+}
+
+function mapInitialAgeBand(age?: number | null): AvatarPresetAgeBand {
+  if (typeof age !== "number" || !Number.isFinite(age)) return "any";
+  if (age < 30) return "18-29";
+  if (age < 45) return "30-44";
+  return "45+";
+}
 
 const props = withDefaults(
   defineProps<{
@@ -28,12 +72,16 @@ const props = withDefaults(
     initialFuzz: number;
     authed?: boolean;
     initialMode?: "cartoon" | "photo";
+    initialGender?: string | null;
+    initialAge?: number | null;
     remotePhotoUrl?: string | null;
     uploadPhoto?: (blob: Blob) => Promise<string | null>;
   }>(),
   {
     authed: false,
     initialMode: undefined,
+    initialGender: null,
+    initialAge: null,
     remotePhotoUrl: null,
     uploadPhoto: undefined,
   },
@@ -67,8 +115,13 @@ function makeInitialConfig(): AvatarCustomConfig {
       props.identity.avatarConfig?.hairIndex ??
       Math.max(0, AVATAR_HAIRS.indexOf(base.hair as (typeof AVATAR_HAIRS)[number])),
     hairStyle: props.identity.avatarConfig?.hairStyle ?? base.hairStyle,
+    eyebrows: props.identity.avatarConfig?.eyebrows ?? base.eyebrows,
     eyes: props.identity.avatarConfig?.eyes ?? base.eyes,
+    nose: props.identity.avatarConfig?.nose ?? base.nose,
     mouth: props.identity.avatarConfig?.mouth ?? base.mouth,
+    facialHair: props.identity.avatarConfig?.facialHair ?? base.facialHair,
+    outfit: props.identity.avatarConfig?.outfit ?? base.outfit,
+    outfitColor: props.identity.avatarConfig?.outfitColor ?? base.outfitColorIndex,
     accessory: props.identity.avatarConfig?.accessory ?? base.accessory,
   };
 }
@@ -86,6 +139,9 @@ function resolveInitialTab(): "cartoon" | "photo" {
 const isOnline = useOnlineStatus();
 const { uploadPhoto: defaultUploadPhoto } = useAvatarUpload();
 const tab = ref<"cartoon" | "photo">(resolveInitialTab());
+const cartoonSection = ref<CartoonSection>("colors");
+const presetGender = ref<AvatarPresetGender>(mapInitialGender(props.initialGender));
+const presetAgeBand = ref<AvatarPresetAgeBand>(mapInitialAgeBand(props.initialAge));
 const config = ref<AvatarCustomConfig>(makeInitialConfig());
 const photoPreview = ref<string | undefined>(resolveInitialPhoto());
 const uploadedRemoteUrl = ref<string | null>(props.remotePhotoUrl ?? null);
@@ -120,6 +176,8 @@ watch(
     tab.value = resolveInitialTab();
     fuzz.value = props.initialFuzz;
     userAdjustedFuzz.value = false;
+    presetGender.value = mapInitialGender(props.initialGender);
+    presetAgeBand.value = mapInitialAgeBand(props.initialAge);
     config.value = makeInitialConfig();
   },
 );
@@ -163,15 +221,10 @@ async function processPhotoFile(file: File): Promise<{ dataUrl: string; blob: Bl
 
 function handleRandomize() {
   selectTab("cartoon");
-  config.value = {
-    backIndex: Math.floor(Math.random() * AVATAR_BACKS.length),
-    skinIndex: Math.floor(Math.random() * AVATAR_SKINS.length),
-    hairIndex: Math.floor(Math.random() * AVATAR_HAIRS.length),
-    hairStyle: Math.floor(Math.random() * 5),
-    eyes: Math.floor(Math.random() * 4),
-    mouth: Math.floor(Math.random() * 4),
-    accessory: Math.floor(Math.random() * 5),
-  };
+  config.value = generateRandomAvatarConfig({
+    gender: presetGender.value,
+    ageBand: presetAgeBand.value,
+  });
 }
 
 async function handleFileChange(e: Event) {
@@ -228,114 +281,197 @@ function handleSave() {
     :open="open"
     label="Avatar Studio"
     variant="sheet"
-    panel-class="max-h-[88dvh] overflow-y-auto p-5 space-y-5"
+    panel-class="flex h-[min(86dvh,45rem)] max-h-[88dvh] flex-col overflow-hidden p-5"
     @close="emit('close')"
   >
-    <div class="mx-auto h-1.5 w-10 rounded-full bg-border" aria-hidden="true" />
+    <!-- Pinned Header, Live Preview & Mode Switcher (stable height across tabs) -->
+    <div class="shrink-0 space-y-3.5">
+      <div class="mx-auto h-1.5 w-10 rounded-full bg-border" aria-hidden="true" />
 
-    <div class="flex items-center justify-between gap-3">
-      <div>
-        <h2 class="font-display text-lg font-bold leading-tight">Avatar Studio</h2>
-        <p class="text-xs text-muted-foreground">
-          {{
-            authed
-              ? "Choose a cartoon look or real photo — shown in your chats, contacts & Radar."
-              : "Create a cartoon look or upload a square photo stored on this device."
-          }}
-        </p>
-      </div>
-      <button
-        type="button"
-        aria-label="Close"
-        class="theme-motion grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-        @click="emit('close')"
-      >
-        <X class="size-4" aria-hidden="true" />
-      </button>
-    </div>
-
-    <!-- Live Preview + Unified Privacy Blur Slider -->
-    <div class="flex flex-col items-center gap-3 rounded-2xl bg-surface-2 p-4">
-      <CartoonAvatar
-        :seed="baseSeed"
-        :size="104"
-        :fuzz="fuzz"
-        :config="config"
-        :image-url="tab === 'photo' ? photoPreview : undefined"
-      />
-      <div class="w-full max-w-xs space-y-1.5">
-        <div class="flex items-center justify-between text-xs text-muted-foreground">
-          <span class="font-medium text-foreground">Avatar privacy blur</span>
-          <span class="font-mono tabular-nums text-primary">{{ Math.round(fuzz * 100) }}%</span>
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <h2 class="font-display text-lg font-bold leading-tight">Avatar Studio</h2>
+          <p class="text-xs text-muted-foreground">
+            {{
+              authed
+                ? "Choose a cartoon look or real photo — shown in your chats, contacts & Radar."
+                : "Create a cartoon look or upload a square photo stored on this device."
+            }}
+          </p>
         </div>
-        <input
-          v-model.number="fuzzPercent"
-          type="range"
-          min="0"
-          max="100"
-          step="5"
-          aria-label="Avatar privacy blur"
-          class="h-6 w-full cursor-pointer accent-[var(--color-primary)]"
-        />
-        <p class="text-[11px] text-muted-foreground text-center">
-          {{
-            fuzz === 0
-              ? "Clear avatar visible across chats, contacts & Radar"
-              : fuzz < 0.5
-                ? "Lightly softened in chats & Radar"
-                : "Blurred until you choose to show it clearly"
-          }}
-        </p>
-      </div>
-    </div>
-
-    <!-- Mode Switcher: Cartoon vs Real Photo -->
-    <div class="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-secondary p-1">
-      <button
-        type="button"
-        :class="
-          cn(
-            'theme-motion flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold',
-            tab === 'cartoon'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-foreground/80 hover:bg-card/60 hover:text-foreground',
-          )
-        "
-        @click="selectTab('cartoon')"
-      >
-        <Sparkles class="size-3.5" aria-hidden="true" />
-        <span>Cartoon</span>
-      </button>
-      <button
-        type="button"
-        :class="
-          cn(
-            'theme-motion flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold',
-            tab === 'photo'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-foreground/80 hover:bg-card/60 hover:text-foreground',
-          )
-        "
-        @click="selectTab('photo')"
-      >
-        <Camera class="size-3.5" aria-hidden="true" />
-        <span>Real Photo</span>
-      </button>
-    </div>
-
-    <div v-if="tab === 'cartoon'" class="space-y-4">
-      <div class="flex justify-end">
         <button
           type="button"
-          class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-medium text-secondary-foreground hover:bg-secondary/80"
-          @click="handleRandomize"
+          aria-label="Close"
+          class="theme-motion grid size-10 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+          @click="emit('close')"
         >
-          <Shuffle class="size-3.5 text-primary" aria-hidden="true" />
-          <span>Randomize look</span>
+          <X class="size-4" aria-hidden="true" />
         </button>
       </div>
 
-      <div class="space-y-3">
+      <!-- Live Preview + Unified Privacy Blur Slider -->
+      <div class="flex items-center gap-4 rounded-2xl bg-surface-2 p-3">
+        <div class="shrink-0">
+          <CartoonAvatar
+            :seed="baseSeed"
+            :size="84"
+            :fuzz="fuzz"
+            :config="config"
+            :image-url="tab === 'photo' ? photoPreview : undefined"
+          />
+        </div>
+        <div class="min-w-0 flex-1 space-y-1">
+          <div class="flex items-center justify-between text-xs text-muted-foreground">
+            <span class="font-medium text-foreground">Avatar privacy blur</span>
+            <span class="font-mono tabular-nums text-primary">{{ Math.round(fuzz * 100) }}%</span>
+          </div>
+          <input
+            v-model.number="fuzzPercent"
+            type="range"
+            min="0"
+            max="100"
+            step="5"
+            aria-label="Avatar privacy blur"
+            class="h-6 w-full cursor-pointer accent-[var(--color-primary)]"
+          />
+          <p class="text-[11px] text-muted-foreground">
+            {{
+              fuzz === 0
+                ? "Clear avatar across chats, contacts & Radar"
+                : fuzz < 0.5
+                  ? "Lightly softened in chats & Radar"
+                  : "Blurred until you choose to show it clearly"
+            }}
+          </p>
+        </div>
+      </div>
+
+      <!-- Mode Switcher: Cartoon vs Real Photo -->
+      <div class="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-secondary p-1">
+        <button
+          type="button"
+          :class="
+            cn(
+              'theme-motion flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold',
+              tab === 'cartoon'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-foreground/80 hover:bg-card/60 hover:text-foreground',
+            )
+          "
+          @click="selectTab('cartoon')"
+        >
+          <Sparkles class="size-3.5" aria-hidden="true" />
+          <span>Cartoon</span>
+        </button>
+        <button
+          type="button"
+          :class="
+            cn(
+              'theme-motion flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold',
+              tab === 'photo'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-foreground/80 hover:bg-card/60 hover:text-foreground',
+            )
+          "
+          @click="selectTab('photo')"
+        >
+          <Camera class="size-3.5" aria-hidden="true" />
+          <span>Real Photo</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Scrollable Tab Body (never resizes sheet height) -->
+    <div class="min-h-0 flex-1 overflow-y-auto pt-4 pr-0.5 pb-2">
+    <div v-if="tab === 'cartoon'" class="space-y-3.5">
+      <!-- Smart Randomizer Preset Strip -->
+      <div class="space-y-2.5 rounded-xl border border-border/80 bg-secondary/40 p-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-semibold text-foreground">Quick generate</span>
+          <button
+            type="button"
+            class="theme-motion inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[11px] font-semibold text-primary-foreground hover:opacity-90"
+            @click="handleRandomize"
+          >
+            <Shuffle class="size-3.5" aria-hidden="true" />
+            <span>Randomize</span>
+          </button>
+        </div>
+        <div class="space-y-1.5">
+          <div class="flex items-center gap-1.5">
+            <span class="w-10 shrink-0 text-[10px] font-medium text-muted-foreground">Style</span>
+            <div class="flex flex-1 flex-wrap gap-1">
+              <button
+                v-for="opt in PRESET_GENDERS"
+                :key="opt.id"
+                type="button"
+                :aria-pressed="presetGender === opt.id ? 'true' : 'false'"
+                :class="
+                  cn(
+                    'theme-motion min-h-7 rounded-md border px-2 text-[10px] font-semibold',
+                    presetGender === opt.id
+                      ? 'border-primary bg-primary/15 text-primary'
+                      : 'border-border bg-background/70 text-muted-foreground hover:text-foreground',
+                  )
+                "
+                @click="presetGender = opt.id"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="w-10 shrink-0 text-[10px] font-medium text-muted-foreground">Age</span>
+            <div class="flex flex-1 flex-wrap gap-1">
+              <button
+                v-for="opt in PRESET_AGES"
+                :key="opt.id"
+                type="button"
+                :aria-pressed="presetAgeBand === opt.id ? 'true' : 'false'"
+                :class="
+                  cn(
+                    'theme-motion min-h-7 rounded-md border px-2 text-[10px] font-semibold tabular-nums',
+                    presetAgeBand === opt.id
+                      ? 'border-primary bg-primary/15 text-primary'
+                      : 'border-border bg-background/70 text-muted-foreground hover:text-foreground',
+                  )
+                "
+                @click="presetAgeBand = opt.id"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div
+        role="tablist"
+        aria-label="Avatar customization categories"
+        class="flex gap-1 rounded-xl border border-border bg-secondary/60 p-1"
+      >
+        <button
+          v-for="sec in CARTOON_SECTIONS"
+          :key="sec.id"
+          type="button"
+          role="tab"
+          :aria-selected="cartoonSection === sec.id"
+          :class="
+            cn(
+              'theme-motion min-h-8 flex-1 rounded-lg px-2 text-[11px] font-semibold',
+              cartoonSection === sec.id
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground',
+            )
+          "
+          @click="cartoonSection = sec.id"
+        >
+          {{ sec.label }}
+        </button>
+      </div>
+
+      <!-- Colors -->
+      <div v-if="cartoonSection === 'colors'" class="space-y-3">
         <div>
           <p class="mb-1.5 text-xs font-medium text-muted-foreground">Backdrop</p>
           <div class="flex flex-wrap gap-2">
@@ -395,14 +531,35 @@ function handleSave() {
             />
           </div>
         </div>
+
+        <div>
+          <p class="mb-1.5 text-xs font-medium text-muted-foreground">Outfit color</p>
+          <div class="flex flex-wrap gap-2">
+            <button
+              v-for="(hex, i) in AVATAR_OUTFIT_COLORS"
+              :key="hex"
+              type="button"
+              :aria-label="`Outfit color ${i + 1}`"
+              :class="
+                cn(
+                  'size-9 rounded-full border-2 transition-transform',
+                  config.outfitColor === i ? 'scale-110 border-primary' : 'border-transparent',
+                )
+              "
+              :style="{ backgroundColor: hex }"
+              @click="config = { ...config, outfitColor: i }"
+            />
+          </div>
+        </div>
       </div>
 
-      <div class="space-y-3">
+      <!-- Hair -->
+      <div v-else-if="cartoonSection === 'hair'" class="space-y-3">
         <div>
           <p class="mb-1.5 text-xs font-medium text-muted-foreground">Hair style</p>
           <div class="flex flex-wrap gap-1.5">
             <button
-              v-for="(label, i) in HAIR_LABELS"
+              v-for="(label, i) in AVATAR_HAIR_STYLES"
               :key="label"
               type="button"
               :class="
@@ -421,10 +578,57 @@ function handleSave() {
         </div>
 
         <div>
+          <p class="mb-1.5 text-xs font-medium text-muted-foreground">Facial hair</p>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="(label, i) in AVATAR_FACIAL_HAIR_STYLES"
+              :key="label"
+              type="button"
+              :class="
+                cn(
+                  'min-h-9 rounded-lg border px-3 text-xs font-medium',
+                  config.facialHair === i
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border bg-secondary/70 text-foreground hover:bg-secondary',
+                )
+              "
+              @click="config = { ...config, facialHair: i }"
+            >
+              {{ label }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Face -->
+      <div v-else-if="cartoonSection === 'face'" class="space-y-3">
+        <div>
+          <p class="mb-1.5 text-xs font-medium text-muted-foreground">Eyebrows</p>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="(label, i) in AVATAR_EYEBROW_STYLES"
+              :key="label"
+              type="button"
+              :class="
+                cn(
+                  'min-h-9 rounded-lg border px-3 text-xs font-medium',
+                  config.eyebrows === i
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border bg-secondary/70 text-foreground hover:bg-secondary',
+                )
+              "
+              @click="config = { ...config, eyebrows: i }"
+            >
+              {{ label }}
+            </button>
+          </div>
+        </div>
+
+        <div>
           <p class="mb-1.5 text-xs font-medium text-muted-foreground">Eyes</p>
           <div class="flex flex-wrap gap-1.5">
             <button
-              v-for="(label, i) in EYE_LABELS"
+              v-for="(label, i) in AVATAR_EYE_STYLES"
               :key="label"
               type="button"
               :class="
@@ -443,10 +647,32 @@ function handleSave() {
         </div>
 
         <div>
+          <p class="mb-1.5 text-xs font-medium text-muted-foreground">Nose</p>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="(label, i) in AVATAR_NOSE_STYLES"
+              :key="label"
+              type="button"
+              :class="
+                cn(
+                  'min-h-9 rounded-lg border px-3 text-xs font-medium',
+                  config.nose === i
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border bg-secondary/70 text-foreground hover:bg-secondary',
+                )
+              "
+              @click="config = { ...config, nose: i }"
+            >
+              {{ label }}
+            </button>
+          </div>
+        </div>
+
+        <div>
           <p class="mb-1.5 text-xs font-medium text-muted-foreground">Mouth</p>
           <div class="flex flex-wrap gap-1.5">
             <button
-              v-for="(label, i) in MOUTH_LABELS"
+              v-for="(label, i) in AVATAR_MOUTH_STYLES"
               :key="label"
               type="button"
               :class="
@@ -463,12 +689,37 @@ function handleSave() {
             </button>
           </div>
         </div>
+      </div>
+
+      <!-- Style -->
+      <div v-else class="space-y-3">
+        <div>
+          <p class="mb-1.5 text-xs font-medium text-muted-foreground">Outfit</p>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="(label, i) in AVATAR_OUTFIT_STYLES"
+              :key="label"
+              type="button"
+              :class="
+                cn(
+                  'min-h-9 rounded-lg border px-3 text-xs font-medium',
+                  config.outfit === i
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border bg-secondary/70 text-foreground hover:bg-secondary',
+                )
+              "
+              @click="config = { ...config, outfit: i }"
+            >
+              {{ label }}
+            </button>
+          </div>
+        </div>
 
         <div>
           <p class="mb-1.5 text-xs font-medium text-muted-foreground">Accessory</p>
           <div class="flex flex-wrap gap-1.5">
             <button
-              v-for="(label, i) in ACCESSORY_LABELS"
+              v-for="(label, i) in AVATAR_ACCESSORY_STYLES"
               :key="label"
               type="button"
               :class="
@@ -528,22 +779,26 @@ function handleSave() {
         @click="
           photoPreview = undefined;
           uploadedRemoteUrl = null;
-          tab = 'cartoon';
+          selectTab('cartoon');
         "
       >
         <Trash2 class="size-3.5" aria-hidden="true" />
         <span>Remove photo and use Cartoon Avatar</span>
       </button>
     </div>
+    </div>
 
-    <button
-      type="button"
-      :disabled="uploading"
-      class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
-      @click="handleSave"
-    >
-      <Check class="size-4" aria-hidden="true" />
-      <span>Save Avatar</span>
-    </button>
+    <!-- Pinned Footer -->
+    <div class="shrink-0 border-t border-border/60 pt-3">
+      <button
+        type="button"
+        :disabled="uploading"
+        class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-soft disabled:opacity-60"
+        @click="handleSave"
+      >
+        <Check class="size-4" aria-hidden="true" />
+        <span>Save Avatar</span>
+      </button>
+    </div>
   </BaseModal>
 </template>

@@ -13,6 +13,7 @@ function pick<T>(items: readonly T[], n: number): T {
   return items[Math.abs(n) % items.length]!;
 }
 
+// Existing indices 0..5 preserved for backwards compatibility
 export const AVATAR_SKINS = [
   "#F7D9B8",
   "#E7B98F",
@@ -20,8 +21,13 @@ export const AVATAR_SKINS = [
   "#8D5A3B",
   "#5E3A26",
   "#F2C4A0",
+  "#FBE5CE",
+  "#DDA578",
+  "#A86B47",
+  "#42281A",
 ] as const;
 
+// Existing indices 0..6 preserved for backwards compatibility
 export const AVATAR_HAIRS = [
   "#2E2A3B",
   "#6D3B1F",
@@ -30,8 +36,13 @@ export const AVATAR_HAIRS = [
   "#7E5BEF",
   "#3A7D6B",
   "#B84A62",
+  "#16151C",
+  "#432818",
+  "#9CA3AF",
+  "#EFE3B8",
 ] as const;
 
+// Existing indices 0..5 preserved for backwards compatibility
 export const AVATAR_BACKS = [
   "#EADCFB",
   "#D9EFE6",
@@ -39,6 +50,95 @@ export const AVATAR_BACKS = [
   "#DCE8FB",
   "#FBDDE7",
   "#E6E9DF",
+  "#E0E7FF",
+  "#FCE7F3",
+  "#FEF3C7",
+  "#D1FAE5",
+] as const;
+
+export const AVATAR_OUTFIT_COLORS = [
+  "#334155",
+  "#2563EB",
+  "#0F766E",
+  "#E11D48",
+  "#7C3AED",
+  "#D97706",
+  "#18181B",
+  "#64748B",
+] as const;
+
+export const AVATAR_HAIR_STYLES = [
+  "Classic",
+  "Wavy",
+  "Buns",
+  "Fringe",
+  "Swoop",
+  "Buzz",
+  "Long",
+  "Curly",
+  "Bob",
+  "Ponytail",
+] as const;
+
+export const AVATAR_EYEBROW_STYLES = [
+  "Natural",
+  "Arched",
+  "Bold",
+  "Soft",
+  "Raised",
+] as const;
+
+export const AVATAR_EYE_STYLES = [
+  "Calm",
+  "Happy",
+  "Bright",
+  "Soft",
+  "Almond",
+  "Wink",
+] as const;
+
+export const AVATAR_NOSE_STYLES = [
+  "Subtle",
+  "Rounded",
+  "Classic",
+  "Button",
+] as const;
+
+export const AVATAR_MOUTH_STYLES = [
+  "Smile",
+  "Chill",
+  "Cheer",
+  "Tiny",
+  "Grin",
+  "Smirk",
+] as const;
+
+export const AVATAR_FACIAL_HAIR_STYLES = [
+  "None",
+  "Stubble",
+  "Mustache",
+  "Goatee",
+  "Short Beard",
+  "Full Beard",
+] as const;
+
+export const AVATAR_OUTFIT_STYLES = [
+  "Crewneck",
+  "Hoodie",
+  "Collar",
+  "V-Neck",
+  "Turtleneck",
+] as const;
+
+export const AVATAR_ACCESSORY_STYLES = [
+  "None",
+  "Round Glasses",
+  "Beanie",
+  "Freckles",
+  "Square Glasses",
+  "Sunglasses",
+  "Cap",
+  "Headphones",
 ] as const;
 
 export interface AvatarArt {
@@ -46,13 +146,34 @@ export interface AvatarArt {
   skin: string;
   hair: string;
   hairStyle: number;
+  eyebrows: number;
   eyes: number;
+  nose: number;
   mouth: number;
+  facialHair: number;
+  outfit: number;
+  outfitColor: string;
+  outfitColorIndex: number;
   accessory: number;
 }
 
 export function avatarArt(seed: string, config?: AvatarConfigDto): AvatarArt {
   const h = hashSeed(seed);
+  const h2 = hashSeed(`${seed}:v2`);
+  const hairCount = AVATAR_HAIR_STYLES.length;
+  const browCount = AVATAR_EYEBROW_STYLES.length;
+  const eyeCount = AVATAR_EYE_STYLES.length;
+  const noseCount = AVATAR_NOSE_STYLES.length;
+  const mouthCount = AVATAR_MOUTH_STYLES.length;
+  const facialHairCount = AVATAR_FACIAL_HAIR_STYLES.length;
+  const outfitCount = AVATAR_OUTFIT_STYLES.length;
+  const accessoryCount = AVATAR_ACCESSORY_STYLES.length;
+
+  const outfitColorIndex =
+    config?.outfitColor !== undefined
+      ? Math.abs(config.outfitColor) % AVATAR_OUTFIT_COLORS.length
+      : Math.abs(h2 >>> 11) % AVATAR_OUTFIT_COLORS.length;
+
   return {
     back:
       config?.backIndex !== undefined
@@ -66,9 +187,251 @@ export function avatarArt(seed: string, config?: AvatarConfigDto): AvatarArt {
       config?.hairIndex !== undefined
         ? AVATAR_HAIRS[Math.abs(config.hairIndex) % AVATAR_HAIRS.length]!
         : pick(AVATAR_HAIRS, h >>> 9),
-    hairStyle: config?.hairStyle !== undefined ? Math.abs(config.hairStyle) % 5 : (h >>> 13) % 5,
-    eyes: config?.eyes !== undefined ? Math.abs(config.eyes) % 4 : (h >>> 17) % 4,
-    mouth: config?.mouth !== undefined ? Math.abs(config.mouth) % 4 : (h >>> 21) % 4,
-    accessory: config?.accessory !== undefined ? Math.abs(config.accessory) % 5 : (h >>> 25) % 5,
+    hairStyle:
+      config?.hairStyle !== undefined
+        ? Math.abs(config.hairStyle) % hairCount
+        : (h >>> 13) % hairCount,
+    eyebrows:
+      config?.eyebrows !== undefined
+        ? Math.abs(config.eyebrows) % browCount
+        : (h2 >>> 2) % browCount,
+    eyes:
+      config?.eyes !== undefined
+        ? Math.abs(config.eyes) % eyeCount
+        : (h >>> 17) % eyeCount,
+    nose:
+      config?.nose !== undefined
+        ? Math.abs(config.nose) % noseCount
+        : (h2 >>> 6) % noseCount,
+    mouth:
+      config?.mouth !== undefined
+        ? Math.abs(config.mouth) % mouthCount
+        : (h >>> 21) % mouthCount,
+    // Default facialHair to 0 when omitted so legacy saved avatars stay clean
+    facialHair:
+      config?.facialHair !== undefined
+        ? Math.abs(config.facialHair) % facialHairCount
+        : 0,
+    outfit:
+      config?.outfit !== undefined
+        ? Math.abs(config.outfit) % outfitCount
+        : (h2 >>> 15) % outfitCount,
+    outfitColor: AVATAR_OUTFIT_COLORS[outfitColorIndex]!,
+    outfitColorIndex,
+    accessory:
+      config?.accessory !== undefined
+        ? Math.abs(config.accessory) % accessoryCount
+        : (h >>> 25) % accessoryCount,
+  };
+}
+
+export type AvatarPresetGender = "any" | "feminine" | "masculine" | "neutral";
+export type AvatarPresetAgeBand = "any" | "18-29" | "30-44" | "45+";
+
+function pickWeighted<T>(items: ReadonlyArray<{ value: T; weight: number }>, rng: () => number): T {
+  const total = items.reduce((sum, item) => sum + item.weight, 0);
+  let cursor = Math.min(Math.max(rng(), 0), 0.999999) * total;
+  for (const item of items) {
+    cursor -= item.weight;
+    if (cursor < 0) return item.value;
+  }
+  return items[items.length - 1]!.value;
+}
+
+function pickRandomIndex(length: number, rng: () => number): number {
+  return Math.floor(Math.min(Math.max(rng(), 0), 0.999999) * length);
+}
+
+function pickFromList(list: readonly number[], rng: () => number): number {
+  return list[pickRandomIndex(list.length, rng)]!;
+}
+
+/**
+ * Generates a cohesive, valid `AvatarConfigDto` tailored to optional
+ * gender presentation and approximate age band hints.
+ */
+export function generateRandomAvatarConfig(options?: {
+  gender?: AvatarPresetGender;
+  ageBand?: AvatarPresetAgeBand;
+  rng?: () => number;
+}): AvatarConfigDto {
+  const gender = options?.gender ?? "any";
+  const ageBand = options?.ageBand ?? "any";
+  const rng = options?.rng ?? Math.random;
+
+  // Hair styles:
+  // 0 Classic, 1 Wavy, 2 Buns, 3 Fringe, 4 Swoop, 5 Buzz, 6 Long, 7 Curly, 8 Bob, 9 Ponytail
+  const hairPool =
+    gender === "feminine"
+      ? ageBand === "45+"
+        ? [0, 1, 3, 6, 8, 8, 9]
+        : ageBand === "18-29"
+          ? [1, 2, 2, 3, 6, 6, 7, 8, 9, 9]
+          : [1, 2, 3, 6, 7, 8, 9]
+      : gender === "masculine"
+        ? ageBand === "45+"
+          ? [0, 0, 4, 5, 5, 7]
+          : ageBand === "18-29"
+            ? [0, 1, 3, 4, 4, 5, 7]
+            : [0, 1, 4, 4, 5, 7]
+        : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const hairStyle = pickFromList(hairPool, rng);
+
+  // Hair colors: 0..3 natural, 4..6 expressive, 7..8 dark, 9 silver/gray, 10 platinum
+  const hairIndex = pickWeighted(
+    ageBand === "45+"
+      ? [
+          { value: 0, weight: 2 },
+          { value: 1, weight: 2 },
+          { value: 3, weight: 1 },
+          { value: 7, weight: 2 },
+          { value: 8, weight: 2 },
+          { value: 9, weight: 5 },
+          { value: 10, weight: 2 },
+        ]
+      : ageBand === "18-29"
+        ? [
+            { value: 0, weight: 2 },
+            { value: 1, weight: 2 },
+            { value: 2, weight: 2 },
+            { value: 3, weight: 2 },
+            { value: 4, weight: 1 },
+            { value: 5, weight: 1 },
+            { value: 6, weight: 1 },
+            { value: 7, weight: 2 },
+            { value: 8, weight: 2 },
+            { value: 10, weight: 1 },
+          ]
+        : [
+            { value: 0, weight: 3 },
+            { value: 1, weight: 3 },
+            { value: 2, weight: 2 },
+            { value: 3, weight: 2 },
+            { value: 4, weight: 0.5 },
+            { value: 5, weight: 0.5 },
+            { value: 6, weight: 0.5 },
+            { value: 7, weight: 3 },
+            { value: 8, weight: 3 },
+            { value: 9, weight: 1 },
+            { value: 10, weight: 1 },
+          ],
+    rng,
+  );
+
+  // Eyebrows: 0 Natural, 1 Arched, 2 Bold, 3 Soft, 4 Raised
+  const eyebrowPool =
+    gender === "feminine"
+      ? [0, 1, 1, 3, 4]
+      : gender === "masculine"
+        ? [0, 0, 2, 2, 4]
+        : [0, 1, 2, 3, 4];
+  const eyebrows = pickFromList(eyebrowPool, rng);
+
+  // Eyes: 0 Calm, 1 Happy, 2 Bright, 3 Soft, 4 Almond, 5 Wink
+  const eyePool =
+    ageBand === "45+"
+      ? [0, 0, 1, 3, 4, 4]
+      : ageBand === "18-29"
+        ? [0, 1, 2, 2, 4, 4, 5]
+        : [0, 1, 2, 3, 4, 4, 5];
+  const eyes = pickFromList(eyePool, rng);
+
+  // Facial hair: 0 None, 1 Stubble, 2 Mustache, 3 Goatee, 4 Short Beard, 5 Full Beard
+  let facialHair = 0;
+  if (gender === "masculine") {
+    facialHair = pickWeighted(
+      ageBand === "18-29"
+        ? [
+            { value: 0, weight: 4 },
+            { value: 1, weight: 3 },
+            { value: 2, weight: 1 },
+            { value: 3, weight: 1 },
+            { value: 4, weight: 2 },
+            { value: 5, weight: 1 },
+          ]
+        : ageBand === "45+"
+          ? [
+              { value: 0, weight: 2 },
+              { value: 1, weight: 2 },
+              { value: 2, weight: 2 },
+              { value: 3, weight: 2 },
+              { value: 4, weight: 3 },
+              { value: 5, weight: 3 },
+            ]
+          : [
+              { value: 0, weight: 3 },
+              { value: 1, weight: 3 },
+              { value: 2, weight: 1 },
+              { value: 3, weight: 1 },
+              { value: 4, weight: 3 },
+              { value: 5, weight: 2 },
+            ],
+      rng,
+    );
+  } else if (gender === "neutral" || gender === "any") {
+    const roll = rng();
+    if (roll < 0.2) {
+      facialHair = 1 + pickRandomIndex(AVATAR_FACIAL_HAIR_STYLES.length - 1, rng);
+    }
+  }
+
+  // Outfits: 0 Crewneck, 1 Hoodie, 2 Collar, 3 V-Neck, 4 Turtleneck
+  const outfitPool =
+    ageBand === "45+"
+      ? [0, 2, 2, 3, 4, 4]
+      : ageBand === "18-29"
+        ? [0, 1, 1, 1, 3, 4]
+        : [0, 1, 2, 3, 4];
+  const outfit = pickFromList(outfitPool, rng);
+
+  // Accessories: 0 None, 1 Round Glasses, 2 Beanie, 3 Freckles, 4 Square Glasses, 5 Sunglasses, 6 Cap, 7 Headphones
+  const accessory = pickWeighted(
+    ageBand === "45+"
+      ? [
+          { value: 0, weight: 5 },
+          { value: 1, weight: 3 },
+          { value: 4, weight: 3 },
+          { value: 5, weight: 1.5 },
+          { value: 2, weight: 0.5 },
+          { value: 3, weight: 0.5 },
+          { value: 6, weight: 0.5 },
+        ]
+      : ageBand === "18-29"
+        ? [
+            { value: 0, weight: 4 },
+            { value: 1, weight: 1.5 },
+            { value: 2, weight: 1.5 },
+            { value: 3, weight: 1.5 },
+            { value: 4, weight: 1 },
+            { value: 5, weight: 1.5 },
+            { value: 6, weight: 1.5 },
+            { value: 7, weight: 2 },
+          ]
+        : [
+            { value: 0, weight: 5 },
+            { value: 1, weight: 1.8 },
+            { value: 2, weight: 1 },
+            { value: 3, weight: 1.2 },
+            { value: 4, weight: 1.8 },
+            { value: 5, weight: 1.5 },
+            { value: 6, weight: 1 },
+            { value: 7, weight: 1.2 },
+          ],
+    rng,
+  );
+
+  return {
+    backIndex: pickRandomIndex(AVATAR_BACKS.length, rng),
+    skinIndex: pickRandomIndex(AVATAR_SKINS.length, rng),
+    hairIndex,
+    hairStyle,
+    eyebrows,
+    eyes,
+    nose: pickRandomIndex(AVATAR_NOSE_STYLES.length, rng),
+    mouth: pickRandomIndex(AVATAR_MOUTH_STYLES.length, rng),
+    facialHair,
+    outfit,
+    outfitColor: pickRandomIndex(AVATAR_OUTFIT_COLORS.length, rng),
+    accessory,
   };
 }

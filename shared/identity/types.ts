@@ -3,8 +3,13 @@ export interface AvatarCustomConfig {
   skinIndex?: number;
   hairIndex?: number;
   hairStyle?: number;
+  eyebrows?: number;
   eyes?: number;
+  nose?: number;
   mouth?: number;
+  facialHair?: number;
+  outfit?: number;
+  outfitColor?: number;
   accessory?: number;
 }
 

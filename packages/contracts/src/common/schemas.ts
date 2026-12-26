@@ -64,10 +64,15 @@ export const avatarConfigSchema = z
     backIndex: z.number().int().min(0).max(20).optional(),
     skinIndex: z.number().int().min(0).max(20).optional(),
     hairIndex: z.number().int().min(0).max(20).optional(),
-    hairStyle: z.number().int().min(0).max(10).optional(),
+    hairStyle: z.number().int().min(0).max(15).optional(),
+    eyebrows: z.number().int().min(0).max(10).optional(),
     eyes: z.number().int().min(0).max(10).optional(),
+    nose: z.number().int().min(0).max(10).optional(),
     mouth: z.number().int().min(0).max(10).optional(),
-    accessory: z.number().int().min(0).max(10).optional(),
+    facialHair: z.number().int().min(0).max(10).optional(),
+    outfit: z.number().int().min(0).max(10).optional(),
+    outfitColor: z.number().int().min(0).max(20).optional(),
+    accessory: z.number().int().min(0).max(15).optional(),
   })
   .strict();
 

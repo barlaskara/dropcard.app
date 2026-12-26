@@ -520,6 +520,8 @@ async function handleAvatarSave(patch: {
       :identity="identity"
       :authed="authed"
       :initial-mode="authed ? avatarMode : undefined"
+      :initial-gender="gender || null"
+      :initial-age="ageInput ? Number(ageInput) : null"
       :remote-photo-url="photoUrl || remotePhotoUrl"
       :initial-fuzz="displayBlur"
       @close="avatarEditorOpen = false"
