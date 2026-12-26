@@ -1,6 +1,5 @@
 import {
   LINK_NOT_ALLOWED_CODE,
-  roundCoarseCoord,
   validateTextNoLinks,
   type SpaceCommentCreateInput,
   type SpaceCommentCreateOutput,
@@ -23,7 +22,7 @@ import {
 } from "@dropnote/contracts";
 import type { ActorIdentity } from "../../../kernel/context";
 import { ForbiddenError, NotFoundError, ValidationError } from "../../../kernel/errors";
-import { CHECKIN_ACTIVE_WINDOW_MS, haversineKm, isSpaceExpired, isSpaceHost } from "../../radar";
+import { CHECKIN_ACTIVE_WINDOW_MS, isSpaceExpired, isSpaceHost } from "../../radar";
 import type { SafetyService } from "../../safety";
 import type {
   ModeratorContext,
@@ -45,12 +44,10 @@ export interface SpaceFeedServiceDeps {
 }
 
 const FORTY_EIGHT_HOURS_MS = 48 * 60 * 60 * 1000;
-const DEFAULT_OPEN_FEED_RADIUS_KM = 15;
 
 function mapPostRowToDto(
   row: SpaceFeedPostRow,
   viewerUserId: string,
-  distanceKm: number | null = null,
 ): SpaceFeedPostDto {
   return {
     id: row.id,
@@ -62,8 +59,6 @@ function mapPostRowToDto(
     isMine: row.author_user_id === viewerUserId,
     isHost: row.is_host,
     body: row.body,
-    locationLabel: row.location_label ?? null,
-    distanceKm,
     status: row.status,
     pinned: row.pinned,
     upvotes: row.upvotes,
@@ -104,13 +99,19 @@ export class SpaceFeedService {
     this.now = deps.now ?? (() => Date.now());
   }
 
+  private assertNotOpenSpace(shortId: string): void {
+    if (shortId.trim().toLowerCase() === "open") {
+      throw new ForbiddenError(
+        "Open Space does not have a public feed. Use AirNotes for location-bound public posts.",
+        { code: "OPEN_SPACE_FEED_DISABLED" },
+      );
+    }
+  }
+
   private resolveModeratorContext(
     space: SpaceFeedSpaceInfo,
     actor: SpaceFeedActor,
   ): ModeratorContext | null {
-    if (space.short_id === "open") {
-      return actor.role === "admin" ? { actorType: "admin", actorId: actor.userId } : null;
-    }
     if (isSpaceHost(space, actor)) {
       return { actorType: "host", actorId: actor.userId };
     }
@@ -132,11 +133,13 @@ export class SpaceFeedService {
   }
 
   async listFeed(actor: SpaceFeedActor, input: SpaceFeedListInput): Promise<SpaceFeedListOutput> {
+    this.assertNotOpenSpace(input.shortId);
     const space = await this.repo.findSpaceByShortId(input.shortId);
     const nowMs = this.now();
     if (!space || !space.active || isSpaceExpired(space.ends_at, nowMs)) {
       throw new NotFoundError("This Space is unavailable or has expired.");
     }
+    this.assertNotOpenSpace(space.short_id);
 
     const modCtx = this.resolveModeratorContext(space, actor);
     const canModerate = modCtx !== null;
@@ -146,8 +149,6 @@ export class SpaceFeedService {
     let checkinStatus: SpaceFeedListOutput["checkinStatus"] = "not_checked_in";
     if (canModerate) {
       checkinStatus = "moderator";
-    } else if (space.short_id === "open") {
-      checkinStatus = "active";
     } else {
       const state = await this.repo.findUserCheckinState(space.id, actor.userId, sinceIso, nowIso);
       if (state.active) {
@@ -165,31 +166,6 @@ export class SpaceFeedService {
     const canPost =
       canModerate || (checkinStatus === "active" && !space.feed_paused && !muted);
 
-    const viewerHasCoords =
-      space.short_id === "open" &&
-      typeof input.lat === "number" &&
-      typeof input.lng === "number";
-    const radiusKm = input.radiusKm ?? DEFAULT_OPEN_FEED_RADIUS_KM;
-    let geoBounds:
-      | { minLat: number; maxLat: number; minLng: number; maxLng: number }
-      | undefined;
-    if (viewerHasCoords) {
-      const paddedKm = radiusKm + 1;
-      const latDelta = paddedKm / 111.32;
-      const cosLat = Math.max(0.1, Math.cos((input.lat! * Math.PI) / 180));
-      const lngDelta = paddedKm / (111.32 * cosLat);
-      const minLng = input.lng! - lngDelta;
-      const maxLng = input.lng! + lngDelta;
-      if (minLng >= -180 && maxLng <= 180) {
-        geoBounds = {
-          minLat: Math.max(-90, input.lat! - latDelta),
-          maxLat: Math.min(90, input.lat! + latDelta),
-          minLng,
-          maxLng,
-        };
-      }
-    }
-
     const [rows, blockedUsers] = await Promise.all([
       this.repo.listPosts({
         spaceId: space.id,
@@ -198,7 +174,6 @@ export class SpaceFeedService {
         sort: input.sort ?? "recent",
         limit: input.limit ?? 50,
         nowIso,
-        geoBounds,
       }),
       this.getBlockedUsers(actor),
     ]);
@@ -206,16 +181,7 @@ export class SpaceFeedService {
     const visiblePosts: SpaceFeedPostDto[] = [];
     for (const r of rows) {
       if (blockedUsers.has(r.author_user_id)) continue;
-
-      let distanceKm: number | null = null;
-      if (viewerHasCoords && r.lat !== null && r.lng !== null) {
-        const rawKm = haversineKm(input.lat!, input.lng!, r.lat, r.lng);
-        distanceKm = Math.round(rawKm * 10) / 10;
-        if (r.author_user_id !== actor.userId && !r.pinned && rawKm > radiusKm) {
-          continue;
-        }
-      }
-      visiblePosts.push(mapPostRowToDto(r, actor.userId, distanceKm));
+      visiblePosts.push(mapPostRowToDto(r, actor.userId));
     }
 
     return {
@@ -232,6 +198,7 @@ export class SpaceFeedService {
     space: SpaceFeedSpaceInfo,
     actor: SpaceFeedActor,
   ): Promise<{ isModerator: boolean }> {
+    this.assertNotOpenSpace(space.short_id);
     const nowMs = this.now();
     if (!space.active || isSpaceExpired(space.ends_at, nowMs)) {
       throw new NotFoundError("This Space is unavailable or has expired.");
@@ -249,19 +216,17 @@ export class SpaceFeedService {
       throw new ForbiddenError("You are muted in this Space.");
     }
 
-    if (space.short_id !== "open") {
-      const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
-      const state = await this.repo.findUserCheckinState(space.id, actor.userId, sinceIso, nowIso);
-      if (state.paused && !state.expired) {
-        throw new ForbiddenError("Move back inside the venue radius to post or reply.", {
-          code: "PAUSED_AWAY",
-        });
-      }
-      if (!state.active) {
-        throw new ForbiddenError("Check in at this Space to post or reply.", {
-          code: "CHECKIN_REQUIRED",
-        });
-      }
+    const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
+    const state = await this.repo.findUserCheckinState(space.id, actor.userId, sinceIso, nowIso);
+    if (state.paused && !state.expired) {
+      throw new ForbiddenError("Move back inside the venue radius to post or reply.", {
+        code: "PAUSED_AWAY",
+      });
+    }
+    if (!state.active) {
+      throw new ForbiddenError("Check in at this Space to post or reply.", {
+        code: "CHECKIN_REQUIRED",
+      });
     }
 
     return { isModerator: false };
@@ -271,17 +236,10 @@ export class SpaceFeedService {
     actor: SpaceFeedActor,
     input: SpacePostCreateInput,
   ): Promise<SpacePostCreateOutput> {
+    this.assertNotOpenSpace(input.shortId);
     const check = validateTextNoLinks(input.body);
     if (!check.ok) {
       throw new ValidationError(check.message, { code: LINK_NOT_ALLOWED_CODE });
-    }
-
-    const cleanLabel = input.locationLabel?.trim() || null;
-    if (cleanLabel) {
-      const labelCheck = validateTextNoLinks(cleanLabel);
-      if (!labelCheck.ok) {
-        throw new ValidationError(labelCheck.message, { code: LINK_NOT_ALLOWED_CODE });
-      }
     }
 
     const space = await this.repo.findSpaceByShortId(input.shortId);
@@ -299,25 +257,18 @@ export class SpaceFeedService {
       }
     }
 
-    const isOpen = space.short_id === "open";
-    const coarseLat = isOpen && typeof input.lat === "number" ? roundCoarseCoord(input.lat) : null;
-    const coarseLng = isOpen && typeof input.lng === "number" ? roundCoarseCoord(input.lng) : null;
-
     const status = space.require_preapproval && !isModerator ? "pending" : "approved";
     const row = await this.repo.createPost({
       spaceId: space.id,
       authorUserId: actor.userId,
       authorDeviceId: actor.deviceId ?? null,
       body: input.body.trim(),
-      lat: coarseLat,
-      lng: coarseLng,
-      locationLabel: isOpen ? cleanLabel : null,
       status,
       expiresAtIso: new Date(expiresAtMs).toISOString(),
     });
 
     return {
-      post: mapPostRowToDto(row, actor.userId, coarseLat !== null ? 0 : null),
+      post: mapPostRowToDto(row, actor.userId),
     };
   }
 
@@ -406,13 +357,14 @@ export class SpaceFeedService {
     if (!space) {
       throw new NotFoundError("Post not found.");
     }
+    this.assertNotOpenSpace(space.short_id);
 
     const modCtx = this.resolveModeratorContext(space, actor);
     const nowMs = this.now();
     const nowIso = new Date(nowMs).toISOString();
     const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
 
-    if (!modCtx && space.short_id !== "open") {
+    if (!modCtx) {
       const state = await this.repo.findUserCheckinState(space.id, actor.userId, sinceIso, nowIso);
       if (!state.active && !(state.paused && !state.expired)) {
         throw new ForbiddenError("Check in at this Space to read comments.", {
@@ -514,18 +466,16 @@ export class SpaceFeedService {
     actor: SpaceFeedActor,
     input: SpaceFeedModerateInput,
   ): Promise<SpaceFeedModerateOutput> {
+    this.assertNotOpenSpace(input.shortId);
     const space = await this.repo.findSpaceByShortId(input.shortId);
     if (!space) {
       throw new NotFoundError("Space not found.");
     }
+    this.assertNotOpenSpace(space.short_id);
 
     const modCtx = this.resolveModeratorContext(space, actor);
     if (!modCtx) {
-      throw new ForbiddenError(
-        space.short_id === "open"
-          ? "Only DropNote admins can moderate Open Space."
-          : "Only the host or an admin can moderate this Space.",
-      );
+      throw new ForbiddenError("Only the host or an admin can moderate this Space.");
     }
 
     const nowMs = this.now();

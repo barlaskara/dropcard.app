@@ -15,13 +15,11 @@ import type {
   HostPlanTierDto,
   HostSubscriptionStatusDto,
   HostVerificationStatusDto,
-  SpacePostStatusDto,
 } from "@dropnote/contracts";
 import type { Pool } from "pg";
 import type { AirNoteRow } from "../../airnotes";
 import type { HostOrganizationRow } from "../../host-portal";
 import { parseDevicePresence } from "../../radar";
-import type { SpaceFeedPostRow } from "../../space-feed";
 import type {
   AdminConsoleRepository,
   ConsoleConsumerEmailContext,
@@ -63,7 +61,7 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
 
   async getOverviewCounts(nowIso: string): Promise<ConsoleOverviewOutput> {
     const pool = this.getPool();
-    const [orgsRes, postsRes, airRes, repRes, bannedRes] = await Promise.all([
+    const [orgsRes, airRes, repRes, bannedRes] = await Promise.all([
       pool.query(
         `SELECT
            count(*)::int AS total,
@@ -71,15 +69,6 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
            count(*) FILTER (WHERE verification_status = 'verified')::int AS verified,
            count(*) FILTER (WHERE verification_status = 'suspended')::int AS suspended
          FROM public.host_organizations`,
-      ),
-      pool.query(
-        `SELECT count(*)::int AS cnt
-         FROM public.space_posts sp
-         JOIN public.spaces s ON s.id = sp.space_id
-         WHERE s.short_id = 'open'
-           AND sp.expires_at > $1::timestamptz
-           AND sp.status <> 'removed'`,
-        [nowIso],
       ),
       pool.query(
         `SELECT count(*)::int AS cnt
@@ -102,7 +91,6 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
       unverifiedHostOrgs: Number(o?.unverified ?? 0),
       verifiedHostOrgs: Number(o?.verified ?? 0),
       suspendedHostOrgs: Number(o?.suspended ?? 0),
-      openFeedPostsCount: Number((postsRes.rows[0] as { cnt?: number } | undefined)?.cnt ?? 0),
       publicAirNotesCount: Number((airRes.rows[0] as { cnt?: number } | undefined)?.cnt ?? 0),
       recentReportsCount: Number((repRes.rows[0] as { cnt?: number } | undefined)?.cnt ?? 0),
       suspendedConsumerUsersCount: Number((bannedRes.rows[0] as { cnt?: number } | undefined)?.cnt ?? 0),
@@ -393,61 +381,6 @@ export class PostgresAdminConsoleRepository implements AdminConsoleRepository {
       [spaceId, ctx.sinceIso, ctx.nowIso],
     );
     return res.rows[0] ? this.mapConsoleSpaceRow(res.rows[0] as Record<string, unknown>) : null;
-  }
-
-  async listOpenFeedPosts(nowIso: string): Promise<SpaceFeedPostRow[]> {
-    const pool = this.getPool();
-    const res = await pool.query(
-      `SELECT sp.id, sp.space_id, s.short_id, sp.author_user_id, sp.author_device_id,
-              p.first_name, d.label AS device_label, sp.body, sp.lat, sp.lng, sp.location_label,
-              sp.status, sp.pinned, sp.upvotes, sp.downvotes, sp.score, sp.comments_count,
-              sp.expires_at, sp.edited_at, sp.created_at
-       FROM public.space_posts sp
-       JOIN public.spaces s ON s.id = sp.space_id
-       LEFT JOIN public.profiles p ON p.id = sp.author_user_id
-       LEFT JOIN public.devices d ON d.id = sp.author_device_id
-       WHERE s.short_id = 'open'
-         AND sp.status <> 'removed'
-         AND sp.expires_at > $1::timestamptz
-       ORDER BY sp.created_at DESC
-       LIMIT 100`,
-      [nowIso],
-    );
-
-    return res.rows.map((raw) => {
-      const r = raw as Record<string, unknown>;
-      const meta = parseDevicePresence(r.device_label as string | null);
-      const authorId = String(r.author_user_id);
-      const deviceId = (r.author_device_id as string | null) ?? null;
-      return {
-        id: String(r.id),
-        space_id: String(r.space_id),
-        short_id: String(r.short_id),
-        author_user_id: authorId,
-        author_device_id: deviceId,
-        author_display_hint:
-          (r.first_name as string | null)?.trim() ||
-          meta.displayHint ||
-          `Visitor #${(deviceId ?? authorId).slice(0, 4).toUpperCase()}`,
-        author_avatar_seed: meta.avatarSeed || deviceId || authorId,
-        author_avatar_config: meta.avatarConfig ?? null,
-        is_host: false,
-        body: String(r.body),
-        lat: r.lat !== null && r.lat !== undefined ? Number(r.lat) : null,
-        lng: r.lng !== null && r.lng !== undefined ? Number(r.lng) : null,
-        location_label: (r.location_label as string | null) ?? null,
-        status: r.status as SpacePostStatusDto,
-        pinned: Boolean(r.pinned),
-        upvotes: Number(r.upvotes ?? 0),
-        downvotes: Number(r.downvotes ?? 0),
-        score: Number(r.score ?? 0),
-        my_vote: 0,
-        comments_count: Number(r.comments_count ?? 0),
-        expires_at: toIso(r.expires_at as string | Date),
-        edited_at: r.edited_at ? toIso(r.edited_at as string | Date) : null,
-        created_at: toIso(r.created_at as string | Date),
-      };
-    });
   }
 
   async listPublicAirNotes(nowIso: string): Promise<AirNoteRow[]> {

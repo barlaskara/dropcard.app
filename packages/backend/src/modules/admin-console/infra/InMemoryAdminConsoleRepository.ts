@@ -14,7 +14,6 @@ import type {
 } from "@dropnote/contracts";
 import type { AirNoteRow } from "../../airnotes";
 import type { HostOrganizationRow } from "../../host-portal";
-import type { SpaceFeedPostRow } from "../../space-feed";
 import type {
   AdminConsoleRepository,
   ConsoleConsumerEmailContext,
@@ -25,7 +24,6 @@ import type {
 export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
   hostOrgs = new Map<string, { org: HostOrganizationRow; ownerEmail: string; spacesCount: number }>();
   spaces = new Map<string, ConsoleSpaceItemDto>();
-  openPosts: SpaceFeedPostRow[] = [];
   publicAirNotes: AirNoteRow[] = [];
   abuseReports: ConsoleAbuseReportItemDto[] = [];
   bannedUsers = new Set<string>();
@@ -58,7 +56,6 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
       unverifiedHostOrgs,
       verifiedHostOrgs,
       suspendedHostOrgs,
-      openFeedPostsCount: this.openPosts.length,
       publicAirNotesCount: this.publicAirNotes.length,
       recentReportsCount: this.abuseReports.length,
       suspendedConsumerUsersCount: this.bannedUsers.size,
@@ -206,10 +203,6 @@ export class InMemoryAdminConsoleRepository implements AdminConsoleRepository {
     };
     this.spaces.set(spaceId, updated);
     return updated;
-  }
-
-  async listOpenFeedPosts(): Promise<SpaceFeedPostRow[]> {
-    return [...this.openPosts];
   }
 
   async listPublicAirNotes(): Promise<AirNoteRow[]> {

@@ -107,7 +107,7 @@ export function clearStoredUserLocation(): void {
 
 /**
  * Single canonical app-wide location store shared across Radar, Spaces Map,
- * Open Space Feed, AirNotes, Drop AirNote, and optional DropCode/QR prefill.
+ * AirNotes, Drop AirNote, and optional DropCode/QR prefill.
  */
 export function useUserLocation() {
   const location = useState<UserLocationState | null>("dn:user-location", () => null);

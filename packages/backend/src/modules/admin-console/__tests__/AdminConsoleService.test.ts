@@ -3,7 +3,6 @@ import { LINK_NOT_ALLOWED_CODE } from "@dropnote/contracts";
 import { describe, expect, it } from "vitest";
 import { ConsoleEmailAdapter } from "../../../kernel/email";
 import { InMemoryAirNotesRepository } from "../../airnotes";
-import { InMemorySpaceFeedRepository } from "../../space-feed";
 import { AdminConsoleService } from "../application/AdminConsoleService";
 import { InMemoryAdminConsoleRepository } from "../infra/InMemoryAdminConsoleRepository";
 import { InMemoryEmailSettingsRepository } from "../infra/InMemoryEmailSettingsRepository";
@@ -60,11 +59,10 @@ describe("AdminConsoleService", () => {
     expect(logs.logs.map((l) => l.action)).toEqual(["host_suspend", "host_verify"]);
   });
 
-  it("moderates public AirNotes, Open Space posts, and consumer user bans with audit trail", async () => {
+  it("moderates public AirNotes and consumer user bans with audit trail", async () => {
     const repo = new InMemoryAdminConsoleRepository();
     const airNotesRepo = new InMemoryAirNotesRepository();
-    const spaceFeedRepo = new InMemorySpaceFeedRepository();
-    const service = new AdminConsoleService({ repo, airNotesRepo, spaceFeedRepo });
+    const service = new AdminConsoleService({ repo, airNotesRepo });
 
     const note = await airNotesRepo.createNote({
       authorUserId: "33333333-3333-4333-8333-333333333333",

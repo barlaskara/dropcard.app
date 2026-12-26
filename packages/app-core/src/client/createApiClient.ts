@@ -80,8 +80,6 @@ import type {
   ConsoleJobUpdateInput,
   ConsoleJobUpdateOutput,
   ConsoleJobsListOutput,
-  ConsoleOpenFeedListOutput,
-  ConsoleOpenFeedModerateInput,
   ConsoleOperatorUpdateInput,
   ConsoleOperatorUpdateOutput,
   ConsoleOperatorsListOutput,
@@ -840,18 +838,6 @@ export function createApiClient(options: ApiClientOptions) {
       updateSpace(input: ConsoleSpaceUpdateInput): Promise<ConsoleSpaceUpdateOutput> {
         return transport.post<ConsoleSpaceUpdateOutput>(
           joinUrl(baseUrl, "/api/console/spaces/update"),
-          input as unknown as Record<string, unknown>,
-        );
-      },
-      listOpenFeed(): Promise<ConsoleOpenFeedListOutput> {
-        return transport.post<ConsoleOpenFeedListOutput>(
-          joinUrl(baseUrl, "/api/console/open-feed/list"),
-          {},
-        );
-      },
-      moderateOpenFeed(input: ConsoleOpenFeedModerateInput): Promise<{ ok: true }> {
-        return transport.post<{ ok: true }>(
-          joinUrl(baseUrl, "/api/console/open-feed/moderate"),
           input as unknown as Record<string, unknown>,
         );
       },

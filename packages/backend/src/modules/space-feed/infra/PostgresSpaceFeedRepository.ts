@@ -46,15 +46,6 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
 
   async findSpaceByShortId(shortId: string): Promise<SpaceFeedSpaceInfo | null> {
     const pool = this.getPool();
-    const clean = shortId.trim().toLowerCase();
-    if (clean === "open") {
-      await pool.query(
-        `INSERT INTO public.spaces (short_id, name, category, description, active)
-         VALUES ('open', 'Nearby · Open', 'other', 'Everyone nearby with presence switched on.', true)
-         ON CONFLICT (short_id) DO NOTHING`,
-      );
-    }
-
     const res = await pool.query(
       `SELECT id, short_id, host_id, host_device_id, active, ends_at,
               COALESCE(require_preapproval, false) AS require_preapproval,
@@ -208,9 +199,6 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
     first_name: string | null;
     device_label: string | null;
     body: string;
-    lat: number | null;
-    lng: number | null;
-    location_label: string | null;
     status: SpacePostStatusDto;
     pinned: boolean;
     upvotes: number;
@@ -236,9 +224,6 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
       author_avatar_config: pres.avatarConfig,
       is_host: r.host_id != null && r.host_id === r.author_user_id,
       body: r.body,
-      lat: r.lat !== null && r.lat !== undefined ? Number(r.lat) : null,
-      lng: r.lng !== null && r.lng !== undefined ? Number(r.lng) : null,
-      location_label: r.location_label ?? null,
       status: r.status,
       pinned: Boolean(r.pinned),
       upvotes: Number(r.upvotes ?? 0),
@@ -259,39 +244,12 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
     sort: "recent" | "top";
     limit: number;
     nowIso: string;
-    geoBounds?: {
-      minLat: number;
-      maxLat: number;
-      minLng: number;
-      maxLng: number;
-    };
   }): Promise<SpaceFeedPostRow[]> {
     const pool = this.getPool();
     const orderClause =
       input.sort === "top"
         ? "sp.pinned DESC, sp.score DESC, sp.created_at DESC"
         : "sp.pinned DESC, sp.created_at DESC";
-
-    const params: unknown[] = [
-      input.spaceId,
-      input.viewerUserId,
-      input.nowIso,
-      input.includePendingAll,
-    ];
-    let geoClause = "";
-    if (input.geoBounds) {
-      const { minLat, maxLat, minLng, maxLng } = input.geoBounds;
-      params.push(minLat, maxLat, minLng, maxLng);
-      geoClause = `AND (
-           sp.pinned = true
-           OR sp.author_user_id = $2
-           OR sp.lat IS NULL
-           OR sp.lng IS NULL
-           OR (sp.lat BETWEEN $5 AND $6 AND sp.lng BETWEEN $7 AND $8)
-         )`;
-    }
-    params.push(input.limit);
-    const limitParam = `$${params.length}`;
 
     const res = await pool.query(
       `SELECT
@@ -304,9 +262,6 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
          p.first_name,
          d.label AS device_label,
          sp.body,
-         sp.lat,
-         sp.lng,
-         sp.location_label,
          sp.status,
          sp.pinned,
          sp.upvotes,
@@ -328,10 +283,15 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
            sp.status = 'approved'
            OR (sp.status = 'pending' AND ($4::boolean = true OR sp.author_user_id = $2))
          )
-         ${geoClause}
        ORDER BY ${orderClause}
-       LIMIT ${limitParam}`,
-      params,
+       LIMIT $5`,
+      [
+        input.spaceId,
+        input.viewerUserId,
+        input.nowIso,
+        input.includePendingAll,
+        input.limit,
+      ],
     );
 
     return res.rows.map((r) => this.mapPostQueryRow(r));
@@ -350,9 +310,6 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
          p.first_name,
          d.label AS device_label,
          sp.body,
-         sp.lat,
-         sp.lng,
-         sp.location_label,
          sp.status,
          sp.pinned,
          sp.upvotes,
@@ -380,25 +337,19 @@ export class PostgresSpaceFeedRepository implements SpaceFeedRepository {
     authorUserId: string;
     authorDeviceId: string | null;
     body: string;
-    lat?: number | null;
-    lng?: number | null;
-    locationLabel?: string | null;
     status: SpacePostStatusDto;
     expiresAtIso: string;
   }): Promise<SpaceFeedPostRow> {
     const pool = this.getPool();
     const res = await pool.query(
-      `INSERT INTO public.space_posts (space_id, author_user_id, author_device_id, body, lat, lng, location_label, status, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz)
+      `INSERT INTO public.space_posts (space_id, author_user_id, author_device_id, body, status, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6::timestamptz)
        RETURNING id`,
       [
         input.spaceId,
         input.authorUserId,
         input.authorDeviceId,
         input.body,
-        input.lat ?? null,
-        input.lng ?? null,
-        input.locationLabel ?? null,
         input.status,
         input.expiresAtIso,
       ],

@@ -57,6 +57,7 @@ function handleOpenRadar(pool?: MatchPool) {
 }
 
 function handleOpenFeed(pool: MatchPool) {
+  if (pool.id === "open") return;
   void navigateTo({
     path: "/radar",
     query: { space: pool.id, tab: "feed" },

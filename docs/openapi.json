@@ -6532,18 +6532,6 @@
                           "body": {
                             "type": "string"
                           },
-                          "locationLabel": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "distanceKm": {
-                            "type": [
-                              "number",
-                              "null"
-                            ]
-                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -6691,21 +6679,6 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 100
-                  },
-                  "lat": {
-                    "type": "number",
-                    "minimum": -90,
-                    "maximum": 90
-                  },
-                  "lng": {
-                    "type": "number",
-                    "minimum": -180,
-                    "maximum": 180
-                  },
-                  "radiusKm": {
-                    "type": "number",
-                    "minimum": 1,
-                    "maximum": 50
                   }
                 },
                 "required": [
@@ -6815,18 +6788,6 @@
                         },
                         "body": {
                           "type": "string"
-                        },
-                        "locationLabel": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "distanceKm": {
-                          "type": [
-                            "number",
-                            "null"
-                          ]
                         },
                         "status": {
                           "type": "string",
@@ -6938,27 +6899,6 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500
-                  },
-                  "lat": {
-                    "type": "number",
-                    "minimum": -90,
-                    "maximum": 90
-                  },
-                  "lng": {
-                    "type": "number",
-                    "minimum": -180,
-                    "maximum": 180
-                  },
-                  "locationLabel": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 80
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   }
                 },
                 "required": [
@@ -7069,18 +7009,6 @@
                         },
                         "body": {
                           "type": "string"
-                        },
-                        "locationLabel": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "distanceKm": {
-                          "type": [
-                            "number",
-                            "null"
-                          ]
                         },
                         "status": {
                           "type": "string",
@@ -14167,18 +14095,6 @@
                           "body": {
                             "type": "string"
                           },
-                          "locationLabel": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "distanceKm": {
-                            "type": [
-                              "number",
-                              "null"
-                            ]
-                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -14559,11 +14475,6 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
-                    "openFeedPostsCount": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
                     "publicAirNotesCount": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -14585,7 +14496,6 @@
                     "unverifiedHostOrgs",
                     "verifiedHostOrgs",
                     "suspendedHostOrgs",
-                    "openFeedPostsCount",
                     "publicAirNotesCount",
                     "recentReportsCount",
                     "suspendedConsumerUsersCount"
@@ -15776,306 +15686,6 @@
                 },
                 "required": [
                   "spaceId"
-                ],
-                "additionalProperties": false
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/console/open-feed/list": {
-      "post": {
-        "tags": [
-          "AdminConsole"
-        ],
-        "summary": "List Open Public Space feed posts for admin moderation",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "posts": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string",
-                            "format": "uuid",
-                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                          },
-                          "spaceId": {
-                            "type": "string",
-                            "format": "uuid",
-                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                          },
-                          "shortId": {
-                            "type": "string"
-                          },
-                          "authorDisplayHint": {
-                            "type": "string"
-                          },
-                          "authorAvatarSeed": {
-                            "type": "string"
-                          },
-                          "authorAvatarConfig": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "backIndex": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 20
-                                  },
-                                  "skinIndex": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 20
-                                  },
-                                  "hairIndex": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 20
-                                  },
-                                  "hairStyle": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 10
-                                  },
-                                  "eyes": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 10
-                                  },
-                                  "mouth": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 10
-                                  },
-                                  "accessory": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 10
-                                  }
-                                },
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "isMine": {
-                            "type": "boolean"
-                          },
-                          "isHost": {
-                            "type": "boolean"
-                          },
-                          "body": {
-                            "type": "string"
-                          },
-                          "locationLabel": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "distanceKm": {
-                            "type": [
-                              "number",
-                              "null"
-                            ]
-                          },
-                          "status": {
-                            "type": "string",
-                            "enum": [
-                              "approved",
-                              "pending",
-                              "hidden",
-                              "removed"
-                            ]
-                          },
-                          "pinned": {
-                            "type": "boolean"
-                          },
-                          "upvotes": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "downvotes": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "score": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "myVote": {
-                            "anyOf": [
-                              {
-                                "type": "number",
-                                "const": -1
-                              },
-                              {
-                                "type": "number",
-                                "const": 0
-                              },
-                              {
-                                "type": "number",
-                                "const": 1
-                              }
-                            ]
-                          },
-                          "commentsCount": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "expiresAt": {
-                            "type": "number"
-                          },
-                          "editedAt": {
-                            "type": [
-                              "number",
-                              "null"
-                            ]
-                          },
-                          "createdAt": {
-                            "type": "number"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "spaceId",
-                          "shortId",
-                          "authorDisplayHint",
-                          "authorAvatarSeed",
-                          "authorAvatarConfig",
-                          "isMine",
-                          "isHost",
-                          "body",
-                          "status",
-                          "pinned",
-                          "upvotes",
-                          "downvotes",
-                          "score",
-                          "myVote",
-                          "commentsCount",
-                          "expiresAt",
-                          "createdAt"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "posts"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {},
-                "additionalProperties": false
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/console/open-feed/moderate": {
-      "post": {
-        "tags": [
-          "AdminConsole"
-        ],
-        "summary": "Moderate Open Public Space feed posts, comments, or authors",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "const": true
-                    }
-                  },
-                  "required": [
-                    "ok"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "action": {
-                    "type": "string",
-                    "enum": [
-                      "approve_post",
-                      "pin_post",
-                      "unpin_post",
-                      "hide_post",
-                      "delete_post",
-                      "hide_comment",
-                      "delete_comment",
-                      "mute_author",
-                      "kick_author"
-                    ]
-                  },
-                  "targetId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "reason": {
-                    "type": "string",
-                    "maxLength": 200
-                  },
-                  "muteMinutes": {
-                    "type": "integer",
-                    "minimum": 5,
-                    "maximum": 10080
-                  }
-                },
-                "required": [
-                  "action",
-                  "targetId"
                 ],
                 "additionalProperties": false
               }

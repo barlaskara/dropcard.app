@@ -13,7 +13,6 @@ import {
   Check,
   EyeOff,
   Loader2,
-  MapPin,
   MessageSquare,
   Pencil,
   Pin,
@@ -158,16 +157,6 @@ function submitComment() {
           <p class="flex flex-wrap items-center gap-x-1.5 text-[10px] text-muted-foreground tabular-nums">
             <span>{{ timeAgo(post.createdAt) }}</span>
             <span v-if="post.editedAt">· edited</span>
-            <span
-              v-if="post.locationLabel || (post.distanceKm !== null && post.distanceKm !== undefined)"
-              class="inline-flex items-center gap-0.5 font-medium text-foreground/80"
-            >
-              · <MapPin class="size-2.5 text-primary" aria-hidden="true" />
-              {{ post.locationLabel || "Nearby" }}
-              <template v-if="post.distanceKm !== null && post.distanceKm !== undefined">
-                ({{ post.distanceKm }} km)
-              </template>
-            </span>
           </p>
         </div>
       </div>

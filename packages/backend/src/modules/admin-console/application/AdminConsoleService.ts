@@ -33,8 +33,6 @@ import {
   type ConsoleHostReviewOutput,
   type ConsoleHostsListInput,
   type ConsoleHostsListOutput,
-  type ConsoleOpenFeedListOutput,
-  type ConsoleOpenFeedModerateInput,
   type ConsoleOperatorUpdateInput,
   type ConsoleOperatorUpdateOutput,
   type ConsoleOperatorsListOutput,
@@ -56,7 +54,6 @@ import {
   type ConsoleUsersListOutput,
   type HostOrganizationDto,
   type HostVerificationStatusDto,
-  type SpaceFeedPostDto,
 } from "@dropnote/contracts";
 import { encryptSettingSecret } from "../../../kernel/crypto";
 import {
@@ -82,7 +79,6 @@ import type { AirNoteRow, AirNotesRepository } from "../../airnotes";
 import type { HostOrganizationRow } from "../../host-portal";
 import { buildNormalizedAdminEmailSet, computeEmailHmac } from "../../identity";
 import { CHECKIN_ACTIVE_WINDOW_MS } from "../../radar";
-import type { SpaceFeedPostRow, SpaceFeedRepository } from "../../space-feed";
 import {
   DEFAULT_SAFETY_APPEAL_EMAIL,
   resolveEffectiveEmailSettings,
@@ -106,7 +102,6 @@ import { sanitizeJobErrorMessage } from "./ScheduledJobsService";
 
 export interface AdminConsoleServiceDeps {
   repo: AdminConsoleRepository;
-  spaceFeedRepo?: SpaceFeedRepository;
   airNotesRepo?: AirNotesRepository;
   emailSender?: EmailSenderPort;
   emailTemplatesRepo?: EmailTemplatesRepository;
@@ -147,32 +142,6 @@ function mapHostOrgRowToDto(row: HostOrganizationRow): HostOrganizationDto {
   };
 }
 
-function mapPostRowToDto(row: SpaceFeedPostRow): SpaceFeedPostDto {
-  return {
-    id: row.id,
-    spaceId: row.space_id,
-    shortId: row.short_id,
-    authorDisplayHint: row.author_display_hint,
-    authorAvatarSeed: row.author_avatar_seed,
-    authorAvatarConfig: row.author_avatar_config,
-    isMine: false,
-    isHost: row.is_host,
-    body: row.body,
-    locationLabel: row.location_label ?? null,
-    distanceKm: null,
-    status: row.status,
-    pinned: row.pinned,
-    upvotes: row.upvotes,
-    downvotes: row.downvotes,
-    score: row.score,
-    myVote: 0,
-    commentsCount: row.comments_count,
-    expiresAt: Date.parse(row.expires_at),
-    editedAt: row.edited_at ? Date.parse(row.edited_at) : null,
-    createdAt: Date.parse(row.created_at),
-  };
-}
-
 function mapAirNoteRowToDto(row: AirNoteRow): AirNoteDto {
   return {
     id: row.id,
@@ -202,7 +171,6 @@ function mapAirNoteRowToDto(row: AirNoteRow): AirNoteDto {
 
 export class AdminConsoleService {
   private readonly repo: AdminConsoleRepository;
-  private readonly spaceFeedRepo?: SpaceFeedRepository;
   private readonly airNotesRepo?: AirNotesRepository;
   private readonly emailSender?: EmailSenderPort;
   private readonly emailTemplatesRepo?: EmailTemplatesRepository;
@@ -220,7 +188,6 @@ export class AdminConsoleService {
 
   constructor(deps: AdminConsoleServiceDeps) {
     this.repo = deps.repo;
-    this.spaceFeedRepo = deps.spaceFeedRepo;
     this.airNotesRepo = deps.airNotesRepo;
     this.emailSender = deps.emailSender;
     this.emailTemplatesRepo = deps.emailTemplatesRepo;
@@ -387,76 +354,6 @@ export class AdminConsoleService {
     });
 
     return { ok: true, space: updated };
-  }
-
-  async listOpenFeed(): Promise<ConsoleOpenFeedListOutput> {
-    const rows = await this.repo.listOpenFeedPosts(new Date(this.now()).toISOString());
-    return { posts: rows.map(mapPostRowToDto) };
-  }
-
-  async moderateOpenFeed(
-    admin: AdminConsoleActor,
-    input: ConsoleOpenFeedModerateInput,
-  ): Promise<{ ok: true }> {
-    if (!this.spaceFeedRepo) {
-      throw new NotFoundError("Space feed repository is unavailable.");
-    }
-
-    if (
-      input.action === "approve_post" ||
-      input.action === "pin_post" ||
-      input.action === "unpin_post" ||
-      input.action === "hide_post" ||
-      input.action === "delete_post" ||
-      input.action === "mute_author" ||
-      input.action === "kick_author"
-    ) {
-      const post = await this.spaceFeedRepo.findPostById(input.targetId, admin.adminUserId);
-      if (!post) throw new NotFoundError("Open Space post not found.");
-      if (input.action === "approve_post") {
-        await this.spaceFeedRepo.updatePostStatus(post.id, "approved");
-      } else if (input.action === "pin_post") {
-        await this.spaceFeedRepo.setPostPinned(post.id, true);
-      } else if (input.action === "unpin_post") {
-        await this.spaceFeedRepo.setPostPinned(post.id, false);
-      } else if (input.action === "hide_post") {
-        await this.spaceFeedRepo.updatePostStatus(post.id, "hidden");
-      } else if (input.action === "delete_post") {
-        await this.spaceFeedRepo.deletePost(post.id);
-      } else if (input.action === "mute_author") {
-        const expiresAtIso = new Date(
-          this.now() + (input.muteMinutes ?? 1440) * 60_000,
-        ).toISOString();
-        await this.spaceFeedRepo.upsertMute({
-          spaceId: post.space_id,
-          userId: post.author_user_id,
-          moderator: { actorType: "admin", actorId: admin.adminUserId },
-          reason: input.reason,
-          expiresAtIso,
-        });
-      } else if (input.action === "kick_author") {
-        await this.spaceFeedRepo.updatePostStatus(post.id, "removed");
-      }
-    } else {
-      const comment = await this.spaceFeedRepo.findCommentById(input.targetId);
-      if (!comment) throw new NotFoundError("Open Space comment not found.");
-      if (input.action === "hide_comment") {
-        await this.spaceFeedRepo.updateCommentStatus(comment.id, "hidden");
-      } else {
-        await this.spaceFeedRepo.deleteComment(comment.id);
-      }
-    }
-
-    await this.repo.insertAuditLog({
-      adminUserId: admin.adminUserId,
-      adminEmail: admin.email,
-      action: `open_feed_${input.action}`,
-      targetType: "space_feed",
-      targetId: input.targetId,
-      reason: input.reason?.trim() || null,
-    });
-
-    return { ok: true };
   }
 
   async listPublicAirNotes(): Promise<ConsoleAirNotesListOutput> {

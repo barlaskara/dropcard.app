@@ -372,7 +372,7 @@ async function handleJoinByCode() {
           </button>
 
           <button
-            v-if="(pool.active || pool.id === 'open') && (isSpaceActive(pool.id) || pool.id === 'open')"
+            v-if="pool.id !== 'open' && pool.active && isSpaceActive(pool.id)"
             type="button"
             class="theme-motion inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
             @click="emit('openFeed', pool)"

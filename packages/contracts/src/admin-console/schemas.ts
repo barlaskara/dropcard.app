@@ -6,10 +6,6 @@ import {
   hostVerificationStatusSchema,
 } from "../host-portal/schemas";
 import { radarPoolSummarySchema } from "../radar/schemas";
-import {
-  spaceFeedModerationActionSchema,
-  spaceFeedPostDtoSchema,
-} from "../spaces-feed/schemas";
 
 export const consoleAdminRoleSchema = z.enum(["super_admin", "moderator"]);
 
@@ -31,7 +27,6 @@ export const consoleOverviewOutputSchema = z.object({
   unverifiedHostOrgs: z.number().int(),
   verifiedHostOrgs: z.number().int(),
   suspendedHostOrgs: z.number().int(),
-  openFeedPostsCount: z.number().int(),
   publicAirNotesCount: z.number().int(),
   recentReportsCount: z.number().int(),
   suspendedConsumerUsersCount: z.number().int(),
@@ -63,17 +58,6 @@ export const consoleHostReviewInputSchema = z.object({
 export const consoleHostReviewOutputSchema = z.object({
   ok: z.literal(true),
   organization: hostOrganizationDtoSchema,
-});
-
-export const consoleOpenFeedListOutputSchema = z.object({
-  posts: z.array(spaceFeedPostDtoSchema),
-});
-
-export const consoleOpenFeedModerateInputSchema = z.object({
-  action: spaceFeedModerationActionSchema,
-  targetId: z.string().uuid(),
-  reason: z.string().trim().max(200).optional(),
-  muteMinutes: z.number().int().min(5).max(10080).optional(),
 });
 
 export const consoleOkActionOutputSchema = z.object({
@@ -594,8 +578,6 @@ export type ConsoleHostsListOutput = z.infer<typeof consoleHostsListOutputSchema
 export type ConsoleHostReviewActionDto = z.infer<typeof consoleHostReviewActionSchema>;
 export type ConsoleHostReviewInput = z.infer<typeof consoleHostReviewInputSchema>;
 export type ConsoleHostReviewOutput = z.infer<typeof consoleHostReviewOutputSchema>;
-export type ConsoleOpenFeedListOutput = z.infer<typeof consoleOpenFeedListOutputSchema>;
-export type ConsoleOpenFeedModerateInput = z.infer<typeof consoleOpenFeedModerateInputSchema>;
 export type ConsoleAirNotesListOutput = z.infer<typeof consoleAirNotesListOutputSchema>;
 export type ConsoleAirNotesModerateInput = z.infer<typeof consoleAirNotesModerateInputSchema>;
 export type ConsoleAbuseReportItemDto = z.infer<typeof consoleAbuseReportItemSchema>;

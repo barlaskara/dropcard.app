@@ -32,9 +32,6 @@ export interface SpaceFeedPostRow {
   author_avatar_config: AvatarConfigDto | null;
   is_host: boolean;
   body: string;
-  lat: number | null;
-  lng: number | null;
-  location_label: string | null;
   status: SpacePostStatusDto;
   pinned: boolean;
   upvotes: number;
@@ -89,12 +86,6 @@ export interface SpaceFeedRepository {
     sort: "recent" | "top";
     limit: number;
     nowIso: string;
-    geoBounds?: {
-      minLat: number;
-      maxLat: number;
-      minLng: number;
-      maxLng: number;
-    };
   }): Promise<SpaceFeedPostRow[]>;
   findPostById(postId: string, viewerUserId: string): Promise<SpaceFeedPostRow | null>;
   createPost(input: {
@@ -102,9 +93,6 @@ export interface SpaceFeedRepository {
     authorUserId: string;
     authorDeviceId: string | null;
     body: string;
-    lat?: number | null;
-    lng?: number | null;
-    locationLabel?: string | null;
     status: SpacePostStatusDto;
     expiresAtIso: string;
   }): Promise<SpaceFeedPostRow>;

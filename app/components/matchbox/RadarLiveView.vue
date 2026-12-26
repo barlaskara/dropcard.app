@@ -32,7 +32,9 @@ import { useRadarFeed } from "~/features/radar/useRadarFeed";
 import { cn } from "~~/shared/utils";
 
 const route = useRoute();
-const radarSubMode = ref<"people" | "feed">(route.query.tab === "feed" ? "feed" : "people");
+const radarSubMode = ref<"people" | "feed">(
+  route.query.tab === "feed" && route.query.space !== "open" ? "feed" : "people",
+);
 
 const {
   state,
@@ -81,15 +83,22 @@ const {
   handlePassCurrent,
 } = useRadarFeed();
 
-const activeFeedSpaceId = computed(() => {
-  if (selectedSpaceScope.value !== "all") return selectedSpaceScope.value;
-  return activeSpacePools.value[0]?.id ?? "open";
+const activeVenueSpacePools = computed(() =>
+  activeSpacePools.value.filter((p) => p.id !== "open"),
+);
+
+const activeFeedSpace = computed(() => {
+  if (selectedSpaceScope.value === "open") return null;
+  if (selectedSpaceScope.value !== "all") {
+    return activeVenueSpacePools.value.find((p) => p.id === selectedSpaceScope.value) ?? null;
+  }
+  return activeVenueSpacePools.value[0] ?? null;
 });
 
-const activeFeedSpaceName = computed(() => {
-  const found = activeSpacePools.value.find((p) => p.id === activeFeedSpaceId.value);
-  return found?.name ?? (activeFeedSpaceId.value === "open" ? "Open · nearby" : "Space");
-});
+const canShowSpaceFeed = computed(() => activeFeedSpace.value !== null);
+const effectiveSubMode = computed<"people" | "feed">(() =>
+  canShowSpaceFeed.value ? radarSubMode.value : "people",
+);
 </script>
 
 <template>
@@ -180,13 +189,16 @@ const activeFeedSpaceName = computed(() => {
           </p>
         </div>
 
-        <div class="inline-flex w-full rounded-xl border border-border bg-secondary p-1 text-xs">
+        <div
+          v-if="canShowSpaceFeed"
+          class="inline-flex w-full rounded-xl border border-border bg-secondary p-1 text-xs"
+        >
           <button
             type="button"
             :class="
               cn(
                 'theme-motion inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg font-semibold',
-                radarSubMode === 'people'
+                effectiveSubMode === 'people'
                   ? 'bg-background text-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground',
               )
@@ -201,7 +213,7 @@ const activeFeedSpaceName = computed(() => {
             :class="
               cn(
                 'theme-motion inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg font-semibold',
-                radarSubMode === 'feed'
+                effectiveSubMode === 'feed'
                   ? 'bg-background text-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground',
               )
@@ -213,15 +225,39 @@ const activeFeedSpaceName = computed(() => {
           </button>
         </div>
 
-        <SpaceFeedPanel
-          v-if="radarSubMode === 'feed'"
-          :short-id="activeFeedSpaceId"
-          :space-name="activeFeedSpaceName"
-          :lat="activeFeedSpaceId === 'open' ? currentLocation?.lat ?? null : null"
-          :lng="activeFeedSpaceId === 'open' ? currentLocation?.lng ?? null : null"
-          :radius-km="activeFeedSpaceId === 'open' ? currentRadiusKm : null"
-          :location-label="activeFeedSpaceId === 'open' ? currentLocation?.label ?? null : null"
-        />
+        <div
+          v-if="effectiveSubMode === 'feed' && activeFeedSpace"
+          class="space-y-3"
+        >
+          <div
+            v-if="activeVenueSpacePools.length > 1"
+            class="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+            role="group"
+            aria-label="Choose venue Space feed"
+          >
+            <button
+              v-for="sp in activeVenueSpacePools"
+              :key="sp.id"
+              type="button"
+              :class="
+                cn(
+                  'theme-motion shrink-0 min-h-9 rounded-xl border px-3 text-xs font-semibold',
+                  activeFeedSpace.id === sp.id
+                    ? 'border-primary bg-primary/15 text-primary'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )
+              "
+              @click="selectedSpaceScope = sp.id"
+            >
+              {{ sp.name }}
+            </button>
+          </div>
+
+          <SpaceFeedPanel
+            :short-id="activeFeedSpace.id"
+            :space-name="activeFeedSpace.name"
+          />
+        </div>
 
         <template v-else>
         <div class="flex flex-wrap items-center gap-2">

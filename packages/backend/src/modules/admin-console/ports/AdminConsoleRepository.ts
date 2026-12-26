@@ -14,7 +14,6 @@ import type {
 } from "@dropnote/contracts";
 import type { AirNoteRow } from "../../airnotes";
 import type { HostOrganizationRow } from "../../host-portal";
-import type { SpaceFeedPostRow } from "../../space-feed";
 
 export interface AdminConsoleActor {
   adminUserId: string;
@@ -99,7 +98,6 @@ export interface AdminConsoleRepository {
     },
     ctx: { sinceIso: string; nowIso: string },
   ): Promise<ConsoleSpaceItemDto | null>;
-  listOpenFeedPosts(nowIso: string): Promise<SpaceFeedPostRow[]>;
   listPublicAirNotes(nowIso: string): Promise<AirNoteRow[]>;
   listAbuseReports(): Promise<ConsoleAbuseReportItemDto[]>;
   suspendOrUnbanConsumerUser(input: {

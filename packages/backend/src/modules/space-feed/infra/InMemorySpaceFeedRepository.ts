@@ -34,23 +34,7 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
 
   async findSpaceByShortId(shortId: string): Promise<SpaceFeedSpaceInfo | null> {
     const lower = shortId.trim().toLowerCase();
-    const found = this.spaces.find((s) => s.short_id.toLowerCase() === lower);
-    if (found) return found;
-    if (lower === "open") {
-      const open: SpaceFeedSpaceInfo = {
-        id: "space-open",
-        short_id: "open",
-        host_id: null,
-        host_device_id: null,
-        active: true,
-        ends_at: null,
-        require_preapproval: false,
-        feed_paused: false,
-      };
-      this.spaces.push(open);
-      return open;
-    }
-    return null;
+    return this.spaces.find((s) => s.short_id.toLowerCase() === lower) ?? null;
   }
 
   async findSpaceByPostId(postId: string): Promise<SpaceFeedSpaceInfo | null> {
@@ -105,12 +89,6 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
     sort: "recent" | "top";
     limit: number;
     nowIso: string;
-    geoBounds?: {
-      minLat: number;
-      maxLat: number;
-      minLng: number;
-      maxLng: number;
-    };
   }): Promise<SpaceFeedPostRow[]> {
     const nowMs = Date.parse(input.nowIso);
     const visible = this.posts
@@ -121,20 +99,7 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
           p.status === "approved" ||
           (p.status === "pending" &&
             (input.includePendingAll || p.author_user_id === input.viewerUserId));
-        if (!statusOk) return false;
-        if (
-          input.geoBounds &&
-          !p.pinned &&
-          p.author_user_id !== input.viewerUserId &&
-          p.lat !== null &&
-          p.lng !== null
-        ) {
-          const { minLat, maxLat, minLng, maxLng } = input.geoBounds;
-          if (p.lat < minLat || p.lat > maxLat || p.lng < minLng || p.lng > maxLng) {
-            return false;
-          }
-        }
-        return true;
+        return statusOk;
       })
       .map((p) => this.hydratePostForViewer(p, input.viewerUserId));
 
@@ -157,9 +122,6 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
     authorUserId: string;
     authorDeviceId: string | null;
     body: string;
-    lat?: number | null;
-    lng?: number | null;
-    locationLabel?: string | null;
     status: SpacePostStatusDto;
     expiresAtIso: string;
   }): Promise<SpaceFeedPostRow> {
@@ -168,7 +130,7 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
     const row: SpaceFeedPostRow = {
       id: crypto.randomUUID(),
       space_id: input.spaceId,
-      short_id: space?.short_id ?? "open",
+      short_id: space?.short_id ?? "venue",
       author_user_id: input.authorUserId,
       author_device_id: input.authorDeviceId,
       author_display_hint: `Visitor #${code}`,
@@ -176,9 +138,6 @@ export class InMemorySpaceFeedRepository implements SpaceFeedRepository {
       author_avatar_config: null,
       is_host: space?.host_id === input.authorUserId,
       body: input.body,
-      lat: input.lat ?? null,
-      lng: input.lng ?? null,
-      location_label: input.locationLabel ?? null,
       status: input.status,
       pinned: false,
       upvotes: 0,

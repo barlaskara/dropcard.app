@@ -28,8 +28,6 @@ export const spaceFeedPostDtoSchema = z.object({
   isMine: z.boolean(),
   isHost: z.boolean(),
   body: z.string(),
-  locationLabel: z.string().nullable().optional(),
-  distanceKm: z.number().nullable().optional(),
   status: spacePostStatusSchema,
   pinned: z.boolean(),
   upvotes: z.number().int(),
@@ -61,9 +59,6 @@ export const spaceFeedListInputSchema = z.object({
   sort: z.enum(["recent", "top"]).optional(),
   includePending: z.boolean().optional(),
   limit: z.number().int().min(1).max(100).optional(),
-  lat: z.number().min(-90).max(90).optional(),
-  lng: z.number().min(-180).max(180).optional(),
-  radiusKm: z.number().min(1).max(50).optional(),
 });
 
 export const spaceFeedListOutputSchema = z.object({
@@ -78,9 +73,6 @@ export const spaceFeedListOutputSchema = z.object({
 export const spacePostCreateInputSchema = z.object({
   shortId: safeSpaceSlugSchema,
   body: z.string().trim().min(1, "Write a note before posting.").max(500),
-  lat: z.number().min(-90).max(90).optional(),
-  lng: z.number().min(-180).max(180).optional(),
-  locationLabel: z.string().trim().max(80).nullable().optional(),
 });
 
 export const spacePostCreateOutputSchema = z.object({

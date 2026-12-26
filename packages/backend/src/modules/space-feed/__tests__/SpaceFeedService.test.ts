@@ -120,7 +120,7 @@ describe("SpaceFeedService", () => {
     ).rejects.toBeInstanceOf(ForbiddenError);
   });
 
-  it("handles pre-approval queues, host moderation, mute/kick, and Open Space admin-only moderation", async () => {
+  it("handles pre-approval queues, host moderation, and mute/kick", async () => {
     const { repo, service, nowMs } = setupSpaceFeed();
     const nowIso = new Date(nowMs).toISOString();
     repo.spaces[0]!.require_preapproval = true;
@@ -184,89 +184,95 @@ describe("SpaceFeedService", () => {
     );
     expect(repo.checkins.some((c) => c.user_id === "user-1")).toBe(false);
     expect(await repo.isUserMuted("space-cafe", "user-1", nowIso)).toBe(true);
-
-    // Open Space: any authed user can post, only role='admin' can moderate
-    const openPost = await service.createPost(
-      { userId: "user-2", deviceId: "dev-2" },
-      { shortId: "open", body: "Anyone around Lindenhof?" },
-    );
-    await expect(
-      service.moderate(
-        { userId: "user-host", deviceId: "dev-host", role: "user" },
-        { shortId: "open", action: "hide_post", targetId: openPost.post.id },
-      ),
-    ).rejects.toBeInstanceOf(ForbiddenError);
-
-    await service.moderate(
-      { userId: "user-admin", deviceId: "dev-admin", role: "admin" },
-      { shortId: "open", action: "hide_post", targetId: openPost.post.id },
-    );
-    const openFeed = await service.listFeed(
-      { userId: "user-2", deviceId: "dev-2" },
-      { shortId: "open" },
-    );
-    expect(openFeed.posts).toHaveLength(0);
   });
 
-  it("scopes Open Space posts by location radius and allows author-only edits on posts and comments", async () => {
+  it("rejects Open Space feed reads, posts, and moderation with OPEN_SPACE_FEED_DISABLED", async () => {
     const { service } = setupSpaceFeed();
 
-    // User 1 posts in Zurich Open Space
-    const zurichPost = await service.createPost(
-      { userId: "user-1", deviceId: "dev-1" },
+    for (const slug of ["open", "OPEN"]) {
+      await expect(
+        service.listFeed({ userId: "user-1", deviceId: "dev-1" }, { shortId: slug }),
+      ).rejects.toMatchObject({
+        name: "ForbiddenError",
+        details: { code: "OPEN_SPACE_FEED_DISABLED" },
+      });
+
+      await expect(
+        service.createPost(
+          { userId: "user-1", deviceId: "dev-1" },
+          { shortId: slug, body: "Trying to post in open space" },
+        ),
+      ).rejects.toMatchObject({
+        name: "ForbiddenError",
+        details: { code: "OPEN_SPACE_FEED_DISABLED" },
+      });
+
+      await expect(
+        service.moderate(
+          { userId: "user-admin", deviceId: "dev-admin", role: "admin" },
+          {
+            shortId: slug,
+            action: "hide_post",
+            targetId: "00000000-0000-4000-8000-000000000001",
+          },
+        ),
+      ).rejects.toMatchObject({
+        name: "ForbiddenError",
+        details: { code: "OPEN_SPACE_FEED_DISABLED" },
+      });
+    }
+  });
+
+  it("allows author-only edits on hosted venue Space posts and comments with link checks", async () => {
+    const { repo, service, nowMs } = setupSpaceFeed();
+    const nowIso = new Date(nowMs).toISOString();
+    repo.checkins.push(
       {
-        shortId: "open",
-        body: "Coffee outside Paradeplatz!",
-        lat: 47.3697,
-        lng: 8.5389,
-        locationLabel: "Paradeplatz",
+        space_id: "space-cafe",
+        user_id: "user-1",
+        paused_at: null,
+        expires_at: new Date(nowMs + 3600_000).toISOString(),
+        last_seen_at: nowIso,
+      },
+      {
+        space_id: "space-cafe",
+        user_id: "user-2",
+        paused_at: null,
+        expires_at: new Date(nowMs + 3600_000).toISOString(),
+        last_seen_at: nowIso,
       },
     );
-    expect(zurichPost.post.locationLabel).toBe("Paradeplatz");
-    expect(zurichPost.post.editedAt).toBeNull();
 
-    // User 2 in Geneva (220+ km away) should not see User 1's Zurich post
-    const genevaFeed = await service.listFeed(
-      { userId: "user-2", deviceId: "dev-2" },
-      { shortId: "open", lat: 46.2044, lng: 6.1432, radiusKm: 15 },
+    const post = await service.createPost(
+      { userId: "user-1", deviceId: "dev-1" },
+      { shortId: "cafe-1", body: "Coffee outside Paradeplatz!" },
     );
-    expect(genevaFeed.posts).toHaveLength(0);
+    expect(post.post.editedAt).toBeNull();
 
-    // User 2 nearby in Zurich sees the post with distanceKm
-    const zurichFeed = await service.listFeed(
-      { userId: "user-2", deviceId: "dev-2" },
-      { shortId: "open", lat: 47.3769, lng: 8.5417, radiusKm: 15 },
-    );
-    expect(zurichFeed.posts).toHaveLength(1);
-    expect(zurichFeed.posts[0]?.distanceKm).toBeGreaterThan(0);
-
-    // Author can edit own post (rejecting links)
     await expect(
       service.editPost(
         { userId: "user-1", deviceId: "dev-1" },
-        { postId: zurichPost.post.id, body: "See https://bad.link" },
+        { postId: post.post.id, body: "See https://bad.link" },
       ),
     ).rejects.toBeInstanceOf(ValidationError);
 
-    // Other user cannot edit User 1's post
     await expect(
       service.editPost(
         { userId: "user-2", deviceId: "dev-2" },
-        { postId: zurichPost.post.id, body: "Hijacked edit" },
+        { postId: post.post.id, body: "Hijacked edit" },
       ),
     ).rejects.toBeInstanceOf(ForbiddenError);
 
     const editedPost = await service.editPost(
       { userId: "user-1", deviceId: "dev-1" },
-      { postId: zurichPost.post.id, body: "Iced matcha outside Paradeplatz!" },
+      { postId: post.post.id, body: "Iced matcha outside Paradeplatz!" },
     );
     expect(editedPost.post.body).toBe("Iced matcha outside Paradeplatz!");
     expect(editedPost.post.editedAt).toEqual(expect.any(Number));
 
-    // User 2 creates a comment, only User 2 can edit it
     const comment = await service.createComment(
       { userId: "user-2", deviceId: "dev-2" },
-      { postId: zurichPost.post.id, body: "On my way" },
+      { postId: post.post.id, body: "On my way" },
     );
 
     await expect(
@@ -282,57 +288,5 @@ describe("SpaceFeedService", () => {
     );
     expect(editedComment.comment.body).toBe("Be there in 5 min!");
     expect(editedComment.comment.editedAt).toEqual(expect.any(Number));
-  });
-
-  it("filters Open Space posts by geoBounds in the repository before limit so distant cities cannot crowd out local posts", async () => {
-    const { repo, service } = setupSpaceFeed();
-
-    // Seed 1 local Zurich post
-    const localPost = await service.createPost(
-      { userId: "user-zurich", deviceId: "dev-z" },
-      {
-        shortId: "open",
-        body: "Coffee near Zurich HB",
-        lat: 47.3779,
-        lng: 8.5402,
-        locationLabel: "Zurich HB",
-      },
-    );
-
-    // Seed 55 newer posts far away in Berlin (exceeding default limit 50)
-    for (let i = 0; i < 55; i += 1) {
-      await service.createPost(
-        { userId: `user-berlin-${i}`, deviceId: `dev-b-${i}` },
-        {
-          shortId: "open",
-          body: `Berlin post ${i}`,
-          lat: 52.52,
-          lng: 13.405,
-          locationLabel: "Berlin",
-        },
-      );
-    }
-
-    let capturedBounds: unknown = undefined;
-    const origListPosts = repo.listPosts.bind(repo);
-    repo.listPosts = async (input) => {
-      capturedBounds = input.geoBounds;
-      return origListPosts(input);
-    };
-
-    const feed = await service.listFeed(
-      { userId: "viewer-zurich", deviceId: "dev-v" },
-      {
-        shortId: "open",
-        lat: 47.3779,
-        lng: 8.5402,
-        radiusKm: 10,
-        limit: 50,
-      },
-    );
-
-    expect(capturedBounds).toBeDefined();
-    expect(feed.posts.some((p) => p.id === localPost.post.id)).toBe(true);
-    expect(feed.posts.every((p) => p.locationLabel !== "Berlin")).toBe(true);
   });
 });

@@ -194,7 +194,6 @@ export function createBackendServices(deps: BackendDependencies = {}): BackendSe
 
   const adminConsole = new AdminConsoleService({
     repo: adminConsoleRepo,
-    spaceFeedRepo,
     airNotesRepo,
     emailSender: deps.emailSender,
     emailTemplatesRepo,

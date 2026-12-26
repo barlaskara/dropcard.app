@@ -5,7 +5,6 @@ import {
   Building2,
   Mail,
   MapPin,
-  MessageSquare,
   RefreshCw,
   ScrollText,
   ShieldAlert,
@@ -65,7 +64,7 @@ onMounted(() => {
       </template>
     </ConsolePageHeader>
 
-    <section v-if="overview" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <section v-if="overview" class="grid grid-cols-1 gap-4 sm:grid-cols-3">
       <UiCard padding="sm" class="space-y-1">
         <p class="text-xs font-medium text-muted-foreground">Host Venues (Unverified / Total)</p>
         <p class="font-mono text-2xl font-bold tabular-nums text-foreground">
@@ -73,16 +72,6 @@ onMounted(() => {
         </p>
         <NuxtLink to="/console/hosts" class="inline-block text-xs font-medium text-primary hover:underline">
           Review venues →
-        </NuxtLink>
-      </UiCard>
-
-      <UiCard padding="sm" class="space-y-1">
-        <p class="text-xs font-medium text-muted-foreground">Open Space Posts</p>
-        <p class="font-mono text-2xl font-bold tabular-nums text-foreground">
-          {{ overview.openFeedPostsCount }}
-        </p>
-        <NuxtLink to="/console/open-feed" class="inline-block text-xs font-medium text-primary hover:underline">
-          Moderate feed →
         </NuxtLink>
       </UiCard>
 
@@ -126,12 +115,12 @@ onMounted(() => {
           </div>
         </UiCard>
       </NuxtLink>
-      <NuxtLink to="/console/open-feed" class="group">
+      <NuxtLink to="/console/airnotes" class="group">
         <UiCard padding="sm" class="flex h-full items-start gap-3 transition-colors group-hover:border-primary/40">
-          <MessageSquare class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+          <MapPin class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
           <div class="space-y-0.5">
-            <p class="text-sm font-semibold text-foreground">Open Space</p>
-            <p class="text-xs text-muted-foreground">Hide or remove public posts.</p>
+            <p class="text-sm font-semibold text-foreground">AirNotes</p>
+            <p class="text-xs text-muted-foreground">Moderate public geo-notes.</p>
           </div>
         </UiCard>
       </NuxtLink>
@@ -144,12 +133,12 @@ onMounted(() => {
           </div>
         </UiCard>
       </NuxtLink>
-      <NuxtLink v-else to="/console/airnotes" class="group">
+      <NuxtLink v-else to="/console/safety" class="group">
         <UiCard padding="sm" class="flex h-full items-start gap-3 transition-colors group-hover:border-primary/40">
-          <MapPin class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+          <ShieldAlert class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
           <div class="space-y-0.5">
-            <p class="text-sm font-semibold text-foreground">AirNotes</p>
-            <p class="text-xs text-muted-foreground">Moderate public geo-notes.</p>
+            <p class="text-sm font-semibold text-foreground">Abuse Reports</p>
+            <p class="text-xs text-muted-foreground">Review reports &amp; safety flags.</p>
           </div>
         </UiCard>
       </NuxtLink>

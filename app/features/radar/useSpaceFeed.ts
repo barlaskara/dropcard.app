@@ -11,13 +11,6 @@ import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 
-export interface SpaceFeedGeoContext {
-  lat?: number | null;
-  lng?: number | null;
-  radiusKm?: number | null;
-  locationLabel?: string | null;
-}
-
 export function useSpaceFeed() {
   const posts = ref<SpaceFeedPostDto[]>([]);
   const loading = ref(false);
@@ -31,11 +24,7 @@ export function useSpaceFeed() {
   const commentsByPost = ref<Record<string, SpaceFeedCommentDto[]>>({});
   const loadingCommentsByPost = ref<Record<string, boolean>>({});
 
-  async function loadFeed(
-    shortId: string,
-    includePending = false,
-    geo: SpaceFeedGeoContext = {},
-  ) {
+  async function loadFeed(shortId: string, includePending = false) {
     loading.value = true;
     error.value = null;
     try {
@@ -44,9 +33,6 @@ export function useSpaceFeed() {
         sort: sort.value,
         includePending,
         limit: 50,
-        ...(typeof geo.lat === "number" && typeof geo.lng === "number"
-          ? { lat: geo.lat, lng: geo.lng, radiusKm: geo.radiusKm ?? undefined }
-          : {}),
       });
       posts.value = res.posts;
       canPost.value = res.canPost;
@@ -62,11 +48,7 @@ export function useSpaceFeed() {
     }
   }
 
-  async function createPost(
-    shortId: string,
-    body: string,
-    geo: SpaceFeedGeoContext = {},
-  ): Promise<boolean> {
+  async function createPost(shortId: string, body: string): Promise<boolean> {
     const trimmed = body.trim();
     if (!trimmed) return false;
     const check = validateTextNoLinks(trimmed);
@@ -78,13 +60,6 @@ export function useSpaceFeed() {
       const res = await apiClient.spaceFeed.createPost({
         shortId,
         body: trimmed,
-        ...(typeof geo.lat === "number" && typeof geo.lng === "number"
-          ? {
-              lat: geo.lat,
-              lng: geo.lng,
-              locationLabel: geo.locationLabel?.trim() || null,
-            }
-          : {}),
       });
       posts.value = [res.post, ...posts.value];
       toast.success(
@@ -109,11 +84,7 @@ export function useSpaceFeed() {
     }
     try {
       const res = await apiClient.spaceFeed.editPost({ postId, body: trimmed });
-      posts.value = posts.value.map((p) =>
-        p.id === postId
-          ? { ...res.post, distanceKm: p.distanceKm ?? res.post.distanceKm }
-          : p,
-      );
+      posts.value = posts.value.map((p) => (p.id === postId ? res.post : p));
       toast.success("Post updated.");
       return true;
     } catch (e) {
@@ -207,12 +178,11 @@ export function useSpaceFeed() {
     action: SpaceFeedModerationActionDto,
     targetId: string,
     includePending = false,
-    geo: SpaceFeedGeoContext = {},
   ) {
     try {
       await apiClient.spaceFeed.moderate({ shortId, action, targetId });
       toast.success("Moderation updated");
-      await loadFeed(shortId, includePending, geo);
+      await loadFeed(shortId, includePending);
     } catch (e) {
       toast.error(sanitizeErrorMessage(e, "Moderation action failed."));
     }
