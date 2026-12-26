@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { MapPin, Radio, Users } from "lucide-vue-next";
+import { Radio, Users } from "lucide-vue-next";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { cn } from "~~/shared/utils";
 
 defineProps<{
-  active: "radar" | "spaces" | "airnotes";
+  active: "radar" | "spaces";
   radarCount?: number;
 }>();
 
@@ -22,8 +22,8 @@ const activeSpacesCount = computed(() => {
 
 <template>
   <nav
-    aria-label="Radar, Spaces, and AirNotes"
-    class="grid grid-cols-3 gap-1 rounded-2xl border border-border bg-secondary p-1"
+    aria-label="Radar and Spaces"
+    class="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-secondary p-1"
   >
     <NuxtLink
       to="/radar"
@@ -76,22 +76,6 @@ const activeSpacesCount = computed(() => {
       >
         ({{ activeSpacesCount }})
       </span>
-    </NuxtLink>
-
-    <NuxtLink
-      to="/airnotes"
-      :aria-current="active === 'airnotes' ? 'page' : undefined"
-      :class="
-        cn(
-          'theme-motion flex min-h-10 items-center justify-center gap-1 rounded-xl px-1.5 text-[11px] font-semibold sm:gap-1.5 sm:text-xs',
-          active === 'airnotes'
-            ? 'bg-primary text-primary-foreground shadow-sm'
-            : 'text-foreground/80 hover:text-foreground',
-        )
-      "
-    >
-      <MapPin class="size-3.5 shrink-0" aria-hidden="true" />
-      <span>AirNotes</span>
     </NuxtLink>
   </nav>
 </template>

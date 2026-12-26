@@ -118,7 +118,7 @@ const HOW_IT_WORKS_STEPS = [
           </template>
           <span aria-hidden="true" class="text-border">·</span>
           <NuxtLink
-            :to="canAccessRadarSpaces ? '/airnotes' : '/radar'"
+            to="/airnotes"
             class="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground hover:underline"
           >
             <MapPin class="size-3.5 text-primary" aria-hidden="true" />

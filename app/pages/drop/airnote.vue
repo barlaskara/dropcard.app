@@ -20,7 +20,7 @@ useSeoMeta({
 });
 
 const route = useRoute();
-const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
+const { authed, ready: authReady } = useAuthed();
 const backTo = computed(() =>
   route.query.from === "radar"
     ? "/radar"
@@ -150,11 +150,7 @@ async function handleSubmit() {
       expiresInDays: expiresInDays.value,
     });
     toast.success(`AirNote dropped (${res.note.radiusM}m radius).`);
-    const targetFeed =
-      route.query.from === "radar" || !canAccessRadarSpaces.value
-        ? "/radar?tab=mine"
-        : "/airnotes?tab=mine";
-    await navigateTo(targetFeed);
+    await navigateTo("/airnotes?tab=mine");
   } catch (e: unknown) {
     error.value = sanitizeErrorMessage(e, "Could not drop AirNote.");
   } finally {

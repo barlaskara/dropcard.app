@@ -42,7 +42,7 @@ const authNextLink = computed(() => {
 
     <div class="flex flex-col gap-2.5 sm:flex-row sm:justify-center">
       <NuxtLink
-        to="/radar"
+        to="/airnotes"
         class="theme-motion inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-xs font-bold text-primary-foreground shadow-soft hover:opacity-95"
       >
         <MapPin class="size-4" aria-hidden="true" />

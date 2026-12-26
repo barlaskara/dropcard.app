@@ -2,7 +2,6 @@
 import { Lock, Plus } from "lucide-vue-next";
 import AirNotesFeedView from "~/components/airnotes/AirNotesFeedView.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
-import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
 import { useAuthed } from "~/composables/useAuthed";
 
 useSeoMeta({
@@ -13,7 +12,7 @@ useSeoMeta({
   ogDescription: "Asynchronous proximity-locked geo-notes on dropnote.ch.",
 });
 
-const { authed, canAccessRadarSpaces } = useAuthed();
+const { authed } = useAuthed();
 </script>
 
 <template>
@@ -35,10 +34,6 @@ const { authed, canAccessRadarSpaces } = useAuthed();
         <Plus class="size-3.5" aria-hidden="true" />
         <span>Drop AirNote</span>
       </NuxtLink>
-    </template>
-
-    <template v-if="authed && canAccessRadarSpaces" #tabs>
-      <RadarSpacesHeaderTabs active="airnotes" />
     </template>
 
     <AirNotesFeedView from-route="airnotes" />

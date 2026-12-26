@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { cn, UiBottomNav, type BottomNavItem } from "@dropnote/ui";
-import { Flame, Lock, MessagesSquare, Radar, ScanLine, UserRound } from "lucide-vue-next";
+import { Flame, Lock, MapPin, MessagesSquare, ScanLine, UserRound } from "lucide-vue-next";
 import { useAuthed } from "~/composables/useAuthed";
 import { useMobileKeyboard } from "~/composables/useMobileKeyboard";
 import { useNotifications } from "~/composables/useNotifications";
@@ -28,8 +28,19 @@ const items = computed<BottomNavItem[]>(() => [
     id: "drop",
     href: "/",
     label: "Drop",
-    icon: Flame,
-    active: isActivePath("/", true, ["/drop"]),
+    icon: ScanLine,
+    active: isActivePath("/", true, ["/drop", "/scan"]),
+    badge: 0,
+    primary: false,
+    locked: false,
+    ariaLabel: "Drop or Scan a Note",
+  },
+  {
+    id: "airnotes",
+    href: "/airnotes",
+    label: "AirNotes",
+    icon: MapPin,
+    active: isActivePath("/airnotes", false),
     badge: 0,
     primary: false,
     locked: false,
@@ -38,22 +49,11 @@ const items = computed<BottomNavItem[]>(() => [
     id: "radar",
     href: "/radar",
     label: "Radar",
-    icon: Radar,
-    active: isActivePath("/radar", false, ["/radar", "/airnotes", "/spaces", "/host"]),
-    badge: 0,
-    primary: false,
-    locked: canAccessRadarSpaces.value ? (authReady.value && !authed.value) : false,
-  },
-  {
-    id: "scan",
-    href: "/scan",
-    label: "Scan",
-    icon: ScanLine,
-    active: isActivePath("/scan", false),
+    icon: Flame,
+    active: isActivePath("/radar", false, ["/spaces", "/host"]),
     badge: 0,
     primary: true,
-    locked: false,
-    ariaLabel: "Scan DropCode or QR",
+    locked: canAccessRadarSpaces.value ? (authReady.value && !authed.value) : false,
   },
   {
     id: "chats",
@@ -91,8 +91,13 @@ const items = computed<BottomNavItem[]>(() => [
         class="relative flex min-w-[3.25rem] flex-col items-center gap-1 px-2"
         :aria-label="item.ariaLabel ?? item.label"
       >
-        <span class="-mt-5 grid size-11 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-lift ring-4 ring-background transition-transform active:scale-95">
+        <span class="relative -mt-5 grid size-11 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-lift ring-4 ring-background transition-transform active:scale-95">
           <component :is="item.icon" class="size-5" :stroke-width="2.5" aria-hidden="true" />
+          <Lock
+            v-if="item.locked"
+            class="absolute -top-1 -right-1 size-3.5 rounded-full bg-background p-0.5 text-muted-foreground shadow-sm"
+            aria-hidden="true"
+          />
         </span>
         <span
           :class="
