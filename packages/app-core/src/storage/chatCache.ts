@@ -1,3 +1,4 @@
+import type { ChatPeerAvatarDto } from "@dropnote/contracts";
 import type {
   AsyncChatCachePort,
   StoredChatRecord,
@@ -29,6 +30,7 @@ export type CachedChatMeta = {
   their_keep: boolean;
   last_activity_at: string;
   peer_name?: string | null;
+  peer_avatar?: ChatPeerAvatarDto | null;
   frozen?: boolean;
   peer_left?: boolean;
   peer_deleted?: boolean;

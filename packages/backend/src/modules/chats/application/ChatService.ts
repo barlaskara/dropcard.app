@@ -21,6 +21,7 @@ import {
   type ChatListOutput,
   type ChatMarkReadInput,
   type ChatMarkReadOutput,
+  type ChatPeerAvatarDto,
   type ChatPollInput,
   type ChatPollOutput,
   type ChatRenameInput,
@@ -57,7 +58,7 @@ import {
   shouldHardDeleteOnLeave,
   type ChatRowRecord,
 } from "../domain/ChatPolicy";
-import type { ChatRepository } from "../ports/ChatRepository";
+import type { ChatRepository, PeerProfileSummary } from "../ports/ChatRepository";
 
 export interface ChatServiceDeps {
   repo: ChatRepository;
@@ -66,6 +67,34 @@ export interface ChatServiceDeps {
   now?: () => number;
   retention?: ChatRetentionConfig;
   onBackgroundCleanup?: () => void;
+}
+
+function buildPeerAvatar(args: {
+  chatId: string;
+  waitingForJoin: boolean;
+  peerDeleted: boolean;
+  peerUserId: string | null;
+  peerProfile?: PeerProfileSummary | null;
+}): ChatPeerAvatarDto | null {
+  if (args.waitingForJoin || args.peerDeleted) return null;
+  const p = args.peerProfile;
+  if (p) {
+    const mode = p.avatar_mode === "photo" && p.photo_url ? "photo" : "cartoon";
+    return {
+      mode,
+      seed: p.avatar_seed || args.peerUserId || args.chatId,
+      config: p.avatar_config ?? null,
+      photo_url: mode === "photo" ? p.photo_url : null,
+      anonymity: p.anonymity ?? (mode === "photo" ? 0.2 : 0),
+    };
+  }
+  return {
+    mode: "cartoon",
+    seed: args.peerUserId || args.chatId,
+    config: null,
+    photo_url: null,
+    anonymity: 0,
+  };
 }
 
 function computeChatListFingerprint(chats: ChatSummaryDto[]): string {
@@ -97,6 +126,7 @@ function computeChatListFingerprint(chats: ChatSummaryDto[]): string {
         c.incoming_ats[0] ?? "",
         c.incoming_ats.length,
         c.peer_name,
+        c.peer_avatar ?? null,
         c.frozen,
         c.peer_left,
         Boolean(c.peer_deleted),
@@ -275,9 +305,9 @@ export class ChatService {
       })
       .filter((id): id is string => Boolean(id));
 
-    const [summaries, peerNames] = await Promise.all([
+    const [summaries, peerProfiles] = await Promise.all([
       this.repo.findChatMessageSummaries(activeList.map((c) => c.id)),
-      this.repo.findPeerNames(peerUserIds),
+      this.repo.findPeerProfiles(peerUserIds),
     ]);
 
     const chats: ChatSummaryDto[] = activeList.map((c) => {
@@ -292,7 +322,16 @@ export class ChatService {
           : summary.slot_a_ats
         : [];
       const peerUserId = mine === "a" ? c.participant_b_id : c.participant_a_id;
-      const peerName = peerUserId ? (peerNames.get(peerUserId) ?? null) : null;
+      const peerProfile = peerUserId ? (peerProfiles.get(peerUserId) ?? null) : null;
+      const peerName = peerProfile?.first_name ?? null;
+      const peerDeleted = hasPeerAccountDeleted(c, mine);
+      const peerAvatar = buildPeerAvatar({
+        chatId: c.id,
+        waitingForJoin,
+        peerDeleted,
+        peerUserId,
+        peerProfile,
+      });
       const archiveState = computeSlotArchiveState(c, mine, nowMs, this.retention);
 
       return {
@@ -318,9 +357,10 @@ export class ChatService {
         last_from_me: summary?.last_sender_slot ? summary.last_sender_slot === mine : false,
         incoming_ats: incomingAts,
         peer_name: peerName,
+        peer_avatar: peerAvatar,
         frozen: isChatFrozen(c),
         peer_left: hasPeerLeft(c, mine),
-        peer_deleted: hasPeerAccountDeleted(c, mine),
+        peer_deleted: peerDeleted,
         custom_title: getSlotCustomTitle(c, mine),
         my_last_read_at: mine === "a" ? (c.last_read_a_at ?? null) : (c.last_read_b_at ?? null),
         ...archiveState,
@@ -345,17 +385,18 @@ export class ChatService {
     const peerUserId = role === "a" ? chat.participant_b_id : chat.participant_a_id;
     const isAnonReceiver = role === "b" && !actor.userId && chat.participant_b_id == null;
     const pageLimit = input.limit ?? 100;
-    const [{ messages: dbMessages, hasMore }, peerNames, anonSlotCount] = await Promise.all([
+    const [{ messages: dbMessages, hasMore }, peerProfiles, anonSlotCount] = await Promise.all([
       this.repo.findMessagesForChat(chat.id, {
         limit: pageLimit,
         beforeIso: input.before,
       }),
       peerUserId
-        ? this.repo.findPeerNames([peerUserId])
-        : Promise.resolve(new Map<string, string | null>()),
+        ? this.repo.findPeerProfiles([peerUserId])
+        : Promise.resolve(new Map<string, PeerProfileSummary>()),
       isAnonReceiver ? this.repo.countMessagesBySlot(chat.id, "b") : Promise.resolve(null),
     ]);
-    const peerName = peerUserId ? (peerNames.get(peerUserId) ?? null) : null;
+    const peerProfile = peerUserId ? (peerProfiles.get(peerUserId) ?? null) : null;
+    const peerName = peerProfile?.first_name ?? null;
     const qrMeta = chat.qr_codes ?? null;
     const openerText = qrMeta?.message?.trim() || null;
     const normalizedMessages =
@@ -365,6 +406,14 @@ export class ChatService {
 
     const waitingForJoin =
       (chat.kind ?? "note") === "note" && isChatPendingUnjoined(chat);
+    const peerDeleted = hasPeerAccountDeleted(chat, role);
+    const peerAvatar = buildPeerAvatar({
+      chatId: chat.id,
+      waitingForJoin,
+      peerDeleted,
+      peerUserId,
+      peerProfile,
+    });
     const frozen = isChatFrozen(chat);
     const anonRepliesUsed =
       anonSlotCount !== null ? anonSlotCount : countAnonReceiverReplies(dbMessages);
@@ -396,9 +445,10 @@ export class ChatService {
         their_keep: role === "a" ? Boolean(chat.keep_b) : Boolean(chat.keep_a),
         last_activity_at: chat.last_activity_at,
         peer_name: peerName,
+        peer_avatar: peerAvatar,
         frozen,
         peer_left: hasPeerLeft(chat, role),
-        peer_deleted: hasPeerAccountDeleted(chat, role),
+        peer_deleted: peerDeleted,
         custom_title: getSlotCustomTitle(chat, role),
         ...archiveState,
         anon_replies_used: anonRepliesUsed,

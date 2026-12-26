@@ -34,6 +34,7 @@ import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import ChatMessageBubble from "~/components/chat/ChatMessageBubble.vue";
 import ChatOutboxBubble from "~/components/chat/ChatOutboxBubble.vue";
 import ChatRoomModals from "~/components/chat/ChatRoomModals.vue";
+import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
 import DrawCodeSlipFrame from "~/components/drawcode/DrawCodeSlipFrame.vue";
 import { apiClient } from "~/adapters/web/apiClient";
@@ -442,6 +443,7 @@ function applyCachedChatRecord(
         their_keep: cached.meta.their_keep,
         last_activity_at: cached.meta.last_activity_at,
         peer_name: cached.meta.peer_name,
+        peer_avatar: cached.meta.peer_avatar ?? null,
         frozen: cached.meta.frozen ?? false,
         peer_left: cached.meta.peer_left ?? false,
         peer_deleted: cached.meta.peer_deleted ?? false,
@@ -480,6 +482,7 @@ function applyCachedChatRecord(
         their_keep: snapshotRow.their_keep,
         last_activity_at: snapshotRow.last_activity_at,
         peer_name: snapshotRow.peer_name,
+        peer_avatar: snapshotRow.peer_avatar ?? null,
         frozen: snapshotRow.frozen ?? false,
         peer_left: snapshotRow.peer_left ?? false,
         peer_deleted: snapshotRow.peer_deleted ?? false,
@@ -1317,6 +1320,25 @@ const showExpandedPendingCard = computed(
   () => waitingForJoin.value && (state.value?.messages.length === 0 || pendingCardExpanded.value),
 );
 
+const showHeaderPeerAvatar = computed(() =>
+  Boolean(
+    state.value &&
+      !waitingForJoin.value &&
+      !state.value.chat.peer_deleted &&
+      (state.value.chat.kind === "contact" || !doodleBitmap.value),
+  ),
+);
+
+const headerPeerAvatarSeed = computed(
+  () => state.value?.chat.peer_avatar?.seed || chatId.value,
+);
+const headerPeerAvatarPhotoUrl = computed(() =>
+  state.value?.chat.peer_avatar?.mode === "photo" && state.value.chat.peer_avatar.photo_url
+    ? state.value.chat.peer_avatar.photo_url
+    : undefined,
+);
+const headerPeerAvatarFuzz = computed(() => state.value?.chat.peer_avatar?.anonymity ?? 0);
+
 const headerSubtitle = computed(() => {
   const c = state.value?.chat;
   if (!c) return "";
@@ -1440,7 +1462,12 @@ const messageTimeline = computed(() =>
       <div class="mx-auto flex w-full max-w-2xl items-center gap-3 px-4 pt-3.5 pb-3">
         <BackButton to="/chats" label="Chats" />
         <button
-          v-if="doodleBitmap && state.role === 'a' && state.chat.short_id"
+          v-if="
+            doodleBitmap &&
+            (waitingForJoin || state.chat.kind === 'note') &&
+            state.role === 'a' &&
+            state.chat.short_id
+          "
           type="button"
           class="size-9 shrink-0 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5 transition-transform active:scale-95"
           title="Show DropCode & QR"
@@ -1458,7 +1485,7 @@ const messageTimeline = computed(() =>
           />
         </button>
         <div
-          v-else-if="doodleBitmap"
+          v-else-if="doodleBitmap && (waitingForJoin || state.chat.kind === 'note')"
           class="size-9 shrink-0 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5"
         >
           <BitmapCanvas
@@ -1469,6 +1496,19 @@ const messageTimeline = computed(() =>
             :show-border="false"
             fluid
             class="h-full w-full"
+          />
+        </div>
+        <div
+          v-else-if="showHeaderPeerAvatar"
+          class="size-9 shrink-0 overflow-hidden rounded-full ring-1 ring-border"
+        >
+          <CartoonAvatar
+            :seed="headerPeerAvatarSeed"
+            :size="36"
+            :fuzz="headerPeerAvatarFuzz"
+            :config="state.chat.peer_avatar?.config ?? undefined"
+            :image-url="headerPeerAvatarPhotoUrl"
+            :title="peerLabel"
           />
         </div>
         <span

@@ -90,14 +90,26 @@ const config = ref<AvatarCustomConfig>(makeInitialConfig());
 const photoPreview = ref<string | undefined>(resolveInitialPhoto());
 const uploadedRemoteUrl = ref<string | null>(props.remotePhotoUrl ?? null);
 const fuzz = ref<number>(props.initialFuzz);
+const userAdjustedFuzz = ref(false);
 const uploading = ref(false);
 
 const fuzzPercent = computed({
   get: () => Math.round(fuzz.value * 100),
   set: (v: number) => {
+    userAdjustedFuzz.value = true;
     fuzz.value = Number(v) / 100;
   },
 });
+
+function selectTab(nextTab: "cartoon" | "photo") {
+  tab.value = nextTab;
+  if (userAdjustedFuzz.value) return;
+  if (nextTab === "cartoon") {
+    fuzz.value = 0;
+  } else if (nextTab === "photo" && fuzz.value === 0) {
+    fuzz.value = 0.2;
+  }
+}
 
 watch(
   () => props.open,
@@ -107,6 +119,7 @@ watch(
     photoPreview.value = resolveInitialPhoto();
     tab.value = resolveInitialTab();
     fuzz.value = props.initialFuzz;
+    userAdjustedFuzz.value = false;
     config.value = makeInitialConfig();
   },
 );
@@ -149,7 +162,7 @@ async function processPhotoFile(file: File): Promise<{ dataUrl: string; blob: Bl
 }
 
 function handleRandomize() {
-  tab.value = "cartoon";
+  selectTab("cartoon");
   config.value = {
     backIndex: Math.floor(Math.random() * AVATAR_BACKS.length),
     skinIndex: Math.floor(Math.random() * AVATAR_SKINS.length),
@@ -170,7 +183,7 @@ async function handleFileChange(e: Event) {
   try {
     const { dataUrl, blob } = await processPhotoFile(file);
     photoPreview.value = dataUrl;
-    tab.value = "photo";
+    selectTab("photo");
 
     if (props.authed) {
       if (!isOnline.value) {
@@ -226,7 +239,7 @@ function handleSave() {
         <p class="text-xs text-muted-foreground">
           {{
             authed
-              ? "Choose a cartoon look or real photo — synced to your Radar card with privacy blur."
+              ? "Choose a cartoon look or real photo — shown in your chats, contacts & Radar."
               : "Create a cartoon look or upload a square photo stored on this device."
           }}
         </p>
@@ -252,7 +265,7 @@ function handleSave() {
       />
       <div class="w-full max-w-xs space-y-1.5">
         <div class="flex items-center justify-between text-xs text-muted-foreground">
-          <span class="font-medium text-foreground">Radar privacy blur</span>
+          <span class="font-medium text-foreground">Avatar privacy blur</span>
           <span class="font-mono tabular-nums text-primary">{{ Math.round(fuzz * 100) }}%</span>
         </div>
         <input
@@ -267,10 +280,10 @@ function handleSave() {
         <p class="text-[11px] text-muted-foreground text-center">
           {{
             fuzz === 0
-              ? "Clear avatar visible on Radar"
+              ? "Clear avatar visible across chats, contacts & Radar"
               : fuzz < 0.5
-                ? "Lightly softened for nearby visitors"
-                : "Blurred until you match or connect"
+                ? "Lightly softened in chats & Radar"
+                : "Blurred until you choose to show it clearly"
           }}
         </p>
       </div>
@@ -288,7 +301,7 @@ function handleSave() {
               : 'text-foreground/80 hover:bg-card/60 hover:text-foreground',
           )
         "
-        @click="tab = 'cartoon'"
+        @click="selectTab('cartoon')"
       >
         <Sparkles class="size-3.5" aria-hidden="true" />
         <span>Cartoon</span>
@@ -303,7 +316,7 @@ function handleSave() {
               : 'text-foreground/80 hover:bg-card/60 hover:text-foreground',
           )
         "
-        @click="tab = 'photo'"
+        @click="selectTab('photo')"
       >
         <Camera class="size-3.5" aria-hidden="true" />
         <span>Real Photo</span>

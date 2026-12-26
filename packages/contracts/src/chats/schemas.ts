@@ -1,4 +1,13 @@
 import { z } from "zod";
+import { avatarConfigSchema, avatarModeSchema } from "../common/schemas";
+
+export const chatPeerAvatarSchema = z.object({
+  mode: avatarModeSchema,
+  seed: z.string(),
+  config: avatarConfigSchema.nullable().optional(),
+  photo_url: z.string().nullable().optional(),
+  anonymity: z.number().min(0).max(1),
+});
 
 export const chatMessageSchema = z.object({
   id: z.string(),
@@ -33,6 +42,7 @@ export const chatSummarySchema = z.object({
   last_from_me: z.boolean(),
   incoming_ats: z.array(z.string()),
   peer_name: z.string().nullable(),
+  peer_avatar: chatPeerAvatarSchema.nullable().optional(),
   frozen: z.boolean(),
   peer_left: z.boolean(),
   peer_deleted: z.boolean().optional(),
@@ -77,6 +87,7 @@ export const chatDetailSchema = z.object({
   their_keep: z.boolean(),
   last_activity_at: z.string(),
   peer_name: z.string().nullable().optional(),
+  peer_avatar: chatPeerAvatarSchema.nullable().optional(),
   frozen: z.boolean(),
   peer_left: z.boolean(),
   peer_deleted: z.boolean().optional(),
@@ -200,6 +211,7 @@ export const chatMarkReadOutputSchema = z.object({
   lastReadAt: z.string(),
 });
 
+export type ChatPeerAvatarDto = z.infer<typeof chatPeerAvatarSchema>;
 export type ChatMessageDto = z.infer<typeof chatMessageSchema>;
 export type ChatSummaryDto = z.infer<typeof chatSummarySchema>;
 export type ChatListInput = z.infer<typeof chatListInputSchema>;

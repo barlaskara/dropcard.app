@@ -1,5 +1,15 @@
+import type { AvatarConfigDto, AvatarModeDto } from "@dropnote/contracts";
 import type { ActorIdentity } from "../../../kernel/context";
 import type { ChatMessageRecord, ChatRowRecord } from "../domain/ChatPolicy";
+
+export interface PeerProfileSummary {
+  first_name: string | null;
+  avatar_mode: AvatarModeDto;
+  photo_url: string | null;
+  avatar_seed: string | null;
+  avatar_config: AvatarConfigDto | null;
+  anonymity: number | null;
+}
 
 export interface ChatMessageSummary {
   chat_id: string;
@@ -18,6 +28,7 @@ export interface ChatRepository {
   ): Promise<Array<ChatMessageRecord & { chat_id: string }>>;
   findChatMessageSummaries(chatIds: string[]): Promise<Map<string, ChatMessageSummary>>;
   findPeerNames(userIds: string[]): Promise<Map<string, string | null>>;
+  findPeerProfiles(userIds: string[]): Promise<Map<string, PeerProfileSummary>>;
   findChatById(chatId: string): Promise<ChatRowRecord | null>;
   findMessagesForChat(
     chatId: string,

@@ -67,7 +67,7 @@ export async function createIdentity(): Promise<Identity> {
     algorithm: demoFallback ? "demo-csprng (Ed25519 fallback)" : "Ed25519 + X25519",
     demoFallback,
     createdAt: Date.now(),
-    anonymity: 0.1,
+    anonymity: 0,
   };
 }
 

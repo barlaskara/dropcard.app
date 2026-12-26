@@ -24,7 +24,7 @@ export function createInitialState(theme: AppState["theme"] = "playful"): AppSta
       activeSpaceIds: ["open"],
       view: "auto",
       caption: "",
-      anonymity: 0.35,
+      anonymity: 0,
       showPhoto: false,
       checkedInAt: 0,
     },

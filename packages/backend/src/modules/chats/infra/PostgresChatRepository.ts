@@ -1,3 +1,4 @@
+import type { AvatarConfigDto } from "@dropnote/contracts";
 import type { Pool } from "pg";
 import type { ActorIdentity } from "../../../kernel/context";
 import { InternalError } from "../../../kernel/errors";
@@ -7,7 +8,11 @@ import {
   type ChatMessageRecord,
   type ChatRowRecord,
 } from "../domain/ChatPolicy";
-import type { ChatMessageSummary, ChatRepository } from "../ports/ChatRepository";
+import type {
+  ChatMessageSummary,
+  ChatRepository,
+  PeerProfileSummary,
+} from "../ports/ChatRepository";
 
 export interface PostgresChatRepositoryDeps {
   getPool: () => Pool;
@@ -172,15 +177,41 @@ export class PostgresChatRepository implements ChatRepository {
   }
 
   async findPeerNames(userIds: string[]): Promise<Map<string, string | null>> {
+    const profiles = await this.findPeerProfiles(userIds);
     const out = new Map<string, string | null>();
+    for (const [id, profile] of profiles) {
+      out.set(id, profile.first_name);
+    }
+    return out;
+  }
+
+  async findPeerProfiles(userIds: string[]): Promise<Map<string, PeerProfileSummary>> {
+    const out = new Map<string, PeerProfileSummary>();
     const unique = Array.from(new Set(userIds.filter(isValidUuid)));
     if (unique.length === 0) return out;
 
     const res = await this.deps
       .getPool()
-      .query(`SELECT id, first_name FROM public.profiles WHERE id = ANY($1::uuid[])`, [unique]);
-    for (const p of res.rows as Array<{ id: string; first_name?: string | null }>) {
-      out.set(p.id, p.first_name ?? null);
+      .query(
+        `SELECT id, first_name, avatar_mode, photo_url, avatar_seed, avatar_config, anonymity
+         FROM public.profiles
+         WHERE id = ANY($1::uuid[])`,
+        [unique],
+      );
+    for (const p of res.rows as Array<Record<string, any>>) {
+      const photoUrl = typeof p.photo_url === "string" && p.photo_url ? p.photo_url : null;
+      out.set(String(p.id), {
+        first_name: p.first_name ?? null,
+        avatar_mode: p.avatar_mode === "photo" && photoUrl ? "photo" : "cartoon",
+        photo_url: photoUrl,
+        avatar_seed: typeof p.avatar_seed === "string" && p.avatar_seed ? p.avatar_seed : null,
+        avatar_config:
+          p.avatar_config && typeof p.avatar_config === "object"
+            ? (p.avatar_config as AvatarConfigDto)
+            : null,
+        anonymity:
+          typeof p.anonymity === "number" && Number.isFinite(p.anonymity) ? p.anonymity : null,
+      });
     }
     return out;
   }

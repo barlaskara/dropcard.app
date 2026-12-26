@@ -1209,6 +1209,93 @@
                               "null"
                             ]
                           },
+                          "peer_avatar": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "mode": {
+                                    "type": "string",
+                                    "enum": [
+                                      "photo",
+                                      "cartoon"
+                                    ]
+                                  },
+                                  "seed": {
+                                    "type": "string"
+                                  },
+                                  "config": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "backIndex": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 20
+                                          },
+                                          "skinIndex": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 20
+                                          },
+                                          "hairIndex": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 20
+                                          },
+                                          "hairStyle": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 10
+                                          },
+                                          "eyes": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 10
+                                          },
+                                          "mouth": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 10
+                                          },
+                                          "accessory": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 10
+                                          }
+                                        },
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "photo_url": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "anonymity": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1
+                                  }
+                                },
+                                "required": [
+                                  "mode",
+                                  "seed",
+                                  "anonymity"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "frozen": {
                             "type": "boolean"
                           },
@@ -1423,6 +1510,93 @@
                           "type": [
                             "string",
                             "null"
+                          ]
+                        },
+                        "peer_avatar": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "mode": {
+                                  "type": "string",
+                                  "enum": [
+                                    "photo",
+                                    "cartoon"
+                                  ]
+                                },
+                                "seed": {
+                                  "type": "string"
+                                },
+                                "config": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "backIndex": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 20
+                                        },
+                                        "skinIndex": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 20
+                                        },
+                                        "hairIndex": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 20
+                                        },
+                                        "hairStyle": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 10
+                                        },
+                                        "eyes": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 10
+                                        },
+                                        "mouth": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 10
+                                        },
+                                        "accessory": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 10
+                                        }
+                                      },
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "photo_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "anonymity": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                }
+                              },
+                              "required": [
+                                "mode",
+                                "seed",
+                                "anonymity"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "frozen": {

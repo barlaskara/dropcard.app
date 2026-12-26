@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import {
   Archive,
   ArchiveRestore,
@@ -11,6 +12,7 @@ import {
   Users,
 } from "lucide-vue-next";
 import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
+import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import type { ChatSummaryRow } from "~/composables/useNotifications";
 import {
   formatChatListTimestamp,
@@ -47,6 +49,21 @@ const emit = defineEmits<{
 }>();
 
 const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
+
+const showPeerAvatar = computed(
+  () =>
+    !props.chat.waiting_for_join &&
+    !props.chat.peer_deleted &&
+    (props.chat.kind === "contact" || !props.doodleBitmap),
+);
+
+const peerAvatarSeed = computed(() => props.chat.peer_avatar?.seed || props.chat.id);
+const peerAvatarPhotoUrl = computed(() =>
+  props.chat.peer_avatar?.mode === "photo" && props.chat.peer_avatar.photo_url
+    ? props.chat.peer_avatar.photo_url
+    : undefined,
+);
+const peerAvatarFuzz = computed(() => props.chat.peer_avatar?.anonymity ?? 0);
 </script>
 
 <template>
@@ -75,7 +92,7 @@ const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
       </span>
       <div class="relative shrink-0">
         <div
-          v-if="doodleBitmap"
+          v-if="doodleBitmap && (chat.waiting_for_join || chat.kind === 'note')"
           class="size-10 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5"
         >
           <BitmapCanvas
@@ -86,6 +103,19 @@ const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
             :show-border="false"
             fluid
             class="h-full w-full"
+          />
+        </div>
+        <div
+          v-else-if="showPeerAvatar"
+          class="size-10 overflow-hidden rounded-full ring-1 ring-border"
+        >
+          <CartoonAvatar
+            :seed="peerAvatarSeed"
+            :size="40"
+            :fuzz="peerAvatarFuzz"
+            :config="chat.peer_avatar?.config ?? undefined"
+            :image-url="peerAvatarPhotoUrl"
+            :title="title"
           />
         </div>
         <span
@@ -158,7 +188,7 @@ const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
       <NuxtLink :to="`/chat/${chat.id}`" class="flex min-w-0 flex-1 items-center gap-3">
         <div class="relative shrink-0">
           <div
-            v-if="doodleBitmap"
+            v-if="doodleBitmap && (chat.waiting_for_join || chat.kind === 'note')"
             class="size-10 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5"
           >
             <BitmapCanvas
@@ -169,6 +199,19 @@ const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
               :show-border="false"
               fluid
               class="h-full w-full"
+            />
+          </div>
+          <div
+            v-else-if="showPeerAvatar"
+            class="size-10 overflow-hidden rounded-full ring-1 ring-border"
+          >
+            <CartoonAvatar
+              :seed="peerAvatarSeed"
+              :size="40"
+              :fuzz="peerAvatarFuzz"
+              :config="chat.peer_avatar?.config ?? undefined"
+              :image-url="peerAvatarPhotoUrl"
+              :title="title"
             />
           </div>
           <span

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import type { AvatarConfigDto } from "@dropnote/contracts";
 import { avatarArt, hashSeed } from "../utils/avatar";
 
@@ -18,6 +18,14 @@ const props = withDefaults(
   },
 );
 
+const imgFailed = ref(false);
+watch(
+  () => props.imageUrl,
+  () => {
+    imgFailed.value = false;
+  },
+);
+
 const art = computed(() => avatarArt(props.seed, props.config));
 const clipId = computed(() => `mb-${hashSeed(props.seed).toString(36)}-clip`);
 const blurStyle = computed(() =>
@@ -27,15 +35,18 @@ const blurStyle = computed(() =>
 
 <template>
   <div
-    v-if="imageUrl"
+    v-if="imageUrl && !imgFailed"
     :style="{ width: `${size}px`, height: `${size}px` }"
     class="relative shrink-0 overflow-hidden rounded-full bg-surface-2"
   >
     <img
       :src="imageUrl"
       :alt="title ?? `Identity avatar for ${seed}`"
+      loading="lazy"
+      decoding="async"
       class="size-full object-cover"
       :style="blurStyle"
+      @error="imgFailed = true"
     />
   </div>
 

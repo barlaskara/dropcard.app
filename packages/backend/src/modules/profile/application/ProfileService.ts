@@ -30,6 +30,9 @@ export class ProfileService {
       this.repo.getAccountContext(userId),
     ]);
 
+    const avatarMode = row?.avatar_mode === "photo" && row?.photo_url ? "photo" : "cartoon";
+    const defaultAnonymity = avatarMode === "photo" ? 0.2 : 0;
+
     return {
       id: userId,
       first_name: row?.first_name ?? null,
@@ -38,9 +41,9 @@ export class ProfileService {
       gender: row?.gender ?? null,
       bio: row?.bio ?? null,
       interests: Array.isArray(row?.interests) ? row.interests : [],
-      avatar_mode: row?.avatar_mode === "photo" && row?.photo_url ? "photo" : "cartoon",
-      avatar_config: account.avatarConfig ?? null,
-      anonymity: account.anonymity ?? 0.2,
+      avatar_mode: avatarMode,
+      avatar_config: row?.avatar_config ?? account.avatarConfig ?? null,
+      anonymity: row?.anonymity ?? account.anonymity ?? defaultAnonymity,
       balance: account.balance,
       location: account.location,
       radiusKm: account.radiusKm,
@@ -66,6 +69,9 @@ export class ProfileService {
     if (input.gender !== undefined) patch.gender = input.gender;
     if (input.bio !== undefined) patch.bio = input.bio;
     if (input.avatarMode !== undefined) patch.avatar_mode = input.avatarMode;
+    if (input.avatarSeed !== undefined) patch.avatar_seed = input.avatarSeed || null;
+    if (input.avatarConfig !== undefined) patch.avatar_config = input.avatarConfig;
+    if (input.anonymity !== undefined) patch.anonymity = input.anonymity;
     if (input.interests !== undefined) patch.interests = input.interests;
 
     const hasProfileFields = Object.keys(patch).length > 1;

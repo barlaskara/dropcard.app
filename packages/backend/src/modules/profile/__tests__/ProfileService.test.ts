@@ -48,22 +48,52 @@ describe("ProfileService", () => {
       location: { lat: 47.37, lng: 8.54, label: "Zurich" },
       interests: ["Coffee", "Music"],
     });
+
+    // Mode-aware default anonymity when neither profile nor device presence sets one
+    repo.profiles.set("user-cartoon-default", {
+      id: "user-cartoon-default",
+      first_name: "Sam",
+      age: null,
+      photo_url: null,
+      gender: null,
+      bio: null,
+      avatar_mode: "cartoon",
+      interests: [],
+    });
+    expect((await service.get("user-cartoon-default")).anonymity).toBe(0);
+
+    repo.profiles.set("user-photo-default", {
+      id: "user-photo-default",
+      first_name: "Taylor",
+      age: null,
+      photo_url: "/api/profile/avatar/11111111-1111-1111-1111-111111111111/avatar-1.jpg",
+      gender: null,
+      bio: null,
+      avatar_mode: "photo",
+      interests: [],
+    });
+    expect((await service.get("user-photo-default")).anonymity).toBe(0.2);
   });
 
-  it("normalizes blank firstName, skips profile upsert for avatar-only patches, and enforces device ownership", async () => {
+  it("normalizes blank firstName, mirrors avatar fields onto profiles, and enforces device ownership", async () => {
     const repo = new InMemoryProfileRepository();
     repo.devices.set("dev-owned-by-other", { user_id: "user-other", anonymity: 0.2 });
     repo.devices.set("dev-mine", { user_id: null, anonymity: 0.2 });
 
     const service = new ProfileService({ repo });
 
-    // Avatar-only update should not upsert profile row unnecessarily
+    // Avatar-only update mirrors fields onto public.profiles and syncs owned device presence
     await service.update(
       "user-1",
       { anonymity: 0.65, avatarSeed: "seed-1", avatarConfig: { hairStyle: 3 } },
       { deviceId: "dev-mine" },
     );
-    expect(repo.upsertCalls).toBe(0);
+    expect(repo.upsertCalls).toBe(1);
+    expect(repo.profiles.get("user-1")).toMatchObject({
+      avatar_seed: "seed-1",
+      avatar_config: { hairStyle: 3 },
+      anonymity: 0.65,
+    });
     expect(repo.devices.get("dev-mine")).toMatchObject({
       user_id: "user-1",
       anonymity: 0.65,
@@ -81,7 +111,7 @@ describe("ProfileService", () => {
 
     // Blank firstName normalizes to null while partial fields upsert
     await service.update("user-1", { firstName: "", age: 30, interests: ["Art"] });
-    expect(repo.upsertCalls).toBe(1);
+    expect(repo.upsertCalls).toBe(3);
     const saved = repo.profiles.get("user-1");
     expect(saved?.first_name).toBeNull();
     expect(saved?.age).toBe(30);

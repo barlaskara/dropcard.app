@@ -5,11 +5,21 @@ const SHELL_CACHE = `dropnote-shell-${CACHE_VERSION}`;
 const PAGES_CACHE = `dropnote-pages-${CACHE_VERSION}`;
 const ASSETS_CACHE = `dropnote-assets-${CACHE_VERSION}`;
 const OPENCV_CACHE = "dropnote-opencv-v1";
-const CURRENT_CACHES = new Set([SHELL_CACHE, PAGES_CACHE, ASSETS_CACHE, OPENCV_CACHE]);
+const AVATAR_CACHE = "dropnote-avatars-v1";
+const CURRENT_CACHES = new Set([
+  SHELL_CACHE,
+  PAGES_CACHE,
+  ASSETS_CACHE,
+  OPENCV_CACHE,
+  AVATAR_CACHE,
+]);
 const MAX_ASSET_ENTRIES = 350;
+const MAX_AVATAR_ENTRIES = 150;
 const NAV_TIMEOUT_MS = 3_000;
 const CHAT_SHELL_KEY = "/_shell/chat";
 const CHAT_ROUTE_RE = /^\/chat\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const AVATAR_PROXY_RE =
+  /^\/api\/profile\/avatar\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/avatar-\d+\.(?:jpg|png|webp)$/i;
 
 const APP_SHELL_ASSETS = [
   "/manifest.webmanifest",
@@ -321,6 +331,25 @@ async function fetchWithTimeout(request, timeoutMs) {
   }
 }
 
+async function handleImmutableAvatarRequest(request) {
+  const cache = await caches.open(AVATAR_CACHE);
+  const cached = await cache.match(request);
+  if (cached) {
+    return cached;
+  }
+  try {
+    const res = await fetch(request);
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (res && res.status === 200 && res.type !== "opaque" && ct.startsWith("image/")) {
+      await cache.put(request, res.clone());
+      void trimCache(cache, MAX_AVATAR_ENTRIES);
+    }
+    return res;
+  } catch {
+    return new Response("", { status: 504, statusText: "Offline" });
+  }
+}
+
 async function handleApiGetOfflineSafe(request) {
   try {
     return await fetch(request);
@@ -595,6 +624,10 @@ self.addEventListener("fetch", (event) => {
 
   if (url.origin === self.location.origin) {
     if (isViteDevUrl(url)) {
+      return;
+    }
+    if (AVATAR_PROXY_RE.test(url.pathname)) {
+      event.respondWith(handleImmutableAvatarRequest(request));
       return;
     }
     if (url.pathname.startsWith("/api/")) {

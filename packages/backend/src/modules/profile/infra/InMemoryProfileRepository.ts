@@ -33,7 +33,7 @@ function defaultAccountContext(): ProfileAccountContext {
       maxAge: DEFAULT_MAX_AGE,
     },
     avatarConfig: null,
-    anonymity: 0.2,
+    anonymity: null,
     emailRemindersEnabled: true,
   };
 }
@@ -76,6 +76,9 @@ export class InMemoryProfileRepository implements ProfileRepository {
       gender: null,
       bio: null,
       avatar_mode: "cartoon" as const,
+      avatar_seed: null,
+      avatar_config: null,
+      anonymity: null,
       interests: [],
     };
     this.profiles.set(patch.id, {
@@ -86,6 +89,9 @@ export class InMemoryProfileRepository implements ProfileRepository {
       ...(patch.gender !== undefined ? { gender: patch.gender } : {}),
       ...(patch.bio !== undefined ? { bio: patch.bio } : {}),
       ...(patch.avatar_mode !== undefined ? { avatar_mode: patch.avatar_mode } : {}),
+      ...(patch.avatar_seed !== undefined ? { avatar_seed: patch.avatar_seed } : {}),
+      ...(patch.avatar_config !== undefined ? { avatar_config: patch.avatar_config } : {}),
+      ...(patch.anonymity !== undefined ? { anonymity: patch.anonymity } : {}),
       ...(patch.interests !== undefined ? { interests: [...patch.interests] } : {}),
     });
   }

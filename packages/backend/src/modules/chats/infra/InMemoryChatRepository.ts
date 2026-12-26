@@ -4,18 +4,34 @@ import {
   type ChatMessageRecord,
   type ChatRowRecord,
 } from "../domain/ChatPolicy";
-import type { ChatMessageSummary, ChatRepository } from "../ports/ChatRepository";
+import type {
+  ChatMessageSummary,
+  ChatRepository,
+  PeerProfileSummary,
+} from "../ports/ChatRepository";
 
 export class InMemoryChatRepository implements ChatRepository {
   readonly chats = new Map<string, ChatRowRecord>();
   readonly messages: Array<ChatMessageRecord & { chat_id: string }> = [];
-  readonly profiles = new Map<string, string | null>();
+  readonly profiles = new Map<string, PeerProfileSummary>();
   readonly cleanedUpChatIds: string[] = [];
   readonly deletedQrCodeIds: string[] = [];
   private msgSeq = 1;
 
-  seedProfile(userId: string, firstName: string | null): void {
-    this.profiles.set(userId, firstName);
+  seedProfile(
+    userId: string,
+    firstName: string | null,
+    extra?: Partial<Omit<PeerProfileSummary, "first_name">>,
+  ): void {
+    const photoUrl = extra?.photo_url ?? null;
+    this.profiles.set(userId, {
+      first_name: firstName,
+      avatar_mode: extra?.avatar_mode === "photo" && photoUrl ? "photo" : "cartoon",
+      photo_url: photoUrl,
+      avatar_seed: extra?.avatar_seed ?? null,
+      avatar_config: extra?.avatar_config ?? null,
+      anonymity: extra?.anonymity ?? null,
+    });
   }
 
   seedChat(chat: ChatRowRecord): void {
@@ -82,8 +98,20 @@ export class InMemoryChatRepository implements ChatRepository {
   async findPeerNames(userIds: string[]): Promise<Map<string, string | null>> {
     const out = new Map<string, string | null>();
     for (const id of userIds) {
-      if (this.profiles.has(id)) {
-        out.set(id, this.profiles.get(id) ?? null);
+      const profile = this.profiles.get(id);
+      if (profile) {
+        out.set(id, profile.first_name);
+      }
+    }
+    return out;
+  }
+
+  async findPeerProfiles(userIds: string[]): Promise<Map<string, PeerProfileSummary>> {
+    const out = new Map<string, PeerProfileSummary>();
+    for (const id of userIds) {
+      const profile = this.profiles.get(id);
+      if (profile) {
+        out.set(id, profile);
       }
     }
     return out;

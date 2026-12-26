@@ -1079,4 +1079,103 @@ describe("ChatService & ChatPolicy", () => {
     const listed = await service.list(alice);
     expect(listed.chats[0]?.my_last_read_at).toBe(new Date(nowMs).toISOString());
   });
+
+  it("attaches batched peer_avatar on list/get, updates fingerprint on change, and omits for pending or deleted peers", async () => {
+    const nowMs = Date.parse("2026-12-26T12:00:00.000Z");
+    const iso = new Date(nowMs).toISOString();
+    const { repo, service } = setupChats(nowMs);
+    const alice = makeActor({ userId: "usr-a", deviceId: "dev-a" });
+
+    repo.seedProfile("usr-b", "Bob", {
+      avatar_mode: "photo",
+      photo_url: "/api/profile/avatar/usr-b/avatar-1.jpg",
+      avatar_seed: "seed-bob",
+      avatar_config: { hairStyle: 2 },
+      anonymity: 0.25,
+    });
+
+    repo.seedChat({
+      id: "chat-contact-photo",
+      kind: "contact",
+      qr_code_id: null,
+      device_a: "dev-a",
+      device_b: "dev-b",
+      participant_a_id: "usr-a",
+      participant_b_id: "usr-b",
+      bound_at: iso,
+      last_activity_at: iso,
+      created_at: iso,
+    });
+    repo.seedChat({
+      id: "chat-note-pending",
+      kind: "note",
+      qr_code_id: null,
+      device_a: "dev-a",
+      device_b: null,
+      participant_a_id: "usr-a",
+      participant_b_id: null,
+      bound_at: null,
+      last_activity_at: iso,
+      created_at: iso,
+    });
+    repo.seedChat({
+      id: "chat-peer-deleted",
+      kind: "contact",
+      qr_code_id: null,
+      device_a: "dev-a",
+      device_b: null,
+      participant_a_id: "usr-a",
+      participant_b_id: null,
+      left_b_at: iso,
+      bound_at: iso,
+      last_activity_at: iso,
+      created_at: iso,
+    });
+    repo.seedChat({
+      id: "chat-anon-qr",
+      kind: "note",
+      qr_code_id: null,
+      device_a: "dev-a",
+      device_b: "dev-anon",
+      participant_a_id: "usr-a",
+      participant_b_id: null,
+      bound_at: iso,
+      last_activity_at: iso,
+      created_at: iso,
+    });
+
+    const firstList = await service.list(alice);
+    const byId = new Map(firstList.chats.map((c) => [c.id, c]));
+
+    expect(byId.get("chat-contact-photo")?.peer_avatar).toEqual({
+      mode: "photo",
+      seed: "seed-bob",
+      config: { hairStyle: 2 },
+      photo_url: "/api/profile/avatar/usr-b/avatar-1.jpg",
+      anonymity: 0.25,
+    });
+    expect(byId.get("chat-note-pending")?.peer_avatar).toBeNull();
+    expect(byId.get("chat-peer-deleted")?.peer_avatar).toBeNull();
+    expect(byId.get("chat-anon-qr")?.peer_avatar).toEqual({
+      mode: "cartoon",
+      seed: "chat-anon-qr",
+      config: null,
+      photo_url: null,
+      anonymity: 0,
+    });
+
+    const detail = await service.get({ chatId: "chat-contact-photo" }, alice);
+    expect(detail.chat.peer_avatar).toEqual(byId.get("chat-contact-photo")?.peer_avatar);
+
+    // Updating peer avatar must change the list fingerprint
+    repo.seedProfile("usr-b", "Bob", {
+      avatar_mode: "cartoon",
+      photo_url: null,
+      avatar_seed: "seed-bob-2",
+      anonymity: 0,
+    });
+    const updatedList = await service.list(alice, { fingerprint: firstList.fingerprint });
+    expect(updatedList.unchanged).toBe(false);
+    expect(updatedList.fingerprint).not.toBe(firstList.fingerprint);
+  });
 });

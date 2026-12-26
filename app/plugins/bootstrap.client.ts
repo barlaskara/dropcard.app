@@ -131,7 +131,7 @@ export default defineNuxtPlugin((nuxtApp) => {
           onboardingInFlight = true;
           void getOrCreateCryptoIdentity()
             .then((id) => {
-              const normalized = { ...id, anonymity: id.anonymity ?? 0.15 };
+              const normalized = { ...id, anonymity: id.anonymity ?? 0 };
               saveCryptoIdentity(normalized);
               matchbox.completeOnboarding(normalized);
             })
@@ -175,7 +175,7 @@ export default defineNuxtPlugin((nuxtApp) => {
       const mintFreshCryptoHandle = async () => {
         try {
           const freshCrypto = await getOrCreateCryptoIdentity();
-          const normalized = { ...freshCrypto, anonymity: freshCrypto.anonymity ?? 0.15 };
+          const normalized = { ...freshCrypto, anonymity: freshCrypto.anonymity ?? 0 };
           saveCryptoIdentity(normalized);
           matchbox.completeOnboarding(normalized);
         } catch {

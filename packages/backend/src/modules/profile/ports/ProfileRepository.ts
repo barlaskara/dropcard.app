@@ -15,6 +15,9 @@ export interface ProfileRow {
   gender: GenderOptionDto | null;
   bio: string | null;
   avatar_mode: AvatarModeDto | null;
+  avatar_seed?: string | null;
+  avatar_config?: AvatarConfigDto | null;
+  anonymity?: number | null;
   interests: string[];
 }
 
@@ -26,7 +29,7 @@ export interface ProfileAccountContext {
   activeSpaceIds: string[];
   filters: ProfileFiltersDto;
   avatarConfig: AvatarConfigDto | null;
-  anonymity: number;
+  anonymity?: number | null;
   emailRemindersEnabled?: boolean;
 }
 
@@ -38,6 +41,9 @@ export interface ProfileUpsertPatch {
   gender?: GenderOptionDto | null;
   bio?: string | null;
   avatar_mode?: AvatarModeDto;
+  avatar_seed?: string | null;
+  avatar_config?: AvatarConfigDto | null;
+  anonymity?: number | null;
   interests?: string[];
 }
 

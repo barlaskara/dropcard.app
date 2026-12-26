@@ -51,7 +51,8 @@ export class PostgresProfileRepository implements ProfileRepository {
 
   async findProfileByUserId(userId: string): Promise<ProfileRow | null> {
     const res = await this.deps.getPool().query(
-      `SELECT id, first_name, age, photo_url, gender, bio, avatar_mode, interests
+      `SELECT id, first_name, age, photo_url, gender, bio, avatar_mode,
+              avatar_seed, avatar_config, anonymity, interests
        FROM public.profiles
        WHERE id = $1
        LIMIT 1`,
@@ -68,6 +69,15 @@ export class PostgresProfileRepository implements ProfileRepository {
       gender: normalizeGender(data.gender),
       bio: data.bio ?? null,
       avatar_mode: data.avatar_mode === "photo" && data.photo_url ? "photo" : "cartoon",
+      avatar_seed: typeof data.avatar_seed === "string" && data.avatar_seed ? data.avatar_seed : null,
+      avatar_config:
+        data.avatar_config && typeof data.avatar_config === "object"
+          ? (data.avatar_config as AvatarConfigDto)
+          : null,
+      anonymity:
+        typeof data.anonymity === "number" && Number.isFinite(data.anonymity)
+          ? data.anonymity
+          : null,
       interests: Array.isArray(data.interests) ? data.interests : [],
     };
   }
@@ -106,7 +116,7 @@ export class PostgresProfileRepository implements ProfileRepository {
         maxAge: meta.filterMaxAge ?? DEFAULT_MAX_AGE,
       },
       avatarConfig: meta.avatarConfig ?? null,
-      anonymity: meta.anonymity ?? 0.2,
+      anonymity: typeof meta.anonymity === "number" && Number.isFinite(meta.anonymity) ? meta.anonymity : null,
       emailRemindersEnabled,
     };
   }
@@ -136,13 +146,17 @@ export class PostgresProfileRepository implements ProfileRepository {
       "gender",
       "bio",
       "avatar_mode",
+      "avatar_seed",
+      "avatar_config",
+      "anonymity",
       "interests",
     ];
 
     for (const key of allowed) {
       if (patch[key] !== undefined) {
         cols.push(key);
-        values.push(patch[key]);
+        const val = patch[key];
+        values.push(key === "avatar_config" ? (val == null ? null : JSON.stringify(val)) : val);
         updates.push(`${key} = EXCLUDED.${key}`);
       }
     }

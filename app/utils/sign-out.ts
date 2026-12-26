@@ -71,7 +71,7 @@ export function signOutAndRotateDevice(options?: SignOutOptions): Promise<void> 
       // Re-generate fresh anonymous on-device crypto handle immediately
       try {
         const freshCrypto = await getOrCreateCryptoIdentity();
-        const normalized = { ...freshCrypto, anonymity: freshCrypto.anonymity ?? 0.15 };
+        const normalized = { ...freshCrypto, anonymity: freshCrypto.anonymity ?? 0 };
         saveCryptoIdentity(normalized);
         matchbox.completeOnboarding(normalized);
       } catch {
