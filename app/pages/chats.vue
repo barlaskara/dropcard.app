@@ -15,9 +15,11 @@ import {
   PenTool,
   QrCode,
   ScanLine,
+  Search,
   Trash2,
   Users,
   WifiOff,
+  X,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
@@ -31,6 +33,7 @@ import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import ChatListRow from "~/components/chat/ChatListRow.vue";
 import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
 import { apiClient } from "~/adapters/web/apiClient";
+import { useChatDrafts } from "~/features/chats/chatDrafts";
 import { removeCachedChat, writeCachedChatsSnapshot } from "~/utils/chat-cache";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { useAuthed } from "~/composables/useAuthed";
@@ -128,10 +131,13 @@ const {
   syncChats,
   markAllChatsRead,
 } = useNotifications();
+const { getDraft, clearDraft } = useChatDrafts();
 
 const loading = computed(() => !chatsLoaded.value && chats.value.length === 0);
 const activeTab = ref<ActiveTab>("chats");
 const showingArchive = ref(false);
+const searchQuery = ref("");
+const unreadOnly = ref(false);
 const selectMode = ref(false);
 const selectedArchiveIds = ref<string[]>([]);
 const batchBusy = ref(false);
@@ -292,15 +298,15 @@ function toggleArchiveSelection(chatId: string) {
 
 const allArchivedSelected = computed(
   () =>
-    archivedChats.value.length > 0 &&
-    selectedArchiveIds.value.length === archivedChats.value.length,
+    filteredArchivedChats.value.length > 0 &&
+    filteredArchivedChats.value.every((c) => selectedArchiveIds.value.includes(c.id)),
 );
 
 function toggleSelectAllArchived() {
   if (allArchivedSelected.value) {
     selectedArchiveIds.value = [];
   } else {
-    selectedArchiveIds.value = archivedChats.value.map((c) => c.id);
+    selectedArchiveIds.value = filteredArchivedChats.value.map((c) => c.id);
   }
 }
 
@@ -364,6 +370,7 @@ async function handleConfirmBatchDelete() {
     const removedSet = new Set(res.removedIds);
     for (const id of removedSet) {
       removeCachedChat(id);
+      clearDraft(id);
     }
     chats.value = chats.value.filter((c) => !removedSet.has(c.id));
     writeCachedChatsSnapshot(chats.value);
@@ -429,6 +436,7 @@ async function doRemove() {
       chatId: target.id,
     });
     removeCachedChat(target.id);
+    clearDraft(target.id);
     chats.value = chats.value.filter((c) => c.id !== target.id);
     writeCachedChatsSnapshot(chats.value);
     confirmRemove.value = null;
@@ -448,6 +456,29 @@ function unreadCountFor(chatId: string): number {
   return unreadByChat.value[chatId] ?? 0;
 }
 
+const hasActiveFilters = computed(
+  () => searchQuery.value.trim().length > 0 || unreadOnly.value,
+);
+
+function clearFilters() {
+  searchQuery.value = "";
+  unreadOnly.value = false;
+}
+
+function matchesChatFilters(c: ChatRow): boolean {
+  if (unreadOnly.value && unreadCountFor(c.id) === 0) return false;
+  const q = searchQuery.value.trim().toLowerCase();
+  if (!q) return true;
+  const draft = getDraft(c.id).toLowerCase();
+  return (
+    chatTitle(c).toLowerCase().includes(q) ||
+    (c.location_label?.toLowerCase().includes(q) ?? false) ||
+    (c.last_body?.toLowerCase().includes(q) ?? false) ||
+    (c.opener?.toLowerCase().includes(q) ?? false) ||
+    (draft.length > 0 && draft.includes(q))
+  );
+}
+
 const contacts = computed(() =>
   chats.value.filter((c) => c.kind === "contact" && !c.archived),
 );
@@ -458,6 +489,11 @@ const pendingNotes = computed(() =>
   chats.value.filter((c) => c.kind === "note" && c.waiting_for_join && !c.archived),
 );
 const archivedChats = computed(() => chats.value.filter((c) => c.archived));
+
+const filteredContacts = computed(() => contacts.value.filter(matchesChatFilters));
+const filteredActiveNotes = computed(() => activeNotes.value.filter(matchesChatFilters));
+const filteredPendingNotes = computed(() => pendingNotes.value.filter(matchesChatFilters));
+const filteredArchivedChats = computed(() => archivedChats.value.filter(matchesChatFilters));
 
 watch(archivedChats, (rows) => {
   const validIds = new Set(rows.map((r) => r.id));
@@ -511,13 +547,13 @@ const hasAnyContent = computed(
 const activeChatSections = computed(() => [
   {
     key: "active",
-    title: `Active Chats (${activeNotes.value.length})`,
-    rows: activeNotes.value,
+    title: `Active Chats (${filteredActiveNotes.value.length})`,
+    rows: filteredActiveNotes.value,
   },
   {
     key: "pending",
-    title: `Pending Notes (${pendingNotes.value.length})`,
-    rows: pendingNotes.value,
+    title: `Pending Notes (${filteredPendingNotes.value.length})`,
+    rows: filteredPendingNotes.value,
   },
 ]);
 </script>
@@ -603,6 +639,49 @@ const activeChatSections = computed(() => [
           >
             {{ contacts.length }}
           </span>
+        </button>
+      </div>
+
+      <!-- Local search & unread filter bar -->
+      <div
+        v-if="chats.length > 0"
+        class="flex items-center gap-2"
+      >
+        <div class="relative flex-1">
+          <Search
+            class="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            v-model="searchQuery"
+            type="search"
+            placeholder="Search chats, notes, drafts…"
+            aria-label="Search conversations"
+            class="min-h-9 w-full rounded-xl border border-border bg-card pr-8 pl-9 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+          />
+          <button
+            v-if="searchQuery"
+            type="button"
+            class="absolute top-1/2 right-2 grid size-5 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
+            aria-label="Clear search"
+            @click="searchQuery = ''"
+          >
+            <X class="size-3" aria-hidden="true" />
+          </button>
+        </div>
+        <button
+          v-if="unreadMessagesCount > 0 || archivedUnreadCount > 0 || unreadOnly"
+          type="button"
+          :aria-pressed="unreadOnly ? 'true' : 'false'"
+          :class="[
+            'theme-motion inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold',
+            unreadOnly
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-border bg-card text-foreground hover:bg-secondary',
+          ]"
+          @click="unreadOnly = !unreadOnly"
+        >
+          <span>Unread</span>
         </button>
       </div>
 
@@ -695,7 +774,11 @@ const activeChatSections = computed(() => [
               <span>Chats</span>
             </button>
             <h2 class="font-display text-base font-bold text-foreground">
-              Archived ({{ archivedChats.length }})
+              Archived ({{
+                hasActiveFilters
+                  ? `${filteredArchivedChats.length} / ${archivedChats.length}`
+                  : archivedChats.length
+              }})
             </h2>
           </div>
           <button
@@ -774,14 +857,30 @@ const activeChatSections = computed(() => [
           </p>
         </div>
 
+        <div
+          v-else-if="archivedChats.length > 0 && filteredArchivedChats.length === 0 && hasActiveFilters"
+          class="surface-card space-y-2.5 p-8 text-center"
+        >
+          <p class="text-sm font-semibold text-foreground">No matching archived chats</p>
+          <p class="text-xs text-muted-foreground">Try a different search term or clear filters.</p>
+          <button
+            type="button"
+            class="theme-motion inline-flex min-h-9 items-center justify-center rounded-xl border border-border bg-secondary px-3.5 text-xs font-semibold text-foreground hover:bg-secondary/80"
+            @click="clearFilters"
+          >
+            Clear filters
+          </button>
+        </div>
+
         <ul v-else class="divide-y divide-border/80 overflow-hidden rounded-2xl border border-border bg-card">
           <ChatListRow
-            v-for="c in archivedChats"
+            v-for="c in filteredArchivedChats"
             :key="c.id"
             :chat="c"
             :title="chatTitle(c)"
             :doodle-bitmap="c.doodle_hex ? decodeDoodleThumb(c.doodle_hex) : null"
             variant="archived"
+            :draft-text="getDraft(c.id)"
             :auto-delete-label="autoDeleteLabel(c)"
             :select-mode="selectMode"
             :selected="selectedArchiveIds.includes(c.id)"
@@ -811,18 +910,34 @@ const activeChatSections = computed(() => [
           </div>
         </div>
 
+        <div
+          v-else-if="contacts.length > 0 && filteredContacts.length === 0 && hasActiveFilters"
+          class="surface-card space-y-2.5 p-8 text-center"
+        >
+          <p class="text-sm font-semibold text-foreground">No matching contacts</p>
+          <p class="text-xs text-muted-foreground">Try a different search term or clear filters.</p>
+          <button
+            type="button"
+            class="theme-motion inline-flex min-h-9 items-center justify-center rounded-xl border border-border bg-secondary px-3.5 text-xs font-semibold text-foreground hover:bg-secondary/80"
+            @click="clearFilters"
+          >
+            Clear filters
+          </button>
+        </div>
+
         <ul
           v-else
           class="divide-y divide-border/80 overflow-hidden rounded-2xl border border-border bg-card"
         >
           <ChatListRow
-            v-for="c in contacts"
+            v-for="c in filteredContacts"
             :key="c.id"
             :chat="c"
             :title="chatTitle(c)"
             :doodle-bitmap="c.doodle_hex ? decodeDoodleThumb(c.doodle_hex) : null"
             variant="contact"
             :unread-count="unreadCountFor(c.id)"
+            :draft-text="getDraft(c.id)"
             @open-menu="openMenu"
           />
         </ul>
@@ -899,6 +1014,26 @@ const activeChatSections = computed(() => [
           </div>
         </div>
 
+        <div
+          v-if="
+            (activeNotes.length > 0 || pendingNotes.length > 0) &&
+            filteredActiveNotes.length === 0 &&
+            filteredPendingNotes.length === 0 &&
+            hasActiveFilters
+          "
+          class="surface-card space-y-2.5 p-8 text-center"
+        >
+          <p class="text-sm font-semibold text-foreground">No matching conversations</p>
+          <p class="text-xs text-muted-foreground">Try a different search term or clear filters.</p>
+          <button
+            type="button"
+            class="theme-motion inline-flex min-h-9 items-center justify-center rounded-xl border border-border bg-secondary px-3.5 text-xs font-semibold text-foreground hover:bg-secondary/80"
+            @click="clearFilters"
+          >
+            Clear filters
+          </button>
+        </div>
+
         <template v-for="sec in activeChatSections" :key="sec.key">
           <section v-if="sec.rows.length > 0" class="space-y-2">
             <h2 class="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -913,6 +1048,7 @@ const activeChatSections = computed(() => [
                 :doodle-bitmap="c.doodle_hex ? decodeDoodleThumb(c.doodle_hex) : null"
                 variant="chat"
                 :unread-count="unreadCountFor(c.id)"
+                :draft-text="getDraft(c.id)"
                 @open-menu="openMenu"
               />
             </ul>

@@ -12,7 +12,10 @@ import {
 } from "lucide-vue-next";
 import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
 import type { ChatSummaryRow } from "~/composables/useNotifications";
-import { timeAgo } from "~~/shared/matchbox/time";
+import {
+  formatChatListTimestamp,
+  formatFullTimestamp,
+} from "~/features/chats/chatTimeline";
 
 const props = withDefaults(
   defineProps<{
@@ -21,6 +24,7 @@ const props = withDefaults(
     doodleBitmap: Uint8Array | null;
     variant: "chat" | "contact" | "archived";
     unreadCount?: number;
+    draftText?: string | null;
     autoDeleteLabel?: string | null;
     selectMode?: boolean;
     selected?: boolean;
@@ -28,6 +32,7 @@ const props = withDefaults(
   }>(),
   {
     unreadCount: 0,
+    draftText: null,
     autoDeleteLabel: null,
     selectMode: false,
     selected: false,
@@ -96,12 +101,18 @@ const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
           <span class="truncate font-display text-sm font-bold text-foreground">
             {{ title }}
           </span>
-          <span class="shrink-0 text-[10px] text-muted-foreground tabular-nums">
-            {{ timeAgo(Date.parse(chat.last_at)) }}
+          <span
+            :title="formatFullTimestamp(chat.last_at) || undefined"
+            class="shrink-0 text-[10px] text-muted-foreground tabular-nums"
+          >
+            {{ formatChatListTimestamp(chat.last_at) }}
           </span>
         </div>
         <p class="line-clamp-1 text-xs text-muted-foreground">
-          <span v-if="chat.last_body">
+          <template v-if="draftText">
+            <span class="font-semibold text-primary">Draft: </span>{{ draftText }}
+          </template>
+          <span v-else-if="chat.last_body">
             <span v-if="chat.last_from_me" class="font-medium text-foreground/75">You: </span>
             {{ chat.last_body }}
           </span>
@@ -195,9 +206,10 @@ const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
             </span>
             <span
               v-if="variant === 'archived'"
+              :title="formatFullTimestamp(chat.last_at) || undefined"
               class="shrink-0 text-[10px] text-muted-foreground tabular-nums"
             >
-              {{ timeAgo(Date.parse(chat.last_at)) }}
+              {{ formatChatListTimestamp(chat.last_at) }}
             </span>
             <div v-else class="flex shrink-0 items-center gap-1.5">
               <span
@@ -206,8 +218,11 @@ const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
               >
                 {{ unreadCount > 99 ? "99+" : unreadCount }}
               </span>
-              <span class="text-[10px] text-muted-foreground tabular-nums">
-                {{ timeAgo(Date.parse(chat.last_at)) }}
+              <span
+                :title="formatFullTimestamp(chat.last_at) || undefined"
+                class="text-[10px] text-muted-foreground tabular-nums"
+              >
+                {{ formatChatListTimestamp(chat.last_at) }}
               </span>
             </div>
           </div>
@@ -215,10 +230,13 @@ const hasUnread = () => props.variant !== "archived" && props.unreadCount > 0;
           <p
             :class="[
               'line-clamp-1 text-xs',
-              hasUnread() ? 'font-medium text-foreground' : 'text-muted-foreground',
+              hasUnread() && !draftText ? 'font-medium text-foreground' : 'text-muted-foreground',
             ]"
           >
-            <template v-if="chat.last_body">
+            <template v-if="draftText">
+              <span class="font-semibold text-primary">Draft: </span>{{ draftText }}
+            </template>
+            <template v-else-if="chat.last_body">
               <span v-if="chat.last_from_me" class="font-medium text-foreground/75">You: </span>
               {{ chat.last_body }}
             </template>

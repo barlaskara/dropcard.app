@@ -263,9 +263,25 @@ export function useNotifications() {
     hydrate();
     const s = store.value;
     const nowIso = new Date().toISOString();
+    const unreadChatIds = new Set(
+      Object.entries(s.unreadByChat)
+        .filter(([, count]) => typeof count === "number" && count > 0)
+        .map(([id]) => id),
+    );
     const nextReadMap = { ...s.lastReadAtByChat };
+    const serverSyncTargets: Array<{ chatId: string; readAt: string }> = [];
     for (const c of chatsSnapshot.value) {
-      nextReadMap[c.id] = c.last_at && new Date(c.last_at).getTime() > Date.now() ? c.last_at : nowIso;
+      const readAt =
+        c.last_at && new Date(c.last_at).getTime() > Date.now() ? c.last_at : nowIso;
+      nextReadMap[c.id] = readAt;
+      if (unreadChatIds.has(c.id)) {
+        serverSyncTargets.push({ chatId: c.id, readAt });
+        unreadChatIds.delete(c.id);
+      }
+    }
+    for (const remainingId of unreadChatIds) {
+      nextReadMap[remainingId] = nowIso;
+      serverSyncTargets.push({ chatId: remainingId, readAt: nowIso });
     }
     store.value = {
       ...s,
@@ -273,6 +289,16 @@ export function useNotifications() {
       unreadByChat: {},
     };
     persist();
+    if (
+      serverSyncTargets.length > 0 &&
+      typeof navigator !== "undefined" &&
+      navigator.onLine !== false &&
+      deviceReady.value
+    ) {
+      for (const target of serverSyncTargets) {
+        void apiClient.chats.markRead(target).catch(() => {});
+      }
+    }
   }
 
   function reconcileUnreadFromChats(chats: ChatSummaryRow[]) {

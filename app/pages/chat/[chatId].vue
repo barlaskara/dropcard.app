@@ -1,16 +1,22 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onUnmounted } from "vue";
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import {
+  Archive,
+  ArchiveRestore,
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Lock,
   LogOut,
   MapPin,
+  MessagesSquare,
   MoreVertical,
   Pencil,
   PenTool,
   QrCode,
+  Users,
   WifiOff,
   X,
 } from "lucide-vue-next";
@@ -28,10 +34,13 @@ import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import ChatMessageBubble from "~/components/chat/ChatMessageBubble.vue";
 import ChatOutboxBubble from "~/components/chat/ChatOutboxBubble.vue";
 import ChatRoomModals from "~/components/chat/ChatRoomModals.vue";
+import BitmapCanvas from "~/components/drawcode/BitmapCanvas.vue";
 import DrawCodeSlipFrame from "~/components/drawcode/DrawCodeSlipFrame.vue";
 import { apiClient } from "~/adapters/web/apiClient";
+import { useChatDrafts } from "~/features/chats/chatDrafts";
 import { useChatRealtime } from "~/features/chats/useChatRealtime";
 import { useChatScroll } from "~/features/chats/useChatScroll";
+import { buildMessageTimeline } from "~/features/chats/chatTimeline";
 import {
   mergeAndCacheMessages,
   mergeMessages,
@@ -51,6 +60,7 @@ import {
   sanitizeErrorMessage,
 } from "~/utils/sanitize-error";
 import { refreshAuthSession, useAuthed } from "~/composables/useAuthed";
+import { useCopyFeedback } from "~/composables/useCopyFeedback";
 import { bindCurrentDeviceToAccount, useDeviceIdentity } from "~/composables/useDeviceIdentity";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
@@ -98,9 +108,10 @@ const { authed } = useAuthed();
 const isOnline = useOnlineStatus();
 const { ready: deviceReady } = useDeviceIdentity();
 const { setActiveChat, markChatRead, syncChats } = useNotifications();
+const { getDraft, setDraft, clearDraft } = useChatDrafts();
+const { copyText } = useCopyFeedback();
 
 const SYNC_DISMISSED_KEY = "matchbox.sync_dismissed_chats.v1";
-const CHAT_DRAFT_SESSION_PREFIX = "dn_chat_draft:";
 
 function extractApiErrorCode(err: unknown): string | null {
   if (!err || typeof err !== "object") return null;
@@ -109,37 +120,6 @@ function extractApiErrorCode(err: unknown): string | null {
   if (typeof nested?.code === "string") return nested.code;
   if (typeof e.data?.code === "string") return e.data.code;
   return null;
-}
-
-function saveSessionDraft(id: string, text: string): void {
-  if (typeof window === "undefined" || !id) return;
-  try {
-    if (text.trim()) {
-      window.sessionStorage.setItem(`${CHAT_DRAFT_SESSION_PREFIX}${id}`, text);
-    } else {
-      window.sessionStorage.removeItem(`${CHAT_DRAFT_SESSION_PREFIX}${id}`);
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function readSessionDraft(id: string): string {
-  if (typeof window === "undefined" || !id) return "";
-  try {
-    return window.sessionStorage.getItem(`${CHAT_DRAFT_SESSION_PREFIX}${id}`) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function clearSessionDraft(id: string): void {
-  if (typeof window === "undefined" || !id) return;
-  try {
-    window.sessionStorage.removeItem(`${CHAT_DRAFT_SESSION_PREFIX}${id}`);
-  } catch {
-    // ignore storage errors
-  }
 }
 
 function readDismissedSyncChats(): string[] {
@@ -184,10 +164,12 @@ const serverLoadedForChat = ref(false);
 const hasMoreMessages = ref(false);
 const loadingOlder = ref(false);
 const draft = ref("");
+const mounted = ref(false);
 const outbox = ref<OutboxMessage[]>([]);
 const dismissedSync = ref(false);
 const optionsOpen = ref(false);
 const togglingArchive = ref(false);
+const pendingCardExpanded = ref(false);
 const selectedMessageId = ref<string | null>(null);
 const safetyOpen = ref(false);
 const leaveOpen = ref(false);
@@ -280,7 +262,7 @@ async function handleSaveEditedNote() {
     });
     if (res.success) {
       state.value.chat.opener_message = res.message;
-      if (state.value.messages.length > 0 && isSecretNoteMessage(state.value.messages[0]!, 0)) {
+      if (state.value.messages.length > 0 && isSecretNoteMessage(state.value.messages[0]!)) {
         state.value.messages[0]!.body = res.message;
       }
       mergeAndCacheMessages(chatId.value, state.value.messages, {
@@ -310,7 +292,13 @@ const {
   isKeyboardOpen,
   messagesContainerRef,
   inputRef,
+  showJumpToBottom,
+  unseenBelowCount,
+  activeFloatingDayLabel,
+  floatingDayVisible,
   chatContainerStyle,
+  jumpToBottom,
+  notifyIncomingWhileScrolledUp,
   handleMessagesScroll,
   handleInputFocus,
   handleInputBlur,
@@ -350,6 +338,70 @@ watch(
   },
   { immediate: true },
 );
+
+watch(draft, (val) => {
+  if (!mounted.value || editingMessage.value) return;
+  if (!UUID_RE.test(chatId.value)) return;
+  setDraft(chatId.value, val);
+});
+
+const draftLinkError = computed<string | null>(() => {
+  const trimmed = draft.value.trim();
+  if (!trimmed) return null;
+  const check = validateTextNoLinks(trimmed);
+  return check.ok ? null : check.message;
+});
+
+function isFinePointerDesktop(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return (
+    window.matchMedia("(pointer: fine)").matches &&
+    !window.matchMedia("(pointer: coarse)").matches
+  );
+}
+
+function handleComposerKeydown(e: KeyboardEvent) {
+  if (e.key === "Escape") {
+    if (editingMessage.value) {
+      e.preventDefault();
+      cancelEditMessage();
+    } else if (selectedMessageId.value) {
+      e.preventDefault();
+      selectedMessageId.value = null;
+    }
+    return;
+  }
+  if (
+    e.key === "Enter" &&
+    !e.shiftKey &&
+    !e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.isComposing &&
+    isFinePointerDesktop()
+  ) {
+    e.preventDefault();
+    handleComposerSubmit();
+  }
+}
+
+function onGlobalKeydown(e: KeyboardEvent) {
+  if (e.key !== "Escape") return;
+  if (optionsOpen.value || safetyOpen.value || leaveOpen.value || slipModalOpen.value) return;
+  if (isEditingNote.value || isRenamingChat.value || confirmDeleteMessage.value) return;
+  if (selectedMessageId.value) {
+    selectedMessageId.value = null;
+  }
+}
+
+onMounted(() => {
+  mounted.value = true;
+  if (!draft.value && !editingMessage.value && UUID_RE.test(chatId.value)) {
+    const saved = getDraft(chatId.value);
+    if (saved) draft.value = saved;
+  }
+  window.addEventListener("keydown", onGlobalKeydown);
+});
 
 let queuedRealtimeMsgs: Msg[] = [];
 let inFlightLoad: { chatId: string; promise: Promise<string | null> } | null = null;
@@ -676,18 +728,20 @@ watch(
     editingMessage.value = null;
     preEditDraft.value = "";
     confirmDeleteMessage.value = null;
+    selectedMessageId.value = null;
+    pendingCardExpanded.value = false;
     dismissedSync.value = isSyncDismissedForChat(id);
-    if (!draft.value) {
-      const savedDraft = readSessionDraft(id);
-      if (savedDraft) draft.value = savedDraft;
-    }
     if (UUID_RE.test(id)) {
+      if (mounted.value) {
+        draft.value = getDraft(id);
+      }
       setActiveChat(id);
       const hasHotRecord = hydrateCachedChat(id);
       if (!hasHotRecord) {
         void hydrateCachedChatAsync(id);
       }
     } else {
+      draft.value = "";
       setActiveChat(null);
     }
   },
@@ -711,6 +765,14 @@ const { realtimeActive, seedCursor } = useChatRealtime({
       if (pendingIdx !== -1) {
         outbox.value = outbox.value.filter((_, idx) => idx !== pendingIdx);
       }
+    }
+    const prevIds = new Set(state.value.messages.map((m) => m.id));
+    const isNewPeerMessage =
+      normalized.sender_slot !== state.value.role &&
+      !normalized.deleted_at &&
+      !prevIds.has(normalized.id);
+    if (isNewPeerMessage) {
+      notifyIncomingWhileScrolledUp();
     }
     const id = chatId.value;
     const merged = mergeAndCacheMessages(id, [normalized]);
@@ -837,6 +899,9 @@ async function handleRetryOfflineChat() {
 onUnmounted(() => {
   alive = false;
   setActiveChat(null);
+  if (typeof window !== "undefined") {
+    window.removeEventListener("keydown", onGlobalKeydown);
+  }
 });
 
 async function deliverOutboxItem(targetChatId: string, clientId: string) {
@@ -854,7 +919,7 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
     if (!alive || chatId.value !== targetChatId) return;
 
     outbox.value = outbox.value.filter((m) => m.clientId !== clientId);
-    clearSessionDraft(targetChatId);
+    clearDraft(targetChatId);
     if (res?.message && state.value) {
       const sentMsg = res.message;
       const merged = mergeAndCacheMessages(
@@ -891,7 +956,7 @@ async function deliverOutboxItem(targetChatId: string, clientId: string) {
   } catch (e) {
     if (!alive || chatId.value !== targetChatId) return;
     if (extractApiErrorCode(e) === "STEP_UP_VERIFICATION_REQUIRED") {
-      saveSessionDraft(targetChatId, target.body);
+      setDraft(targetChatId, target.body);
       draft.value = target.body;
       outbox.value = outbox.value.filter((m) => m.clientId !== clientId);
       stepUpRequired.value = true;
@@ -920,7 +985,7 @@ function handleSend() {
     state.value.chat.anon_replies_limit !== null &&
     state.value.chat.anon_replies_used >= state.value.chat.anon_replies_limit
   ) {
-    saveSessionDraft(chatId.value, body);
+    setDraft(chatId.value, body);
     stepUpRequired.value = true;
     toast.info("You reached 4 free replies — sign in to continue this chat.");
     return;
@@ -938,6 +1003,7 @@ function handleSend() {
     status: "sending",
   };
   draft.value = "";
+  clearDraft(targetChatId);
   outbox.value = [...outbox.value, item];
   void deliverOutboxItem(targetChatId, item.clientId);
 }
@@ -954,11 +1020,16 @@ function canMutateMessage(m: Msg): boolean {
 }
 
 function toggleMessageActions(m: Msg) {
-  if (!canMutateMessage(m)) {
+  if (m.deleted_at) {
     selectedMessageId.value = null;
     return;
   }
   selectedMessageId.value = selectedMessageId.value === m.id ? null : m.id;
+}
+
+async function handleCopyMessage(m: Msg) {
+  await copyText(m.body, "Message copied");
+  selectedMessageId.value = null;
 }
 
 async function handleToggleArchiveChat() {
@@ -1006,6 +1077,7 @@ function startEditMessage(m: Msg) {
   if (!editingMessage.value) {
     preEditDraft.value = draft.value;
   }
+  selectedMessageId.value = null;
   editingMessage.value = m;
   draft.value = m.body;
   void nextTick(() => {
@@ -1179,7 +1251,7 @@ async function handleLeaveChat() {
       chatId: chatId.value,
     });
     removeCachedChat(chatId.value);
-    clearSessionDraft(chatId.value);
+    clearDraft(chatId.value);
     leaveOpen.value = false;
     toast.success("Left chat");
     await navigateTo("/chats");
@@ -1232,6 +1304,19 @@ const peerLabel = computed(() => {
   return custom || defaultPeerLabel.value;
 });
 
+const statusDotClass = computed(() => {
+  const c = state.value?.chat;
+  if (!c) return "bg-muted-foreground/50";
+  if (!isOnline.value || c.frozen || c.peer_left || c.peer_deleted || c.archived || waitingForJoin.value) {
+    return "bg-amber-500";
+  }
+  return realtimeActive.value ? "bg-emerald-500" : "bg-muted-foreground/60";
+});
+
+const showExpandedPendingCard = computed(
+  () => waitingForJoin.value && (state.value?.messages.length === 0 || pendingCardExpanded.value),
+);
+
 const headerSubtitle = computed(() => {
   const c = state.value?.chat;
   if (!c) return "";
@@ -1258,12 +1343,24 @@ const activePool = computed(() =>
   ),
 );
 
-function isSecretNoteMessage(m: Msg, idx: number) {
-  if (idx !== 0 || m.sender_slot !== "a" || m.deleted_at) return false;
+const secretNoteMessageId = computed<string | null>(() => {
+  if (hasMoreMessages.value) return null;
+  const first = state.value?.messages[0];
+  if (!first || first.sender_slot !== "a" || first.deleted_at) return null;
   const opener = state.value?.chat.opener_message?.trim();
-  if (opener) return m.body.trim() === opener;
-  return state.value?.chat.kind === "note";
+  if (opener) return first.body.trim() === opener ? first.id : null;
+  return state.value?.chat.kind === "note" ? first.id : null;
+});
+
+function isSecretNoteMessage(m: Msg) {
+  return secretNoteMessageId.value !== null && m.id === secretNoteMessageId.value;
 }
+
+const messageTimeline = computed(() =>
+  buildMessageTimeline(state.value?.messages ?? [], {
+    secretNoteId: secretNoteMessageId.value,
+  }),
+);
 </script>
 
 <template>
@@ -1300,11 +1397,38 @@ function isSecretNoteMessage(m: Msg, idx: number) {
     </div>
   </AppShell>
 
-  <AppShell v-else-if="!state" title="Chat" :back="{ to: '/chats', label: 'Chats' }" :hide-default-right="true">
-    <div class="flex min-h-[50vh] items-center justify-center text-sm text-muted-foreground">
-      Loading chat…
+  <div
+    v-else-if="!state"
+    class="fixed inset-x-0 flex flex-col overflow-hidden bg-background text-foreground"
+    :style="chatContainerStyle"
+    aria-busy="true"
+    aria-label="Loading chat"
+  >
+    <header class="shrink-0 border-b border-border bg-background/90">
+      <div class="mx-auto flex w-full max-w-2xl items-center gap-3 px-4 pt-3.5 pb-3">
+        <BackButton to="/chats" label="Chats" />
+        <div class="size-9 shrink-0 animate-pulse rounded-xl bg-secondary" />
+        <div class="min-w-0 flex-1 space-y-1.5">
+          <div class="h-4 w-32 animate-pulse rounded-md bg-secondary" />
+          <div class="h-3 w-20 animate-pulse rounded-md bg-secondary/70" />
+        </div>
+        <div class="size-9 shrink-0 animate-pulse rounded-xl bg-secondary" />
+      </div>
+    </header>
+    <div class="min-h-0 flex-1 overflow-hidden">
+      <div class="mx-auto w-full max-w-2xl space-y-3 px-4 py-6">
+        <div class="mx-auto h-6 w-20 animate-pulse rounded-full bg-secondary/80" />
+        <div class="h-12 w-3/5 animate-pulse rounded-2xl rounded-bl-md bg-card border border-border/60" />
+        <div class="ml-auto h-10 w-1/2 animate-pulse rounded-2xl rounded-br-md bg-primary/20" />
+        <div class="h-16 w-2/3 animate-pulse rounded-2xl rounded-bl-md bg-card border border-border/60" />
+        <div class="ml-auto h-11 w-2/5 animate-pulse rounded-2xl rounded-br-md bg-primary/20" />
+        <div class="h-10 w-1/2 animate-pulse rounded-2xl rounded-bl-md bg-card border border-border/60" />
+      </div>
     </div>
-  </AppShell>
+    <div class="shrink-0 border-t border-border/60 bg-background/95 px-4 pt-2 pb-[calc(max(1.25rem,env(safe-area-inset-bottom))+1.25rem)] md:pb-6">
+      <div class="mx-auto h-14 max-w-2xl animate-pulse rounded-2xl border border-border bg-card/80" />
+    </div>
+  </div>
 
   <div
     v-else
@@ -1313,14 +1437,59 @@ function isSecretNoteMessage(m: Msg, idx: number) {
   >
     <!-- 1. Pinned Chat Header -->
     <header class="z-20 shrink-0 border-b border-border bg-background/90 backdrop-blur-md print:hidden">
-      <div class="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 pt-3.5 pb-3">
+      <div class="mx-auto flex w-full max-w-2xl items-center gap-3 px-4 pt-3.5 pb-3">
         <BackButton to="/chats" label="Chats" />
+        <button
+          v-if="doodleBitmap && state.role === 'a' && state.chat.short_id"
+          type="button"
+          class="size-9 shrink-0 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5 transition-transform active:scale-95"
+          title="Show DropCode & QR"
+          aria-label="Show DropCode and QR"
+          @click="slipModalOpen = true"
+        >
+          <BitmapCanvas
+            :bitmap="doodleBitmap"
+            :grid-size="64"
+            pixel-color="#e5e0d5"
+            bg-color="#171615"
+            :show-border="false"
+            fluid
+            class="h-full w-full"
+          />
+        </button>
+        <div
+          v-else-if="doodleBitmap"
+          class="size-9 shrink-0 overflow-hidden rounded-xl border border-border bg-zinc-900 p-0.5"
+        >
+          <BitmapCanvas
+            :bitmap="doodleBitmap"
+            :grid-size="64"
+            pixel-color="#e5e0d5"
+            bg-color="#171615"
+            :show-border="false"
+            fluid
+            class="h-full w-full"
+          />
+        </div>
+        <span
+          v-else
+          class="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-secondary text-primary"
+          aria-hidden="true"
+        >
+          <Users v-if="state.chat.kind === 'contact'" class="size-4" />
+          <Clock v-else-if="waitingForJoin" class="size-4" />
+          <MessagesSquare v-else class="size-4" />
+        </span>
         <div class="min-w-0 flex-1">
           <h1 class="truncate font-display text-lg font-bold leading-tight text-foreground">
             {{ peerLabel }}
           </h1>
-          <p v-if="headerSubtitle" class="truncate text-xs text-muted-foreground">
-            {{ headerSubtitle }}
+          <p v-if="headerSubtitle" class="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+            <span
+              :class="cn('size-1.5 shrink-0 rounded-full', statusDotClass)"
+              aria-hidden="true"
+            />
+            <span class="truncate">{{ headerSubtitle }}</span>
           </p>
         </div>
         <div class="flex shrink-0 items-center gap-1.5">
@@ -1363,12 +1532,34 @@ function isSecretNoteMessage(m: Msg, idx: number) {
     </header>
 
     <!-- 2. Dynamic Scrollable Message Container -->
-    <div
-      ref="messagesContainerRef"
-      class="min-h-0 flex-1 overflow-y-auto overscroll-contain print:overflow-visible"
-      @scroll.passive="handleMessagesScroll"
-    >
-      <div class="mx-auto w-full max-w-4xl space-y-4 px-4 py-4">
+    <div class="relative min-h-0 flex-1 overflow-hidden">
+      <!-- Floating WhatsApp-style chronological day pill while scrolling -->
+      <Transition
+        enter-active-class="transition duration-150 ease-out"
+        enter-from-class="-translate-y-1 opacity-0"
+        enter-to-class="translate-y-0 opacity-100"
+        leave-active-class="transition duration-200 ease-in"
+        leave-from-class="translate-y-0 opacity-100"
+        leave-to-class="-translate-y-1 opacity-0"
+      >
+        <div
+          v-if="floatingDayVisible && activeFloatingDayLabel"
+          class="pointer-events-none absolute inset-x-0 top-2.5 z-10 flex justify-center px-4 print:hidden"
+          aria-hidden="true"
+        >
+          <span class="rounded-full border border-border/80 bg-background/95 px-3 py-1 text-[11px] font-semibold text-muted-foreground shadow-soft backdrop-blur-md">
+            {{ activeFloatingDayLabel }}
+          </span>
+        </div>
+      </Transition>
+
+      <div
+        ref="messagesContainerRef"
+        class="h-full overflow-y-auto overscroll-contain print:overflow-visible"
+        @scroll.passive="handleMessagesScroll"
+        @click="selectedMessageId = null"
+      >
+        <div class="mx-auto w-full max-w-2xl space-y-4 px-4 py-4">
         <div
           v-if="!isOnline"
           class="surface-card flex items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-foreground"
@@ -1383,6 +1574,31 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             @click="handleRetryOfflineChat"
           >
             Retry
+          </button>
+        </div>
+
+        <div
+          v-if="state.chat.archived"
+          class="surface-card flex items-center justify-between gap-3 border-border bg-secondary/50 px-3.5 py-2.5 text-xs text-foreground"
+        >
+          <div class="flex min-w-0 items-center gap-2">
+            <Archive class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span class="truncate">
+              {{
+                state.chat.auto_archived
+                  ? "This chat was auto-archived due to inactivity."
+                  : "This chat is archived."
+              }}
+            </span>
+          </div>
+          <button
+            type="button"
+            :disabled="togglingArchive"
+            class="theme-motion inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-[11px] font-semibold text-foreground hover:bg-secondary disabled:opacity-50"
+            @click="handleToggleArchiveChat"
+          >
+            <ArchiveRestore class="size-3 text-primary" aria-hidden="true" />
+            <span>Restore</span>
           </button>
         </div>
 
@@ -1402,43 +1618,69 @@ function isSecretNoteMessage(m: Msg, idx: number) {
 
         <div
           v-if="waitingForJoin"
-          class="surface-card space-y-3 border-amber-500/30 bg-amber-500/5 p-4 text-xs"
+          class="surface-card border-amber-500/30 bg-amber-500/5 text-xs"
         >
-          <div class="flex items-center gap-2 font-semibold text-amber-500 dark:text-amber-400">
-            <Clock class="size-4 shrink-0" aria-hidden="true" />
-            <span>Pending Note · Waiting for the other party to join</span>
-          </div>
-          <p class="leading-relaxed text-muted-foreground">
-            {{
-              doodleBitmap
-                ? `Hand out your physical DropCode or show it below. Your chat opens as soon as someone scans it (valid for ${retention.pendingNoteDeleteDays} days).`
-                : `Show the QR code or share the link. Your chat opens as soon as someone scans it (valid for ${retention.pendingNoteDeleteDays} days).`
-            }}
-          </p>
-          <div v-if="doodleBitmap" class="py-1">
-            <DrawCodeSlipFrame :bitmap="doodleBitmap" class="max-w-[180px]" />
-          </div>
-          <div v-if="state.chat.short_id" class="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              class="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
-              @click="slipModalOpen = true"
+          <button
+            v-if="state.messages.length > 0"
+            type="button"
+            class="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left"
+            :aria-expanded="showExpandedPendingCard ? 'true' : 'false'"
+            @click="pendingCardExpanded = !pendingCardExpanded"
+          >
+            <span class="flex min-w-0 items-center gap-2 font-semibold text-amber-600 dark:text-amber-400">
+              <Clock class="size-3.5 shrink-0" aria-hidden="true" />
+              <span class="truncate">Pending Note · Waiting to join</span>
+            </span>
+            <span class="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+              <span>{{ showExpandedPendingCard ? "Hide" : "Details" }}</span>
+              <ChevronUp v-if="showExpandedPendingCard" class="size-3.5" aria-hidden="true" />
+              <ChevronDown v-else class="size-3.5" aria-hidden="true" />
+            </span>
+          </button>
+
+          <div
+            v-if="showExpandedPendingCard"
+            :class="cn('space-y-3 p-4', state.messages.length > 0 && 'border-t border-amber-500/20 pt-3')"
+          >
+            <div
+              v-if="state.messages.length === 0"
+              class="flex items-center gap-2 font-semibold text-amber-600 dark:text-amber-400"
             >
-              <PenTool v-if="doodleBitmap" class="size-3.5" aria-hidden="true" />
-              <QrCode v-else class="size-3.5" aria-hidden="true" />
-              <span>
-                {{ doodleBitmap ? "Expand DropCode / QR" : "Show shareable QR & link" }}
-              </span>
-            </button>
-            <button
-              v-if="state.role === 'a'"
-              type="button"
-              class="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
-              @click="openEditNoteModal"
-            >
-              <Pencil class="size-3.5" aria-hidden="true" />
-              <span>Edit Secret Note</span>
-            </button>
+              <Clock class="size-4 shrink-0" aria-hidden="true" />
+              <span>Pending Note · Waiting for the other party to join</span>
+            </div>
+            <p class="leading-relaxed text-muted-foreground">
+              {{
+                doodleBitmap
+                  ? `Hand out your physical DropCode or show it below. Your chat opens as soon as someone scans it (valid for ${retention.pendingNoteDeleteDays} days).`
+                  : `Show the QR code or share the link. Your chat opens as soon as someone scans it (valid for ${retention.pendingNoteDeleteDays} days).`
+              }}
+            </p>
+            <div v-if="doodleBitmap" class="py-1">
+              <DrawCodeSlipFrame :bitmap="doodleBitmap" class="max-w-[180px]" />
+            </div>
+            <div v-if="state.chat.short_id" class="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
+                @click="slipModalOpen = true"
+              >
+                <PenTool v-if="doodleBitmap" class="size-3.5" aria-hidden="true" />
+                <QrCode v-else class="size-3.5" aria-hidden="true" />
+                <span>
+                  {{ doodleBitmap ? "Expand DropCode / QR" : "Show shareable QR & link" }}
+                </span>
+              </button>
+              <button
+                v-if="state.role === 'a'"
+                type="button"
+                class="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
+                @click="openEditNoteModal"
+              >
+                <Pencil class="size-3.5" aria-hidden="true" />
+                <span>Edit Secret Note</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1448,8 +1690,8 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           :context-id="chatId"
         />
 
-        <div class="space-y-2.5">
-          <div v-if="hasMoreMessages && isOnline" class="flex justify-center pb-1">
+        <div role="log" aria-live="polite" aria-label="Conversation messages">
+          <div v-if="hasMoreMessages && isOnline" class="flex justify-center pb-3">
             <button
               type="button"
               :disabled="loadingOlder"
@@ -1484,28 +1726,45 @@ function isSecretNoteMessage(m: Msg, idx: number) {
                 : "No messages yet. Say hello."
             }}
           </p>
-          <ChatMessageBubble
-            v-for="(m, idx) in state.messages"
-            :key="m.id"
-            :message="m"
-            :is-mine="m.sender_slot === state.role"
-            :is-secret-note="isSecretNoteMessage(m, idx)"
-            :can-edit-secret-note="state.role === 'a' && Boolean(state.chat.short_id)"
-            :can-mutate="canMutateMessage(m)"
-            :is-editing="editingMessage?.id === m.id"
-            :actions-visible="selectedMessageId === m.id"
-            @toggle-actions="toggleMessageActions"
-            @edit="startEditMessage"
-            @delete="(msg) => (confirmDeleteMessage = msg)"
-            @edit-secret-note="openEditNoteModal"
-          />
-          <ChatOutboxBubble
-            v-for="m in outbox"
-            :key="m.clientId"
-            :item="m"
-            @retry="retryOutboxItem"
-            @discard="discardOutboxItem"
-          />
+          <template v-for="item in messageTimeline" :key="item.message.id">
+            <div
+              v-if="item.showDayDivider"
+              :data-day-label="item.dayLabel"
+              class="my-3 flex justify-center first:mt-0"
+            >
+              <span class="rounded-full border border-border/80 bg-secondary/85 px-3 py-1 text-[11px] font-semibold text-muted-foreground">
+                {{ item.dayLabel }}
+              </span>
+            </div>
+            <ChatMessageBubble
+              :message="item.message"
+              :is-mine="item.message.sender_slot === state.role"
+              :is-secret-note="isSecretNoteMessage(item.message)"
+              :can-edit-secret-note="
+                state.role === 'a' && waitingForJoin && Boolean(state.chat.short_id)
+              "
+              :can-mutate="canMutateMessage(item.message)"
+              :is-editing="editingMessage?.id === item.message.id"
+              :actions-visible="selectedMessageId === item.message.id"
+              :is-first-in-group="item.isFirstInGroup"
+              :is-last-in-group="item.isLastInGroup"
+              :full-timestamp="item.fullTimestamp"
+              @toggle-actions="toggleMessageActions"
+              @copy="handleCopyMessage"
+              @edit="startEditMessage"
+              @delete="(msg) => { selectedMessageId = null; confirmDeleteMessage = msg; }"
+              @edit-secret-note="openEditNoteModal"
+            />
+          </template>
+          <div v-if="outbox.length > 0" class="mt-2 space-y-1.5">
+            <ChatOutboxBubble
+              v-for="m in outbox"
+              :key="m.clientId"
+              :item="m"
+              @retry="retryOutboxItem"
+              @discard="discardOutboxItem"
+            />
+          </div>
         </div>
 
         <div
@@ -1541,17 +1800,51 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             </button>
           </div>
         </div>
+        </div>
       </div>
+
+      <!-- Floating Jump to Latest button -->
+      <Transition
+        enter-active-class="transition duration-150 ease-out"
+        enter-from-class="translate-y-2 opacity-0"
+        enter-to-class="translate-y-0 opacity-100"
+        leave-active-class="transition duration-150 ease-in"
+        leave-from-class="translate-y-0 opacity-100"
+        leave-to-class="translate-y-2 opacity-0"
+      >
+        <div
+          v-if="showJumpToBottom"
+          class="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-end px-4 print:hidden"
+        >
+          <div class="mx-auto flex w-full max-w-2xl justify-end">
+            <button
+              type="button"
+              class="theme-motion pointer-events-auto inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card/95 px-3 text-xs font-semibold text-foreground shadow-lift backdrop-blur-md hover:bg-secondary"
+              aria-label="Jump to latest message"
+              @click="jumpToBottom"
+            >
+              <span
+                v-if="unseenBelowCount > 0"
+                class="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none text-primary-foreground tabular-nums"
+              >
+                {{ unseenBelowCount > 99 ? "99+" : unseenBelowCount }}
+              </span>
+              <span v-if="unseenBelowCount > 0">new</span>
+              <ChevronDown class="size-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </Transition>
     </div>
 
-    <!-- 3. Docked Message Composer -->
+    <!-- 3. Docked Message Composer (BottomNav hidden on /chat/*; extra bottom cushion for iOS Safari URL bar) -->
     <form
       :class="
         cn(
           'z-20 shrink-0 border-t border-border/60 bg-background/95 px-4 pt-2 backdrop-blur-xl print:hidden',
           isKeyboardOpen
-            ? 'pb-[max(0.5rem,env(safe-area-inset-bottom))]'
-            : 'pb-[calc(max(0.65rem,env(safe-area-inset-bottom))+4.5rem)] md:pb-24',
+            ? 'pb-[max(0.625rem,env(safe-area-inset-bottom))]'
+            : 'pb-[calc(max(1.25rem,env(safe-area-inset-bottom))+1.25rem)] md:pb-6',
         )
       "
       @submit.prevent="handleComposerSubmit"
@@ -1600,13 +1893,13 @@ function isSecretNoteMessage(m: Msg, idx: number) {
         <NuxtLink
           :to="{ path: '/auth', query: { next: authNextPath } }"
           class="theme-motion flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground shadow-soft"
-          @click="saveSessionDraft(chatId, draft)"
+          @click="setDraft(chatId, draft)"
         >
           <Lock class="size-3.5" aria-hidden="true" />
           <span>Sign in to continue</span>
         </NuxtLink>
       </div>
-      <div v-else class="mx-auto max-w-md space-y-1.5">
+      <div v-else class="mx-auto max-w-2xl space-y-1.5">
         <div
           v-if="anonRepliesLimit !== null"
           class="flex items-center justify-between px-1 text-[11px] text-muted-foreground"
@@ -1615,10 +1908,30 @@ function isSecretNoteMessage(m: Msg, idx: number) {
           <NuxtLink
             :to="{ path: '/auth', query: { next: authNextPath } }"
             class="font-semibold text-primary hover:underline"
-            @click="saveSessionDraft(chatId, draft)"
+            @click="setDraft(chatId, draft)"
           >
             Verify for unlimited
           </NuxtLink>
+        </div>
+        <div
+          v-if="draftLinkError || draft.length >= 400"
+          class="flex items-center justify-between gap-2 px-1 text-[11px]"
+        >
+          <span v-if="draftLinkError" class="font-medium text-destructive">
+            {{ draftLinkError }}
+          </span>
+          <span v-else />
+          <span
+            v-if="draft.length >= 400"
+            :class="
+              cn(
+                'shrink-0 tabular-nums',
+                draft.length >= 480 ? 'font-semibold text-destructive' : 'text-muted-foreground',
+              )
+            "
+          >
+            {{ draft.length }}/500
+          </span>
         </div>
         <div
           v-if="editingMessage"
@@ -1661,6 +1974,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
             class="chat-composer-input min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-base leading-snug text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-60 sm:text-sm"
             @focus="handleInputFocus"
             @blur="handleInputBlur"
+            @keydown="handleComposerKeydown"
           />
           <button
             type="submit"
@@ -1724,6 +2038,7 @@ function isSecretNoteMessage(m: Msg, idx: number) {
       "
       @blocked="
         removeCachedChat(chatId);
+        clearDraft(chatId);
         navigateTo('/chats');
       "
       @save-note="handleSaveEditedNote"

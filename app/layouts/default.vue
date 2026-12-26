@@ -21,6 +21,6 @@ const showThemeToggle = computed(() => isMainNavPath(route.path));
     <div :class="isKeyboardOpen || isChatThread ? 'pb-0' : 'pb-24 print:pb-0'">
       <slot />
     </div>
-    <BottomNav />
+    <BottomNav v-if="!isChatThread" />
   </div>
 </template>

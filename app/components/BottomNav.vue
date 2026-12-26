@@ -60,7 +60,7 @@ const items = computed<BottomNavItem[]>(() => [
     href: "/chats",
     label: "Chats",
     icon: MessagesSquare,
-    active: isActivePath("/chats", false),
+    active: isActivePath("/chats", false, ["/chat"]),
     badge: chatNavBadgeCount.value,
     primary: false,
     locked: false,

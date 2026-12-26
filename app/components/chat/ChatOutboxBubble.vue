@@ -22,7 +22,7 @@ const emit = defineEmits<{
   <div
     :class="
       cn(
-        'ml-auto max-w-[82%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm',
+        'ml-auto max-w-[82%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm sm:max-w-[72%]',
         item.status === 'failed'
           ? 'border border-destructive/40 bg-destructive/12 text-foreground'
           : 'bg-primary/75 font-medium text-primary-foreground',

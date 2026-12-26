@@ -2,6 +2,11 @@ import { clearAllChatCaches, deleteChatCacheDatabase } from "./chat-cache";
 import { postNotificationsBroadcast } from "./broadcast-channel";
 import { clearAllViewCaches } from "./view-cache";
 import { clearStoredUserLocation } from "~/features/location/useUserLocation";
+import {
+  CHAT_DRAFTS_STORAGE_KEY,
+  clearAllChatDrafts,
+  resetChatDraftsState,
+} from "~/features/chats/chatDrafts";
 import { clearDeviceIdentityStorage } from "./device-identity";
 import { getActiveNuxtApp, runInNuxtContext } from "./nuxt-context";
 import { authClient } from "~/adapters/web/authClient";
@@ -22,6 +27,7 @@ const USER_CACHE_KEYS = [
   "matchbox.sync_dismissed_chats.v1",
   "dropnote.notifications.v1",
   "dropnote.chats_snapshot.v1",
+  CHAT_DRAFTS_STORAGE_KEY,
 ] as const;
 
 const DEVICE_WIPE_EXTRA_KEYS = [
@@ -64,6 +70,7 @@ export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean
   await clearAllChatCaches();
   clearAllViewCaches();
   clearStoredUserLocation();
+  clearAllChatDrafts();
 
   try {
     for (const key of USER_CACHE_KEYS) {
@@ -97,6 +104,12 @@ export async function clearUserBrowserCaches(options?: { preserveTheme?: boolean
     try {
       const { resetNotifications } = useNotifications();
       resetNotifications();
+    } catch {
+      // ignore
+    }
+
+    try {
+      resetChatDraftsState();
     } catch {
       // ignore
     }
@@ -163,6 +176,7 @@ export async function wipeAllDeviceData(): Promise<void> {
   broadcastCloseChatDb();
   await clearAllChatCaches();
   clearAllViewCaches();
+  clearAllChatDrafts();
   await deleteChatCacheDatabase();
   await clearAndDeleteIdentityIndexedDb();
 
@@ -195,6 +209,12 @@ export async function wipeAllDeviceData(): Promise<void> {
     try {
       const { resetNotifications } = useNotifications();
       resetNotifications();
+    } catch {
+      // ignore
+    }
+
+    try {
+      resetChatDraftsState();
     } catch {
       // ignore
     }
