@@ -36,8 +36,8 @@ The baseline targets **standard PostgreSQL 17+** (zero `auth.users`, `auth.uid()
      - `cleanup_expired_anonymous_devices(UUID[], TEXT[], BOOLEAN, INT)`
      - `purge_expired_data(INT, INT)`
    - Guarded `EXECUTE` privileges and guarded `pg_cron` 15-minute schedule (`'matchbox-purge-expired-data'`).
-8. **`20261224000008_08_scaling_rate_limits_and_hardening.sql` – `20261226000015_15_retire_open_space_feed.sql`**
-   - Shared Postgres rate limiting (`rate_limit_buckets`, `auth_rate_limits`, `consume_rate_limit_atomic`), `dropnote_maintenance` role grants, email reminders & `scheduled_job_configs`, `email_templates`, console RBAC roles, `email_settings`, retirement of `legacy_anon_token` / `anon_token_*` (Migration 13), retirement of `pairing_codes`, `chats.expires_at`, and `profiles.cartoon_url` (Migration 14), and retirement of Open Space public feed rows, `space_posts_open_geo_idx`, and `space_posts.{lat,lng,location_label}` (Migration 15).
+8. **`20261224000008_08_scaling_rate_limits_and_hardening.sql` – `20261226000016_16_profile_avatar_columns.sql`**
+   - Shared Postgres rate limiting (`rate_limit_buckets`, `auth_rate_limits`, `consume_rate_limit_atomic`), `dropnote_maintenance` role grants, email reminders & `scheduled_job_configs`, `email_templates`, console RBAC roles, `email_settings`, retirement of `legacy_anon_token` / `anon_token_*` (Migration 13), retirement of `pairing_codes`, `chats.expires_at`, and `profiles.cartoon_url` (Migration 14), retirement of Open Space public feed rows, `space_posts_open_geo_idx`, and `space_posts.{lat,lng,location_label}` (Migration 15), and profile avatar columns (Migration 16).
 9. **`20261225000013_13_retire_legacy_anon_tokens.sql`**
    - Idempotently backfills any NULL `device_a`/`device_b`/`owner_device_id` via `devices.legacy_anon_token`, updates `cleanup_after_chat_delete()` and `chats_pending_unjoined_note_idx`, replaces 4-arg `cleanup_expired_anonymous_devices` with 3-arg `(UUID[], BOOLEAN, INT)` and updates `purge_expired_data(INT, INT)` (preserving Migration `08` advisory lock, 90d push pruning, and rate-limit cleanup), then drops `devices.legacy_anon_token`, `chats.anon_token_a`, `chats.anon_token_b`, `qr_codes.owner_anon_token`, and their indexes.
 
@@ -69,12 +69,15 @@ for f in db/migrations/*.sql; do
 done
 ```
 
-When restoring a `pg_dump --data-only` file into a freshly migrated database, disable and re-enable `on_public_user_created` around the load so auto-provisioned blank `profiles` rows do not collide with restored `public.profiles` rows (works for non-superusers on managed providers):
+When restoring a `pg_dump --data-only` file into a freshly migrated database (for example via Docker `postgres:18-alpine`, which supports both PG 18 and PG 17 servers such as Neon PG 18 → Supabase PG 17), wrap the dump outside `pg_dump` 18's `\restrict` / `\unrestrict` lines so it is atomic, clears migration-seeded `public.scheduled_job_configs` rows, and disables/re-enables `on_public_user_created` (works for non-superusers on managed providers):
 
 ```sql
+BEGIN;
+TRUNCATE TABLE public.scheduled_job_configs;
 ALTER TABLE public.users DISABLE TRIGGER on_public_user_created;
--- \i data_dump.sql
+-- full contents of 02_public_data.sql (including its \restrict / \unrestrict lines)
 ALTER TABLE public.users ENABLE TRIGGER on_public_user_created;
+COMMIT;
 ```
 
 For the full step-by-step migration guide, updating an existing Supabase DB vs. starting a new project, and the `SUPABASE_SERVICE_ROLE_KEY` replacement matrix, see [docs/DATABASE_MIGRATION_GUIDE.md](../docs/DATABASE_MIGRATION_GUIDE.md).

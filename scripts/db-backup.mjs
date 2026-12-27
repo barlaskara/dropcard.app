@@ -75,7 +75,7 @@ try {
         "DROPNOTE_DUMP_URL",
         "-v",
         `${backupDir}:/out`,
-        "postgres:17-alpine",
+        process.env.PG_DOCKER_IMAGE || "postgres:18-alpine",
         "sh",
         "-c",
         script,

@@ -38,6 +38,22 @@ function fail(label, detail = "") {
   console.error(`  FAIL  ${label}${detail ? ` (${detail})` : ""}`);
 }
 
+function extractPgRoleName(urlString, fallback) {
+  if (!urlString) return fallback;
+  try {
+    const u = new URL(urlString);
+    if (!u.username) return fallback;
+    const decoded = decodeURIComponent(u.username);
+    // Supabase Supavisor pooler usernames are formatted as "<pg_role>.<project_ref>"
+    if (u.hostname.toLowerCase().endsWith(".pooler.supabase.com") && decoded.includes(".")) {
+      return decoded.split(".")[0] || fallback;
+    }
+    return decoded;
+  } catch {
+    return fallback;
+  }
+}
+
 async function expectDenied(client, label, sql) {
   await client.query("SAVEPOINT sp_check");
   try {
@@ -134,15 +150,7 @@ if (migrationUrl) {
       }
 
       // Runtime role hardening & timeout defaults
-      let targetRuntimeRole = "dropnote_app";
-      if (runtimeUrl) {
-        try {
-          const u = new URL(runtimeUrl);
-          if (u.username) targetRuntimeRole = decodeURIComponent(u.username);
-        } catch {
-          // keep fallback
-        }
-      }
+      const targetRuntimeRole = extractPgRoleName(runtimeUrl, "dropnote_app");
       const roleRes = await client.query(
         `
         SELECT
@@ -192,15 +200,7 @@ if (migrationUrl) {
       }
 
       // Maintenance role hardening, zero table privileges & timeout defaults
-      let targetMaintenanceRole = "dropnote_maintenance";
-      if (maintenanceUrl) {
-        try {
-          const u = new URL(maintenanceUrl);
-          if (u.username) targetMaintenanceRole = decodeURIComponent(u.username);
-        } catch {
-          // keep fallback
-        }
-      }
+      const targetMaintenanceRole = extractPgRoleName(maintenanceUrl, "dropnote_maintenance");
       const maintRoleRes = await client.query(
         `
         SELECT

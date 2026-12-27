@@ -3,7 +3,7 @@
 This guide documents:
 1. **What `SUPABASE_SERVICE_ROLE_KEY` used to do** and exactly what replaces it in the provider-independent architecture.
 2. **Whether to update the existing Supabase DB in-place or start a new project** (with exact steps for both).
-3. **Provisioning a brand-new database from scratch & step-by-step portable PostgreSQL migration** (three-role setup → `pg_dump` → 9 migrations `01`–`09` → non-superuser data restore → verification → storage/cron/env cutover) that works identically on **Neon, Supabase, AWS RDS, Infomaniak, Hetzner, or self-hosted PostgreSQL 17+**.
+3. **Provisioning a brand-new database from scratch & step-by-step portable PostgreSQL migration** (three-role setup → `pg_dump` → 16 migrations `01`–`16` → non-superuser data restore → verification → storage/cron/env cutover) that works identically on **Neon, Supabase, AWS RDS, Infomaniak, Hetzner, or self-hosted PostgreSQL 17+**.
 
 ---
 
@@ -34,13 +34,13 @@ Because `SUPABASE_SERVICE_ROLE_KEY` is no longer a fallback for session signing:
 ## 2. Update Existing Supabase DB vs. Start a New Project
 
 ### Recommendation: **Start a New Project / Database**
-Keep your current Supabase project (`vhkbjhmhkdlebmumiliy`) untouched as a live rollback backup, and run the 9 portable migrations (`01`–`09`) + clean data restore onto a fresh target (Neon + Neon S3, or a fresh Supabase project).
+Keep your current Supabase project (`vhkbjhmhkdlebmumiliy`) untouched as a live rollback backup, and run the 16 portable migrations (`01`–`16`) + clean data restore onto a fresh target (Neon + Neon S3, or a fresh Supabase project).
 
 | Criterion | Option A: New Project / Database *(Recommended)* | Option B: Update Existing Supabase DB In-Place |
 | :--- | :--- | :--- |
 | **Risk & rollback** | **Zero risk** — old DB stays 100% intact; rollback is simply switching `DATABASE_URL` back. | Higher risk — destructive DDL drops legacy tables/columns/policies on the live DB. |
-| **Cleanliness** | Starts with **exactly** 44 tables, 14 functions, 0 legacy `auth.uid()` policies, and clean migration history (`01`–`11`). | Requires manual cleanup SQL to drop old drifted tables, columns, and 27 legacy `auth.uid()` policies. |
-| **Migration history** | Fresh `app_migrations.applied_migrations` table (or clean `psql` baseline `01`–`09`). | Requires `supabase migration repair` for all 21 old + new timestamps. |
+| **Cleanliness** | Starts with **exactly** 44 tables, 14 functions, 0 legacy `auth.uid()` policies, and clean migration history (`01`–`16`). | Requires manual cleanup SQL to drop old drifted tables, columns, and 27 legacy `auth.uid()` policies. |
+| **Migration history** | Fresh `app_migrations.applied_migrations` table (or clean `psql` baseline `01`–`16`). | Requires `supabase migration repair` for all 21 old + new timestamps. |
 | **Downtime** | Near-zero (migrate, verify parity, then swap env vars). | Brief lock/maintenance window while dropping columns and re-applying lockdown. |
 | **Provider lock-in** | Moves cleanly to Neon (or any Postgres + S3 host). | Stays on the same Supabase project ref. |
 
@@ -153,10 +153,11 @@ Use this checklist whenever creating a **fresh** Neon, AWS RDS, Infomaniak, Hetz
 
 2. **Set the three connection URLs** (keep `MIGRATION_DATABASE_URL` and `MAINTENANCE_DATABASE_URL` out of the production web runtime):
    - `DATABASE_URL` → `dropnote_app` (pooled `-pooler` endpoint on Neon; set in Vercel / app server).
-   - `MIGRATION_DATABASE_URL` → owner role (direct non-pooler endpoint; local `.env` / CI only).
-   - `MAINTENANCE_DATABASE_URL` → `dropnote_maintenance` (direct non-pooler endpoint; local `.env` / GitHub Actions secret only).
+   - `MIGRATION_DATABASE_URL` → owner role (direct non-pooler endpoint on Neon; local `.env` / CI only).
+   - `MAINTENANCE_DATABASE_URL` → `dropnote_maintenance` (direct non-pooler endpoint on Neon; local `.env` / GitHub Actions secret only).
+   - **Supabase IPv4 Session Pooler note:** Supabase's direct host (`db.<project_ref>.supabase.co:5432`) is IPv6-only on projects without the IPv4 add-on, which triggers `ENOTFOUND` on IPv4-only networks. For Supabase targets, use the **Session Pooler** (port `5432`, **not** Transaction Pooler `:6543`) for all three roles with Supavisor usernames `<role>.<project_ref>@aws-1-<region>.pooler.supabase.com:5432` (for example `postgres.<project_ref>`, `dropnote_app.<project_ref>`, and `dropnote_maintenance.<project_ref>`). `scripts/db-check.mjs` automatically strips `.<project_ref>` for `*.pooler.supabase.com` hosts when auditing `pg_roles`.
 
-3. **Apply all migrations (`01`–`09`), verify, and dry-run the purge:**
+3. **Apply all migrations (`01`–`16`), verify, and dry-run the purge:**
    ```sh
    npm run db:migrate
    npm run db:check
@@ -172,7 +173,7 @@ Use this checklist whenever creating a **fresh** Neon, AWS RDS, Infomaniak, Hetz
 
 ### Step 0: Built-In npm Scripts & Prerequisites (Migrating Existing Data)
 The repo ships five scripts that enforce three-role separation (`MIGRATION_DATABASE_URL` for owner DDL/dumps, `DATABASE_URL` for runtime least-privilege `dropnote_app`, `MAINTENANCE_DATABASE_URL` for zero-table-privilege `dropnote_maintenance`):
-- `npm run db:backup` — takes a timestamped read-only `pg_dump` into gitignored `db-backups/` (uses local `pg_dump` or Docker `postgres:17-alpine`).
+- `npm run db:backup` — takes a timestamped read-only `pg_dump` into gitignored `db-backups/` (uses local `pg_dump` or Docker `postgres:18-alpine`, overrideable via `PG_DOCKER_IMAGE`; PG 18 `pg_dump`/`psql` supports both PG 18 and PG 17 servers, e.g. Neon PG 18 → Supabase PG 17).
 - `npm run db:migrate` — applies pending `db/migrations/*.sql` using `MIGRATION_DATABASE_URL` exclusively (tracks SHA-256 hashes in `app_migrations.applied_migrations`).
 - `npm run db:check` — verifies schema counts (`44` tables, `14` functions), RLS, RPCs, `on_public_user_created`, three-role separation, that `dropnote_app` is blocked from DDL and `admin_audit_logs` deletes, that `dropnote_maintenance` has zero table grants, and that neither privileged URL is present when `NODE_ENV=production`.
 - `npm run db:purge` — executes `public.purge_expired_data()` via `MAINTENANCE_DATABASE_URL` (supports `--dry-run`).
@@ -181,7 +182,7 @@ The repo ships five scripts that enforce three-role separation (`MIGRATION_DATAB
 Manual prerequisites:
 - `db-backups/` is already in `.gitignore` — **never** commit database dumps.
 - Never paste credentials into shell logs or chat; keep connection URLs in `.env`.
-- Either native PostgreSQL 17+ client tools (`psql`, `pg_dump`) **or** Docker (`postgres:17-alpine`):
+- Either native PostgreSQL 18 client tools (`psql`, `pg_dump`) **or** Docker (`postgres:18-alpine`, which works cleanly against both PG 18 and PG 17 servers such as Neon PG 18 → Supabase PG 17):
   ```sh
   mkdir -p db-backups/backup-$(date +%Y%m%d-%H%M%S)
   ```
@@ -228,7 +229,7 @@ CREATE ROLE dropnote_app LOGIN PASSWORD 'strong-app-password';
 CREATE ROLE dropnote_maintenance LOGIN PASSWORD 'strong-maintenance-password';
 ```
 
-### Step 4: Apply All Portable Migrations (`01`–`11`)
+### Step 4: Apply All Portable Migrations (`01`–`16`)
 - **Recommended (`npm run db:migrate`, tracks checksums in `app_migrations.applied_migrations`):**
   ```sh
   npm run db:migrate
@@ -248,17 +249,29 @@ CREATE ROLE dropnote_maintenance LOGIN PASSWORD 'strong-maintenance-password';
 
 ### Step 5: Portable Non-Superuser Data Restore
 > **Why not `pg_dump --disable-triggers`?** Managed Postgres providers (Neon, Supabase, RDS) restrict `DISABLE TRIGGER ALL` to superusers because it bypasses system FK triggers. Instead, disable **only** `on_public_user_created` so restoring `public.users` does not auto-insert blank `public.profiles` rows that collide with restored profile rows.
+>
+> **Migration-seeded tables:** Migration `10` seeds 2 default rows into `public.scheduled_job_configs`. Truncate it before loading `02_public_data.sql` so `COPY public.scheduled_job_configs` does not hit a primary-key collision.
 
-Wrap your data dump (`02b_public_data_clean.sql` or `02_public_data.sql` for future moves):
+Wrap your data dump (`02_public_data.sql`, or `02b_public_data_clean.sql` when leaving pre-squash Supabase) into `02_public_data_wrapped.sql` (leaving raw `02_public_data.sql` untouched) with an atomic transaction **outside** `pg_dump` 18's `\restrict` / `\unrestrict` directives so any error rolls back cleanly and leaves `on_public_user_created` enabled:
 ```sql
+BEGIN;
+TRUNCATE TABLE public.scheduled_job_configs;
 ALTER TABLE public.users DISABLE TRIGGER on_public_user_created;
--- contents of data dump (COPY blocks)
+-- full contents of 02_public_data.sql (including its \restrict / \unrestrict lines)
 ALTER TABLE public.users ENABLE TRIGGER on_public_user_created;
+COMMIT;
 ```
-Load it:
+Load it with native `psql`:
 ```sh
-psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -f "$BACKUP_DIR/02b_public_data_clean.sql"
+psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -f "$BACKUP_DIR/02_public_data_wrapped.sql"
 ```
+Or via Docker `postgres:18-alpine` when `psql` is not installed locally (works for PG 18 and PG 17 targets, including Neon PG 18 → Supabase PG 17):
+```sh
+docker run --rm -e PGSSLMODE=require -e TARGET_DB_URL="$TARGET_DB_URL" \
+  -v "$PWD/$BACKUP_DIR:/in:ro" postgres:18-alpine \
+  sh -c 'psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -f /in/02_public_data_wrapped.sql'
+```
+*(When running `npm run db:check` or `npm run db:purge -- --dry-run` against an alternate target before updating `.env`, override `MIGRATION_DATABASE_URL`, `DATABASE_URL`, and `MAINTENANCE_DATABASE_URL` in the command environment so they take precedence over `.env`.)*
 
 ### Step 6: Verify Schema, Security, Roles, Trigger State & Row Counts
 The canonical verifier checks schema counts, RLS, checksums, all three roles, and timeout defaults:
@@ -349,10 +362,10 @@ Expect `TRIGGER_ENABLED=O` and **0** row-count mismatches across all data-restor
 ### Off-Provider Backups & Restore Drills
 - Neon point-in-time recovery (PITR) protects against operator mistakes inside Neon, but production requires an **off-provider** backup.
 - Schedule a nightly encrypted `npm run db:backup` upload to an independent S3-compatible bucket (preferring Swiss/EU residency such as Infomaniak S3 or EU R2/S3 for `dropnote.ch`).
-- Perform a monthly restore drill into a fresh Docker `postgres:17-alpine` container or disposable Neon branch to validate backup integrity and row-count parity.
+- Perform a monthly restore drill into a fresh Docker `postgres:18-alpine` container or disposable Neon branch to validate backup integrity and row-count parity.
 
 ### Migration Authoring Rules (`12+` Onward)
-- Treat migrations `01`–`11` as the **frozen applied history** (verified via SHA-256 checksums in `app_migrations.applied_migrations`). Never edit an already-applied migration — always create a new numbered file (`12+`).
+- Treat migrations `01`–`16` as the **frozen applied history** (verified via SHA-256 checksums in `app_migrations.applied_migrations`). Never edit an already-applied migration — always create a new numbered file (`17+`).
   - Migration `10` (`20261224000010_10_email_reminders_and_scheduled_jobs.sql`) adds `chats.last_read_{a,b}_at` (backfilled from `last_activity_at`), `users.{email_reminders_enabled,last_unread_reminder_at,last_active_at}`, and `public.scheduled_job_configs` (RLS + `dropnote_app` DML only; **0** grants to `dropnote_maintenance`). Driven hourly by `.github/workflows/scheduled-jobs.yml` calling `POST /api/internal/jobs/tick` (Bearer `CRON_SECRET`).
   - Migration `11` (`20261224000011_11_email_templates.sql`) adds `public.email_templates` (structured template overrides, RLS + `dropnote_app` DML only; **0** grants to `dropnote_maintenance`).
 - Every new table added in `12+` (starting with Milestone 2B `consent_acceptances`, and later `compliance_vault_events`) **must** in the same migration:

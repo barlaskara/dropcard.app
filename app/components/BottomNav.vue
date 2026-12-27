@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { cn, UiBottomNav, type BottomNavItem } from "@dropnote/ui";
-import { Flame, Lock, MapPin, MessagesSquare, ScanLine, UserRound } from "lucide-vue-next";
+import { Orbit, Lock, Feather, MessagesSquare, ScanLine, UserRound } from "lucide-vue-next";
 import { useAuthed } from "~/composables/useAuthed";
 import { useMobileKeyboard } from "~/composables/useMobileKeyboard";
 import { useNotifications } from "~/composables/useNotifications";
@@ -39,7 +39,7 @@ const items = computed<BottomNavItem[]>(() => [
     id: "airnotes",
     href: "/airnotes",
     label: "AirNotes",
-    icon: MapPin,
+    icon: Feather,
     active: isActivePath("/airnotes", false),
     badge: 0,
     primary: false,
@@ -49,10 +49,10 @@ const items = computed<BottomNavItem[]>(() => [
     id: "radar",
     href: "/radar",
     label: "Radar",
-    icon: Flame,
+    icon: Orbit,
     active: isActivePath("/radar", false, ["/spaces", "/host"]),
     badge: 0,
-    primary: true,
+    primary: false,
     locked: canAccessRadarSpaces.value ? (authReady.value && !authed.value) : false,
   },
   {
