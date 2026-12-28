@@ -8,6 +8,7 @@ export const authSessionUserSchema = z.object({
   role: authUserRoleSchema,
   hasPasskey: z.boolean(),
   passkeyCount: z.number().int().min(0),
+  radarEnabled: z.boolean(),
 });
 
 export const authFeatureFlagsSchema = z.object({

@@ -46,7 +46,7 @@ export const RADAR_CAPTION_IDEAS = [
 
 export function useRadarFeed() {
   const route = useRoute();
-  const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
+  const { authed, ready: authReady, canAccessRadarSpaces, userRadarEnabled } = useAuthed();
   const { ready: deviceReady } = useDeviceIdentity();
   const isOnline = useOnlineStatus();
   const {
@@ -233,8 +233,9 @@ export function useRadarFeed() {
       loadingPeers.value = false;
       return;
     }
-    if (!authed.value || !canAccessRadarSpaces.value) {
+    if (!authed.value || !canAccessRadarSpaces.value || !userRadarEnabled.value) {
       livePeers.value = [];
+      hasLoadedPeers.value = false;
       loadingPeers.value = false;
       radarError.value = null;
       return;
@@ -381,6 +382,7 @@ export function useRadarFeed() {
       !authReady.value ||
       !authed.value ||
       !canAccessRadarSpaces.value ||
+      !userRadarEnabled.value ||
       !deviceReady.value ||
       !isOnline.value ||
       !isTabVisible()
@@ -426,12 +428,21 @@ export function useRadarFeed() {
   let previousSpaceKey: string | null = null;
 
   watch(
-    [authReady, authed, canAccessRadarSpaces, deviceReady, () => activeSpaceIds.value.join(",")],
-    ([isAuthReady, isAuthed, canUseRadar, isDeviceReady, spaceKey]) => {
+    [
+      authReady,
+      authed,
+      canAccessRadarSpaces,
+      userRadarEnabled,
+      deviceReady,
+      () => activeSpaceIds.value.join(","),
+    ],
+    ([isAuthReady, isAuthed, canUseRadar, isRadarOptedIn, isDeviceReady, spaceKey]) => {
       clearPollTimer();
-      if (!isAuthReady || !isAuthed || !canUseRadar) {
+      if (!isAuthReady || !isAuthed || !canUseRadar || !isRadarOptedIn) {
         livePeers.value = [];
+        hasLoadedPeers.value = false;
         loadingPeers.value = false;
+        radarError.value = null;
         previousSpaceKey = null;
         return;
       }
@@ -452,6 +463,7 @@ export function useRadarFeed() {
       authReady.value &&
       authed.value &&
       canAccessRadarSpaces.value &&
+      userRadarEnabled.value &&
       deviceReady.value
     ) {
       void refreshRadar();
@@ -633,6 +645,7 @@ export function useRadarFeed() {
     state,
     authed,
     authReady,
+    userRadarEnabled,
     isOnline,
     geoStatus,
     activeSpaceIds,

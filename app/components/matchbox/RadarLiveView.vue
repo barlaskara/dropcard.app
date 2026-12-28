@@ -10,6 +10,7 @@ import {
   MapPin,
   MapPinOff,
   MessageSquare,
+  Power,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
@@ -17,9 +18,11 @@ import {
   Trash2,
   Users,
 } from "lucide-vue-next";
+import { toast } from "vue-sonner";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
+import RadarOptInCard from "~/components/matchbox/RadarOptInCard.vue";
 import RadarCard from "~/components/matchbox/RadarCard.vue";
 import RadarGridCard from "~/components/matchbox/RadarGridCard.vue";
 import RadarFilterSheet from "~/components/matchbox/RadarFilterSheet.vue";
@@ -28,7 +31,9 @@ import DirectMessageSheet from "~/components/matchbox/DirectMessageSheet.vue";
 import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
 import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
 import SpaceFeedPanel from "~/components/matchbox/SpaceFeedPanel.vue";
+import { setUserRadarEnabled } from "~/composables/useAuthed";
 import { useRadarFeed } from "~/features/radar/useRadarFeed";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { cn } from "~~/shared/utils";
 
 const route = useRoute();
@@ -40,6 +45,7 @@ const {
   state,
   authed,
   authReady,
+  userRadarEnabled,
   isOnline,
   geoStatus,
   activeSpaceIds,
@@ -104,6 +110,24 @@ const effectiveSubMode = computed<"people" | "feed">(() =>
 
 const spaceFeedRef = ref<InstanceType<typeof SpaceFeedPanel> | null>(null);
 const syncing = ref(false);
+const disablingRadar = ref(false);
+
+async function handleDisableRadar() {
+  if (disablingRadar.value) return;
+  if (!isOnline.value) {
+    toast.error("You are currently offline. Connect to turn off Radar.");
+    return;
+  }
+  disablingRadar.value = true;
+  try {
+    await setUserRadarEnabled(false);
+    toast("Radar turned off — you are hidden from nearby discovery.");
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not turn off Radar right now."));
+  } finally {
+    disablingRadar.value = false;
+  }
+}
 
 async function handleManualSync() {
   if (syncing.value) return;
@@ -121,21 +145,38 @@ async function handleManualSync() {
 </script>
 
 <template>
-  <AppShell title="Radar" :subtitle="headerSubtitle">
-    <template v-if="authed" #right>
-      <button
-        type="button"
-        :disabled="syncing"
-        aria-label="Refresh Radar"
-        class="theme-motion inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-xs font-medium text-secondary-foreground hover:bg-secondary/80 disabled:opacity-60"
-        @click="void handleManualSync()"
-      >
-        <RefreshCw :class="cn('size-3.5', (loadingPeers || syncing) && 'animate-spin')" aria-hidden="true" />
-        <span class="hidden sm:inline">Sync</span>
-      </button>
+  <AppShell
+    title="Radar"
+    :subtitle="authed && !userRadarEnabled ? 'Radar is turned off' : headerSubtitle"
+  >
+    <template v-if="authed && userRadarEnabled" #right>
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          :disabled="syncing"
+          aria-label="Refresh Radar"
+          class="theme-motion inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-xs font-medium text-secondary-foreground hover:bg-secondary/80 disabled:opacity-60"
+          @click="void handleManualSync()"
+        >
+          <RefreshCw :class="cn('size-3.5', (loadingPeers || syncing) && 'animate-spin')" aria-hidden="true" />
+          <span class="hidden sm:inline">Sync</span>
+        </button>
+        <button
+          type="button"
+          :disabled="disablingRadar || !isOnline"
+          aria-label="Turn off Radar"
+          title="Turn off Radar"
+          class="theme-motion inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-secondary px-2.5 text-xs font-medium text-muted-foreground hover:border-destructive/40 hover:text-destructive disabled:opacity-60"
+          @click="void handleDisableRadar()"
+        >
+          <Loader2 v-if="disablingRadar" class="size-3.5 animate-spin" aria-hidden="true" />
+          <Power v-else class="size-3.5" aria-hidden="true" />
+          <span class="hidden sm:inline">Turn off</span>
+        </button>
+      </div>
     </template>
 
-    <template v-if="authed" #tabs>
+    <template v-if="authed && userRadarEnabled" #tabs>
       <RadarSpacesHeaderTabs active="radar" :radar-count="peers.length" />
     </template>
 
@@ -156,6 +197,8 @@ async function handleManualSync() {
     </div>
 
     <RadarAuthGate v-else-if="!authed" next-path="/radar" />
+
+    <RadarOptInCard v-else-if="!userRadarEnabled" />
 
     <div v-else class="space-y-4">
       <div

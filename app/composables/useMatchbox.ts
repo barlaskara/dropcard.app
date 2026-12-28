@@ -35,7 +35,7 @@ export function useMatchbox() {
   const remotePhotoUrl = useState<string | null>("matchbox-remote-photo-url", () => null);
   const remoteAvatarMode = useState<"photo" | "cartoon">("matchbox-remote-avatar-mode", () => "cartoon");
   const pausedAwaySpaceIds = useState<string[]>("matchbox-paused-away-spaces", () => []);
-  const { authed, canAccessRadarSpaces } = useAuthed();
+  const { authed, canAccessRadarSpaces, userRadarEnabled } = useAuthed();
 
   const joinedSpaceIds = computed(() => normalizeSpaceLists(state.value.presence).joinedSpaceIds);
   const activeSpaceIds = computed(() => normalizeSpaceLists(state.value.presence).activeSpaceIds);
@@ -128,6 +128,7 @@ export function useMatchbox() {
     state,
     authed,
     radarSpacesEnabled: canAccessRadarSpaces,
+    radarOptedIn: userRadarEnabled,
     remoteBalance,
     pausedAwaySpaceIds,
     joinedSpaceIds,
@@ -156,10 +157,10 @@ export function useMatchbox() {
     );
 
     watch(
-      [authed, canAccessRadarSpaces],
-      ([isAuthed, canUseRadar]) => {
+      [authed, canAccessRadarSpaces, userRadarEnabled],
+      ([isAuthed, canUseRadar, isRadarOptedIn]) => {
         if (isAuthed) {
-          if (canUseRadar) {
+          if (canUseRadar && isRadarOptedIn) {
             void spaceActions.syncPools();
           }
           void syncAccountBalance();

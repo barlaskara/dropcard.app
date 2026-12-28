@@ -87,13 +87,16 @@ export class PostgresProfileRepository implements ProfileRepository {
       this.deps.computeAccountBalances(userId),
       this.deps
         .getPool()
-        .query(`SELECT email_reminders_enabled FROM public.users WHERE id = $1::uuid LIMIT 1`, [
-          userId,
-        ]),
+        .query(
+          `SELECT email_reminders_enabled, radar_enabled FROM public.users WHERE id = $1::uuid LIMIT 1`,
+          [userId],
+        ),
     ]);
-    const emailRemindersEnabled =
-      (userRes.rows[0] as { email_reminders_enabled?: boolean } | undefined)
-        ?.email_reminders_enabled ?? true;
+    const userRow = userRes.rows[0] as
+      | { email_reminders_enabled?: boolean; radar_enabled?: boolean }
+      | undefined;
+    const emailRemindersEnabled = userRow?.email_reminders_enabled ?? true;
+    const radarEnabled = Boolean(userRow?.radar_enabled);
     const meta = account.latestMeta;
     const location =
       typeof meta.lat === "number" && typeof meta.lng === "number"
@@ -118,6 +121,7 @@ export class PostgresProfileRepository implements ProfileRepository {
       avatarConfig: meta.avatarConfig ?? null,
       anonymity: typeof meta.anonymity === "number" && Number.isFinite(meta.anonymity) ? meta.anonymity : null,
       emailRemindersEnabled,
+      radarEnabled,
     };
   }
 
@@ -131,6 +135,21 @@ export class PostgresProfileRepository implements ProfileRepository {
         ]);
     } catch {
       throw new InternalError("Could not update email reminder preference.");
+    }
+  }
+
+  async updateRadarEnabled(userId: string, enabled: boolean): Promise<void> {
+    const pool = this.deps.getPool();
+    try {
+      await pool.query(`UPDATE public.users SET radar_enabled = $2 WHERE id = $1::uuid`, [
+        userId,
+        enabled,
+      ]);
+      if (!enabled) {
+        await pool.query(`DELETE FROM public.pool_checkins WHERE user_id = $1::uuid`, [userId]);
+      }
+    } catch {
+      throw new InternalError("Could not update Radar preference.");
     }
   }
 

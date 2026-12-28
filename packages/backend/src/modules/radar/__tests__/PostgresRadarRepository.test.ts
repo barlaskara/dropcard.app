@@ -88,4 +88,29 @@ describe("PostgresRadarRepository", () => {
     expect(params).toEqual([devA, devB, userA, userB, boundAt]);
     expect(created).toEqual({ id: chatId });
   });
+
+  it("checks public.users.radar_enabled in isUserRadarEnabled safely", async () => {
+    const userId = "11111111-1111-4111-8111-111111111111";
+    const { pool, query } = createMockPool([
+      [{ radar_enabled: true }],
+      [{ radar_enabled: false }],
+      [],
+    ]);
+    const repo = new PostgresRadarRepository({
+      getPool: () => pool,
+      cleanupPoolArtifacts: vi.fn(),
+      acceptRequest: vi.fn(),
+    });
+
+    expect(await repo.isUserRadarEnabled("not-a-uuid")).toBe(false);
+    expect(query).not.toHaveBeenCalled();
+
+    expect(await repo.isUserRadarEnabled(userId)).toBe(true);
+    expect(await repo.isUserRadarEnabled(userId)).toBe(false);
+    expect(await repo.isUserRadarEnabled(userId)).toBe(false);
+    expect(query).toHaveBeenCalledTimes(3);
+    const [sql, params] = query.mock.calls[0]!;
+    expect(sql).toContain("SELECT radar_enabled FROM public.users");
+    expect(params).toEqual([userId]);
+  });
 });

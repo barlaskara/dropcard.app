@@ -15,6 +15,7 @@ import AppShell from "~/components/matchbox/AppShell.vue";
 import FeatureUnavailableCard from "~/components/matchbox/FeatureUnavailableCard.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
+import RadarOptInCard from "~/components/matchbox/RadarOptInCard.vue";
 import PoolCategoryIcon from "~/components/matchbox/PoolCategoryIcon.vue";
 import { formatPoolFallbackName, isValidPoolCategory } from "~~/shared/matchbox/pools";
 import { useAuthed } from "~/composables/useAuthed";
@@ -31,7 +32,7 @@ useSeoMeta({
 });
 
 const route = useRoute();
-const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
+const { authed, ready: authReady, canAccessRadarSpaces, userRadarEnabled } = useAuthed();
 const isOnline = useOnlineStatus();
 const { state, poolLiveCount, joinAndVerifySpace, lookupSpace, isSpaceActive } = useMatchbox();
 const { requestLocation, status: geoStatus, error: geoError } = useGeolocation();
@@ -245,6 +246,12 @@ async function handleJoin() {
       v-else-if="!authed"
       :title="`Sign in to join ${displayName}`"
       description="Verify your email with a 6-digit code to check into this Radar space and meet people here."
+    />
+
+    <RadarOptInCard
+      v-else-if="!userRadarEnabled"
+      :title="`Enable Radar to join ${displayName}`"
+      description="Radar is currently off on your account. Enable it to check into this Space and meet people here."
     />
 
     <!-- Space Not Found / Removed / Expired -->

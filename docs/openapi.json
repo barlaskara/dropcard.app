@@ -297,6 +297,9 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "radarEnabled": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -304,7 +307,8 @@
                             "email",
                             "role",
                             "hasPasskey",
-                            "passkeyCount"
+                            "passkeyCount",
+                            "radarEnabled"
                           ],
                           "additionalProperties": false
                         },
@@ -4503,6 +4507,9 @@
                     },
                     "email_reminders_enabled": {
                       "type": "boolean"
+                    },
+                    "radar_enabled": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -4740,6 +4747,9 @@
                     "maxLength": 64
                   },
                   "emailRemindersEnabled": {
+                    "type": "boolean"
+                  },
+                  "radarEnabled": {
                     "type": "boolean"
                   }
                 },

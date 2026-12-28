@@ -8,7 +8,7 @@ import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import FeatureUnavailableCard from "~/components/matchbox/FeatureUnavailableCard.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
-import { useAuthed } from "~/composables/useAuthed";
+import { setUserRadarEnabled, useAuthed } from "~/composables/useAuthed";
 import { useMatchbox } from "~/composables/useMatchbox";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { apiClient } from "~/adapters/web/apiClient";
@@ -38,9 +38,28 @@ const {
   setPresence,
 } = useMatchbox();
 const identity = computed(() => state.value.identity);
-const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
+const { authed, ready: authReady, canAccessRadarSpaces, userRadarEnabled } = useAuthed();
 const isOnline = useOnlineStatus();
 const retrying = ref(false);
+const togglingRadar = ref(false);
+
+async function handleToggleRadar() {
+  if (togglingRadar.value || !isOnline.value) return;
+  togglingRadar.value = true;
+  const nextVal = !userRadarEnabled.value;
+  try {
+    await setUserRadarEnabled(nextVal);
+    toast.success(
+      nextVal
+        ? "Radar enabled"
+        : "Radar turned off — you are hidden from nearby discovery.",
+    );
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not update Radar setting."));
+  } finally {
+    togglingRadar.value = false;
+  }
+}
 
 async function retryConnection() {
   if (retrying.value) return;
@@ -266,6 +285,34 @@ async function handleAvatarSave(patch: {
           You&apos;re offline — reconnect to sync Radar Profile updates to your account.
         </p>
       </div>
+      <!-- Radar Discovery Toggle Card -->
+      <section class="surface-card flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div class="min-w-0 flex-1 space-y-1">
+          <div class="flex items-center gap-2">
+            <Radio class="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <h2 class="text-sm font-semibold text-foreground">Radar discovery</h2>
+          </div>
+          <p class="text-xs leading-relaxed text-muted-foreground">
+            Off by default. When enabled, you can browse nearby visitors and check into venue Spaces. Turning it off immediately hides you and removes active check-ins.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          :aria-checked="userRadarEnabled"
+          :disabled="togglingRadar || !isOnline"
+          class="theme-motion inline-flex min-h-10 shrink-0 items-center self-start rounded-xl border border-border px-3.5 text-xs font-semibold disabled:opacity-50 sm:self-auto"
+          :class="
+            userRadarEnabled
+              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+              : 'bg-surface-2 text-muted-foreground'
+          "
+          @click="void handleToggleRadar()"
+        >
+          {{ togglingRadar ? "Saving…" : userRadarEnabled ? "Enabled" : "Off" }}
+        </button>
+      </section>
+
       <!-- Avatar & Blur Quick Card -->
       <section v-if="identity" class="surface-card flex items-center gap-3.5 p-4">
         <button

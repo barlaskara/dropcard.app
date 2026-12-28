@@ -35,6 +35,7 @@ function defaultAccountContext(): ProfileAccountContext {
     avatarConfig: null,
     anonymity: null,
     emailRemindersEnabled: true,
+    radarEnabled: false,
   };
 }
 
@@ -64,6 +65,11 @@ export class InMemoryProfileRepository implements ProfileRepository {
   async updateEmailRemindersEnabled(userId: string, enabled: boolean): Promise<void> {
     const current = this.contexts.get(userId) ?? defaultAccountContext();
     this.contexts.set(userId, { ...current, emailRemindersEnabled: enabled });
+  }
+
+  async updateRadarEnabled(userId: string, enabled: boolean): Promise<void> {
+    const current = this.contexts.get(userId) ?? defaultAccountContext();
+    this.contexts.set(userId, { ...current, radarEnabled: enabled });
   }
 
   async upsertProfile(patch: ProfileUpsertPatch): Promise<void> {

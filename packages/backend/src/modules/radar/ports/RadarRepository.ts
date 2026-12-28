@@ -96,6 +96,7 @@ export function mapOfferRowToDto(row: RadarSpaceOfferRow): PoolOfferDto {
 }
 
 export interface RadarRepository {
+  isUserRadarEnabled?(userId: string): Promise<boolean>;
   ensureOpenSpace(): Promise<{ id: string; active: boolean } | null>;
   findSpacesByShortIds(shortIds: string[]): Promise<RadarSpaceRecord[]>;
   findSpaceByShortId(shortId: string): Promise<RadarSpaceRecord | null>;

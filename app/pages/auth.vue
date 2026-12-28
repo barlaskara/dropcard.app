@@ -312,6 +312,7 @@ function extractPasskeySessionUser(data: unknown): {
   role: "user" | "admin";
   hasPasskey: boolean;
   passkeyCount: number;
+  radarEnabled: boolean;
 } | null {
   if (!data || typeof data !== "object") return null;
   const userObj = (data as { user?: Record<string, unknown> }).user;
@@ -325,6 +326,7 @@ function extractPasskeySessionUser(data: unknown): {
     role,
     hasPasskey: true,
     passkeyCount: 1,
+    radarEnabled: false,
   };
 }
 

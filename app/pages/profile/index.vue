@@ -66,7 +66,7 @@ const {
 } = useMatchbox();
 const identity = computed(() => state.value.identity);
 const { copyText } = useCopyFeedback();
-const { authed, session, ready: authReady, canAccessRadarSpaces } = useAuthed();
+const { authed, session, ready: authReady, canAccessRadarSpaces, userRadarEnabled } = useAuthed();
 const { signingOut, signOutStage, signOut } = useSignOut();
 
 const avatarEditorOpen = ref(false);
@@ -112,6 +112,7 @@ const heroSubline = computed(() => {
 
 const radarSummaryLine = computed(() => {
   if (!authed.value) return "Sign in to customize your Radar discovery card";
+  if (!userRadarEnabled.value) return "Off · Tap to enable Radar discovery";
   const parts: string[] = [];
   if (firstName.value.trim()) parts.push(firstName.value.trim());
   if (ageInput.value.trim()) parts.push(ageInput.value.trim());

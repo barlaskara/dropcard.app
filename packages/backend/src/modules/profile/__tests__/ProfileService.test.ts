@@ -153,4 +153,18 @@ describe("ProfileService", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(storage.keys()).toEqual([]);
   });
+
+  it("defaults radar_enabled to false and persists opt-in/opt-out updates", async () => {
+    const userId = "22222222-2222-4222-8222-222222222222";
+    const repo = new InMemoryProfileRepository();
+    const service = new ProfileService({ repo });
+
+    expect((await service.get(userId)).radar_enabled).toBe(false);
+
+    await service.update(userId, { radarEnabled: true });
+    expect((await service.get(userId)).radar_enabled).toBe(true);
+
+    await service.update(userId, { radarEnabled: false });
+    expect((await service.get(userId)).radar_enabled).toBe(false);
+  });
 });

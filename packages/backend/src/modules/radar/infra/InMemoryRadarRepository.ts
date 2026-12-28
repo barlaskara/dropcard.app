@@ -24,6 +24,11 @@ export class InMemoryRadarRepository implements RadarRepository {
     status: string;
   }> = [];
   messages: Array<ChatRealtimeMessage & { chat_id: string }> = [];
+  radarEnabledByUser = new Map<string, boolean>();
+
+  async isUserRadarEnabled(userId: string): Promise<boolean> {
+    return this.radarEnabledByUser.get(userId) ?? true;
+  }
 
   async ensureOpenSpace(): Promise<{ id: string; active: boolean } | null> {
     const existing = this.spaces.find((s) => s.short_id === "open");

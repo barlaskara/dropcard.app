@@ -37,6 +37,7 @@ export const profileGetOutputSchema = z.object({
   activeSpaceIds: z.array(z.string()),
   filters: profileFiltersSchema,
   email_reminders_enabled: z.boolean().optional(),
+  radar_enabled: z.boolean().optional(),
 });
 
 const relativeAvatarPathRe =
@@ -62,6 +63,7 @@ export const profileUpdateInputSchema = z.object({
   anonymity: z.number().min(0).max(1).optional(),
   avatarSeed: z.string().max(64).optional(),
   emailRemindersEnabled: z.boolean().optional(),
+  radarEnabled: z.boolean().optional(),
 });
 
 export const profileUpdateOutputSchema = z.object({

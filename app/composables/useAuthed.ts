@@ -1,6 +1,8 @@
 import { computed } from "vue";
 import type { AuthFeatureFlagsDto, AuthSessionUserDto } from "@dropnote/contracts";
 import { apiClient } from "~/adapters/web/apiClient";
+import { invalidateCachedProfile } from "~/features/profile/useCachedProfile";
+import { invalidateViewCachePrefix } from "~/utils/view-cache";
 
 export interface AppAuthSession {
   user: AuthSessionUserDto;
@@ -33,7 +35,33 @@ export function useAuthed() {
   const authed = computed(() => Boolean(session.value?.user?.id));
   const canAccessRadarSpaces = computed(() => features.value.radarSpaces);
   const canAccessHostMode = computed(() => features.value.radarSpaces && features.value.hostMode);
-  return { authed, session, user, ready, features, canAccessRadarSpaces, canAccessHostMode };
+  const userRadarEnabled = computed(() => Boolean(session.value?.user?.radarEnabled));
+  return {
+    authed,
+    session,
+    user,
+    ready,
+    features,
+    canAccessRadarSpaces,
+    canAccessHostMode,
+    userRadarEnabled,
+  };
+}
+
+export async function setUserRadarEnabled(enabled: boolean): Promise<void> {
+  await apiClient.profile.update({ radarEnabled: enabled });
+  invalidateCachedProfile();
+  if (!enabled) {
+    invalidateViewCachePrefix("radar:");
+  }
+  const { session } = useAuthed();
+  if (session.value?.user) {
+    session.value = {
+      ...session.value,
+      user: { ...session.value.user, radarEnabled: enabled },
+    };
+  }
+  await refreshAuthSession(true);
 }
 
 export function setAuthSessionState(next: AppAuthSession | null, broadcast = false): void {

@@ -51,6 +51,7 @@ export class ProfileService {
       activeSpaceIds: account.activeSpaceIds,
       filters: account.filters,
       email_reminders_enabled: account.emailRemindersEnabled ?? true,
+      radar_enabled: account.radarEnabled ?? false,
     };
   }
 
@@ -81,6 +82,10 @@ export class ProfileService {
 
     if (input.emailRemindersEnabled !== undefined && this.repo.updateEmailRemindersEnabled) {
       await this.repo.updateEmailRemindersEnabled(userId, input.emailRemindersEnabled);
+    }
+
+    if (input.radarEnabled !== undefined && this.repo.updateRadarEnabled) {
+      await this.repo.updateRadarEnabled(userId, input.radarEnabled);
     }
 
     if (input.photoUrl !== undefined && this.objectStorage && this.objectStorage.isConfigured?.() !== false) {

@@ -6,6 +6,7 @@ import FeatureUnavailableCard from "~/components/matchbox/FeatureUnavailableCard
 import NearbySpacesMap from "~/components/matchbox/NearbySpacesMap.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
 import RadarAuthGate from "~/components/matchbox/RadarAuthGate.vue";
+import RadarOptInCard from "~/components/matchbox/RadarOptInCard.vue";
 import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
 import SpacesManager from "~/components/matchbox/SpacesManager.vue";
 import { useAuthed } from "~/composables/useAuthed";
@@ -23,7 +24,13 @@ useSeoMeta({
 });
 
 const route = useRoute();
-const { authed, ready: authReady, canAccessRadarSpaces, canAccessHostMode } = useAuthed();
+const {
+  authed,
+  ready: authReady,
+  canAccessRadarSpaces,
+  canAccessHostMode,
+  userRadarEnabled,
+} = useAuthed();
 const { syncPools } = useMatchbox();
 const isOnline = useOnlineStatus();
 const retrying = ref(false);
@@ -48,7 +55,7 @@ async function handleRefreshSpaces() {
 }
 
 onMounted(() => {
-  if (authed.value && canAccessRadarSpaces.value) {
+  if (authed.value && canAccessRadarSpaces.value && userRadarEnabled.value) {
     void syncPools();
   }
 });
@@ -93,7 +100,7 @@ function handleOpenFeed(pool: MatchPool) {
 
 <template>
   <AppShell title="Spaces" subtitle="Venue Spaces &amp; Nearby Map">
-    <template v-if="authed && canAccessRadarSpaces" #right>
+    <template v-if="authed && canAccessRadarSpaces && userRadarEnabled" #right>
       <div class="flex items-center gap-1.5">
         <button
           type="button"
@@ -115,7 +122,7 @@ function handleOpenFeed(pool: MatchPool) {
       </div>
     </template>
 
-    <template v-if="authed && canAccessRadarSpaces" #tabs>
+    <template v-if="authed && canAccessRadarSpaces && userRadarEnabled" #tabs>
       <RadarSpacesHeaderTabs active="spaces" />
     </template>
 
@@ -140,6 +147,12 @@ function handleOpenFeed(pool: MatchPool) {
       title="Spaces aren't in this release"
       description="Venue Spaces and Nearby Map are disabled for this release. You can still discover and drop location-bound AirNotes, DropCodes, and Quick QRs."
       next-path="/spaces"
+    />
+
+    <RadarOptInCard
+      v-else-if="authed && !userRadarEnabled"
+      title="Enable Radar to use Spaces"
+      description="Radar & Spaces are off by default for your privacy. Turn on Radar to check into venue Spaces, manage visibility, and browse the Nearby Map."
     />
 
     <div v-else class="space-y-4">

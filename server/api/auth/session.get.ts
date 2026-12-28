@@ -23,6 +23,7 @@ export default defineEventHandler(async (event): Promise<AuthSessionOutput> => {
   }
 
   let passkeyCount = 0;
+  let radarEnabled = false;
   if (hasConfiguredDatabase()) {
     try {
       const res = await getDbPool().query(
@@ -32,6 +33,18 @@ export default defineEventHandler(async (event): Promise<AuthSessionOutput> => {
       passkeyCount = Number((res.rows[0] as { cnt?: number } | undefined)?.cnt ?? 0);
     } catch {
       passkeyCount = 0;
+    }
+
+    try {
+      const res = await getDbPool().query(
+        `SELECT radar_enabled FROM public.users WHERE id = $1::uuid LIMIT 1`,
+        [auth.userId],
+      );
+      radarEnabled = Boolean(
+        (res.rows[0] as { radar_enabled?: boolean } | undefined)?.radar_enabled,
+      );
+    } catch {
+      radarEnabled = false;
     }
   }
 
@@ -43,6 +56,7 @@ export default defineEventHandler(async (event): Promise<AuthSessionOutput> => {
       role: auth.role,
       hasPasskey: passkeyCount > 0,
       passkeyCount,
+      radarEnabled,
     },
     features: { radarSpaces, hostMode },
   };

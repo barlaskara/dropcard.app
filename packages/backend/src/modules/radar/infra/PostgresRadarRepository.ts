@@ -77,6 +77,14 @@ function normalizeGender(val: unknown): GenderOptionDto | null {
 export class PostgresRadarRepository implements RadarRepository {
   constructor(private readonly deps: PostgresRadarRepositoryDeps) {}
 
+  async isUserRadarEnabled(userId: string): Promise<boolean> {
+    if (!isValidUuid(userId)) return false;
+    const res = await this.deps
+      .getPool()
+      .query(`SELECT radar_enabled FROM public.users WHERE id = $1::uuid LIMIT 1`, [userId]);
+    return Boolean((res.rows[0] as { radar_enabled?: boolean } | undefined)?.radar_enabled);
+  }
+
   async ensureOpenSpace(): Promise<{ id: string; active: boolean } | null> {
     const pool = this.deps.getPool();
     await pool.query(

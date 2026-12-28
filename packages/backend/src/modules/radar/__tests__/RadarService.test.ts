@@ -601,4 +601,41 @@ describe("RadarService", () => {
     expect(res.spaces[0]!.verifiedVenue).toBe(true);
     expect(typeof res.spaces[0]!.lat).toBe("number");
   });
+
+  it("blocks checkin, listPeers, sendWave, and sendDm when user has Radar disabled", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { presence, radar, service } = setupRadar(nowMs);
+    presence.seedDevice({ id: DEV_ME, user_id: "user-me", last_seen_at: new Date(nowMs).toISOString() });
+    presence.seedDevice({ id: DEV_PEER, user_id: "user-peer", last_seen_at: new Date(nowMs).toISOString() });
+    radar.radarEnabledByUser.set("user-me", false);
+
+    await expect(
+      service.checkin("user-me", { deviceId: DEV_ME }, { shortIds: ["open"], lat: 47.37, lng: 8.54 }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN", details: { code: "RADAR_DISABLED" } });
+    await expect(
+      service.checkin("user-me", { deviceId: DEV_ME }, { shortIds: ["open"], lat: 47.37, lng: 8.54 }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    await expect(
+      service.listPeers("user-me", { deviceId: DEV_ME }, { shortIds: ["open"] }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN", details: { code: "RADAR_DISABLED" } });
+
+    await expect(
+      service.sendWave("user-me", { deviceId: DEV_ME }, { toDeviceId: DEV_PEER }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN", details: { code: "RADAR_DISABLED" } });
+
+    await expect(
+      service.sendDm("user-me", { deviceId: DEV_ME }, { toDeviceId: DEV_PEER, note: "Hi!" }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN", details: { code: "RADAR_DISABLED" } });
+
+    // Once enabled, checkin succeeds
+    radar.radarEnabledByUser.set("user-me", true);
+    const ok = await service.checkin(
+      "user-me",
+      { deviceId: DEV_ME },
+      { shortIds: ["open"], lat: 47.37, lng: 8.54 },
+    );
+    expect(ok.ok).toBe(true);
+    expect(ok.spaceStatuses.open).toBe("active");
+  });
 });

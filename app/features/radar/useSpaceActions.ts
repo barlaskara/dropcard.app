@@ -25,6 +25,7 @@ export interface SpaceActionsDeps {
   state: Ref<AppState>;
   authed: Ref<boolean>;
   radarSpacesEnabled: ComputedRef<boolean>;
+  radarOptedIn: ComputedRef<boolean>;
   remoteBalance: Ref<RadarBalance | null>;
   pausedAwaySpaceIds: Ref<string[]>;
   joinedSpaceIds: ComputedRef<string[]>;
@@ -39,6 +40,7 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
     state,
     authed,
     radarSpacesEnabled,
+    radarOptedIn,
     remoteBalance,
     pausedAwaySpaceIds,
     joinedSpaceIds,
@@ -121,7 +123,7 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
   };
 
   const syncPools = async (options?: { force?: boolean }) => {
-    if (!authed.value || !radarSpacesEnabled.value) return;
+    if (!authed.value || !radarSpacesEnabled.value || !radarOptedIn.value) return;
     if (!options?.force && state.value.pools.length > 0) {
       const marker = readViewCache<boolean>(POOLS_SYNCED_CACHE_KEY, TTL_SPACES_SNAPSHOT_MS);
       if (marker?.fresh) {
@@ -208,7 +210,7 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
   };
 
   const pushCheckinHeartbeat = (merged: PresenceSetup, clearLoc = false) => {
-    if (!authed.value || !radarSpacesEnabled.value) return;
+    if (!authed.value || !radarSpacesEnabled.value || !radarOptedIn.value) return;
     const norm = normalizeSpaceLists(merged);
     const loc = merged.location;
     const filters = merged.filters;

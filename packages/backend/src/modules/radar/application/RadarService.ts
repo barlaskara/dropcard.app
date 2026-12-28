@@ -202,11 +202,22 @@ export class RadarService {
     return space;
   }
 
+  private async assertRadarEnabled(userId: string): Promise<void> {
+    if (!this.radar.isUserRadarEnabled) return;
+    const enabled = await this.radar.isUserRadarEnabled(userId);
+    if (!enabled) {
+      throw new ForbiddenError("Enable Radar first to use nearby discovery.", {
+        code: "RADAR_DISABLED",
+      });
+    }
+  }
+
   async checkin(
     userId: string,
     actor: Pick<ActorIdentity, "deviceId"> & { role?: "user" | "admin" },
     input: SpaceCheckinInput,
   ): Promise<SpaceCheckinOutput> {
+    await this.assertRadarEnabled(userId);
     for (const field of [input.caption, input.locationLabel, input.displayHint]) {
       if (!field) continue;
       const check = validateTextNoLinks(field);
@@ -1045,6 +1056,7 @@ export class RadarService {
     actor: Pick<ActorIdentity, "deviceId">,
     input: SpacePeersInput,
   ): Promise<SpacePeersOutput> {
+    await this.assertRadarEnabled(userId);
     this.onBackgroundCleanup?.();
 
     const nowMs = this.now();
@@ -1395,6 +1407,7 @@ export class RadarService {
     actor: Pick<ActorIdentity, "deviceId">,
     input: SpaceWaveInput,
   ): Promise<SpaceWaveOutput> {
+    await this.assertRadarEnabled(userId);
     if (!actor.deviceId) {
       throw new ValidationError("Setting up your device identity — try again in a second.");
     }
@@ -1535,6 +1548,7 @@ export class RadarService {
     actor: Pick<ActorIdentity, "deviceId">,
     input: SpaceDmInput,
   ): Promise<SpaceDmOutput> {
+    await this.assertRadarEnabled(userId);
     if (!actor.deviceId) {
       throw new ValidationError("Setting up your device identity — try again in a second.");
     }

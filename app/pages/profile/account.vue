@@ -11,6 +11,7 @@ import {
   Mail,
   Pencil,
   Plus,
+  Radio,
   ShieldCheck,
   Trash2,
   WifiOff,
@@ -33,7 +34,7 @@ import {
   fetchProfileCached,
   invalidateCachedProfile,
 } from "~/features/profile/useCachedProfile";
-import { refreshAuthSession, useAuthed } from "~/composables/useAuthed";
+import { refreshAuthSession, setUserRadarEnabled, useAuthed } from "~/composables/useAuthed";
 import {
   rotateDeviceIdentity,
   setManualAuthTransition,
@@ -52,7 +53,7 @@ useSeoMeta({
   ogDescription: "Passkeys, email verification, and account deletion on dropnote.ch.",
 });
 
-const { authed, session, ready: authReady, canAccessRadarSpaces } = useAuthed();
+const { authed, session, ready: authReady, canAccessRadarSpaces, userRadarEnabled } = useAuthed();
 const isOnline = useOnlineStatus();
 const { signingOut, signOutStage, signOut } = useSignOut();
 
@@ -66,6 +67,7 @@ const hasPasskeyOnThisDevice = ref(false);
 const emailRemindersEnabled = ref(true);
 const emailRemindersLoading = ref(false);
 const emailRemindersBusy = ref(false);
+const radarToggleBusy = ref(false);
 
 const deleteAccountOpen = ref(false);
 const deleteConfirmText = ref("");
@@ -183,6 +185,24 @@ async function handleToggleEmailReminders() {
     toast.error(sanitizeErrorMessage(e, "Could not update email reminder setting."));
   } finally {
     emailRemindersBusy.value = false;
+  }
+}
+
+async function handleToggleRadar() {
+  if (radarToggleBusy.value || !isOnline.value) return;
+  radarToggleBusy.value = true;
+  const nextVal = !userRadarEnabled.value;
+  try {
+    await setUserRadarEnabled(nextVal);
+    toast.success(
+      nextVal
+        ? "Radar enabled"
+        : "Radar turned off — you are hidden from nearby discovery.",
+    );
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not update Radar setting."));
+  } finally {
+    radarToggleBusy.value = false;
   }
 }
 
@@ -603,6 +623,46 @@ async function handleDeleteAccount() {
               emailRemindersBusy
                 ? "Saving…"
                 : emailRemindersEnabled
+                  ? "Enabled"
+                  : "Off"
+            }}
+          </button>
+        </section>
+
+        <!-- 2c. Radar Discovery -->
+        <section
+          v-if="canAccessRadarSpaces"
+          :class="[
+            'surface-card flex flex-col gap-3 p-5 transition-opacity sm:flex-row sm:items-center sm:justify-between',
+            signingOut ? 'pointer-events-none opacity-60' : '',
+          ]"
+        >
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex items-center gap-2">
+              <Radio class="size-4 shrink-0 text-primary" aria-hidden="true" />
+              <h2 class="text-sm font-semibold text-foreground">Radar discovery</h2>
+            </div>
+            <p class="text-xs leading-relaxed text-muted-foreground">
+              Off by default. Turn on Radar to discover nearby people and check into venue Spaces. Turning it off immediately hides you and clears active check-ins.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            :aria-checked="userRadarEnabled"
+            :disabled="radarToggleBusy || !isOnline"
+            class="theme-motion inline-flex min-h-10 shrink-0 items-center self-start rounded-xl border border-border px-3.5 text-xs font-semibold disabled:opacity-50 sm:self-auto"
+            :class="
+              userRadarEnabled
+                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : 'bg-surface-2 text-muted-foreground'
+            "
+            @click="void handleToggleRadar()"
+          >
+            {{
+              radarToggleBusy
+                ? "Saving…"
+                : userRadarEnabled
                   ? "Enabled"
                   : "Off"
             }}

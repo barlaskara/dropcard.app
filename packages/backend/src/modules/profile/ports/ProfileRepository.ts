@@ -31,6 +31,7 @@ export interface ProfileAccountContext {
   avatarConfig: AvatarConfigDto | null;
   anonymity?: number | null;
   emailRemindersEnabled?: boolean;
+  radarEnabled?: boolean;
 }
 
 export interface ProfileUpsertPatch {
@@ -58,6 +59,7 @@ export interface ProfileRepository {
   getAccountContext(userId: string): Promise<ProfileAccountContext>;
   upsertProfile(patch: ProfileUpsertPatch): Promise<void>;
   updateEmailRemindersEnabled?(userId: string, enabled: boolean): Promise<void>;
+  updateRadarEnabled?(userId: string, enabled: boolean): Promise<void>;
   syncDeviceAvatarPresence(
     deviceId: string,
     userId: string,
