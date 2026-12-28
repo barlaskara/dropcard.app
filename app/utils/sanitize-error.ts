@@ -2,11 +2,14 @@ export interface SanitizeErrorOptions {
   offlineMessage?: string;
   expiredMessage?: string;
   sessionMessage?: string;
+  freshSessionMessage?: string;
 }
 
 const DEFAULT_OFFLINE_MSG = "You are currently offline. Check your connection and try again.";
 const DEFAULT_EXPIRED_MSG = "This conversation or note has expired or is no longer available.";
 const DEFAULT_SESSION_MSG = "Your session has expired. Please reload or sign in again.";
+const DEFAULT_FRESH_SESSION_MSG =
+  "For your security, this action requires a recent sign-in. Please sign out and sign back in, then try again.";
 const DEFAULT_TIMEOUT_MSG = "The request timed out. Please try again.";
 const DEFAULT_CHUNK_MSG = "A new version of DropNote is available. Please reload.";
 
@@ -149,6 +152,21 @@ export function isExpiredOrMissingError(err: unknown): boolean {
   );
 }
 
+const FRESH_SESSION_RE = /session is not fresh|session_not_fresh|fresh session/i;
+
+export function isFreshSessionRequiredError(err: unknown): boolean {
+  if (err && typeof err === "object") {
+    const e = err as Record<string, unknown>;
+    const data = e.data && typeof e.data === "object" ? (e.data as Record<string, unknown>) : undefined;
+    const rawCode = e.code ?? data?.code;
+    if (typeof rawCode === "string" && rawCode.trim().toUpperCase() === "SESSION_NOT_FRESH") {
+      return true;
+    }
+  }
+  const raw = extractRawErrorText(err);
+  return Boolean(raw && FRESH_SESSION_RE.test(raw));
+}
+
 export function isSessionExpiredError(err: unknown): boolean {
   if (err instanceof ApiClientError && err.isSessionExpired) return true;
   const status = getErrorStatusCode(err);
@@ -219,6 +237,10 @@ export function sanitizeErrorMessage(
 
   if (/invalid login credentials/i.test(rawLower)) {
     return "Incorrect email or password.";
+  }
+
+  if (isFreshSessionRequiredError(err)) {
+    return options?.freshSessionMessage ?? DEFAULT_FRESH_SESSION_MSG;
   }
 
   if (isSafeUserString(raw)) {

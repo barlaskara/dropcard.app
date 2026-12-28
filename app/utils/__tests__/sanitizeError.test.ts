@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isChunkLoadError,
   isExpiredOrMissingError,
+  isFreshSessionRequiredError,
   isNetworkOfflineError,
   isSessionExpiredError,
   isTimeoutError,
@@ -41,5 +42,28 @@ describe("sanitize-error classification", () => {
     expect(sanitizeErrorMessage(chunkErr)).toBe(
       "A new version of DropNote is available. Please reload.",
     );
+  });
+
+  it("classifies Better Auth SESSION_NOT_FRESH errors and returns actionable guidance", () => {
+    const structuredErr = {
+      code: "SESSION_NOT_FRESH",
+      message: "Session is not fresh",
+      status: 403,
+    };
+    expect(isFreshSessionRequiredError(structuredErr)).toBe(true);
+    expect(sanitizeErrorMessage(structuredErr)).toBe(
+      "For your security, this action requires a recent sign-in. Please sign out and sign back in, then try again.",
+    );
+
+    const plainErr = new Error("Session is not fresh");
+    expect(isFreshSessionRequiredError(plainErr)).toBe(true);
+    expect(
+      sanitizeErrorMessage(plainErr, "fallback", {
+        freshSessionMessage: "Custom re-auth message.",
+      }),
+    ).toBe("Custom re-auth message.");
+
+    const otherForbidden = { statusCode: 403, statusMessage: "Forbidden" };
+    expect(isFreshSessionRequiredError(otherForbidden)).toBe(false);
   });
 });

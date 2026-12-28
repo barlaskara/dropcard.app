@@ -42,7 +42,7 @@ import {
 import { useOnlineStatus } from "~/composables/useOnlineStatus";
 import { useSignOut } from "~/composables/useSignOut";
 import { getActiveNuxtApp, runInNuxtContext, safeNavigateTo } from "~/utils/nuxt-context";
-import { sanitizeErrorMessage } from "~/utils/sanitize-error";
+import { isFreshSessionRequiredError, sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { wipeAllDeviceData } from "~/utils/wipe-device";
 
 useSeoMeta({
@@ -57,11 +57,15 @@ const { authed, session, ready: authReady, canAccessRadarSpaces, userRadarEnable
 const isOnline = useOnlineStatus();
 const { signingOut, signOutStage, signOut } = useSignOut();
 
+const FRESH_SESSION_PASSKEY_MSG =
+  "For your security, adding a new Passkey requires a recent sign-in (within the last 24 hours). Sign out and sign back in with your email's 6-digit code or an existing Passkey, then return here to add it.";
+
 const email = ref("");
 const passkeys = ref<AuthPasskeySummaryDto[]>([]);
 const loadingPasskeys = ref(false);
 const passkeyBusy = ref(false);
 const passkeyError = ref<string | null>(null);
+const passkeyRequiresFreshSession = ref(false);
 const passkeySupported = ref(false);
 const hasPasskeyOnThisDevice = ref(false);
 const emailRemindersEnabled = ref(true);
@@ -91,6 +95,7 @@ async function handleRenamePasskey(id: string) {
   if (!nextName || passkeyBusy.value || !isOnline.value) return;
   passkeyBusy.value = true;
   passkeyError.value = null;
+  passkeyRequiresFreshSession.value = false;
   try {
     const res = await authClient.updatePasskey(id, nextName);
     if (res.error) {
@@ -141,6 +146,7 @@ async function loadPasskeys() {
   if (!authed.value || !isOnline.value) return;
   loadingPasskeys.value = true;
   passkeyError.value = null;
+  passkeyRequiresFreshSession.value = false;
   try {
     const res = await authClient.listPasskeys();
     if (res.error) {
@@ -213,6 +219,8 @@ watch(
       if (isSigningOut) return;
       email.value = "";
       passkeys.value = [];
+      passkeyError.value = null;
+      passkeyRequiresFreshSession.value = false;
       emailRemindersEnabled.value = true;
       return;
     }
@@ -235,10 +243,25 @@ async function handleSignOut() {
   }
 }
 
+async function handleReauthenticateForPasskey() {
+  if (signingOut.value || deletingAccount.value || !isOnline.value) return;
+  try {
+    await signOut({
+      reasonToast: "Signed out — sign back in to add a new Passkey.",
+      redirectTo: "/auth?next=%2Fprofile%2Faccount",
+    });
+    passkeyError.value = null;
+    passkeyRequiresFreshSession.value = false;
+  } catch (e) {
+    toast.error(sanitizeErrorMessage(e, "Could not sign out right now."));
+  }
+}
+
 async function handleAddPasskey() {
   if (passkeyBusy.value || !isOnline.value) return;
   passkeyBusy.value = true;
   passkeyError.value = null;
+  passkeyRequiresFreshSession.value = false;
   const userId = session.value?.user?.id ?? null;
   try {
     const res = await authClient.addPasskey();
@@ -248,6 +271,11 @@ async function handleAddPasskey() {
         hasPasskeyOnThisDevice.value = true;
         passkeyError.value = null;
         toast.info("This device already has an active Passkey for your account.");
+        return;
+      }
+      if (isFreshSessionRequiredError(res.error)) {
+        passkeyRequiresFreshSession.value = true;
+        passkeyError.value = FRESH_SESSION_PASSKEY_MSG;
         return;
       }
       throw new Error(res.error.message);
@@ -267,6 +295,11 @@ async function handleAddPasskey() {
       toast.info("This device already has an active Passkey for your account.");
       return;
     }
+    if (isFreshSessionRequiredError(e)) {
+      passkeyRequiresFreshSession.value = true;
+      passkeyError.value = FRESH_SESSION_PASSKEY_MSG;
+      return;
+    }
     passkeyError.value = sanitizeErrorMessage(e, "Could not add Passkey right now.");
   } finally {
     passkeyBusy.value = false;
@@ -277,6 +310,7 @@ async function handleDeletePasskey(id: string) {
   if (passkeyBusy.value || !isOnline.value) return;
   passkeyBusy.value = true;
   passkeyError.value = null;
+  passkeyRequiresFreshSession.value = false;
   const userId = session.value?.user?.id ?? null;
   try {
     const res = await authClient.deletePasskey(id);
@@ -497,12 +531,25 @@ async function handleDeleteAccount() {
             This device already has an active Passkey. You can still add a backup hardware security key or passkey on another device.
           </p>
 
-          <p
+          <div
             v-if="passkeyError"
-            class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            role="alert"
+            class="space-y-2.5 rounded-xl border border-destructive/25 bg-destructive/10 px-3.5 py-3 text-xs text-destructive"
           >
-            {{ passkeyError }}
-          </p>
+            <p class="leading-relaxed">{{ passkeyError }}</p>
+            <div v-if="passkeyRequiresFreshSession" class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                :disabled="signingOut || deletingAccount || !isOnline"
+                class="theme-motion inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-destructive/30 bg-background px-3 text-xs font-semibold text-foreground hover:bg-surface-2 disabled:opacity-60"
+                @click="handleReauthenticateForPasskey"
+              >
+                <Loader2 v-if="signingOut" class="size-3.5 animate-spin text-primary" aria-hidden="true" />
+                <LogOut v-else class="size-3.5 text-primary" aria-hidden="true" />
+                <span>{{ signingOut ? signOutStage || "Signing out…" : "Sign out & sign back in" }}</span>
+              </button>
+            </div>
+          </div>
 
           <div
             v-if="loadingPasskeys"
