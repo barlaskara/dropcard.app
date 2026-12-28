@@ -20,11 +20,28 @@ describe("isDatabaseUnavailableError", () => {
     expect(
       isDatabaseUnavailableError(new Error("Connection terminated unexpectedly")),
     ).toBe(true);
+    expect(
+      isDatabaseUnavailableError({
+        code: "XX000",
+        message:
+          "(EMAXCONNSESSION) max clients reached in session mode - max clients are limited to pool_size: 15",
+      }),
+    ).toBe(true);
+    expect(
+      isDatabaseUnavailableError({
+        message: "outer",
+        cause: { code: "XX000", message: "MaxClientsInSessionMode: max clients reached" },
+      }),
+    ).toBe(true);
+    expect(isDatabaseUnavailableError(new Error("max client connections reached"))).toBe(true);
   });
 
   it("does not misclassify ordinary auth or validation errors as DB outages", () => {
     expect(isDatabaseUnavailableError(new Error("Invalid session token"))).toBe(false);
     expect(isDatabaseUnavailableError({ code: "23505", message: "duplicate key" })).toBe(false);
+    expect(isDatabaseUnavailableError({ code: "XX000", message: "some internal error" })).toBe(
+      false,
+    );
     expect(isDatabaseUnavailableError(null)).toBe(false);
   });
 });

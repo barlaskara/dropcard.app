@@ -22,7 +22,7 @@ import {
   type PushChannelPort,
   type RealtimePort,
 } from "@dropnote/backend";
-import { getDbPool, hasConfiguredDatabase } from "./db";
+import { getDbPool, hasConfiguredDatabase, isDatabaseUnavailableError } from "./db";
 import {
   getEmailEnvFallback,
   getEmailSender,
@@ -245,6 +245,12 @@ export function handleDomainError(err: unknown, event?: H3Event): never {
       statusCode: ERROR_STATUS_MAP[err.code] ?? 500,
       statusMessage: err.message,
       data: err.details,
+    });
+  }
+  if (isDatabaseUnavailableError(err)) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: "Service temporarily unavailable. Please try again in a moment.",
     });
   }
   throw err;

@@ -41,7 +41,7 @@ const DB_UNAVAILABLE_NODE_CODES = new Set([
   "EPIPE",
 ]);
 const DB_UNAVAILABLE_MSG_RE =
-  /timeout exceeded when trying to connect|connection terminated unexpectedly|cannot use a pool after calling end|too many clients|remaining connection slots/i;
+  /timeout exceeded when trying to connect|connection terminated unexpectedly|cannot use a pool after calling end|too many clients|remaining connection slots|max client(?:s| connections)? reached|emaxconn|maxclientsinsessionmode|no more connections allowed/i;
 
 export function isDatabaseUnavailableError(err: unknown): boolean {
   let current: unknown = err;
@@ -87,9 +87,9 @@ function sanitizeConnectionStringForPg(connectionString: string): string {
 
 function resolvePoolMax(): number {
   const raw = (process.env.PG_POOL_MAX || "").trim();
-  if (!raw) return 10;
+  if (!raw) return process.env.VERCEL ? 3 : 10;
   const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) return 10;
+  if (!Number.isFinite(parsed) || parsed <= 0) return process.env.VERCEL ? 3 : 10;
   return Math.min(50, Math.max(1, parsed));
 }
 
@@ -107,6 +107,7 @@ export function getDbPool(): Pool {
       connectionTimeoutMillis: 5_000,
       keepAlive: true,
       keepAliveInitialDelayMillis: 10_000,
+      allowExitOnIdle: Boolean(process.env.VERCEL),
     });
     _pool.on("error", (err) => {
       console.error("[db:pool] idle client error:", err instanceof Error ? err.message : String(err));
