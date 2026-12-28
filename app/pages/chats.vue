@@ -546,118 +546,122 @@ const activeChatSections = computed(() => [
       </button>
     </template>
 
-    <div class="space-y-4">
-      <PushNotificationsCard v-if="!showingArchive" variant="banner" />
-
-      <!-- Top-level segmented tabs: Chats | Contacts -->
-      <div
-        v-if="!showingArchive"
-        role="tablist"
-        aria-label="Chat categories"
-        class="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-secondary/40 p-1"
-      >
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === 'chats'"
-          :class="[
-            'theme-motion flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold',
-            activeTab === 'chats'
-              ? 'bg-background text-foreground shadow-soft'
-              : 'text-muted-foreground hover:text-foreground',
-          ]"
-          @click="activeTab = 'chats'"
+    <template v-if="!showingArchive || chats.length > 0" #tabs>
+      <div class="space-y-2.5">
+        <!-- Top-level segmented tabs: Chats | Contacts -->
+        <div
+          v-if="!showingArchive"
+          role="tablist"
+          aria-label="Chat categories"
+          class="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-secondary/40 p-1"
         >
-          <MessagesSquare class="size-3.5" aria-hidden="true" />
-          <span>Chats</span>
-          <span
-            v-if="chatsUnreadCount > 0"
-            class="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
-          >
-            {{ chatsUnreadCount > 99 ? "99+" : chatsUnreadCount }}
-          </span>
-          <span
-            v-else-if="activeChatsTabCount > 0"
-            class="text-[11px] font-medium text-muted-foreground tabular-nums"
-          >
-            {{ activeChatsTabCount }}
-          </span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === 'contacts'"
-          :class="[
-            'theme-motion flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold',
-            activeTab === 'contacts'
-              ? 'bg-background text-foreground shadow-soft'
-              : 'text-muted-foreground hover:text-foreground',
-          ]"
-          @click="activeTab = 'contacts'"
-        >
-          <Users class="size-3.5" aria-hidden="true" />
-          <span>Contacts</span>
-          <span
-            v-if="pendingRequestsCount + contactsUnreadCount > 0"
-            class="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
-          >
-            {{
-              pendingRequestsCount + contactsUnreadCount > 99
-                ? "99+"
-                : pendingRequestsCount + contactsUnreadCount
-            }}
-          </span>
-          <span
-            v-else-if="contacts.length > 0"
-            class="text-[11px] font-medium text-muted-foreground tabular-nums"
-          >
-            {{ contacts.length }}
-          </span>
-        </button>
-      </div>
-
-      <!-- Local search & unread filter bar -->
-      <div
-        v-if="chats.length > 0"
-        class="flex items-center gap-2"
-      >
-        <div class="relative flex-1">
-          <Search
-            class="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <input
-            v-model="searchQuery"
-            type="search"
-            placeholder="Search chats, notes, drafts…"
-            aria-label="Search conversations"
-            class="min-h-9 w-full rounded-xl border border-border bg-card pr-8 pl-9 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
-          />
           <button
-            v-if="searchQuery"
             type="button"
-            class="absolute top-1/2 right-2 grid size-5 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
-            aria-label="Clear search"
-            @click="searchQuery = ''"
+            role="tab"
+            :aria-selected="activeTab === 'chats'"
+            :class="[
+              'theme-motion flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold',
+              activeTab === 'chats'
+                ? 'bg-background text-foreground shadow-soft'
+                : 'text-muted-foreground hover:text-foreground',
+            ]"
+            @click="activeTab = 'chats'"
           >
-            <X class="size-3" aria-hidden="true" />
+            <MessagesSquare class="size-3.5" aria-hidden="true" />
+            <span>Chats</span>
+            <span
+              v-if="chatsUnreadCount > 0"
+              class="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
+            >
+              {{ chatsUnreadCount > 99 ? "99+" : chatsUnreadCount }}
+            </span>
+            <span
+              v-else-if="activeChatsTabCount > 0"
+              class="text-[11px] font-medium text-muted-foreground tabular-nums"
+            >
+              {{ activeChatsTabCount }}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === 'contacts'"
+            :class="[
+              'theme-motion flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold',
+              activeTab === 'contacts'
+                ? 'bg-background text-foreground shadow-soft'
+                : 'text-muted-foreground hover:text-foreground',
+            ]"
+            @click="activeTab = 'contacts'"
+          >
+            <Users class="size-3.5" aria-hidden="true" />
+            <span>Contacts</span>
+            <span
+              v-if="pendingRequestsCount + contactsUnreadCount > 0"
+              class="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
+            >
+              {{
+                pendingRequestsCount + contactsUnreadCount > 99
+                  ? "99+"
+                  : pendingRequestsCount + contactsUnreadCount
+              }}
+            </span>
+            <span
+              v-else-if="contacts.length > 0"
+              class="text-[11px] font-medium text-muted-foreground tabular-nums"
+            >
+              {{ contacts.length }}
+            </span>
           </button>
         </div>
-        <button
-          v-if="unreadMessagesCount > 0 || archivedUnreadCount > 0 || unreadOnly"
-          type="button"
-          :aria-pressed="unreadOnly ? 'true' : 'false'"
-          :class="[
-            'theme-motion inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold',
-            unreadOnly
-              ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-border bg-card text-foreground hover:bg-secondary',
-          ]"
-          @click="unreadOnly = !unreadOnly"
+
+        <!-- Local search & unread filter bar -->
+        <div
+          v-if="chats.length > 0"
+          class="flex items-center gap-2"
         >
-          <span>Unread</span>
-        </button>
+          <div class="relative flex-1">
+            <Search
+              class="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <input
+              v-model="searchQuery"
+              type="search"
+              placeholder="Search chats, notes, drafts…"
+              aria-label="Search conversations"
+              class="min-h-9 w-full rounded-xl border border-border bg-card pr-8 pl-9 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+            />
+            <button
+              v-if="searchQuery"
+              type="button"
+              class="absolute top-1/2 right-2 grid size-5 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
+              aria-label="Clear search"
+              @click="searchQuery = ''"
+            >
+              <X class="size-3" aria-hidden="true" />
+            </button>
+          </div>
+          <button
+            v-if="unreadMessagesCount > 0 || archivedUnreadCount > 0 || unreadOnly"
+            type="button"
+            :aria-pressed="unreadOnly ? 'true' : 'false'"
+            :class="[
+              'theme-motion inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold',
+              unreadOnly
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-border bg-card text-foreground hover:bg-secondary',
+            ]"
+            @click="unreadOnly = !unreadOnly"
+          >
+            <span>Unread</span>
+          </button>
+        </div>
       </div>
+    </template>
+
+    <div class="space-y-4">
+      <PushNotificationsCard v-if="!showingArchive" variant="banner" />
 
       <!-- Pending contact requests alert shortcut when viewing Chats tab -->
       <button
