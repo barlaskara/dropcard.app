@@ -12,11 +12,11 @@ function pickEnv(env: Record<string, string | undefined>, ...keys: string[]): st
 export function resolveObjectStorageConfigFromEnv(
   env: Record<string, string | undefined>,
 ): S3ObjectStorageConfig | null {
-  const endpoint = pickEnv(env, "ENDPOINT_URL_S3", "AWS_ENDPOINT_URL_S3", "S3_ENDPOINT");
-  const accessKeyId = pickEnv(env, "S3_ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID");
-  const secretAccessKey = pickEnv(env, "S3_SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY");
-  const region = pickEnv(env, "S3_REGION", "AWS_REGION") ?? "eu-central-1";
-  const bucket = pickEnv(env, "S3_BUCKET", "AWS_S3_BUCKET") ?? "profile-photos";
+  const endpoint = pickEnv(env, "ENDPOINT_URL_S3");
+  const accessKeyId = pickEnv(env, "S3_ACCESS_KEY_ID");
+  const secretAccessKey = pickEnv(env, "S3_SECRET_ACCESS_KEY");
+  const region = pickEnv(env, "S3_REGION") ?? "eu-central-1";
+  const bucket = pickEnv(env, "S3_BUCKET") ?? "profile-photos";
   const forcePathStyle = pickEnv(env, "S3_FORCE_PATH_STYLE")?.toLowerCase() !== "false";
 
   if (!endpoint || !accessKeyId || !secretAccessKey) {

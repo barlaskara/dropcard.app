@@ -74,7 +74,7 @@ npx web-push generate-vapid-keys
 
 | Variable | Multi-Server Rule | Prod Required | How to Get / Generate & Notes |
 | :--- | :--- | :---: | :--- |
-| `ENDPOINT_URL_S3`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE` | Same on all servers | Yes *(for avatar uploads)* | Created in Cloudflare R2, Neon Object Storage, Infomaniak S3, AWS S3, or MinIO. Also accepts `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, and `AWS_S3_BUCKET`. |
+| `ENDPOINT_URL_S3`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE` | Same on all servers | Yes *(for avatar uploads)* | Created in Cloudflare R2, Neon Object Storage, Infomaniak S3, AWS S3, or MinIO. |
 
 ### F. Domains, Multi-Plane Auth, Proxy & Admin Access
 

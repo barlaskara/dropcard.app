@@ -114,13 +114,9 @@ export default defineNuxtConfig({
     captchaProvider: process.env.CAPTCHA_PROVIDER || "turnstile",
     turnstileSecretKey: process.env.TURNSTILE_SECRET_KEY || "",
     hcaptchaSecretKey: process.env.HCAPTCHA_SECRET_KEY || "",
-    s3Endpoint:
-      process.env.ENDPOINT_URL_S3 ||
-      process.env.AWS_ENDPOINT_URL_S3 ||
-      process.env.S3_ENDPOINT ||
-      "",
-    s3Region: process.env.S3_REGION || process.env.AWS_REGION || "eu-central-1",
-    s3Bucket: process.env.S3_BUCKET || process.env.AWS_S3_BUCKET || "profile-photos",
+    s3Endpoint: process.env.ENDPOINT_URL_S3 || "",
+    s3Region: process.env.S3_REGION || "eu-central-1",
+    s3Bucket: process.env.S3_BUCKET || "profile-photos",
     public: {
       captchaEnabled:
         process.env.NUXT_PUBLIC_CAPTCHA_ENABLED || process.env.CAPTCHA_ENABLED || "false",

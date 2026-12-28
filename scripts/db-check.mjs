@@ -543,9 +543,9 @@ for (const secretName of ["BETTER_AUTH_SECRET", "DEVICE_SESSION_SECRET", "EMAIL_
   }
 }
 
-const s3Endpoint = pickEnv("ENDPOINT_URL_S3", "AWS_ENDPOINT_URL_S3", "S3_ENDPOINT");
-const s3AccessKey = pickEnv("S3_ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID");
-const s3SecretKey = pickEnv("S3_SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY");
+const s3Endpoint = pickEnv("ENDPOINT_URL_S3");
+const s3AccessKey = pickEnv("S3_ACCESS_KEY_ID");
+const s3SecretKey = pickEnv("S3_SECRET_ACCESS_KEY");
 if (!s3Endpoint || !s3AccessKey || !s3SecretKey) {
   const missing = [];
   if (!s3Endpoint) missing.push("endpoint");

@@ -32,11 +32,11 @@ function pickEnv(...keys) {
 }
 
 function resolveS3Config() {
-  const endpoint = pickEnv("ENDPOINT_URL_S3", "AWS_ENDPOINT_URL_S3", "S3_ENDPOINT");
-  const accessKeyId = pickEnv("S3_ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID");
-  const secretAccessKey = pickEnv("S3_SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY");
-  const region = pickEnv("S3_REGION", "AWS_REGION") ?? "eu-central-1";
-  const bucket = pickEnv("S3_BUCKET", "AWS_S3_BUCKET") ?? "profile-photos";
+  const endpoint = pickEnv("ENDPOINT_URL_S3");
+  const accessKeyId = pickEnv("S3_ACCESS_KEY_ID");
+  const secretAccessKey = pickEnv("S3_SECRET_ACCESS_KEY");
+  const region = pickEnv("S3_REGION") ?? "eu-central-1";
+  const bucket = pickEnv("S3_BUCKET") ?? "profile-photos";
   const forcePathStyle = pickEnv("S3_FORCE_PATH_STYLE")?.toLowerCase() !== "false";
 
   if (!endpoint || !accessKeyId || !secretAccessKey) {
@@ -275,7 +275,7 @@ if (!dbUrl) {
 const s3Cfg = resolveS3Config();
 if (!s3Cfg && !dryRun && !clearBroken) {
   console.error(
-    "ERROR: S3 object storage is not configured (set ENDPOINT_URL_S3/S3_ACCESS_KEY_ID/S3_SECRET_ACCESS_KEY or AWS_* equivalents).",
+    "ERROR: S3 object storage is not configured (set ENDPOINT_URL_S3, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY).",
   );
   process.exit(1);
 }

@@ -14,7 +14,7 @@ Previously, `SUPABASE_SERVICE_ROLE_KEY` was a single all-in-one admin credential
 | Previous Role of `SUPABASE_SERVICE_ROLE_KEY` | Replacement in Current Implementation | Env Var(s) |
 | :--- | :--- | :--- |
 | **Database queries & RPCs bypassing RLS** (`supabaseAdmin.from(...)`, `supabaseAdmin.rpc(...)`) | Direct PostgreSQL connection pool (`pg.Pool` in `server/utils/db.ts`) backing all 12 `Postgres*Repository` classes and `server/utils/*`. Uses strict **three-role separation**: runtime connects as least-privilege `dropnote_app` over the pooled endpoint (with `TO dropnote_app` RLS policies and `15s`/`5s`/`30s` timeouts), schema migrations/backups use the direct owner role (`neondb_owner`), and scheduled global purges use zero-table-privilege `dropnote_maintenance` (`60s`/`10s`/`60s` timeouts). | Runtime: `DATABASE_URL` (`dropnote_app`, pooled). CLI/CI only: `MIGRATION_DATABASE_URL` (owner, direct). Cron/CLI only: `MAINTENANCE_DATABASE_URL` (`dropnote_maintenance`, direct). |
-| **Object Storage uploads, signed URLs & deletes** (`supabaseAdmin.storage.from("profile-photos")`) | Zero-dependency AWS Signature V4 S3 client (`S3ObjectStorageAdapter` in `packages/backend/src/kernel/storage/` + `server/utils/storage.ts`), proxied through `POST /api/profile/avatar` and `GET /api/profile/avatar/{userId}/{filename}`. Works with Neon Object Storage, Cloudflare R2, AWS S3, Infomaniak S3, or MinIO. | `ENDPOINT_URL_S3`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_BUCKET` *(fallbacks: `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_S3_BUCKET`)* |
+| **Object Storage uploads, signed URLs & deletes** (`supabaseAdmin.storage.from("profile-photos")`) | Zero-dependency AWS Signature V4 S3 client (`S3ObjectStorageAdapter` in `packages/backend/src/kernel/storage/` + `server/utils/storage.ts`), proxied through `POST /api/profile/avatar` and `GET /api/profile/avatar/{userId}/{filename}`. Works with Neon Object Storage, Cloudflare R2, AWS S3, Infomaniak S3, or MinIO. | `ENDPOINT_URL_S3`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_BUCKET` |
 | **Account deletion** (`supabaseAdmin.auth.admin.deleteUser()`) | Better Auth owns identity directly in `public.users`. Account deletion runs `DELETE FROM public.users WHERE id = $1::uuid` (`PostgresIdentityRepository`) and calls `objectStorage.deletePrefix("${userId}/")`. | `DATABASE_URL` + S3 vars |
 | **Fallback secret derivation** for `mb_device` cookies and Better Auth signing keys | Removed. Explicit, dedicated server secrets are used so rotating storage or DB credentials never invalidates user sessions. | `BETTER_AUTH_SECRET`, `DEVICE_SESSION_SECRET`, `EMAIL_HMAC_PEPPER` |
 | **Optional Realtime REST broadcast** (`/realtime/v1/api/broadcast`) | Removed from `server/utils/realtime.ts` (now a clean provider-independent no-op `RealtimePort` swap point). Live updates run via Nitro adaptive polling (`POST /api/chats/poll`, conditional `POST /api/chats/list`) + VAPID Web Push (`server/utils/push.ts`). | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` |
@@ -27,7 +27,7 @@ Because `SUPABASE_SERVICE_ROLE_KEY` is no longer a fallback for session signing:
 - [ ] `DATABASE_URL` — pointing at the target PostgreSQL 17+ database using the pooled `dropnote_app` role (optionally tune `PG_POOL_MAX`, default `10`).
 - [ ] `DISABLE_IN_REQUEST_CLEANUP=true` — set **only after** external cron (`.github/workflows/db-purge.yml` or VPS `crontab`) is verified active.
 - [ ] Confirm **neither** `MIGRATION_DATABASE_URL` **nor** `MAINTENANCE_DATABASE_URL` is set in the production web/Vercel runtime (`npm run db:check` enforces this when `NODE_ENV=production`).
-- [ ] `ENDPOINT_URL_S3` / `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` / `S3_REGION` / `S3_BUCKET` (or `AWS_*` equivalents).
+- [ ] `ENDPOINT_URL_S3` / `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` / `S3_REGION` / `S3_BUCKET`.
 
 ---
 
@@ -305,7 +305,7 @@ npm run db:purge -- --dry-run
 Expect `TRIGGER_ENABLED=O` and **0** row-count mismatches across all data-restored tables (`auth_rate_limits` and `rate_limit_buckets` start empty on migrations from pre-`08` databases).
 
 ### Step 7: Storage, `.env` Cutover & Post-Migration Checklist
-1. **Configure S3 Object Storage:** Set `ENDPOINT_URL_S3`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, and `S3_BUCKET` (Neon's `AWS_*` names are also accepted automatically). The adapter uses path-style SigV4 and auto-creates `S3_BUCKET` on first `NoSuchBucket` upload.
+1. **Configure S3 Object Storage:** Set `ENDPOINT_URL_S3`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, and `S3_BUCKET`. The adapter uses path-style SigV4 and auto-creates `S3_BUCKET` on first `NoSuchBucket` upload.
 2. **Migrate any legacy Supabase avatar URLs:** Run the built-in migration script to download legacy URLs, upload them to S3 (`<userId>/avatar-<timestamp>.<ext>`), verify read-back byte length, and update DB links to `/api/profile/avatar/<userId>/<filename>`:
    ```sh
    npm run db:migrate-avatars -- --dry-run      # Preview matching profiles/users rows

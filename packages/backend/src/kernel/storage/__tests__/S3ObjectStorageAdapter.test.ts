@@ -6,17 +6,14 @@ import {
 } from "../index";
 
 describe("resolveObjectStorageConfigFromEnv", () => {
-  it("prioritizes ENDPOINT_URL_S3 / S3_* over AWS_* fallbacks", () => {
+  it("reads canonical ENDPOINT_URL_S3 / S3_* variables and optional flags", () => {
     const cfg = resolveObjectStorageConfigFromEnv({
       ENDPOINT_URL_S3: "https://custom.s3.example",
-      AWS_ENDPOINT_URL_S3: "https://aws.s3.example",
       S3_ACCESS_KEY_ID: "s3-key",
-      AWS_ACCESS_KEY_ID: "aws-key",
       S3_SECRET_ACCESS_KEY: "s3-secret",
-      AWS_SECRET_ACCESS_KEY: "aws-secret",
       S3_REGION: "ch-dk-2",
-      AWS_REGION: "eu-central-1",
       S3_BUCKET: "avatars",
+      S3_FORCE_PATH_STYLE: "false",
     });
     expect(cfg).toEqual({
       endpoint: "https://custom.s3.example",
@@ -24,15 +21,15 @@ describe("resolveObjectStorageConfigFromEnv", () => {
       secretAccessKey: "s3-secret",
       region: "ch-dk-2",
       bucket: "avatars",
-      forcePathStyle: true,
+      forcePathStyle: false,
     });
   });
 
-  it("falls back to Neon AWS_* variables and defaults bucket/region", () => {
+  it("defaults region, bucket, and forcePathStyle when omitted", () => {
     const cfg = resolveObjectStorageConfigFromEnv({
-      AWS_ENDPOINT_URL_S3: "https://br-test.storage.c-10.eu-central-1.aws.neon.tech",
-      AWS_ACCESS_KEY_ID: "neon-key",
-      AWS_SECRET_ACCESS_KEY: "neon-secret",
+      ENDPOINT_URL_S3: "https://br-test.storage.c-10.eu-central-1.aws.neon.tech",
+      S3_ACCESS_KEY_ID: "neon-key",
+      S3_SECRET_ACCESS_KEY: "neon-secret",
     });
     expect(cfg).toEqual({
       endpoint: "https://br-test.storage.c-10.eu-central-1.aws.neon.tech",
@@ -42,6 +39,18 @@ describe("resolveObjectStorageConfigFromEnv", () => {
       bucket: "profile-photos",
       forcePathStyle: true,
     });
+  });
+
+  it("ignores legacy AWS_* and S3_ENDPOINT variable names", () => {
+    const cfg = resolveObjectStorageConfigFromEnv({
+      AWS_ENDPOINT_URL_S3: "https://aws.s3.example",
+      S3_ENDPOINT: "https://legacy.s3.example",
+      AWS_ACCESS_KEY_ID: "aws-key",
+      AWS_SECRET_ACCESS_KEY: "aws-secret",
+      AWS_REGION: "eu-west-1",
+      AWS_S3_BUCKET: "legacy-bucket",
+    });
+    expect(cfg).toBeNull();
   });
 
   it("returns unconfigured adapter when credentials are missing", async () => {
