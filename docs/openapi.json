@@ -318,10 +318,14 @@
                       "properties": {
                         "radarSpaces": {
                           "type": "boolean"
+                        },
+                        "hostMode": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
-                        "radarSpaces"
+                        "radarSpaces",
+                        "hostMode"
                       ],
                       "additionalProperties": false
                     }

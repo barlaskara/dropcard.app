@@ -27,6 +27,8 @@ export interface DropNoteRuntimeEnv {
   moderatorEmails: string[];
   radarSpacesEnabled: boolean;
   radarSpacesAllowlistEmails: string[];
+  hostModeEnabled: boolean;
+  hostModeAllowlistEmails: string[];
   chatRetention: ChatRetentionConfig;
 }
 
@@ -299,6 +301,20 @@ export function resolveDropNoteRuntimeEnv(
     .map((entry) => entry.trim().toLowerCase())
     .filter(Boolean);
 
+  const rawHostModeEnabled = pickEnv(env, isProduction, {
+    localKey: "HOST_MODE_ENABLED_LOCAL",
+    prodKey: "HOST_MODE_ENABLED_PROD",
+    fallbackKey: "HOST_MODE_ENABLED",
+    localDefault: "false",
+    prodDefault: "false",
+  }).toLowerCase();
+  const hostModeEnabled = rawHostModeEnabled === "true" || rawHostModeEnabled === "1";
+
+  const hostModeAllowlistEmails = (env.HOST_MODE_ALLOWLIST_EMAILS ?? "")
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+
   return {
     mode,
     isProduction,
@@ -320,6 +336,8 @@ export function resolveDropNoteRuntimeEnv(
     moderatorEmails,
     radarSpacesEnabled,
     radarSpacesAllowlistEmails,
+    hostModeEnabled,
+    hostModeAllowlistEmails,
     chatRetention: resolveChatRetentionConfig(env),
   };
 }

@@ -27,11 +27,13 @@ export function useAuthed() {
   const ready = useState<boolean>("mb-auth-ready", () => false);
   const features = useState<AuthFeatureFlagsDto>("mb-auth-features", () => ({
     radarSpaces: false,
+    hostMode: false,
   }));
   const user = computed(() => session.value?.user ?? null);
   const authed = computed(() => Boolean(session.value?.user?.id));
   const canAccessRadarSpaces = computed(() => features.value.radarSpaces);
-  return { authed, session, user, ready, features, canAccessRadarSpaces };
+  const canAccessHostMode = computed(() => features.value.radarSpaces && features.value.hostMode);
+  return { authed, session, user, ready, features, canAccessRadarSpaces, canAccessHostMode };
 }
 
 export function setAuthSessionState(next: AppAuthSession | null, broadcast = false): void {
@@ -39,7 +41,7 @@ export function setAuthSessionState(next: AppAuthSession | null, broadcast = fal
   session.value = next;
   ready.value = true;
   if (!next) {
-    features.value = { radarSpaces: false };
+    features.value = { radarSpaces: false, hostMode: false };
   }
   if (broadcast) {
     try {
@@ -60,7 +62,7 @@ export function refreshAuthSession(broadcast = false): Promise<AppAuthSession | 
     .then((res) => {
       const next = res.authenticated && res.user ? { user: res.user } : null;
       session.value = next;
-      features.value = res.features ?? { radarSpaces: false };
+      features.value = res.features ?? { radarSpaces: false, hostMode: false };
       ready.value = true;
       if (broadcast) {
         try {

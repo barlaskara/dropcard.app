@@ -3,11 +3,24 @@ import { normalizeAndValidateBusinessEmail } from "@dropnote/contracts";
 export interface FeatureGateConfig {
   radarSpacesEnabled: boolean;
   radarSpacesAllowlistEmails: string[];
+  hostModeEnabled: boolean;
+  hostModeAllowlistEmails: string[];
 }
 
 export type FeatureGateResult =
   | { allowed: true }
   | { allowed: false; code: "FEATURE_DISABLED"; message: string };
+
+const HOST_MODE_API_PATHS = new Set<string>([
+  "/api/spaces/create",
+  "/api/spaces/toggle",
+  "/api/spaces/delete",
+  "/api/spaces/clear",
+  "/api/spaces/settings",
+  "/api/spaces/offer",
+  "/api/spaces/offers/upsert",
+  "/api/spaces/offers/delete",
+]);
 
 /**
  * Canonicalizes an email address for allowlist comparison (strips Gmail dots and `+tag`
@@ -25,6 +38,23 @@ export function normalizeFeatureGateEmail(rawEmail: string | null | undefined): 
   return trimmed;
 }
 
+function isEmailInAllowlist(email: string | null | undefined, allowlist: string[]): boolean {
+  const normalizedCaller = normalizeFeatureGateEmail(email);
+  if (!normalizedCaller) {
+    return false;
+  }
+
+  const allowedSet = new Set<string>();
+  for (const entry of allowlist) {
+    const normalizedEntry = normalizeFeatureGateEmail(entry);
+    if (normalizedEntry) {
+      allowedSet.add(normalizedEntry);
+    }
+  }
+
+  return allowedSet.has(normalizedCaller);
+}
+
 /**
  * Identifies consumer Radar & Spaces API routes.
  * Host Portal (`/api/host-portal/*`, `/api/host-auth/*`), Admin Console (`/api/console/*`,
@@ -35,28 +65,43 @@ export function isRadarSpacesApiPath(path: string): boolean {
   return pathname === "/api/spaces" || pathname.startsWith("/api/spaces/");
 }
 
+/**
+ * Identifies consumer Host Mode mutation API routes.
+ * Visitor routes, offer reads (`/api/spaces/offers/list`), and Space Feed moderation
+ * (`/api/spaces/feed/moderate`, also used by Console Admins) are intentionally excluded.
+ */
+export function isHostModeApiPath(path: string): boolean {
+  let pathname = (path.split("?")[0] ?? "").trim();
+  if (pathname.length > 1) {
+    pathname = pathname.replace(/\/+$/, "");
+  }
+  return HOST_MODE_API_PATHS.has(pathname);
+}
+
 export function isRadarSpacesEnabledForEmail(
   email: string | null | undefined,
-  config: FeatureGateConfig,
+  config: Pick<FeatureGateConfig, "radarSpacesEnabled" | "radarSpacesAllowlistEmails">,
 ): boolean {
   if (config.radarSpacesEnabled) {
     return true;
   }
 
-  const normalizedCaller = normalizeFeatureGateEmail(email);
-  if (!normalizedCaller) {
+  return isEmailInAllowlist(email, config.radarSpacesAllowlistEmails);
+}
+
+export function isHostModeEnabledForEmail(
+  email: string | null | undefined,
+  config: FeatureGateConfig,
+): boolean {
+  if (!isRadarSpacesEnabledForEmail(email, config)) {
     return false;
   }
 
-  const allowedSet = new Set<string>();
-  for (const entry of config.radarSpacesAllowlistEmails) {
-    const normalizedEntry = normalizeFeatureGateEmail(entry);
-    if (normalizedEntry) {
-      allowedSet.add(normalizedEntry);
-    }
+  if (config.hostModeEnabled) {
+    return true;
   }
 
-  return allowedSet.has(normalizedCaller);
+  return isEmailInAllowlist(email, config.hostModeAllowlistEmails);
 }
 
 export function evaluateFeatureGatePolicy(
@@ -69,13 +114,21 @@ export function evaluateFeatureGatePolicy(
     return { allowed: true };
   }
 
-  if (isRadarSpacesEnabledForEmail(input.email, input)) {
-    return { allowed: true };
+  if (!isRadarSpacesEnabledForEmail(input.email, input)) {
+    return {
+      allowed: false,
+      code: "FEATURE_DISABLED",
+      message: "Radar and Spaces are currently disabled for this release.",
+    };
   }
 
-  return {
-    allowed: false,
-    code: "FEATURE_DISABLED",
-    message: "Radar and Spaces are currently disabled for this release.",
-  };
+  if (isHostModeApiPath(input.path) && !isHostModeEnabledForEmail(input.email, input)) {
+    return {
+      allowed: false,
+      code: "FEATURE_DISABLED",
+      message: "Consumer Host Mode is currently disabled for this release.",
+    };
+  }
+
+  return { allowed: true };
 }

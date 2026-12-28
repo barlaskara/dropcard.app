@@ -19,7 +19,7 @@ useSeoMeta({
   ogDescription: "Create a QR venue or event Space on dropnote.ch.",
 });
 
-const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
+const { authed, ready: authReady, canAccessHostMode } = useAuthed();
 const isOnline = useOnlineStatus();
 const { createPool } = useMatchbox();
 const retrying = ref(false);
@@ -58,7 +58,7 @@ function handleCreateSpace(input: CreatePoolInput) {
     subtitle="Set up a QR venue or event Space on dropnote.ch"
     :back="{ to: '/host', label: 'Host Mode' }"
   >
-    <template v-if="authed && canAccessRadarSpaces" #right>
+    <template v-if="authed && canAccessHostMode" #right>
       <NuxtLink
         to="/spaces"
         class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
@@ -69,7 +69,7 @@ function handleCreateSpace(input: CreatePoolInput) {
     </template>
 
     <OfflineFallbackCard
-      v-if="!isOnline && (!authReady || canAccessRadarSpaces)"
+      v-if="!isOnline && (!authReady || canAccessHostMode)"
       title="You are currently offline"
       description="Creating and registering a new QR Space requires an active internet connection."
       :retrying="retrying"
@@ -85,7 +85,7 @@ function handleCreateSpace(input: CreatePoolInput) {
     </div>
 
     <FeatureUnavailableCard
-      v-else-if="!canAccessRadarSpaces"
+      v-else-if="!canAccessHostMode"
       title="Creating Spaces isn't in this release"
       description="Consumer Space creation is disabled for this release. Use AirNotes, DropCodes, or Quick QRs instead."
       next-path="/spaces/create"

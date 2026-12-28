@@ -193,4 +193,39 @@ describe("resolveDropNoteRuntimeEnv", () => {
     expect(enabled.radarSpacesEnabled).toBe(true);
     expect(enabled.radarSpacesAllowlistEmails).toEqual(["dev@gmail.com", "founder@dropnote.ch"]);
   });
+
+  it("defaults hostModeEnabled to false and resolves _LOCAL/_PROD and allowlist overrides", () => {
+    const prodDefaults = resolveDropNoteRuntimeEnv({ NODE_ENV: "production" });
+    expect(prodDefaults.hostModeEnabled).toBe(false);
+    expect(prodDefaults.hostModeAllowlistEmails).toEqual([]);
+
+    const localDefaults = resolveDropNoteRuntimeEnv({ NODE_ENV: "development" });
+    expect(localDefaults.hostModeEnabled).toBe(false);
+    expect(localDefaults.hostModeAllowlistEmails).toEqual([]);
+
+    const fallbackEnabled = resolveDropNoteRuntimeEnv({
+      NODE_ENV: "production",
+      HOST_MODE_ENABLED: "1",
+      HOST_MODE_ALLOWLIST_EMAILS: " Host@Gmail.com , owner@dropnote.ch ",
+    });
+    expect(fallbackEnabled.hostModeEnabled).toBe(true);
+    expect(fallbackEnabled.hostModeAllowlistEmails).toEqual([
+      "host@gmail.com",
+      "owner@dropnote.ch",
+    ]);
+
+    const localOverride = resolveDropNoteRuntimeEnv({
+      NODE_ENV: "development",
+      HOST_MODE_ENABLED_LOCAL: "true",
+      HOST_MODE_ENABLED_PROD: "false",
+    });
+    expect(localOverride.hostModeEnabled).toBe(true);
+
+    const prodOverride = resolveDropNoteRuntimeEnv({
+      NODE_ENV: "production",
+      HOST_MODE_ENABLED_LOCAL: "true",
+      HOST_MODE_ENABLED_PROD: "false",
+    });
+    expect(prodOverride.hostModeEnabled).toBe(false);
+  });
 });

@@ -12,6 +12,7 @@ export const authSessionUserSchema = z.object({
 
 export const authFeatureFlagsSchema = z.object({
   radarSpaces: z.boolean(),
+  hostMode: z.boolean(),
 });
 
 export const authSessionOutputSchema = z.object({

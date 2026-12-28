@@ -23,7 +23,7 @@ useSeoMeta({
 });
 
 const route = useRoute();
-const { authed, ready: authReady, canAccessRadarSpaces } = useAuthed();
+const { authed, ready: authReady, canAccessRadarSpaces, canAccessHostMode } = useAuthed();
 const { syncPools } = useMatchbox();
 const isOnline = useOnlineStatus();
 const retrying = ref(false);
@@ -105,6 +105,7 @@ function handleOpenFeed(pool: MatchPool) {
           <RefreshCw :class="cn('size-3.5', refreshingSpaces && 'animate-spin')" aria-hidden="true" />
         </button>
         <NuxtLink
+          v-if="canAccessHostMode"
           to="/host"
           class="theme-motion inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80"
         >

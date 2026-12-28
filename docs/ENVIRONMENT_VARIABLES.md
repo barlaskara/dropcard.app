@@ -99,6 +99,7 @@ npx web-push generate-vapid-keys
 | :--- | :--- | :---: | :--- |
 | `NUXT_PUBLIC_MAP_PROVIDER`, `NUXT_PUBLIC_MAP_API_KEY`, `NUXT_PUBLIC_MAP_TILE_URL`, `NUXT_PUBLIC_MAP_ATTRIBUTION` | Same on all servers | Optional *(defaults to keyless `osm`)* | API key from CARTO, MapTiler, Stadia Maps, Mapbox, or Geoapify. Restrict by HTTP Referer (`dropnote.ch`, `*.dropnote.ch`). |
 | `RADAR_SPACES_ENABLED`, `RADAR_SPACES_ALLOWLIST_EMAILS` | Same on all servers | Optional *(default `false`)* | Consumer Radar & Spaces release gate and comma-separated allowlist emails (supports `_LOCAL` / `_PROD` overrides). |
+| `HOST_MODE_ENABLED`, `HOST_MODE_ALLOWLIST_EMAILS` | Same on all servers | Optional *(default `false`)* | Consumer Host Mode gate (Host Mode button on Spaces tab, `/host`, `/spaces/create`, and consumer space-hosting APIs) and comma-separated allowlist emails (supports `_LOCAL` / `_PROD` overrides). Requires Radar & Spaces to be enabled for the user; B2B Host Portal (`host.dropnote.ch`) is unaffected. |
 | `CHAT_PENDING_NOTE_ARCHIVE_DAYS`, `CHAT_PENDING_NOTE_DELETE_DAYS`, `CHAT_ANON_INACTIVITY_DELETE_DAYS` | Same on all servers | Optional *(defaults `7`, `30`, `30`)* | Positive integer retention timers (days). Registered users' joined chats & contacts are never auto-archived or auto-deleted. |
 
 ---

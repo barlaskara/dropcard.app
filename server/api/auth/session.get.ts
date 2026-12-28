@@ -2,19 +2,23 @@ import process from "node:process";
 import type { AuthSessionOutput } from "@dropnote/contracts";
 import { getOptionalAuth } from "../../utils/auth";
 import { getDbPool, hasConfiguredDatabase } from "../../utils/db";
-import { isRadarSpacesEnabledForEmail } from "../../utils/feature-gates";
+import {
+  isHostModeEnabledForEmail,
+  isRadarSpacesEnabledForEmail,
+} from "../../utils/feature-gates";
 import { resolveDropNoteRuntimeEnv } from "../../utils/runtime-env";
 
 export default defineEventHandler(async (event): Promise<AuthSessionOutput> => {
   const auth = await getOptionalAuth(event);
   const runtimeEnv = resolveDropNoteRuntimeEnv(process.env);
   const radarSpaces = isRadarSpacesEnabledForEmail(auth?.email, runtimeEnv);
+  const hostMode = isHostModeEnabledForEmail(auth?.email, runtimeEnv);
 
   if (!auth) {
     return {
       authenticated: false,
       user: null,
-      features: { radarSpaces },
+      features: { radarSpaces, hostMode },
     };
   }
 
@@ -40,6 +44,6 @@ export default defineEventHandler(async (event): Promise<AuthSessionOutput> => {
       hasPasskey: passkeyCount > 0,
       passkeyCount,
     },
-    features: { radarSpaces },
+    features: { radarSpaces, hostMode },
   };
 });

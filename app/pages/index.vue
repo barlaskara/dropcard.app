@@ -24,7 +24,7 @@ useSeoMeta({
     "Create a hand-drawn DropCode or Quick QR Note to open a private anonymous chat with Swiss-grade privacy on dropnote.ch.",
 });
 
-const { authed, canAccessRadarSpaces } = useAuthed();
+const { authed, canAccessRadarSpaces, canAccessHostMode } = useAuthed();
 const { chatsSnapshot } = useNotifications();
 const pendingChatsCount = computed(
   () => chatsSnapshot.value.filter((c) => c.waiting_for_join).length,
@@ -124,7 +124,7 @@ const HOW_IT_WORKS_STEPS = [
             <MapPin class="size-3.5 text-primary" aria-hidden="true" />
             <span>AirNotes</span>
           </NuxtLink>
-          <template v-if="canAccessRadarSpaces">
+          <template v-if="canAccessHostMode">
             <span aria-hidden="true" class="text-border">·</span>
             <NuxtLink to="/host" class="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground hover:underline">
               <span>Host Mode</span>

@@ -1,11 +1,15 @@
 import process from "node:process";
 import { createError, defineEventHandler } from "h3";
 import { getOptionalAuth } from "../utils/auth";
-import { evaluateFeatureGatePolicy, isRadarSpacesApiPath } from "../utils/feature-gates";
+import {
+  evaluateFeatureGatePolicy,
+  isHostModeApiPath,
+  isRadarSpacesApiPath,
+} from "../utils/feature-gates";
 import { resolveDropNoteRuntimeEnv } from "../utils/runtime-env";
 
 /**
- * Enforces the consumer Radar & Spaces release gate across `/api/spaces/*` endpoints.
+ * Enforces the consumer Radar & Spaces and Host Mode release gates across `/api/spaces/*` endpoints.
  * Host Portal, Admin Console, and AirNotes endpoints are untouched.
  */
 export default defineEventHandler(async (event) => {
@@ -14,7 +18,8 @@ export default defineEventHandler(async (event) => {
   }
 
   const runtimeEnv = resolveDropNoteRuntimeEnv(process.env);
-  if (runtimeEnv.radarSpacesEnabled) {
+  const isHostPath = isHostModeApiPath(event.path);
+  if (runtimeEnv.radarSpacesEnabled && (!isHostPath || runtimeEnv.hostModeEnabled)) {
     return;
   }
 
@@ -24,6 +29,8 @@ export default defineEventHandler(async (event) => {
     email: auth?.email,
     radarSpacesEnabled: runtimeEnv.radarSpacesEnabled,
     radarSpacesAllowlistEmails: runtimeEnv.radarSpacesAllowlistEmails,
+    hostModeEnabled: runtimeEnv.hostModeEnabled,
+    hostModeAllowlistEmails: runtimeEnv.hostModeAllowlistEmails,
   });
 
   if (!result.allowed) {
