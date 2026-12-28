@@ -14,6 +14,7 @@ DropNote is a privacy-first IRL icebreaker & ephemeral chat PWA built with **Nux
 | :--- | :--- |
 | [`docs/SKILL.md`](docs/SKILL.md) | Detailed vertical-slice runbook, Spaces 2.0, AirNotes, Print Kit, vision constants, open roadmap |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Full workspace architecture and completed milestone history |
+| [`docs/RADAR_AND_SPACES.md`](docs/RADAR_AND_SPACES.md) | Radar & Spaces user-side behavior, DB tables, atomic Waves, check-in geo, rate limits, purge rules |
 | [`docs/DATABASE_MIGRATION_GUIDE.md`](docs/DATABASE_MIGRATION_GUIDE.md) | 3-role DB setup, migration authoring, backups/restores, `db:check` / `db:purge` |
 | [`docs/SCALING_AND_RUNTIME_REVIEW.md`](docs/SCALING_AND_RUNTIME_REVIEW.md) | Multi-node readiness, event-loop protections, remaining high-scale items |
 | [`docs/ENVIRONMENT_VARIABLES.md`](docs/ENVIRONMENT_VARIABLES.md) | Env vars, multi-server vs. multi-domain rules, secret generation & rotation |
@@ -56,7 +57,7 @@ DropNote is a privacy-first IRL icebreaker & ephemeral chat PWA built with **Nux
 
 ## Database & Migration Guardrails (`db/migrations/`)
 
-- **Immutable applied migrations:** Never edit already-applied migrations (`01`–`09`, SHA-256 checked in `app_migrations.applied_migrations`). Always add a new numbered migration (`10+`).
+- **Immutable applied migrations:** Never edit already-applied migrations (`01`–`18`, SHA-256 checked in `app_migrations.applied_migrations`). Always add a new numbered migration (`19+`).
 - **RLS by default on every new table:** In the same migration file that creates a table, enable RLS, `REVOKE ALL FROM PUBLIC`, grant minimal DML, and add scoped `TO dropnote_app` policies. Put `-- no-transaction` in the first 5 non-empty lines when using `CREATE INDEX CONCURRENTLY`.
 - **3-role least privilege:**
   - **Owner** (`MIGRATION_DATABASE_URL`, direct non-pooler): CLI/CI migrations only.
