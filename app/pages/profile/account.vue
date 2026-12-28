@@ -367,7 +367,7 @@ async function handleDeleteAccount() {
       <!-- Signed-out view -->
       <section
         v-if="!authed && !signingOut"
-        class="surface-card flex flex-wrap items-center justify-between gap-3 p-5"
+        class="surface-card flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between"
       >
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex items-center gap-2">
@@ -385,7 +385,7 @@ async function handleDeleteAccount() {
 
         <NuxtLink
           :to="{ path: '/auth', query: { next: '/profile/account' } }"
-          class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft"
+          class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 self-start rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-soft sm:self-auto"
         >
           <Mail class="size-3.5" aria-hidden="true" />
           <span>Sign in</span>
@@ -395,7 +395,7 @@ async function handleDeleteAccount() {
       <template v-else>
         <!-- 1. Signed-In Email & Sign Out -->
         <section class="surface-card space-y-3 p-5">
-          <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div class="min-w-0 flex-1 space-y-1">
               <div class="flex items-center gap-2">
                 <ShieldCheck class="size-4 shrink-0 text-emerald-500" aria-hidden="true" />
@@ -411,7 +411,7 @@ async function handleDeleteAccount() {
               type="button"
               :disabled="signingOut || deletingAccount"
               :aria-busy="signingOut"
-              class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-4 text-xs font-semibold text-foreground hover:bg-surface-2/80 disabled:cursor-wait disabled:opacity-75"
+              class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 self-start rounded-xl border border-border bg-surface-2 px-4 text-xs font-semibold text-foreground hover:bg-surface-2/80 disabled:cursor-wait disabled:opacity-75 sm:self-auto"
               @click="handleSignOut"
             >
               <Loader2 v-if="signingOut" class="size-3.5 animate-spin text-primary" aria-hidden="true" />
@@ -437,7 +437,7 @@ async function handleDeleteAccount() {
             signingOut ? 'pointer-events-none opacity-60' : '',
           ]"
         >
-          <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div class="min-w-0 flex-1 space-y-1">
               <div class="flex items-center gap-2">
                 <Fingerprint class="size-4 shrink-0 text-primary" aria-hidden="true" />
@@ -448,7 +448,7 @@ async function handleDeleteAccount() {
               </p>
             </div>
 
-            <div class="flex shrink-0 flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
               <span
                 v-if="hasPasskeyOnThisDevice && !loadingPasskeys"
                 class="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-600 dark:text-emerald-400"
@@ -536,7 +536,7 @@ async function handleDeleteAccount() {
                   <span>Cancel</span>
                 </button>
               </form>
-              <div v-else class="flex flex-wrap items-center justify-between gap-2.5">
+              <div v-else class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-xs font-semibold text-foreground">
                     {{ pk.name || "Device Passkey" }}
@@ -573,7 +573,7 @@ async function handleDeleteAccount() {
         <!-- 2b. Unread Email Reminders -->
         <section
           :class="[
-            'surface-card flex flex-wrap items-center justify-between gap-3 p-5 transition-opacity',
+            'surface-card flex flex-col gap-3 p-5 transition-opacity sm:flex-row sm:items-center sm:justify-between',
             signingOut ? 'pointer-events-none opacity-60' : '',
           ]"
         >
@@ -591,7 +591,7 @@ async function handleDeleteAccount() {
             role="switch"
             :aria-checked="emailRemindersEnabled"
             :disabled="emailRemindersBusy || emailRemindersLoading || !isOnline"
-            class="theme-motion inline-flex min-h-10 shrink-0 items-center rounded-xl border border-border px-3.5 text-xs font-semibold disabled:opacity-50"
+            class="theme-motion inline-flex min-h-10 shrink-0 items-center self-start rounded-xl border border-border px-3.5 text-xs font-semibold disabled:opacity-50 sm:self-auto"
             :class="
               emailRemindersEnabled
                 ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
@@ -613,7 +613,7 @@ async function handleDeleteAccount() {
       <!-- 3. Delete Account / Anonymous Device Danger Zone (always visible) -->
       <section
         :class="[
-          'surface-card flex flex-wrap items-center justify-between gap-3 border-destructive/30 bg-destructive/5 p-5 transition-opacity',
+          'surface-card flex flex-col gap-3 border-destructive/30 bg-destructive/5 p-5 transition-opacity sm:flex-row sm:items-center sm:justify-between',
           signingOut ? 'pointer-events-none opacity-60' : '',
         ]"
       >
@@ -631,7 +631,7 @@ async function handleDeleteAccount() {
         <button
           type="button"
           :disabled="signingOut || deletingAccount"
-          class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive/15 px-4 text-xs font-semibold text-destructive hover:bg-destructive/25 disabled:opacity-50"
+          class="theme-motion inline-flex min-h-11 shrink-0 items-center gap-1.5 self-start rounded-xl border border-destructive/30 bg-destructive/15 px-4 text-xs font-semibold text-destructive hover:bg-destructive/25 disabled:opacity-50 sm:self-auto"
           @click="openDeleteAccountModal"
         >
           <Trash2 class="size-3.5" aria-hidden="true" />
