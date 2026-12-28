@@ -70,7 +70,6 @@ export interface RadarChatSummary {
   device_b: string | null;
   participant_a_id: string | null;
   participant_b_id: string | null;
-  expires_at: string | null;
   last_activity_at: string;
 }
 

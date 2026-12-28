@@ -507,7 +507,6 @@ export class InMemoryRadarRepository implements RadarRepository {
       device_b: req.to_device,
       participant_a_id: req.from_user,
       participant_b_id: req.to_user,
-      expires_at: null,
       last_activity_at: new Date().toISOString(),
     });
     return chatId;
@@ -572,7 +571,6 @@ export class InMemoryRadarRepository implements RadarRepository {
       device_b: input.device_b,
       participant_a_id: input.participant_a_id,
       participant_b_id: input.participant_b_id,
-      expires_at: null,
       last_activity_at: input.bound_at,
     });
     return { id };

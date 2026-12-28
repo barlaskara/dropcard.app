@@ -768,7 +768,7 @@ export class PostgresRadarRepository implements RadarRepository {
     if (clauses.length === 0) return [];
 
     const res = await this.deps.getPool().query(
-      `SELECT id, kind, device_a, device_b, participant_a_id, participant_b_id, expires_at, last_activity_at
+      `SELECT id, kind, device_a, device_b, participant_a_id, participant_b_id, last_activity_at
        FROM public.chats
        WHERE left_a_at IS NULL AND left_b_at IS NULL AND frozen_at IS NULL
          AND (${clauses.join(" OR ")})`,
@@ -778,7 +778,6 @@ export class PostgresRadarRepository implements RadarRepository {
       (r) =>
         ({
           ...r,
-          expires_at: toIsoOrNull(r.expires_at),
           last_activity_at: toIso(r.last_activity_at),
         }) as RadarChatSummary,
     );
@@ -911,11 +910,11 @@ export class PostgresRadarRepository implements RadarRepository {
     try {
       const res = await this.deps.getPool().query(
         `INSERT INTO public.chats (
-           kind, expires_at, device_a, device_b,
+           kind, device_a, device_b,
            participant_a_id, participant_b_id,
            bound_at
          )
-         VALUES ('note', NULL, $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::timestamptz)
+         VALUES ('note', $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::timestamptz)
          RETURNING id`,
         [
           input.device_a,
