@@ -370,7 +370,7 @@ export class PostgresHostPortalRepository implements HostPortalRepository {
     if (spaceIds.length === 0) return map;
     const pool = this.getPool();
     const res = await pool.query(
-      `SELECT space_id, count(*)::int AS cnt
+      `SELECT space_id, count(DISTINCT COALESCE(user_id::text, visitor_key))::int AS cnt
        FROM public.pool_checkins
        WHERE space_id = ANY($1::uuid[])
          AND paused_at IS NULL

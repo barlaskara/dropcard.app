@@ -3,6 +3,7 @@ import { getBackendServices, handleDomainError } from "../../../utils/container"
 
 export default defineEventHandler(async (event) => {
   const auth = await requireAuth(event);
+  await enforceRateLimit(event, "spaces:offers:upsert", 20, 60_000);
   const data = await readValidatedBodySafe(event, spaceOfferUpsertInputSchema);
   const identity = await resolveIdentity(event);
   try {

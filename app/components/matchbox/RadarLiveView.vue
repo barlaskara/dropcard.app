@@ -28,7 +28,6 @@ import RadarGridCard from "~/components/matchbox/RadarGridCard.vue";
 import RadarFilterSheet from "~/components/matchbox/RadarFilterSheet.vue";
 import RadarPresenceCard from "~/components/matchbox/RadarPresenceCard.vue";
 import DirectMessageSheet from "~/components/matchbox/DirectMessageSheet.vue";
-import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
 import RadarSpacesHeaderTabs from "~/components/matchbox/RadarSpacesHeaderTabs.vue";
 import SpaceFeedPanel from "~/components/matchbox/SpaceFeedPanel.vue";
 import { setUserRadarEnabled } from "~/composables/useAuthed";
@@ -51,7 +50,6 @@ const {
   activeSpaceIds,
   removedSpaces,
   dismissRemovedSpace,
-  pendingMatches,
   selectedSpaceScope,
   manualView,
   index,
@@ -444,10 +442,6 @@ async function handleManualSync() {
           <span class="shrink-0 font-mono text-[11px] font-bold text-primary">
             {{ sp.offer!.code }}
           </span>
-        </div>
-
-        <div v-if="pendingMatches.length > 0" class="space-y-2">
-          <PendingMatchCard v-for="m in pendingMatches" :key="m.id" :match="m" />
         </div>
 
         <div

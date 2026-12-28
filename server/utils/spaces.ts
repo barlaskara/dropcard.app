@@ -30,9 +30,11 @@ export const GenderSchema = genderOptionSchema;
 export async function computeAccountBalances(userId: string) {
   const presenceRepo = new PostgresPresenceRepository({ getPool: () => getDbPool() });
   const nowMs = Date.now();
-  const [devices, activeMatchCount] = await Promise.all([
+  const nowIso = new Date(nowMs).toISOString();
+  const [devices, activeMatchCount, activeWaves] = await Promise.all([
     presenceRepo.listUserDevicesPresence(userId),
     presenceRepo.countActiveChatsForUser(userId, nowMs),
+    presenceRepo.listActiveOutgoingWaves(userId, nowIso),
   ]);
-  return computeAccountBalancesFromDevices(devices, activeMatchCount, nowMs);
+  return computeAccountBalancesFromDevices(devices, activeMatchCount, nowMs, activeWaves);
 }

@@ -23,6 +23,7 @@ const { authed, ready: authReady, canAccessHostMode } = useAuthed();
 const isOnline = useOnlineStatus();
 const { createPool } = useMatchbox();
 const retrying = ref(false);
+const creating = ref(false);
 
 async function retryConnection() {
   if (retrying.value) return;
@@ -34,21 +35,28 @@ async function retryConnection() {
   }
 }
 
-function handleCreateSpace(input: CreatePoolInput) {
+async function handleCreateSpace(input: CreatePoolInput) {
+  if (creating.value) return;
   if (!isOnline.value) {
     toast.error("You are currently offline. Connect to create a live Space.");
     return;
   }
-  const created = createPool(input);
-  toast.success(`Created "${created.name}"`, {
-    description: input.offer
-      ? `Unique Space QR & coupon ${input.offer.code} ready to print.`
-      : "Unique Space QR ready to print in Host Mode.",
-  });
-  void navigateTo({
-    path: "/host",
-    query: { created: created.id },
-  });
+  creating.value = true;
+  try {
+    const created = await createPool(input);
+    if (!created) return;
+    toast.success(`Created "${created.name}"`, {
+      description: input.offer
+        ? `Unique Space QR & coupon ${input.offer.code} ready to print.`
+        : "Unique Space QR ready to print in Host Mode.",
+    });
+    void navigateTo({
+      path: "/host",
+      query: { created: created.id },
+    });
+  } finally {
+    creating.value = false;
+  }
 }
 </script>
 
@@ -98,6 +106,6 @@ function handleCreateSpace(input: CreatePoolInput) {
       next-path="/spaces/create"
     />
 
-    <HostCreatePoolForm v-else @create-pool="handleCreateSpace" />
+    <HostCreatePoolForm v-else :submitting="creating" @create-pool="handleCreateSpace" />
   </AppShell>
 </template>

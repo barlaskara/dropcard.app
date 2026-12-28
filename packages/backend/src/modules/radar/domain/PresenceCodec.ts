@@ -294,6 +294,12 @@ export function computeAccountBalancesFromDevices(
   devices: Array<{ presence: DevicePresenceMeta }>,
   activeMatchCount: number,
   now = Date.now(),
+  activeWaves?: Array<{
+    to_user_id: string;
+    to_device_id: string | null;
+    created_at: string;
+    expires_at: string;
+  }>,
 ): {
   balance: RadarBalanceDto;
   activeWaveTargetDevices: Set<string>;
@@ -308,6 +314,24 @@ export function computeAccountBalancesFromDevices(
   const activeWaveTargetUsers = new Set<string>();
   const activeDmTargetDevices = new Set<string>();
   const activeDmTargetUsers = new Set<string>();
+
+  if (activeWaves && activeWaves.length > 0) {
+    for (const w of activeWaves) {
+      const expiresMs = Date.parse(w.expires_at);
+      if (!Number.isFinite(expiresMs) || expiresMs <= now) continue;
+      const createdMs = Date.parse(w.created_at);
+      const at = Number.isFinite(createdMs) ? createdMs : now;
+      const key = w.to_user_id || w.to_device_id || "";
+      if (key) {
+        const prev = waveByTarget.get(key);
+        if (prev === undefined || at < prev) {
+          waveByTarget.set(key, at);
+        }
+      }
+      if (w.to_user_id) activeWaveTargetUsers.add(w.to_user_id);
+      if (w.to_device_id) activeWaveTargetDevices.add(w.to_device_id);
+    }
+  }
 
   let latestMeta: DevicePresenceMeta = { mb_p: 1 };
 

@@ -27,6 +27,15 @@ export interface CreatePoolInput {
   offer?: Omit<PoolOffer, "redemptions">;
 }
 
+const props = withDefaults(
+  defineProps<{
+    submitting?: boolean;
+  }>(),
+  {
+    submitting: false,
+  },
+);
+
 const emit = defineEmits<{
   createPool: [input: CreatePoolInput];
 }>();
@@ -45,7 +54,6 @@ const {
   geoError,
   requestGps,
   selectOsmLocation,
-  resetLocationLock,
 } = useLocationLock({ defaultRadiusM: 200 });
 pinLocation.value = true;
 
@@ -115,12 +123,6 @@ function handleSubmit() {
     endsAt: parsedEndsAt,
     offer: offerPayload,
   });
-
-  hostName.value = "";
-  hostBlurb.value = "";
-  endsAtLocal.value = "";
-  resetLocationLock();
-  pinLocation.value = true;
 }
 </script>
 
@@ -354,10 +356,11 @@ function handleSubmit() {
 
     <button
       type="submit"
-      class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-soft"
+      :disabled="props.submitting"
+      class="theme-motion flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-soft disabled:cursor-not-allowed disabled:opacity-60"
     >
       <Plus class="size-4" aria-hidden="true" />
-      <span>Create Space &amp; Generate Unique QR</span>
+      <span>{{ props.submitting ? "Creating Space…" : "Create Space & Generate Unique QR" }}</span>
     </button>
   </form>
 </template>

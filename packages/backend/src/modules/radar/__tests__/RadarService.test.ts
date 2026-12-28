@@ -638,4 +638,86 @@ describe("RadarService", () => {
     expect(ok.ok).toBe(true);
     expect(ok.spaceStatuses.open).toBe("active");
   });
+
+  it("saves coarse coords on open check-in, writes presence once when pruning missing spaces, and deduplicates multi-device counts", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { presence, radar, service } = setupRadar(nowMs);
+    const DEV_ME_2 = "66666666-6666-4666-8666-666666666666";
+    presence.seedDevice({ id: DEV_ME, user_id: "user-me", last_seen_at: new Date(nowMs).toISOString() });
+    presence.seedDevice({ id: DEV_ME_2, user_id: "user-me", last_seen_at: new Date(nowMs).toISOString() });
+
+    let saveCount = 0;
+    const origSave = presence.saveOwnedDevicePresence.bind(presence);
+    presence.saveOwnedDevicePresence = async (...args) => {
+      saveCount += 1;
+      return origSave(...args);
+    };
+
+    const res = await service.checkin(
+      "user-me",
+      { deviceId: DEV_ME },
+      {
+        shortIds: ["open"],
+        joinedSpaceIds: ["open", "gone-space"],
+        activeSpaceIds: ["open", "gone-space"],
+        lat: 47.3769,
+        lng: 8.5417,
+      },
+    );
+    expect(saveCount).toBe(1);
+    expect(res.missingShortIds).toEqual(["gone-space"]);
+    expect(radar.checkins).toHaveLength(1);
+    expect(radar.checkins[0]?.lat).toBe(47.38);
+    expect(radar.checkins[0]?.lng).toBe(8.54);
+    const saved = await presence.getOwnedDevicePresence(DEV_ME, "user-me");
+    expect(saved?.presence.joinedSpaceIds).toEqual(["open"]);
+    expect(saved?.presence.activeSpaceIds).toEqual(["open"]);
+
+    // Second device for same user checks in -> liveVisitors stays 1 (deduplicated by user_id)
+    const res2 = await service.checkin(
+      "user-me",
+      { deviceId: DEV_ME_2 },
+      { shortIds: ["open"], lat: 47.3769, lng: 8.5417 },
+    );
+    expect(radar.checkins).toHaveLength(2);
+    expect(res2.liveVisitorsBySpace.open).toBe(1);
+  });
+
+  it("tracks waves in atomic wave store without mutating devices.label and ignores expired waveTo", async () => {
+    const nowMs = 1_700_000_000_000;
+    const { presence, radar, service } = setupRadar(nowMs);
+    presence.seedDevice({ id: DEV_ME, user_id: "user-me", last_seen_at: new Date(nowMs).toISOString() });
+    presence.seedDevice({
+      id: DEV_PEER,
+      user_id: "user-peer",
+      label: serializeDevicePresence({
+        mb_p: 1,
+        waveTo: [DEV_ME], // legacy non-expiring waveTo MUST NOT trigger mutual match
+      }),
+      last_seen_at: new Date(nowMs).toISOString(),
+    });
+
+    const sent = await service.sendWave("user-me", { deviceId: DEV_ME }, { toDeviceId: DEV_PEER });
+    expect(sent.status).toBe("sent");
+    expect(sent.chatId).toBeNull();
+    expect(sent.balance.waveRemaining).toBe(WAVE_ALLOWANCE - 1);
+    expect(presence.waves).toHaveLength(1);
+
+    const myMeta = await presence.getOwnedDevicePresence(DEV_ME, "user-me");
+    expect(myMeta?.presence.waveTo ?? []).toHaveLength(0);
+    expect(myMeta?.presence.waveLog ?? []).toHaveLength(0);
+
+    // listPeers passes openGeoBounds when Open Nearby + location are active
+    await service.checkin("user-me", { deviceId: DEV_ME }, { shortIds: ["open"], lat: 47.37, lng: 8.54 });
+    let capturedBounds: unknown;
+    const origFind = radar.findLiveCheckinsBySpaceIds.bind(radar);
+    radar.findLiveCheckinsBySpaceIds = async (spaceIds, sinceIso, limit, nowIso, openGeoBounds) => {
+      capturedBounds = openGeoBounds;
+      return origFind(spaceIds, sinceIso, limit, nowIso, openGeoBounds);
+    };
+    await service.listPeers("user-me", { deviceId: DEV_ME }, { shortIds: ["open"], radiusKm: 5 });
+    expect(capturedBounds).toMatchObject({
+      openSpaceId: "space-open",
+    });
+  });
 });

@@ -1,10 +1,7 @@
 import { readSavedTheme } from "~/utils/theme";
 import { OPEN_POOL, createInitialState } from "~~/shared/matchbox/seed";
 import {
-  MATCH_EXPIRY_MS,
-  MAX_ACTIVE_MATCHES,
   roundCoarseCoord,
-  WAVE_REFUND_MS,
   type AppState,
   type PresenceSetup,
   type WaveRecord,
@@ -45,40 +42,6 @@ export function normalizeSpaceLists(presence: PresenceSetup): {
   return { joinedSpaceIds, activeSpaceIds, pool };
 }
 
-export function reconcileAppState(state: AppState, now = Date.now()): AppState {
-  let changed = false;
-  const waves = (state.waves ?? []).map((w) => {
-    if (w.status === "sent" && now - w.sentAt > WAVE_REFUND_MS) {
-      changed = true;
-      return { ...w, status: "refunded" as const };
-    }
-    return w;
-  });
-
-  const matches = state.matches.map((m) => {
-    if (m.status !== "active") return m;
-    if (!m.lastMessageAt && now - m.createdAt > MATCH_EXPIRY_MS) {
-      changed = true;
-      return { ...m, status: "expired" as const };
-    }
-    return m;
-  });
-
-  const activeCount = matches.filter((m) => m.status === "active").length;
-  let promoted = 0;
-  const promotedMatches = matches.map((m) => {
-    if (m.status === "pending" && activeCount + promoted < MAX_ACTIVE_MATCHES) {
-      promoted += 1;
-      changed = true;
-      return { ...m, status: "active" as const, createdAt: now };
-    }
-    return m;
-  });
-
-  if (!changed) return state;
-  return { ...state, waves, matches: promotedMatches };
-}
-
 export function hydrateMatchboxState(): AppState | null {
   try {
     const raw = localStorage.getItem(MATCHBOX_STORAGE_KEY);
@@ -112,7 +75,7 @@ export function hydrateMatchboxState(): AppState | null {
 
         const preferredTheme = readSavedTheme();
 
-        return reconcileAppState({
+        return {
           ...parsed,
           theme: preferredTheme,
           waves: migratedWaves,
@@ -127,7 +90,7 @@ export function hydrateMatchboxState(): AppState | null {
           },
           pools,
           peers: parsed.peers ?? [],
-        });
+        };
       }
     }
   } catch {

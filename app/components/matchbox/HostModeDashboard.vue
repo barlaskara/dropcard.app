@@ -211,12 +211,12 @@ async function handleUpdateSettings(
         :is-qr-expanded="expandedQrPoolId === pool.id"
         @toggle-qr="expandedQrPoolId = expandedQrPoolId === pool.id ? null : pool.id"
         @open-radar="emit('openRadar', pool)"
-        @toggle-active="togglePoolActive(pool.id)"
+        @toggle-active="void togglePoolActive(pool.id)"
         @clear-space="handleClearSpace(pool.id, $event)"
         @update-settings="handleUpdateSettings(pool.id, $event)"
         @upsert-offer-item="void upsertPoolOfferItem(pool.id, $event)"
         @delete-offer-item="void deletePoolOfferItem(pool.id, $event)"
-        @update-offer="updatePoolOffer(pool.id, $event)"
+        @update-offer="void updatePoolOffer(pool.id, $event)"
         @delete="handleDelete(pool.id)"
       />
     </div>

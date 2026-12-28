@@ -4,9 +4,12 @@ import {
   type DevicePresenceMeta,
 } from "../domain/PresenceCodec";
 import type {
+  ActiveWaveRecord,
   InteractionDeviceRecord,
   OwnedDevicePresence,
   PresenceRepository,
+  RecordWaveAtomicInput,
+  RecordWaveAtomicResult,
 } from "../ports/PresenceRepository";
 
 export interface InMemoryDeviceRow {
@@ -19,6 +22,7 @@ export interface InMemoryDeviceRow {
 export class InMemoryPresenceRepository implements PresenceRepository {
   devices = new Map<string, InMemoryDeviceRow>();
   activeChatCountByUser = new Map<string, number>();
+  waves: ActiveWaveRecord[] = [];
 
   seedDevice(row: Partial<InMemoryDeviceRow> & { id: string }): InMemoryDeviceRow {
     const full: InMemoryDeviceRow = {
@@ -88,5 +92,49 @@ export class InMemoryPresenceRepository implements PresenceRepository {
 
   async countActiveChatsForUser(userId: string): Promise<number> {
     return this.activeChatCountByUser.get(userId) ?? 0;
+  }
+
+  async listActiveOutgoingWaves(userId: string, nowIso: string): Promise<ActiveWaveRecord[]> {
+    const nowMs = Date.parse(nowIso);
+    return this.waves
+      .filter((w) => w.from_user_id === userId && Date.parse(w.expires_at) > nowMs)
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  }
+
+  async hasActiveWave(fromUserId: string, toUserId: string, nowIso: string): Promise<boolean> {
+    const nowMs = Date.parse(nowIso);
+    return this.waves.some(
+      (w) =>
+        w.from_user_id === fromUserId &&
+        w.to_user_id === toUserId &&
+        Date.parse(w.expires_at) > nowMs,
+    );
+  }
+
+  async recordWaveAtomic(input: RecordWaveAtomicInput): Promise<RecordWaveAtomicResult> {
+    const activeWaves = await this.listActiveOutgoingWaves(input.fromUserId, input.createdAtIso);
+    if (activeWaves.some((w) => w.to_user_id === input.toUserId)) {
+      return { status: "already_active", activeWaves };
+    }
+    if (activeWaves.length >= input.allowance) {
+      return { status: "limit_reached", activeWaves };
+    }
+
+    const record: ActiveWaveRecord = {
+      from_user_id: input.fromUserId,
+      to_user_id: input.toUserId,
+      to_device_id: input.toDeviceId,
+      created_at: input.createdAtIso,
+      expires_at: input.expiresAtIso,
+    };
+    const existingIdx = this.waves.findIndex(
+      (w) => w.from_user_id === input.fromUserId && w.to_user_id === input.toUserId,
+    );
+    if (existingIdx >= 0) {
+      this.waves[existingIdx] = record;
+    } else {
+      this.waves.push(record);
+    }
+    return { status: "created", activeWaves: [...activeWaves, record] };
   }
 }

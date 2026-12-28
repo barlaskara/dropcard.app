@@ -51,6 +51,29 @@ export interface RadarCheckinRow {
   paused_at: string | null;
   expires_at: string | null;
   verified_qr_at: string | null;
+  lat?: number | null;
+  lng?: number | null;
+}
+
+export interface RadarCheckinUpsertInput {
+  space_id: string;
+  visitor_key: string;
+  device_id: string | null;
+  user_id: string;
+  last_seen_at: string;
+  paused_at: string | null;
+  expires_at: string | null;
+  verified_qr_at: string | null;
+  lat?: number | null;
+  lng?: number | null;
+}
+
+export interface OpenCheckinGeoBounds {
+  openSpaceId: string;
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
 }
 
 export interface RadarProfileSummary {
@@ -97,7 +120,7 @@ export function mapOfferRowToDto(row: RadarSpaceOfferRow): PoolOfferDto {
 
 export interface RadarRepository {
   isUserRadarEnabled?(userId: string): Promise<boolean>;
-  ensureOpenSpace(): Promise<{ id: string; active: boolean } | null>;
+  ensureOpenSpace(): Promise<RadarSpaceRecord | null>;
   findSpacesByShortIds(shortIds: string[]): Promise<RadarSpaceRecord[]>;
   findSpaceByShortId(shortId: string): Promise<RadarSpaceRecord | null>;
   findSpaceByShortIdIlike(shortId: string): Promise<RadarSpaceRecord | null>;
@@ -168,16 +191,12 @@ export interface RadarRepository {
   }): Promise<{ alreadyRedeemed: boolean; redemptions: number }>;
 
   findUserCheckin(spaceId: string, userId: string): Promise<RadarCheckinRow | null>;
-  upsertCheckin(input: {
-    space_id: string;
-    visitor_key: string;
-    device_id: string | null;
-    user_id: string;
-    last_seen_at: string;
-    paused_at: string | null;
-    expires_at: string | null;
-    verified_qr_at: string | null;
-  }): Promise<void>;
+  findUserCheckinsBySpaceIds(
+    spaceIds: string[],
+    userId: string,
+  ): Promise<Map<string, RadarCheckinRow>>;
+  upsertCheckin(input: RadarCheckinUpsertInput): Promise<void>;
+  upsertCheckinsBatch(inputs: RadarCheckinUpsertInput[]): Promise<void>;
   markCheckinPaused(spaceId: string, userId: string, pausedAtIso: string): Promise<void>;
   deleteUserCheckin(spaceId: string, userId: string): Promise<void>;
   deleteDeviceCheckin(spaceId: string, visitorKey: string): Promise<void>;
@@ -185,11 +204,17 @@ export interface RadarRepository {
   findUserCheckinSpaceIds(userId: string): Promise<string[]>;
   deleteUserCheckinsInSpaces(userId: string, spaceIds: string[]): Promise<void>;
   countLiveCheckins(spaceId: string, sinceIso: string, nowIso?: string): Promise<number>;
+  countLiveCheckinsBySpaceIds(
+    spaceIds: string[],
+    sinceIso: string,
+    nowIso?: string,
+  ): Promise<Map<string, number>>;
   findLiveCheckinsBySpaceIds(
     spaceIds: string[],
     sinceIso: string,
     limit: number,
     nowIso?: string,
+    openGeoBounds?: OpenCheckinGeoBounds,
   ): Promise<RadarCheckinRow[]>;
 
   findProfilesByIds(userIds: string[]): Promise<Map<string, RadarProfileSummary>>;

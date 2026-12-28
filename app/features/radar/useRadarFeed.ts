@@ -70,7 +70,6 @@ export function useRadarFeed() {
     setRemoteBalance,
     setPresence,
     syncPools,
-    pendingMatches,
   } = useMatchbox();
 
   const selectedSpaceScope = ref<string>(
@@ -272,6 +271,7 @@ export function useRadarFeed() {
       !readViewCache<boolean>(checkinKey, TTL_RADAR_CHECKIN_HEARTBEAT_MS)?.fresh;
 
     const run = async () => {
+      const seq = ++refreshSeq;
       loadingPeers.value = true;
       radarError.value = null;
 
@@ -298,12 +298,14 @@ export function useRadarFeed() {
             filterMinAge: filters.minAge,
             filterMaxAge: filters.maxAge,
           });
+          if (seq !== refreshSeq || unmounted) return;
           writeViewCache(checkinKey, true);
           if (checkinRes?.balance) setRemoteBalance(checkinRes.balance);
           if (checkinRes?.missingShortIds?.length) {
             markSpacesRemoved(checkinRes.missingShortIds, true);
           }
         } catch {
+          if (seq !== refreshSeq || unmounted) return;
           // keep reading peers even if heartbeat skipped
         }
       }
@@ -317,6 +319,7 @@ export function useRadarFeed() {
           filterMinAge: filters.minAge,
           filterMaxAge: filters.maxAge,
         });
+        if (seq !== refreshSeq || unmounted) return;
         if (res?.balance) {
           setRemoteBalance(res.balance);
         }
@@ -345,11 +348,14 @@ export function useRadarFeed() {
         applySnapshot(snapshot);
         writeViewCache(`${RADAR_PEERS_PREFIX}${buildRadarQueryKey()}`, snapshot);
       } catch (e) {
+        if (seq !== refreshSeq || unmounted) return;
         if (!isNetworkOfflineError(e)) {
           radarError.value = sanitizeErrorMessage(e, "Could not load nearby visitors right now.");
         }
       } finally {
-        loadingPeers.value = false;
+        if (seq === refreshSeq) {
+          loadingPeers.value = false;
+        }
       }
     };
 
@@ -361,7 +367,20 @@ export function useRadarFeed() {
   }
 
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
+  let refreshSeq = 0;
   let unmounted = false;
+
+  function canRunRadar(): boolean {
+    return (
+      !unmounted &&
+      authReady.value &&
+      authed.value &&
+      canAccessRadarSpaces.value &&
+      userRadarEnabled.value &&
+      deviceReady.value &&
+      isOnline.value
+    );
+  }
 
   function clearPollTimer() {
     if (pollTimer) {
@@ -377,21 +396,12 @@ export function useRadarFeed() {
 
   function scheduleNextPoll() {
     clearPollTimer();
-    if (
-      unmounted ||
-      !authReady.value ||
-      !authed.value ||
-      !canAccessRadarSpaces.value ||
-      !userRadarEnabled.value ||
-      !deviceReady.value ||
-      !isOnline.value ||
-      !isTabVisible()
-    ) {
+    if (!canRunRadar() || !isTabVisible()) {
       return;
     }
     pollTimer = setTimeout(() => {
       pollTimer = null;
-      if (unmounted || !isOnline.value || !isTabVisible()) return;
+      if (!canRunRadar() || !isTabVisible()) return;
       void refreshRadar({ force: true }).finally(() => {
         scheduleNextPoll();
       });
@@ -400,6 +410,7 @@ export function useRadarFeed() {
 
   function onVisibilityChange() {
     if (isTabVisible()) {
+      if (!canRunRadar()) return;
       void refreshRadar();
       scheduleNextPoll();
     } else {
@@ -651,7 +662,6 @@ export function useRadarFeed() {
     activeSpaceIds,
     removedSpaces,
     dismissRemovedSpace,
-    pendingMatches,
     selectedSpaceScope,
     manualView,
     index,

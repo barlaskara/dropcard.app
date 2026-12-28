@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { Check, Copy, TicketPercent } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { useCopyFeedback } from "~/composables/useCopyFeedback";
@@ -20,6 +20,7 @@ const props = withDefaults(
 
 const { state, redeemMatchOffer } = useMatchbox();
 const { copied, copyText } = useCopyFeedback();
+const redeeming = ref(false);
 
 const offer = computed(() => (props.pool.offer?.active ? props.pool.offer : null));
 const redeemKey = computed(() => `${props.pool.id}:${props.contextId}`);
@@ -30,13 +31,18 @@ function handleCopy() {
   void copyText(offer.value.code, `Copied ${offer.value.code}`);
 }
 
-function handleRedeem() {
-  if (!offer.value || isRedeemed.value) return;
-  const ok = redeemMatchOffer(props.pool.id, props.contextId);
-  if (ok) {
-    toast.success("Matched perk activated", {
-      description: `Show code ${offer.value.code} at ${props.pool.name} when ordering together.`,
-    });
+async function handleRedeem() {
+  if (!offer.value || isRedeemed.value || redeeming.value) return;
+  redeeming.value = true;
+  try {
+    const ok = await redeemMatchOffer(props.pool.id, props.contextId);
+    if (ok) {
+      toast.success("Matched perk activated", {
+        description: `Show code ${offer.value.code} at ${props.pool.name} when ordering together.`,
+      });
+    }
+  } finally {
+    redeeming.value = false;
   }
 }
 </script>
@@ -109,7 +115,7 @@ function handleRedeem() {
 
           <button
             type="button"
-            :disabled="isRedeemed"
+            :disabled="isRedeemed || redeeming"
             :class="
               cn(
                 'theme-motion inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-semibold',

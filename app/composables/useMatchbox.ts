@@ -5,7 +5,6 @@ import {
   hydrateMatchboxState,
   normalizeSpaceLists,
   persistMatchboxState,
-  reconcileAppState,
 } from "~/features/radar/storage";
 import { useMatchSafety } from "~/features/radar/useMatchSafety";
 import { useSpaceActions } from "~/features/radar/useSpaceActions";
@@ -27,6 +26,30 @@ import {
 } from "~~/shared/matchbox/types";
 
 let syncStarted = false;
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingPersistState: AppState | null = null;
+
+function flushPendingPersist() {
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (pendingPersistState) {
+    const toWrite = pendingPersistState;
+    pendingPersistState = null;
+    persistMatchboxState(toWrite);
+  }
+}
+
+function schedulePersist(val: AppState) {
+  pendingPersistState = val;
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+  }
+  persistTimer = setTimeout(() => {
+    flushPendingPersist();
+  }, 300);
+}
 
 export function useMatchbox() {
   const state = useState<AppState>("matchbox-state", () => createInitialState());
@@ -151,10 +174,12 @@ export function useMatchbox() {
       state,
       (val) => {
         if (!loaded.value) return;
-        persistMatchboxState(val);
+        schedulePersist(val);
       },
       { deep: true },
     );
+
+    window.addEventListener("pagehide", flushPendingPersist);
 
     watch(
       [authed, canAccessRadarSpaces, userRadarEnabled],
@@ -170,41 +195,21 @@ export function useMatchbox() {
       },
       { immediate: true },
     );
-
-    setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      const next = reconcileAppState(state.value);
-      if (next !== state.value) {
-        state.value = next;
-      }
-    }, 15_000);
   };
 
-  const waveBalance = computed(() => {
-    if (authed.value && remoteBalance.value) {
-      return remoteBalance.value.waveRemaining;
-    }
-    const spent = (state.value.waves ?? []).filter(
-      (w) => w.status === "sent" || w.status === "accepted",
-    ).length;
-    return Math.max(0, WAVE_ALLOWANCE - spent);
-  });
+  const waveBalance = computed(() =>
+    authed.value && remoteBalance.value ? remoteBalance.value.waveRemaining : WAVE_ALLOWANCE,
+  );
 
-  const dmBalance = computed(() => {
-    if (authed.value && remoteBalance.value) {
-      return remoteBalance.value.dmRemaining;
-    }
-    return DM_ALLOWANCE;
-  });
+  const dmBalance = computed(() =>
+    authed.value && remoteBalance.value ? remoteBalance.value.dmRemaining : DM_ALLOWANCE,
+  );
 
-  const activeMatches = computed(() => state.value.matches.filter((m) => m.status === "active"));
   const activeMatchCount = computed(() =>
     authed.value && remoteBalance.value?.activeMatchCount !== undefined
       ? remoteBalance.value.activeMatchCount
-      : activeMatches.value.length,
+      : 0,
   );
-  const pendingMatches = computed(() => state.value.matches.filter((m) => m.status === "pending"));
-  const peer = (id: string) => state.value.peers.find((p) => p.id === id);
 
   const setTheme = (theme: ThemeName) => {
     state.value = { ...state.value, theme };
@@ -244,18 +249,11 @@ export function useMatchbox() {
     syncPools: spaceActions.syncPools,
     waveBalance,
     dmBalance,
-    activeMatches,
     activeMatchCount,
-    pendingMatches,
-    peer,
     setTheme,
     completeOnboarding,
     setIdentity,
     setPresence: spaceActions.setPresence,
-    sendWave: safety.sendWave,
-    sendMessageRequest: safety.sendMessageRequest,
-    passPeer: safety.passPeer,
-    closeMatch: safety.closeMatch,
     isBlocked: safety.isBlocked,
     blockTarget: safety.blockTarget,
     unblockTarget: safety.unblockTarget,

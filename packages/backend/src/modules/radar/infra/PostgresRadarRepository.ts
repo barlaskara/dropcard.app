@@ -7,8 +7,10 @@ import type { Pool } from "pg";
 import { ConflictError, InternalError } from "../../../kernel/errors";
 import { isUniqueViolation, isValidUuid, toIso, toIsoOrNull, toNumber } from "../../../kernel/pgHelpers";
 import type {
+  OpenCheckinGeoBounds,
   RadarChatSummary,
   RadarCheckinRow,
+  RadarCheckinUpsertInput,
   RadarProfileSummary,
   RadarRepository,
   RadarSpaceOfferRow,
@@ -67,6 +69,8 @@ function mapCheckinRow(r: Record<string, any>): RadarCheckinRow {
     paused_at: toIsoOrNull(r.paused_at),
     expires_at: toIsoOrNull(r.expires_at),
     verified_qr_at: toIsoOrNull(r.verified_qr_at),
+    lat: r.lat != null ? Number(r.lat) : null,
+    lng: r.lng != null ? Number(r.lng) : null,
   } as RadarCheckinRow;
 }
 
@@ -85,7 +89,7 @@ export class PostgresRadarRepository implements RadarRepository {
     return Boolean((res.rows[0] as { radar_enabled?: boolean } | undefined)?.radar_enabled);
   }
 
-  async ensureOpenSpace(): Promise<{ id: string; active: boolean } | null> {
+  async ensureOpenSpace(): Promise<RadarSpaceRecord | null> {
     const pool = this.deps.getPool();
     await pool.query(
       `INSERT INTO public.spaces (short_id, name, category, description, active)
@@ -93,9 +97,10 @@ export class PostgresRadarRepository implements RadarRepository {
        ON CONFLICT (short_id) DO NOTHING`,
     );
     const res = await pool.query(
-      `SELECT id, active FROM public.spaces WHERE short_id = 'open' LIMIT 1`,
+      `SELECT ${SPACE_SELECT_COLS} FROM public.spaces WHERE short_id = 'open' LIMIT 1`,
     );
-    return (res.rows[0] as { id: string; active: boolean } | undefined) ?? null;
+    const row = res.rows[0] as Record<string, unknown> | undefined;
+    return row ? mapPgSpaceRow(row) : null;
   }
 
   async findSpacesByShortIds(shortIds: string[]): Promise<RadarSpaceRecord[]> {
@@ -119,21 +124,12 @@ export class PostgresRadarRepository implements RadarRepository {
   }
 
   async findSpaceByShortIdIlike(shortId: string): Promise<RadarSpaceRecord | null> {
-    const pool = this.deps.getPool();
-    const lower = shortId.trim().toLowerCase();
-    const exactRes = await pool.query(
-      `SELECT ${SPACE_SELECT_COLS} FROM public.spaces WHERE short_id = $1 LIMIT 1`,
-      [lower],
-    );
-    if (exactRes.rows[0]) {
-      return mapPgSpaceRow(exactRes.rows[0] as Record<string, unknown>);
-    }
-
-    const escaped = shortId.trim().replace(/[\\%_]/g, "\\$&");
-    const res = await pool.query(
-      `SELECT ${SPACE_SELECT_COLS} FROM public.spaces WHERE short_id ILIKE $1 LIMIT 1`,
-      [escaped],
-    );
+    const res = await this.deps
+      .getPool()
+      .query(
+        `SELECT ${SPACE_SELECT_COLS} FROM public.spaces WHERE lower(short_id) = lower($1) LIMIT 1`,
+        [shortId.trim()],
+      );
     return res.rows[0] ? mapPgSpaceRow(res.rows[0] as Record<string, unknown>) : null;
   }
 
@@ -585,7 +581,7 @@ export class PostgresRadarRepository implements RadarRepository {
 
   async findUserCheckin(spaceId: string, userId: string): Promise<RadarCheckinRow | null> {
     const res = await this.deps.getPool().query(
-      `SELECT space_id, visitor_key, device_id, user_id, last_seen_at, paused_at, expires_at, verified_qr_at
+      `SELECT space_id, visitor_key, device_id, user_id, last_seen_at, paused_at, expires_at, verified_qr_at, lat, lng
        FROM public.pool_checkins
        WHERE space_id = $1::uuid AND user_id = $2::uuid
        ORDER BY last_seen_at DESC
@@ -595,29 +591,45 @@ export class PostgresRadarRepository implements RadarRepository {
     return res.rows[0] ? mapCheckinRow(res.rows[0] as Record<string, any>) : null;
   }
 
-  async upsertCheckin(input: {
-    space_id: string;
-    visitor_key: string;
-    device_id: string | null;
-    user_id: string;
-    last_seen_at: string;
-    paused_at: string | null;
-    expires_at: string | null;
-    verified_qr_at: string | null;
-  }): Promise<void> {
+  async findUserCheckinsBySpaceIds(
+    spaceIds: string[],
+    userId: string,
+  ): Promise<Map<string, RadarCheckinRow>> {
+    const out = new Map<string, RadarCheckinRow>();
+    const valid = spaceIds.filter(isValidUuid);
+    if (valid.length === 0 || !isValidUuid(userId)) return out;
+    const res = await this.deps.getPool().query(
+      `SELECT space_id, visitor_key, device_id, user_id, last_seen_at, paused_at, expires_at, verified_qr_at, lat, lng
+       FROM public.pool_checkins
+       WHERE space_id = ANY($1::uuid[]) AND user_id = $2::uuid
+       ORDER BY last_seen_at DESC`,
+      [valid, userId],
+    );
+    for (const raw of res.rows as Array<Record<string, any>>) {
+      const row = mapCheckinRow(raw);
+      if (!out.has(row.space_id)) {
+        out.set(row.space_id, row);
+      }
+    }
+    return out;
+  }
+
+  async upsertCheckin(input: RadarCheckinUpsertInput): Promise<void> {
     await this.deps.getPool().query(
       `INSERT INTO public.pool_checkins (
          space_id, visitor_key, device_id, user_id,
-         last_seen_at, paused_at, expires_at, verified_qr_at
+         last_seen_at, paused_at, expires_at, verified_qr_at, lat, lng
        )
-       VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5::timestamptz, $6::timestamptz, $7::timestamptz, $8::timestamptz)
+       VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5::timestamptz, $6::timestamptz, $7::timestamptz, $8::timestamptz, $9, $10)
        ON CONFLICT (space_id, visitor_key) DO UPDATE SET
          device_id = EXCLUDED.device_id,
          user_id = EXCLUDED.user_id,
          last_seen_at = EXCLUDED.last_seen_at,
          paused_at = EXCLUDED.paused_at,
          expires_at = EXCLUDED.expires_at,
-         verified_qr_at = EXCLUDED.verified_qr_at`,
+         verified_qr_at = EXCLUDED.verified_qr_at,
+         lat = EXCLUDED.lat,
+         lng = EXCLUDED.lng`,
       [
         input.space_id,
         input.visitor_key,
@@ -627,6 +639,57 @@ export class PostgresRadarRepository implements RadarRepository {
         input.paused_at,
         input.expires_at,
         input.verified_qr_at,
+        input.lat ?? null,
+        input.lng ?? null,
+      ],
+    );
+  }
+
+  async upsertCheckinsBatch(inputs: RadarCheckinUpsertInput[]): Promise<void> {
+    if (inputs.length === 0) return;
+    // Deduplicate by (space_id, visitor_key) so UNNEST upsert cannot hit the same row twice
+    const dedup = new Map<string, RadarCheckinUpsertInput>();
+    for (const item of inputs) {
+      dedup.set(`${item.space_id}:${item.visitor_key}`, item);
+    }
+    const batch = Array.from(dedup.values());
+    await this.deps.getPool().query(
+      `INSERT INTO public.pool_checkins (
+         space_id, visitor_key, device_id, user_id,
+         last_seen_at, paused_at, expires_at, verified_qr_at, lat, lng
+       )
+       SELECT * FROM UNNEST(
+         $1::uuid[],
+         $2::text[],
+         $3::uuid[],
+         $4::uuid[],
+         $5::timestamptz[],
+         $6::timestamptz[],
+         $7::timestamptz[],
+         $8::timestamptz[],
+         $9::double precision[],
+         $10::double precision[]
+       )
+       ON CONFLICT (space_id, visitor_key) DO UPDATE SET
+         device_id = EXCLUDED.device_id,
+         user_id = EXCLUDED.user_id,
+         last_seen_at = EXCLUDED.last_seen_at,
+         paused_at = EXCLUDED.paused_at,
+         expires_at = EXCLUDED.expires_at,
+         verified_qr_at = EXCLUDED.verified_qr_at,
+         lat = EXCLUDED.lat,
+         lng = EXCLUDED.lng`,
+      [
+        batch.map((i) => i.space_id),
+        batch.map((i) => i.visitor_key),
+        batch.map((i) => i.device_id),
+        batch.map((i) => i.user_id),
+        batch.map((i) => i.last_seen_at),
+        batch.map((i) => i.paused_at),
+        batch.map((i) => i.expires_at),
+        batch.map((i) => i.verified_qr_at),
+        batch.map((i) => i.lat ?? null),
+        batch.map((i) => i.lng ?? null),
       ],
     );
   }
@@ -689,7 +752,7 @@ export class PostgresRadarRepository implements RadarRepository {
     nowIso = new Date().toISOString(),
   ): Promise<number> {
     const res = await this.deps.getPool().query(
-      `SELECT count(*)::int AS cnt
+      `SELECT count(DISTINCT COALESCE(user_id::text, visitor_key))::int AS cnt
        FROM public.pool_checkins
        WHERE space_id = $1::uuid
          AND paused_at IS NULL
@@ -700,24 +763,68 @@ export class PostgresRadarRepository implements RadarRepository {
     return toNumber(res.rows[0]?.cnt, 0);
   }
 
-  async findLiveCheckinsBySpaceIds(
+  async countLiveCheckinsBySpaceIds(
     spaceIds: string[],
     sinceIso: string,
-    limit: number,
     nowIso = new Date().toISOString(),
-  ): Promise<RadarCheckinRow[]> {
+  ): Promise<Map<string, number>> {
+    const map = new Map<string, number>();
     const valid = spaceIds.filter(isValidUuid);
-    if (valid.length === 0) return [];
+    if (valid.length === 0) return map;
     const res = await this.deps.getPool().query(
-      `SELECT space_id, visitor_key, device_id, user_id, last_seen_at, paused_at, expires_at, verified_qr_at
+      `SELECT space_id, count(DISTINCT COALESCE(user_id::text, visitor_key))::int AS cnt
        FROM public.pool_checkins
        WHERE space_id = ANY($1::uuid[])
          AND paused_at IS NULL
          AND last_seen_at >= $2::timestamptz
          AND (expires_at IS NULL OR expires_at > $3::timestamptz)
+       GROUP BY space_id`,
+      [valid, sinceIso, nowIso],
+    );
+    for (const row of res.rows as Array<{ space_id: string; cnt: number }>) {
+      map.set(row.space_id, toNumber(row.cnt, 0));
+    }
+    return map;
+  }
+
+  async findLiveCheckinsBySpaceIds(
+    spaceIds: string[],
+    sinceIso: string,
+    limit: number,
+    nowIso = new Date().toISOString(),
+    openGeoBounds?: OpenCheckinGeoBounds,
+  ): Promise<RadarCheckinRow[]> {
+    const valid = spaceIds.filter(isValidUuid);
+    if (valid.length === 0) return [];
+    const params: unknown[] = [valid, sinceIso, nowIso, limit];
+    let geoClause = "";
+    if (openGeoBounds && isValidUuid(openGeoBounds.openSpaceId)) {
+      params.push(
+        openGeoBounds.openSpaceId,
+        openGeoBounds.minLat,
+        openGeoBounds.maxLat,
+        openGeoBounds.minLng,
+        openGeoBounds.maxLng,
+      );
+      geoClause = `
+         AND (
+           space_id <> $5::uuid
+           OR (
+             (lat IS NOT NULL AND lng IS NOT NULL AND lat BETWEEN $6 AND $7 AND lng BETWEEN $8 AND $9)
+             OR (lat IS NULL AND lng IS NULL)
+           )
+         )`;
+    }
+    const res = await this.deps.getPool().query(
+      `SELECT space_id, visitor_key, device_id, user_id, last_seen_at, paused_at, expires_at, verified_qr_at, lat, lng
+       FROM public.pool_checkins
+       WHERE space_id = ANY($1::uuid[])
+         AND paused_at IS NULL
+         AND last_seen_at >= $2::timestamptz
+         AND (expires_at IS NULL OR expires_at > $3::timestamptz)${geoClause}
        ORDER BY last_seen_at DESC
        LIMIT $4`,
-      [valid, sinceIso, nowIso, limit],
+      params,
     );
     return (res.rows as Array<Record<string, any>>).map(mapCheckinRow);
   }

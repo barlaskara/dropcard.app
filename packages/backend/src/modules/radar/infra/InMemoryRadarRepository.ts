@@ -1,7 +1,9 @@
 import type { ChatRealtimeMessage, PoolOfferInputDto } from "@dropnote/contracts";
 import type {
+  OpenCheckinGeoBounds,
   RadarChatSummary,
   RadarCheckinRow,
+  RadarCheckinUpsertInput,
   RadarProfileSummary,
   RadarRepository,
   RadarSpaceOfferRow,
@@ -30,9 +32,9 @@ export class InMemoryRadarRepository implements RadarRepository {
     return this.radarEnabledByUser.get(userId) ?? true;
   }
 
-  async ensureOpenSpace(): Promise<{ id: string; active: boolean } | null> {
+  async ensureOpenSpace(): Promise<RadarSpaceRecord | null> {
     const existing = this.spaces.find((s) => s.short_id === "open");
-    if (existing) return { id: existing.id, active: Boolean(existing.active) };
+    if (existing) return existing;
 
     const created: RadarSpaceRecord = {
       id: "space-open",
@@ -55,7 +57,7 @@ export class InMemoryRadarRepository implements RadarRepository {
       created_at: new Date().toISOString(),
     };
     this.spaces.push(created);
-    return { id: created.id, active: true };
+    return created;
   }
 
   async findSpacesByShortIds(shortIds: string[]): Promise<RadarSpaceRecord[]> {
@@ -345,20 +347,28 @@ export class InMemoryRadarRepository implements RadarRepository {
 
   async findUserCheckin(spaceId: string, userId: string): Promise<RadarCheckinRow | null> {
     return (
-      this.checkins.find((c) => c.space_id === spaceId && c.user_id === userId) ?? null
+      this.checkins
+        .filter((c) => c.space_id === spaceId && c.user_id === userId)
+        .sort((a, b) => Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at))[0] ?? null
     );
   }
 
-  async upsertCheckin(input: {
-    space_id: string;
-    visitor_key: string;
-    device_id: string | null;
-    user_id: string;
-    last_seen_at: string;
-    paused_at: string | null;
-    expires_at: string | null;
-    verified_qr_at: string | null;
-  }): Promise<void> {
+  async findUserCheckinsBySpaceIds(
+    spaceIds: string[],
+    userId: string,
+  ): Promise<Map<string, RadarCheckinRow>> {
+    const out = new Map<string, RadarCheckinRow>();
+    const set = new Set(spaceIds);
+    const matching = this.checkins
+      .filter((c) => set.has(c.space_id) && c.user_id === userId)
+      .sort((a, b) => Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at));
+    for (const row of matching) {
+      if (!out.has(row.space_id)) out.set(row.space_id, row);
+    }
+    return out;
+  }
+
+  async upsertCheckin(input: RadarCheckinUpsertInput): Promise<void> {
     const existing = this.checkins.find(
       (c) => c.space_id === input.space_id && c.visitor_key === input.visitor_key,
     );
@@ -369,8 +379,16 @@ export class InMemoryRadarRepository implements RadarRepository {
       existing.paused_at = input.paused_at;
       existing.expires_at = input.expires_at;
       existing.verified_qr_at = input.verified_qr_at;
+      existing.lat = input.lat ?? null;
+      existing.lng = input.lng ?? null;
     } else {
-      this.checkins.push({ ...input });
+      this.checkins.push({ ...input, lat: input.lat ?? null, lng: input.lng ?? null });
+    }
+  }
+
+  async upsertCheckinsBatch(inputs: RadarCheckinUpsertInput[]): Promise<void> {
+    for (const item of inputs) {
+      await this.upsertCheckin(item);
     }
   }
 
@@ -414,15 +432,41 @@ export class InMemoryRadarRepository implements RadarRepository {
     sinceIso: string,
     nowIso = new Date().toISOString(),
   ): Promise<number> {
+    const counts = await this.countLiveCheckinsBySpaceIds([spaceId], sinceIso, nowIso);
+    return counts.get(spaceId) ?? 0;
+  }
+
+  async countLiveCheckinsBySpaceIds(
+    spaceIds: string[],
+    sinceIso: string,
+    nowIso = new Date().toISOString(),
+  ): Promise<Map<string, number>> {
+    const set = new Set(spaceIds);
     const sinceMs = Date.parse(sinceIso);
     const nowMs = Date.parse(nowIso);
-    return this.checkins.filter(
-      (c) =>
-        c.space_id === spaceId &&
-        c.paused_at == null &&
-        Date.parse(c.last_seen_at) >= sinceMs &&
-        (c.expires_at == null || Date.parse(c.expires_at) > nowMs),
-    ).length;
+    const distinctBySpace = new Map<string, Set<string>>();
+    for (const c of this.checkins) {
+      if (
+        !set.has(c.space_id) ||
+        c.paused_at != null ||
+        Date.parse(c.last_seen_at) < sinceMs ||
+        (c.expires_at != null && Date.parse(c.expires_at) <= nowMs)
+      ) {
+        continue;
+      }
+      const key = c.user_id ?? c.visitor_key;
+      let bucket = distinctBySpace.get(c.space_id);
+      if (!bucket) {
+        bucket = new Set<string>();
+        distinctBySpace.set(c.space_id, bucket);
+      }
+      bucket.add(key);
+    }
+    const out = new Map<string, number>();
+    for (const [spaceId, bucket] of distinctBySpace.entries()) {
+      out.set(spaceId, bucket.size);
+    }
+    return out;
   }
 
   async findLiveCheckinsBySpaceIds(
@@ -430,18 +474,33 @@ export class InMemoryRadarRepository implements RadarRepository {
     sinceIso: string,
     limit: number,
     nowIso = new Date().toISOString(),
+    openGeoBounds?: OpenCheckinGeoBounds,
   ): Promise<RadarCheckinRow[]> {
     const set = new Set(spaceIds);
     const sinceMs = Date.parse(sinceIso);
     const nowMs = Date.parse(nowIso);
     return this.checkins
-      .filter(
-        (c) =>
-          set.has(c.space_id) &&
-          c.paused_at == null &&
-          Date.parse(c.last_seen_at) >= sinceMs &&
-          (c.expires_at == null || Date.parse(c.expires_at) > nowMs),
-      )
+      .filter((c) => {
+        if (
+          !set.has(c.space_id) ||
+          c.paused_at != null ||
+          Date.parse(c.last_seen_at) < sinceMs ||
+          (c.expires_at != null && Date.parse(c.expires_at) <= nowMs)
+        ) {
+          return false;
+        }
+        if (openGeoBounds && c.space_id === openGeoBounds.openSpaceId) {
+          if (c.lat != null && c.lng != null) {
+            return (
+              c.lat >= openGeoBounds.minLat &&
+              c.lat <= openGeoBounds.maxLat &&
+              c.lng >= openGeoBounds.minLng &&
+              c.lng <= openGeoBounds.maxLng
+            );
+          }
+        }
+        return true;
+      })
       .sort((a, b) => Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at))
       .slice(0, limit);
   }

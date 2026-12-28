@@ -46,6 +46,11 @@ export function useSpaceFeed() {
   const commentsByPost = ref<Record<string, SpaceFeedCommentDto[]>>({});
   const loadingCommentsByPost = ref<Record<string, boolean>>({});
   const lastFeedKey = ref<string | null>(null);
+  const currentShortId = ref<string | null>(null);
+
+  function feedPrefixFor(shortId: string | null): string {
+    return shortId ? `${FEED_CACHE_PREFIX}${shortId}:` : FEED_CACHE_PREFIX;
+  }
 
   function buildFeedKey(shortId: string, includePending: boolean): string {
     return `${FEED_CACHE_PREFIX}${shortId}:${sort.value}:${includePending ? "1" : "0"}`;
@@ -67,6 +72,7 @@ export function useSpaceFeed() {
   ) {
     const cacheKey = buildFeedKey(shortId, includePending);
     lastFeedKey.value = cacheKey;
+    currentShortId.value = shortId;
 
     const cached = readViewCache<CachedSpaceFeedPayload>(cacheKey, TTL_SPACE_FEED_POSTS_MS);
     if (cached) {
@@ -124,7 +130,7 @@ export function useSpaceFeed() {
         body: trimmed,
       });
       posts.value = [res.post, ...posts.value];
-      invalidateViewCachePrefix(FEED_CACHE_PREFIX);
+      invalidateViewCachePrefix(feedPrefixFor(shortId));
       toast.success(
         res.post.status === "pending"
           ? "Submitted for host approval"
@@ -148,7 +154,7 @@ export function useSpaceFeed() {
     try {
       const res = await apiClient.spaceFeed.editPost({ postId, body: trimmed });
       posts.value = posts.value.map((p) => (p.id === postId ? res.post : p));
-      invalidateViewCachePrefix(FEED_CACHE_PREFIX);
+      invalidateViewCachePrefix(feedPrefixFor(currentShortId.value));
       toast.success("Post updated.");
       return true;
     } catch (e) {
@@ -175,7 +181,7 @@ export function useSpaceFeed() {
             }
           : p,
       );
-      invalidateViewCachePrefix(FEED_CACHE_PREFIX);
+      invalidateViewCachePrefix(feedPrefixFor(currentShortId.value));
     } catch (e) {
       toast.error(sanitizeErrorMessage(e, "Could not save vote."));
     }
@@ -221,8 +227,8 @@ export function useSpaceFeed() {
       posts.value = posts.value.map((p) =>
         p.id === postId ? { ...p, commentsCount: res.commentsCount } : p,
       );
-      invalidateViewCachePrefix(FEED_COMMENTS_PREFIX);
-      invalidateViewCachePrefix(FEED_CACHE_PREFIX);
+      invalidateViewCachePrefix(`${FEED_COMMENTS_PREFIX}${postId}`);
+      invalidateViewCachePrefix(feedPrefixFor(currentShortId.value));
       return true;
     } catch (e) {
       toast.error(sanitizeErrorMessage(e, "Could not add comment."));
@@ -245,7 +251,7 @@ export function useSpaceFeed() {
         ...commentsByPost.value,
         [postId]: prev.map((c) => (c.id === commentId ? res.comment : c)),
       };
-      invalidateViewCachePrefix(FEED_COMMENTS_PREFIX);
+      invalidateViewCachePrefix(`${FEED_COMMENTS_PREFIX}${postId}`);
       toast.success("Comment updated.");
       return true;
     } catch (e) {
@@ -262,7 +268,8 @@ export function useSpaceFeed() {
   ) {
     try {
       await apiClient.spaceFeed.moderate({ shortId, action, targetId });
-      invalidateViewCachePrefix("space-feed:");
+      invalidateViewCachePrefix(feedPrefixFor(shortId));
+      invalidateViewCachePrefix(`${FEED_COMMENTS_PREFIX}${targetId}`);
       toast.success("Moderation updated");
       await loadFeed(shortId, includePending, { force: true });
     } catch (e) {

@@ -2,6 +2,7 @@ import type { ComputedRef, Ref } from "vue";
 import { toast } from "vue-sonner";
 import { apiClient } from "~/adapters/web/apiClient";
 import { TTL_SPACES_SNAPSHOT_MS } from "~/config/cacheTtls";
+import { sanitizeErrorMessage } from "~/utils/sanitize-error";
 import { dedupeInflight, readViewCache, writeViewCache } from "~/utils/view-cache";
 import { OPEN_POOL } from "~~/shared/matchbox/seed";
 import {
@@ -34,6 +35,64 @@ export interface SpaceActionsDeps {
 }
 
 const POOLS_SYNCED_CACHE_KEY = "spaces:snapshot:synced";
+
+function areOffersEqual(a: PoolOffer | undefined, b: PoolOffer | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id &&
+    a.title === b.title &&
+    a.discountLabel === b.discountLabel &&
+    a.code === b.code &&
+    a.terms === b.terms &&
+    a.active === b.active &&
+    a.triggerType === b.triggerType &&
+    a.maxRedemptions === b.maxRedemptions &&
+    a.expiresAt === b.expiresAt &&
+    a.redemptions === b.redemptions
+  );
+}
+
+function areOfferListsEqual(a: PoolOffer[] | undefined, b: PoolOffer[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (!areOffersEqual(a[i], b[i])) return false;
+  }
+  return true;
+}
+
+function arePoolsEqual(a: MatchPool[], b: MatchPool[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (
+      x.id !== y.id ||
+      x.name !== y.name ||
+      x.kind !== y.kind ||
+      x.category !== y.category ||
+      x.blurb !== y.blurb ||
+      x.hostedByMe !== y.hostedByMe ||
+      x.active !== y.active ||
+      x.createdAt !== y.createdAt ||
+      x.remoteVisitors !== y.remoteVisitors ||
+      x.lat !== y.lat ||
+      x.lng !== y.lng ||
+      x.radiusM !== y.radiusM ||
+      x.discoverableOnMap !== y.discoverableOnMap ||
+      x.requirePreapproval !== y.requirePreapproval ||
+      x.feedPaused !== y.feedPaused ||
+      x.checkinTtlMinutes !== y.checkinTtlMinutes ||
+      x.endsAt !== y.endsAt ||
+      !areOffersEqual(x.offer, y.offer) ||
+      !areOfferListsEqual(x.offers, y.offers)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export function useSpaceActions(deps: SpaceActionsDeps) {
   const {
@@ -190,7 +249,7 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
           });
         }
 
-        if (JSON.stringify(s.pools) !== JSON.stringify(nextPools)) {
+        if (!arePoolsEqual(s.pools, nextPools)) {
           state.value = { ...s, pools: nextPools };
         }
 
@@ -387,21 +446,20 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
   };
 
   const poolLiveCount = (poolId: string) => {
-    const peerCount = state.value.peers.filter((p) => p.pool === poolId && p.presence !== "left").length;
     const poolRecord = state.value.pools.find((p) => p.id === poolId);
     if (poolId === "open") {
       const hasGps = Boolean(state.value.presence.location);
       const localSelf = isSpaceActive("open") && hasGps ? 1 : 0;
       const remoteCount = poolRecord?.remoteVisitors ?? 0;
-      return peerCount + Math.max(localSelf, remoteCount);
+      return Math.max(localSelf, remoteCount);
     }
     if (poolRecord && !poolRecord.active) return 0;
     const localSelf = isSpaceActive(poolId) ? 1 : 0;
     const remoteCount = poolRecord?.remoteVisitors ?? 0;
-    return peerCount + Math.max(localSelf, remoteCount);
+    return Math.max(localSelf, remoteCount);
   };
 
-  const createPool = (input: {
+  const createPool = async (input: {
     name: string;
     category: PoolCategory;
     blurb?: string;
@@ -413,22 +471,88 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
     checkinTtlMinutes?: number;
     endsAt?: string | null;
     offer?: Omit<PoolOffer, "redemptions">;
-  }): MatchPool => {
+  }): Promise<MatchPool | null> => {
     const cleanName = input.name.trim() || "Untitled Space";
+    const blurb =
+      input.blurb?.trim() ||
+      "Hosted space · scan the printed table QR on-site to check in.";
+
+    if (authed.value) {
+      try {
+        const res = await apiClient.radar.create({
+          name: cleanName,
+          category: input.category,
+          blurb,
+          lat: input.lat ?? null,
+          lng: input.lng ?? null,
+          radiusM: input.radiusM ?? 300,
+          discoverableOnMap: input.discoverableOnMap ?? true,
+          requirePreapproval: input.requirePreapproval ?? false,
+          checkinTtlMinutes: input.checkinTtlMinutes ?? DEFAULT_CHECKIN_TTL_MINUTES,
+          endsAt: input.endsAt ?? null,
+          offer: input.offer ?? null,
+        });
+        if (!res?.pool) {
+          toast.error("Could not create Space right now.");
+          return null;
+        }
+        const remote = res.pool;
+        const created: MatchPool = {
+          id: remote.id,
+          name: remote.name,
+          kind: "space",
+          category: (remote.category as PoolCategory) ?? input.category,
+          blurb: remote.blurb || blurb,
+          hostedByMe: true,
+          active: remote.active,
+          createdAt: remote.createdAt,
+          lat: remote.lat ?? input.lat ?? null,
+          lng: remote.lng ?? input.lng ?? null,
+          radiusM: remote.radiusM ?? input.radiusM ?? 300,
+          discoverableOnMap: remote.discoverableOnMap ?? input.discoverableOnMap ?? true,
+          requirePreapproval: remote.requirePreapproval ?? input.requirePreapproval ?? false,
+          feedPaused: remote.feedPaused ?? false,
+          checkinTtlMinutes:
+            remote.checkinTtlMinutes ?? input.checkinTtlMinutes ?? DEFAULT_CHECKIN_TTL_MINUTES,
+          endsAt: remote.endsAt ?? input.endsAt ?? null,
+          ...(remote.offers ? { offers: remote.offers } : {}),
+          ...(remote.offer ? { offer: remote.offer } : {}),
+        };
+        const norm = normalizeSpaceLists(state.value.presence);
+        const nextJoined = Array.from(new Set([...norm.joinedSpaceIds, created.id]));
+        const nextActive = Array.from(new Set([...norm.activeSpaceIds, created.id]));
+        const nextPresence: PresenceSetup = {
+          ...state.value.presence,
+          joinedSpaceIds: nextJoined,
+          activeSpaceIds: nextActive,
+          pool: nextActive[0] ?? created.id,
+          checkedInAt: Date.now(),
+        };
+        state.value = {
+          ...state.value,
+          pools: [created, ...state.value.pools.filter((p) => p.id !== created.id)],
+          presence: nextPresence,
+        };
+        pushCheckinHeartbeat(nextPresence, false);
+        return created;
+      } catch (err) {
+        toast.error(sanitizeErrorMessage(err, "Could not create Space right now."));
+        return null;
+      }
+    }
+
     const slug = cleanName
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 20);
-    const id = `${slug || "space"}-${Math.random().toString(36).slice(2, 6)}`;
+    const id = `${slug || "space"}-${crypto.randomUUID().slice(0, 4)}`;
     const pool: MatchPool = {
       id,
       name: cleanName,
       kind: "space",
       category: input.category,
-      blurb:
-        input.blurb?.trim() ||
-        "Hosted space · scan the printed table QR on-site to check in.",
+      blurb,
       hostedByMe: true,
       active: true,
       createdAt: Date.now(),
@@ -457,41 +581,6 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
       pools: [pool, ...state.value.pools],
       presence: nextPresence,
     };
-    if (authed.value) {
-      void apiClient.radar
-        .create({
-          shortId: id,
-          name: cleanName,
-          category: input.category,
-          blurb: pool.blurb,
-          lat: input.lat ?? null,
-          lng: input.lng ?? null,
-          radiusM: input.radiusM ?? 300,
-          discoverableOnMap: input.discoverableOnMap ?? true,
-          requirePreapproval: input.requirePreapproval ?? false,
-          checkinTtlMinutes: input.checkinTtlMinutes ?? DEFAULT_CHECKIN_TTL_MINUTES,
-          endsAt: input.endsAt ?? null,
-          offer: input.offer ?? null,
-        })
-        .then((res) => {
-          if (res?.pool) {
-            state.value = {
-              ...state.value,
-              pools: state.value.pools.map((p) =>
-                p.id === id
-                  ? {
-                      ...p,
-                      offers: res.pool.offers,
-                      offer: res.pool.offer ?? p.offer,
-                    }
-                  : p,
-              ),
-            };
-          }
-          pushCheckinHeartbeat(nextPresence, false);
-        })
-        .catch(() => {});
-    }
     return pool;
   };
 
@@ -593,40 +682,50 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
     };
   };
 
-  const updatePoolOffer = (poolId: string, offer: PoolOffer | undefined) => {
+  const updatePoolOffer = async (poolId: string, offer: PoolOffer | undefined): Promise<boolean> => {
+    const prevPool = state.value.pools.find((p) => p.id === poolId);
+    const prevOffer = prevPool?.offer;
     state.value = {
       ...state.value,
       pools: state.value.pools.map((p) => (p.id === poolId ? { ...p, offer } : p)),
     };
-    if (authed.value) {
-      void apiClient.radar
-        .offer({
-          shortId: poolId,
-          offer: offer
-            ? {
-                title: offer.title,
-                discountLabel: offer.discountLabel,
-                code: offer.code,
-                terms: offer.terms,
-                active: offer.active,
-              }
-            : null,
-        })
-        .catch(() => {});
+    if (!authed.value) return true;
+    try {
+      await apiClient.radar.offer({
+        shortId: poolId,
+        offer: offer
+          ? {
+              title: offer.title,
+              discountLabel: offer.discountLabel,
+              code: offer.code,
+              terms: offer.terms,
+              active: offer.active,
+            }
+          : null,
+      });
+      return true;
+    } catch (err) {
+      state.value = {
+        ...state.value,
+        pools: state.value.pools.map((p) => (p.id === poolId ? { ...p, offer: prevOffer } : p)),
+      };
+      toast.error(sanitizeErrorMessage(err, "Could not update Space offer."));
+      return false;
     }
   };
 
-  const redeemMatchOffer = (poolId: string, contextId: string): boolean => {
+  const redeemMatchOffer = async (poolId: string, contextId: string): Promise<boolean> => {
     const key = `${poolId}:${contextId}`;
     const s = state.value;
-    const keys = s.redeemedOfferKeys ?? [];
-    if (keys.includes(key)) return false;
+    const prevKeys = s.redeemedOfferKeys ?? [];
+    if (prevKeys.includes(key)) return false;
     const targetPool = s.pools.find((p) => p.id === poolId);
     if (!targetPool?.offer || !targetPool.offer.active) return false;
+    const prevRedemptions = targetPool.offer.redemptions;
 
     state.value = {
       ...s,
-      redeemedOfferKeys: [...keys, key],
+      redeemedOfferKeys: [...prevKeys, key],
       pools: s.pools.map((p) =>
         p.id === poolId && p.offer
           ? { ...p, offer: { ...p.offer, redemptions: p.offer.redemptions + 1 } }
@@ -634,54 +733,85 @@ export function useSpaceActions(deps: SpaceActionsDeps) {
       ),
     };
 
-    if (authed.value) {
-      void apiClient.radar
-        .redeem({
-          shortId: poolId,
-          contextKey: contextId,
-        })
-        .then((res) => {
-          if (res?.ok && res.redemptions > 0) {
-            state.value = {
-              ...state.value,
-              pools: state.value.pools.map((p) =>
-                p.id === poolId && p.offer
-                  ? {
-                      ...p,
-                      offer: {
-                        ...p.offer,
-                        redemptions: Math.max(p.offer.redemptions, res.redemptions),
-                      },
-                    }
-                  : p,
-              ),
-            };
-          }
-        })
-        .catch(() => {});
-    }
+    if (!authed.value) return true;
 
-    return true;
+    try {
+      const res = await apiClient.radar.redeem({
+        shortId: poolId,
+        contextKey: contextId,
+      });
+      if (!res?.ok) {
+        state.value = {
+          ...state.value,
+          redeemedOfferKeys: (state.value.redeemedOfferKeys ?? []).filter((k) => k !== key),
+          pools: state.value.pools.map((p) =>
+            p.id === poolId && p.offer
+              ? { ...p, offer: { ...p.offer, redemptions: prevRedemptions } }
+              : p,
+          ),
+        };
+        toast.error("Could not redeem perk right now.");
+        return false;
+      }
+      if (res.redemptions > 0) {
+        state.value = {
+          ...state.value,
+          pools: state.value.pools.map((p) =>
+            p.id === poolId && p.offer
+              ? {
+                  ...p,
+                  offer: {
+                    ...p.offer,
+                    redemptions: Math.max(p.offer.redemptions, res.redemptions),
+                  },
+                }
+              : p,
+          ),
+        };
+      }
+      return true;
+    } catch (err) {
+      state.value = {
+        ...state.value,
+        redeemedOfferKeys: (state.value.redeemedOfferKeys ?? []).filter((k) => k !== key),
+        pools: state.value.pools.map((p) =>
+          p.id === poolId && p.offer
+            ? { ...p, offer: { ...p.offer, redemptions: prevRedemptions } }
+            : p,
+        ),
+      };
+      toast.error(sanitizeErrorMessage(err, "Could not redeem perk right now."));
+      return false;
+    }
   };
 
-  const togglePoolActive = (poolId: string) => {
-    if (poolId === "open") return;
-    let nextActive = true;
+  const togglePoolActive = async (poolId: string): Promise<boolean> => {
+    if (poolId === "open") return false;
+    const prevPool = state.value.pools.find((p) => p.id === poolId);
+    if (!prevPool) return false;
+    const nextActive = !prevPool.active;
     state.value = {
       ...state.value,
-      pools: state.value.pools.map((p) => {
-        if (p.id !== poolId) return p;
-        nextActive = !p.active;
-        return { ...p, active: nextActive, ...(nextActive ? {} : { remoteVisitors: 0 }) };
-      }),
+      pools: state.value.pools.map((p) =>
+        p.id !== poolId
+          ? p
+          : { ...p, active: nextActive, ...(nextActive ? {} : { remoteVisitors: 0 }) },
+      ),
     };
-    if (authed.value) {
-      void apiClient.radar
-        .toggle({
-          shortId: poolId,
-          active: nextActive,
-        })
-        .catch(() => {});
+    if (!authed.value) return true;
+    try {
+      await apiClient.radar.toggle({
+        shortId: poolId,
+        active: nextActive,
+      });
+      return true;
+    } catch (err) {
+      state.value = {
+        ...state.value,
+        pools: state.value.pools.map((p) => (p.id === poolId ? prevPool : p)),
+      };
+      toast.error(sanitizeErrorMessage(err, "Could not update Space status."));
+      return false;
     }
   };
 

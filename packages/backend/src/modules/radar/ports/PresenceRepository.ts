@@ -10,9 +10,32 @@ export interface InteractionDeviceRecord {
   presence: DevicePresenceMeta;
 }
 
+export interface ActiveWaveRecord {
+  from_user_id: string;
+  to_user_id: string;
+  to_device_id: string | null;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface RecordWaveAtomicInput {
+  fromUserId: string;
+  fromDeviceId: string | null;
+  toUserId: string;
+  toDeviceId: string | null;
+  createdAtIso: string;
+  expiresAtIso: string;
+  allowance: number;
+}
+
+export interface RecordWaveAtomicResult {
+  status: "created" | "already_active" | "limit_reached";
+  activeWaves: ActiveWaveRecord[];
+}
+
 /**
  * Isolates all persistence reads/writes of `devices.label` presence metadata
- * behind a typed domain boundary.
+ * and expiring `radar_waves` behind a typed domain boundary.
  */
 export interface PresenceRepository {
   getOwnedDevicePresence(
@@ -34,4 +57,10 @@ export interface PresenceRepository {
   findDevicesForInteraction(deviceIds: string[]): Promise<InteractionDeviceRecord[]>;
 
   countActiveChatsForUser(userId: string, nowMs: number): Promise<number>;
+
+  listActiveOutgoingWaves(userId: string, nowIso: string): Promise<ActiveWaveRecord[]>;
+
+  hasActiveWave(fromUserId: string, toUserId: string, nowIso: string): Promise<boolean>;
+
+  recordWaveAtomic(input: RecordWaveAtomicInput): Promise<RecordWaveAtomicResult>;
 }

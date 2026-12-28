@@ -6,6 +6,7 @@ import {
   LINK_NOT_ALLOWED_CODE,
   roundCoarseCoord,
   validateTextNoLinks,
+  WAVE_ALLOWANCE,
   WAVE_REFUND_MS,
   type GenderOptionDto,
   type NearbySpacePinDto,
@@ -78,6 +79,8 @@ import {
 import type { PresenceRepository } from "../ports/PresenceRepository";
 import {
   mapOfferRowToDto,
+  type OpenCheckinGeoBounds,
+  type RadarCheckinUpsertInput,
   type RadarRepository,
   type RadarSpaceOfferRow,
   type RadarSpaceRecord,
@@ -174,11 +177,18 @@ export class RadarService {
   }
 
   private async computeBalance(userId: string, nowMs = this.now()) {
-    const [devices, activeMatchCount] = await Promise.all([
+    const nowIso = new Date(nowMs).toISOString();
+    const [devices, activeMatchCount, activeWaves] = await Promise.all([
       this.presence.listUserDevicesPresence(userId),
       this.presence.countActiveChatsForUser(userId, nowMs),
+      this.presence.listActiveOutgoingWaves(userId, nowIso),
     ]);
-    return computeAccountBalancesFromDevices(devices, activeMatchCount, nowMs);
+    return {
+      ...computeAccountBalancesFromDevices(devices, activeMatchCount, nowMs, activeWaves),
+      devices,
+      activeMatchCount,
+      activeWaves,
+    };
   }
 
   private async findOwnedSpaceOrNull(
@@ -189,8 +199,7 @@ export class RadarService {
   ): Promise<RadarSpaceRecord | null> {
     if (shortId === "open") {
       if (allowAdminOnOpen && actor.role === "admin") {
-        await this.radar.ensureOpenSpace();
-        return this.radar.findSpaceByShortId("open");
+        return this.radar.ensureOpenSpace();
       }
       throw new ForbiddenError(forbiddenMessage);
     }
@@ -236,40 +245,78 @@ export class RadarService {
     let effectiveLng: number | undefined;
     const hasRawGps = typeof input.lat === "number" && typeof input.lng === "number";
 
-    if (actor.deviceId) {
-      const owned = await this.presence.getOwnedDevicePresence(actor.deviceId, userId);
-      if (owned) {
-        const nextMeta: DevicePresenceMeta = {
-          ...owned.presence,
-          ...(input.caption !== undefined ? { caption: input.caption } : {}),
-          ...(input.anonymity !== undefined ? { anonymity: input.anonymity } : {}),
-          ...(input.avatarSeed !== undefined ? { avatarSeed: input.avatarSeed } : {}),
-          ...(input.avatarConfig !== undefined ? { avatarConfig: input.avatarConfig } : {}),
-          ...(input.displayHint !== undefined ? { displayHint: input.displayHint } : {}),
-          ...(hasRawGps
-            ? { lat: roundCoarseCoord(input.lat!), lng: roundCoarseCoord(input.lng!) }
-            : {}),
-          ...(input.locationLabel !== undefined ? { locationLabel: input.locationLabel } : {}),
-          ...(input.radiusKm !== undefined ? { radiusKm: input.radiusKm } : {}),
-          ...(input.filterGenders !== undefined ? { filterGenders: input.filterGenders } : {}),
-          ...(input.filterMinAge !== undefined ? { filterMinAge: input.filterMinAge } : {}),
-          ...(input.filterMaxAge !== undefined ? { filterMaxAge: input.filterMaxAge } : {}),
-          ...(input.joinedSpaceIds !== undefined ? { joinedSpaceIds: input.joinedSpaceIds } : {}),
-          ...(input.activeSpaceIds !== undefined ? { activeSpaceIds: input.activeSpaceIds } : {}),
-        };
-        if (input.clearLocation) {
-          delete nextMeta.lat;
-          delete nextMeta.lng;
-          delete nextMeta.locationLabel;
-        }
-        effectiveLat = nextMeta.lat;
-        effectiveLng = nextMeta.lng;
+    const spaceByShortId = new Map<string, RadarSpaceRecord & { expired: boolean }>();
+    const allNonOpenShortIds = Array.from(
+      new Set([
+        ...requestedShortIds.filter((s) => s !== "open"),
+        ...(input.joinedSpaceIds ?? []).filter((s) => s !== "open"),
+      ]),
+    );
 
-        await this.presence.saveOwnedDevicePresence(actor.deviceId, userId, nextMeta, {
-          touchLastSeenIso: nowIso,
-          nowMs,
-        });
+    const [ownedDevice, openFull, foundSpaces] = await Promise.all([
+      actor.deviceId ? this.presence.getOwnedDevicePresence(actor.deviceId, userId) : Promise.resolve(null),
+      requestedShortIds.includes("open") ? this.radar.ensureOpenSpace() : Promise.resolve(null),
+      allNonOpenShortIds.length > 0
+        ? this.radar.findSpacesByShortIds(allNonOpenShortIds)
+        : Promise.resolve([]),
+    ]);
+
+    if (openFull) {
+      spaceByShortId.set("open", { ...openFull, expired: false });
+    }
+    for (const sp of foundSpaces) {
+      spaceByShortId.set(sp.short_id, {
+        ...sp,
+        expired: isSpaceExpired(sp.ends_at, nowMs),
+      });
+    }
+
+    const missingShortIds = allNonOpenShortIds.filter((s) => {
+      const sp = spaceByShortId.get(s);
+      return !sp || sp.expired;
+    });
+
+    if (actor.deviceId && ownedDevice) {
+      const nextMeta: DevicePresenceMeta = {
+        ...ownedDevice.presence,
+        ...(input.caption !== undefined ? { caption: input.caption } : {}),
+        ...(input.anonymity !== undefined ? { anonymity: input.anonymity } : {}),
+        ...(input.avatarSeed !== undefined ? { avatarSeed: input.avatarSeed } : {}),
+        ...(input.avatarConfig !== undefined ? { avatarConfig: input.avatarConfig } : {}),
+        ...(input.displayHint !== undefined ? { displayHint: input.displayHint } : {}),
+        ...(hasRawGps
+          ? { lat: roundCoarseCoord(input.lat!), lng: roundCoarseCoord(input.lng!) }
+          : {}),
+        ...(input.locationLabel !== undefined ? { locationLabel: input.locationLabel } : {}),
+        ...(input.radiusKm !== undefined ? { radiusKm: input.radiusKm } : {}),
+        ...(input.filterGenders !== undefined ? { filterGenders: input.filterGenders } : {}),
+        ...(input.filterMinAge !== undefined ? { filterMinAge: input.filterMinAge } : {}),
+        ...(input.filterMaxAge !== undefined ? { filterMaxAge: input.filterMaxAge } : {}),
+        ...(input.joinedSpaceIds !== undefined ? { joinedSpaceIds: input.joinedSpaceIds } : {}),
+        ...(input.activeSpaceIds !== undefined ? { activeSpaceIds: input.activeSpaceIds } : {}),
+      };
+      if (input.clearLocation) {
+        delete nextMeta.lat;
+        delete nextMeta.lng;
+        delete nextMeta.locationLabel;
       }
+      if (missingShortIds.length > 0) {
+        const missingSet = new Set(missingShortIds);
+        const nextJoined = (nextMeta.joinedSpaceIds ?? ["open"]).filter(
+          (id) => !missingSet.has(id),
+        );
+        if (!nextJoined.includes("open")) nextJoined.unshift("open");
+        const nextActive = (nextMeta.activeSpaceIds ?? []).filter((id) => !missingSet.has(id));
+        nextMeta.joinedSpaceIds = nextJoined;
+        nextMeta.activeSpaceIds = nextActive;
+      }
+      effectiveLat = nextMeta.lat;
+      effectiveLng = nextMeta.lng;
+
+      await this.presence.saveOwnedDevicePresence(actor.deviceId, userId, nextMeta, {
+        touchLastSeenIso: nowIso,
+        nowMs,
+      });
     } else if (hasRawGps) {
       effectiveLat = roundCoarseCoord(input.lat!);
       effectiveLng = roundCoarseCoord(input.lng!);
@@ -278,67 +325,25 @@ export class RadarService {
     const hasCoarseLocation = typeof effectiveLat === "number" && typeof effectiveLng === "number";
     const visitorKey = actor.deviceId ? `device:${actor.deviceId}` : `user:${userId}`;
 
-    const spaceByShortId = new Map<string, RadarSpaceRecord & { expired: boolean }>();
-    if (requestedShortIds.includes("open")) {
-      const openRow = await this.radar.ensureOpenSpace();
-      if (openRow) {
-        const openFull = await this.radar.findSpaceByShortId("open");
-        if (openFull) {
-          spaceByShortId.set("open", { ...openFull, expired: false });
-        }
+    const nonOpenRequestedIds: string[] = [];
+    for (const shortId of requestedShortIds) {
+      if (shortId === "open") continue;
+      const sp = spaceByShortId.get(shortId);
+      if (sp && sp.active && !sp.expired) {
+        nonOpenRequestedIds.push(sp.id);
       }
     }
-
-    const allNonOpenShortIds = Array.from(
-      new Set([
-        ...requestedShortIds.filter((s) => s !== "open"),
-        ...(input.joinedSpaceIds ?? []).filter((s) => s !== "open"),
-      ]),
-    );
-
-    if (allNonOpenShortIds.length > 0) {
-      const foundSpaces = await this.radar.findSpacesByShortIds(allNonOpenShortIds);
-      for (const sp of foundSpaces) {
-        spaceByShortId.set(sp.short_id, {
-          ...sp,
-          expired: isSpaceExpired(sp.ends_at, nowMs),
-        });
-      }
-    }
-
-    const missingShortIds = allNonOpenShortIds.filter((s) => {
-      const sp = spaceByShortId.get(s);
-      return !sp || sp.expired;
-    });
-
-    if (missingShortIds.length > 0 && actor.deviceId) {
-      const owned = await this.presence.getOwnedDevicePresence(actor.deviceId, userId);
-      if (owned) {
-        const missingSet = new Set(missingShortIds);
-        const nextJoined = (owned.presence.joinedSpaceIds ?? ["open"]).filter(
-          (id) => !missingSet.has(id),
-        );
-        if (!nextJoined.includes("open")) nextJoined.unshift("open");
-        const nextActive = (owned.presence.activeSpaceIds ?? []).filter(
-          (id) => !missingSet.has(id),
-        );
-        await this.presence.saveOwnedDevicePresence(
-          actor.deviceId,
-          userId,
-          {
-            ...owned.presence,
-            joinedSpaceIds: nextJoined,
-            activeSpaceIds: nextActive,
-          },
-          { nowMs },
-        );
-      }
-    }
+    const existingCheckinsBySpace =
+      nonOpenRequestedIds.length > 0
+        ? await this.radar.findUserCheckinsBySpaceIds(nonOpenRequestedIds, userId)
+        : new Map();
 
     const preservedSpaceDbIds = new Set<string>();
     const liveVisitorsBySpace: Record<string, number> = {};
     const spaceStatuses: Record<string, SpaceCheckinStatusDto> = {};
     const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
+    const checkinsToUpsert: RadarCheckinUpsertInput[] = [];
+    const spacesNeedingCount: Array<{ shortId: string; spaceId: string }> = [];
 
     for (const shortId of requestedShortIds) {
       const sp = spaceByShortId.get(shortId);
@@ -353,7 +358,7 @@ export class RadarService {
           spaceStatuses[shortId] = "outside_radius";
           continue;
         }
-        await this.radar.upsertCheckin({
+        checkinsToUpsert.push({
           space_id: sp.id,
           visitor_key: visitorKey,
           device_id: actor.deviceId ?? null,
@@ -362,15 +367,17 @@ export class RadarService {
           paused_at: null,
           expires_at: null,
           verified_qr_at: null,
+          lat: effectiveLat ?? null,
+          lng: effectiveLng ?? null,
         });
         preservedSpaceDbIds.add(sp.id);
-        liveVisitorsBySpace[shortId] = await this.radar.countLiveCheckins(sp.id, sinceIso, nowIso);
+        spacesNeedingCount.push({ shortId, spaceId: sp.id });
         spaceStatuses[shortId] = "active";
         continue;
       }
 
       const hostedByCaller = isSpaceHost(sp, { userId, deviceId: actor.deviceId });
-      const existingCheckin = await this.radar.findUserCheckin(sp.id, userId);
+      const existingCheckin = existingCheckinsBySpace.get(sp.id) ?? null;
       const isExistingExpired = Boolean(
         existingCheckin?.expires_at && Date.parse(existingCheckin.expires_at) <= nowMs,
       );
@@ -407,11 +414,7 @@ export class RadarService {
           if (existingCheckin?.paused_at) {
             preservedSpaceDbIds.add(sp.id);
             spaceStatuses[shortId] = "paused_away";
-            liveVisitorsBySpace[shortId] = await this.radar.countLiveCheckins(
-              sp.id,
-              sinceIso,
-              nowIso,
-            );
+            spacesNeedingCount.push({ shortId, spaceId: sp.id });
             continue;
           }
         } else {
@@ -424,11 +427,7 @@ export class RadarService {
               await this.radar.markCheckinPaused(sp.id, userId, nowIso);
               preservedSpaceDbIds.add(sp.id);
               spaceStatuses[shortId] = "paused_away";
-              liveVisitorsBySpace[shortId] = await this.radar.countLiveCheckins(
-                sp.id,
-                sinceIso,
-                nowIso,
-              );
+              spacesNeedingCount.push({ shortId, spaceId: sp.id });
             } else {
               spaceStatuses[shortId] = "outside_radius";
             }
@@ -437,10 +436,10 @@ export class RadarService {
         }
       }
 
-      const verifiedQrAt = existingCheckin?.verified_qr_at ?? (qrScanProvided || hostedByCaller ? nowIso : nowIso);
+      const verifiedQrAt = existingCheckin?.verified_qr_at ?? nowIso;
       const expiresAt = computeCheckinExpiryIso(nowMs, sp.checkin_ttl_minutes, sp.ends_at);
 
-      await this.radar.upsertCheckin({
+      checkinsToUpsert.push({
         space_id: sp.id,
         visitor_key: visitorKey,
         device_id: actor.deviceId ?? null,
@@ -449,10 +448,27 @@ export class RadarService {
         paused_at: null,
         expires_at: expiresAt,
         verified_qr_at: verifiedQrAt,
+        lat: null,
+        lng: null,
       });
       preservedSpaceDbIds.add(sp.id);
-      liveVisitorsBySpace[shortId] = await this.radar.countLiveCheckins(sp.id, sinceIso, nowIso);
+      spacesNeedingCount.push({ shortId, spaceId: sp.id });
       spaceStatuses[shortId] = "active";
+    }
+
+    if (checkinsToUpsert.length > 0) {
+      await this.radar.upsertCheckinsBatch(checkinsToUpsert);
+    }
+
+    if (spacesNeedingCount.length > 0) {
+      const countMap = await this.radar.countLiveCheckinsBySpaceIds(
+        spacesNeedingCount.map((item) => item.spaceId),
+        sinceIso,
+        nowIso,
+      );
+      for (const item of spacesNeedingCount) {
+        liveVisitorsBySpace[item.shortId] = countMap.get(item.spaceId) ?? 0;
+      }
     }
 
     if (input.activeSpaceIds !== undefined) {
@@ -745,18 +761,13 @@ export class RadarService {
     );
     const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
 
-    const [offersMap, checkins, verifiedOrgIds] = await Promise.all([
+    const [offersMap, headcounts, verifiedOrgIds] = await Promise.all([
       this.radar.findOffersListBySpaceIds(spaceIds),
-      this.radar.findLiveCheckinsBySpaceIds(spaceIds, sinceIso, 1500, nowIso),
+      this.radar.countLiveCheckinsBySpaceIds(spaceIds, sinceIso, nowIso),
       orgIds.length > 0 && this.radar.findVerifiedHostOrgIds
         ? this.radar.findVerifiedHostOrgIds(orgIds)
         : Promise.resolve(new Set<string>()),
     ]);
-
-    const headcounts = new Map<string, number>();
-    for (const c of checkins) {
-      headcounts.set(c.space_id, (headcounts.get(c.space_id) ?? 0) + 1);
-    }
 
     const pins: NearbySpacePinDto[] = topSpaces.map(({ space, distanceM }) => {
       const offers = offersMap.get(space.id) ?? [];
@@ -1025,15 +1036,10 @@ export class RadarService {
     const spaceIds = validSpaces.map((s) => s.id);
     const nowIso = new Date(nowMs).toISOString();
     const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
-    const [offersMap, checkinRows] = await Promise.all([
+    const [offersMap, liveCounts] = await Promise.all([
       this.radar.findOffersListBySpaceIds(spaceIds),
-      this.radar.findLiveCheckinsBySpaceIds(spaceIds, sinceIso, 1000, nowIso),
+      this.radar.countLiveCheckinsBySpaceIds(spaceIds, sinceIso, nowIso),
     ]);
-
-    const liveCounts = new Map<string, number>();
-    for (const c of checkinRows) {
-      liveCounts.set(c.space_id, (liveCounts.get(c.space_id) ?? 0) + 1);
-    }
 
     validSpaces.sort(
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
@@ -1159,13 +1165,21 @@ export class RadarService {
       (s) => Boolean(s.active) && !isSpaceExpired(s.ends_at, nowMs),
     );
 
+    const nonHostedSpaceIds = candidateActiveRows
+      .filter((s) => s.short_id !== "open" && !isSpaceHost(s, { userId, deviceId: actor.deviceId }))
+      .map((s) => s.id);
+    const myCheckinsBySpace =
+      nonHostedSpaceIds.length > 0
+        ? await this.radar.findUserCheckinsBySpaceIds(nonHostedSpaceIds, userId)
+        : new Map();
+
     const activeSpaceRows: RadarSpaceRecord[] = [];
     for (const s of candidateActiveRows) {
       if (s.short_id === "open" || isSpaceHost(s, { userId, deviceId: actor.deviceId })) {
         activeSpaceRows.push(s);
         continue;
       }
-      const myCheckin = await this.radar.findUserCheckin(s.id, userId);
+      const myCheckin = myCheckinsBySpace.get(s.id) ?? null;
       if (myCheckin?.paused_at) {
         pausedAwayShortIds.push(s.short_id);
         continue;
@@ -1205,6 +1219,22 @@ export class RadarService {
       ]),
     );
 
+    const openActiveSpace = activeSpaceRows.find((s) => s.short_id === "open");
+    let openGeoBounds: OpenCheckinGeoBounds | undefined;
+    if (openActiveSpace && hasLocation && activeLat !== undefined && activeLng !== undefined) {
+      const bboxKm = radiusKm + 2;
+      const latDelta = bboxKm / 111.0;
+      const cosLat = Math.max(0.15, Math.abs(Math.cos((activeLat * Math.PI) / 180)));
+      const lngDelta = bboxKm / (111.0 * cosLat);
+      openGeoBounds = {
+        openSpaceId: openActiveSpace.id,
+        minLat: Math.max(-90, activeLat - latDelta),
+        maxLat: Math.min(90, activeLat + latDelta),
+        minLng: Math.max(-180, activeLng - lngDelta),
+        maxLng: Math.min(180, activeLng + lngDelta),
+      };
+    }
+
     const myVisitorKey = actor.deviceId ? `device:${actor.deviceId}` : `user:${userId}`;
     const sinceIso = new Date(nowMs - CHECKIN_ACTIVE_WINDOW_MS).toISOString();
     const checkinRows = await this.radar.findLiveCheckinsBySpaceIds(
@@ -1212,6 +1242,7 @@ export class RadarService {
       sinceIso,
       250,
       nowIso,
+      openGeoBounds,
     );
 
     const peerAgg = new Map<
@@ -1220,6 +1251,8 @@ export class RadarService {
         device_id: string;
         user_id: string;
         last_seen_at: string;
+        lat: number | null;
+        lng: number | null;
         sharedSpaces: Map<string, { id: string; name: string }>;
       }
     >();
@@ -1241,13 +1274,23 @@ export class RadarService {
           device_id: r.device_id,
           user_id: r.user_id,
           last_seen_at: r.last_seen_at,
+          lat: r.lat ?? null,
+          lng: r.lng ?? null,
           sharedSpaces: spMap,
         });
       } else {
         existing.sharedSpaces.set(spaceInfo.id, spaceInfo);
+        if (existing.lat == null && r.lat != null && r.lng != null) {
+          existing.lat = r.lat;
+          existing.lng = r.lng;
+        }
         if (Date.parse(r.last_seen_at) > Date.parse(existing.last_seen_at)) {
           existing.last_seen_at = r.last_seen_at;
           existing.device_id = r.device_id;
+          if (r.lat != null && r.lng != null) {
+            existing.lat = r.lat;
+            existing.lng = r.lng;
+          }
         }
       }
     }
@@ -1324,13 +1367,15 @@ export class RadarService {
       const hasNonOpenSpace = sharedList.some((s) => s.id !== "open");
       const hasOpenSpace = sharedList.some((s) => s.id === "open");
 
+      const peerLat = typeof meta.lat === "number" ? meta.lat : row.lat;
+      const peerLng = typeof meta.lng === "number" ? meta.lng : row.lng;
       let distanceKm: number | null = null;
-      if (hasLocation && typeof meta.lat === "number" && typeof meta.lng === "number") {
+      if (hasLocation && typeof peerLat === "number" && typeof peerLng === "number") {
         distanceKm = haversineKm(
           activeLat!,
           activeLng!,
-          roundCoarseCoord(meta.lat),
-          roundCoarseCoord(meta.lng),
+          roundCoarseCoord(peerLat),
+          roundCoarseCoord(peerLng),
         );
       }
 
@@ -1443,61 +1488,58 @@ export class RadarService {
     }
 
     const nowMs = this.now();
-    const account = await this.computeBalance(userId, nowMs);
-    const alreadySent =
-      account.activeWaveTargetDevices.has(peer.id) || account.activeWaveTargetUsers.has(peer.user_id);
+    const nowIso = new Date(nowMs).toISOString();
+    const expiresAtIso = new Date(nowMs + WAVE_REFUND_MS).toISOString();
+    const [waveResult, myDevices, activeMatchCount, peerHasWave] = await Promise.all([
+      this.presence.recordWaveAtomic({
+        fromUserId: userId,
+        fromDeviceId: me.id,
+        toUserId: peer.user_id,
+        toDeviceId: peer.id,
+        createdAtIso: nowIso,
+        expiresAtIso,
+        allowance: WAVE_ALLOWANCE,
+      }),
+      this.presence.listUserDevicesPresence(userId),
+      this.presence.countActiveChatsForUser(userId, nowMs),
+      this.presence.hasActiveWave(peer.user_id, userId, nowIso),
+    ]);
 
-    if (!alreadySent && account.balance.waveRemaining <= 0) {
+    if (waveResult.status === "limit_reached") {
       throw new RateLimitedError(
         "No Waves left — unanswered Waves refund automatically after 24 hours.",
       );
     }
 
-    const nextWaveTo = Array.from(new Set([...(me.presence.waveTo ?? []), peer.id]));
-    const nextWaveLog = alreadySent
-      ? (me.presence.waveLog ?? [])
-      : [
-          ...(me.presence.waveLog ?? []).filter((e) => nowMs - e.at < WAVE_REFUND_MS * 2),
-          { toDeviceId: peer.id, toUserId: peer.user_id, at: nowMs },
-        ];
-
-    await this.presence.saveOwnedDevicePresence(
-      me.id,
-      userId,
-      {
-        ...me.presence,
-        waveTo: nextWaveTo,
-        waveLog: nextWaveLog,
-      },
-      { nowMs },
-    );
-
-    const peerDevices = await this.presence.listUserDevicesPresence(peer.user_id);
-    let isMutual = false;
-    for (const pd of peerDevices) {
-      if ((pd.presence.waveTo ?? []).includes(me.id)) {
-        isMutual = true;
-        break;
-      }
-      if (
-        (pd.presence.waveLog ?? []).some(
-          (e) =>
-            nowMs - e.at < WAVE_REFUND_MS &&
-            (e.toDeviceId === me.id || e.toUserId === userId),
-        )
-      ) {
-        isMutual = true;
-        break;
+    let isMutual = peerHasWave;
+    if (!isMutual) {
+      // Fallback only for unexpired legacy waveLog entries (never non-expiring waveTo)
+      const peerDevices = await this.presence.listUserDevicesPresence(peer.user_id);
+      for (const pd of peerDevices) {
+        if (
+          (pd.presence.waveLog ?? []).some(
+            (e) =>
+              nowMs - e.at < WAVE_REFUND_MS &&
+              (e.toDeviceId === me.id || e.toUserId === userId),
+          )
+        ) {
+          isMutual = true;
+          break;
+        }
       }
     }
 
-    const updatedAccount = await this.computeBalance(userId, nowMs);
-
     if (!isMutual) {
+      const updated = computeAccountBalancesFromDevices(
+        myDevices,
+        activeMatchCount,
+        nowMs,
+        waveResult.activeWaves,
+      );
       return {
         status: "sent",
         chatId: null,
-        balance: updatedAccount.balance,
+        balance: updated.balance,
       };
     }
 
@@ -1511,10 +1553,16 @@ export class RadarService {
         !isChatRecordExpired(c, nowMs),
     );
     if (existing) {
+      const updated = computeAccountBalancesFromDevices(
+        myDevices,
+        activeMatchCount,
+        nowMs,
+        waveResult.activeWaves,
+      );
       return {
         status: "mutual",
         chatId: existing.id,
-        balance: updatedAccount.balance,
+        balance: updated.balance,
       };
     }
 
@@ -1523,7 +1571,7 @@ export class RadarService {
       device_b: peer.id,
       participant_a_id: userId,
       participant_b_id: peer.user_id,
-      bound_at: new Date(nowMs).toISOString(),
+      bound_at: nowIso,
     });
 
     await this.notifications
@@ -1536,10 +1584,16 @@ export class RadarService {
       })
       .catch(() => {});
 
+    const updated = computeAccountBalancesFromDevices(
+      myDevices,
+      activeMatchCount + 1,
+      nowMs,
+      waveResult.activeWaves,
+    );
     return {
       status: "mutual",
       chatId: createdChat.id,
-      balance: updatedAccount.balance,
+      balance: updated.balance,
     };
   }
 
@@ -1687,16 +1741,13 @@ export class RadarService {
       },
     };
 
-    await this.presence.saveOwnedDevicePresence(
-      me.id,
-      userId,
-      {
-        ...me.presence,
-        dmLog: nextDmLog,
-        dmNotes: nextDmNotes,
-      },
-      { nowMs },
-    );
+    const nextMeMeta: DevicePresenceMeta = {
+      ...me.presence,
+      dmLog: nextDmLog,
+      dmNotes: nextDmNotes,
+    };
+
+    await this.presence.saveOwnedDevicePresence(me.id, userId, nextMeMeta, { nowMs });
 
     const firstName = await this.radar.findProfileFirstName(userId);
     const senderLabel = firstName?.trim() || "Someone nearby";
@@ -1713,7 +1764,15 @@ export class RadarService {
       })
       .catch(() => {});
 
-    const updatedAccount = await this.computeBalance(userId, nowMs);
+    const updatedDevices = account.devices.some((d) => d.id === me.id)
+      ? account.devices.map((d) => (d.id === me.id ? { ...d, presence: nextMeMeta } : d))
+      : [{ id: me.id, presence: nextMeMeta }, ...account.devices];
+    const updatedAccount = computeAccountBalancesFromDevices(
+      updatedDevices,
+      account.activeMatchCount,
+      nowMs,
+      account.activeWaves,
+    );
     return {
       status: "pending",
       chatId: null,

@@ -2,8 +2,8 @@ import { spaceLookupInputSchema } from "@dropnote/contracts";
 import { getBackendServices, handleDomainError } from "../../utils/container";
 
 export default defineEventHandler(async (event) => {
-  await enforceRateLimit(event, "spaces:lookup", 30, 60_000);
   const auth = await requireAuth(event);
+  await enforceRateLimit(event, "spaces:lookup", 30, 60_000);
   const data = await readValidatedBodySafe(event, spaceLookupInputSchema, {
     fallbackMessage: "Enter a valid space code.",
   });

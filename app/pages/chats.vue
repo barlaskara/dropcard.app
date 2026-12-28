@@ -25,20 +25,15 @@ import { toast } from "vue-sonner";
 import BaseModal from "~/components/BaseModal.vue";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import ContactRequests from "~/components/matchbox/ContactRequests.vue";
-import ActiveMatchCard from "~/components/matchbox/ActiveMatchCard.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
-import PendingMatchCard from "~/components/matchbox/PendingMatchCard.vue";
 import PushNotificationsCard from "~/components/matchbox/PushNotificationsCard.vue";
-import CartoonAvatar from "~/components/matchbox/CartoonAvatar.vue";
 import ChatListRow from "~/components/chat/ChatListRow.vue";
 import SparkCodeModal from "~/components/drawcode/SparkCodeModal.vue";
 import { apiClient } from "~/adapters/web/apiClient";
 import { useChatDrafts } from "~/features/chats/chatDrafts";
 import { removeCachedChat, writeCachedChatsSnapshot } from "~/utils/chat-cache";
 import { sanitizeErrorMessage } from "~/utils/sanitize-error";
-import { useAuthed } from "~/composables/useAuthed";
 import { useDeviceIdentity } from "~/composables/useDeviceIdentity";
-import { MAX_ACTIVE_MATCHES, useMatchbox } from "~/composables/useMatchbox";
 import { useNotifications, type ChatSummaryRow } from "~/composables/useNotifications";
 import { checkConnection, useOnlineStatus } from "~/composables/useOnlineStatus";
 import { hexToBytes, unpackBitmap } from "@dropnote/vision-core";
@@ -48,7 +43,6 @@ import {
   validateTextNoLinks,
   type ChatRetentionConfig,
 } from "@dropnote/contracts";
-import { countdown, timeAgo } from "~~/shared/matchbox/time";
 
 useSeoMeta({
   title: "Chats — DropNote",
@@ -117,10 +111,8 @@ function chatTitle(c: ChatRow): string {
   return custom || defaultChatTitle(c);
 }
 
-const { canAccessRadarSpaces } = useAuthed();
 const isOnline = useOnlineStatus();
 const { ready } = useDeviceIdentity();
-const { state, activeMatches, pendingMatches, peer } = useMatchbox();
 const {
   chatsSnapshot: chats,
   chatsLoaded,
@@ -520,29 +512,11 @@ const archivedUnreadCount = computed(() =>
   archivedChats.value.reduce((sum, c) => sum + unreadCountFor(c.id), 0),
 );
 
-const requests = computed(() =>
-  (state.value.waves ?? []).filter((w) => w.kind === "request" && w.status === "sent"),
-);
-const waitingWaves = computed(() =>
-  (state.value.waves ?? []).filter((w) => w.kind === "wave" && w.status === "sent"),
-);
-
 const hasUnreadSummary = computed(
   () => unreadMessagesCount.value > 0 || pendingRequestsCount.value > 0,
 );
 
-const hasRadarContent = computed(
-  () =>
-    canAccessRadarSpaces.value &&
-    (activeMatches.value.length > 0 ||
-      pendingMatches.value.length > 0 ||
-      requests.value.length > 0 ||
-      waitingWaves.value.length > 0),
-);
-
-const hasAnyContent = computed(
-  () => chats.value.length > 0 || hasRadarContent.value,
-);
+const hasAnyContent = computed(() => chats.value.length > 0);
 
 const activeChatSections = computed(() => [
   {
@@ -980,7 +954,7 @@ const activeChatSections = computed(() => [
         </button>
 
         <div
-          v-if="activeNotes.length === 0 && pendingNotes.length === 0 && !hasRadarContent"
+          v-if="activeNotes.length === 0 && pendingNotes.length === 0"
           class="surface-card space-y-4 p-8 text-center"
         >
           <MessagesSquare class="mx-auto size-7 text-muted-foreground" aria-hidden="true" />
@@ -1054,56 +1028,6 @@ const activeChatSections = computed(() => [
             </ul>
           </section>
         </template>
-
-        <section
-          v-if="canAccessRadarSpaces && (activeMatches.length > 0 || pendingMatches.length > 0)"
-          class="space-y-3"
-        >
-          <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Radar Matches · {{ activeMatches.length }} of {{ MAX_ACTIVE_MATCHES }}
-          </h2>
-          <ActiveMatchCard v-for="m in activeMatches" :key="m.id" :match="m" />
-          <PendingMatchCard v-for="m in pendingMatches" :key="m.id" :match="m" />
-        </section>
-
-        <section v-if="canAccessRadarSpaces && requests.length > 0" class="space-y-3">
-          <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Message requests sent
-          </h2>
-          <div v-for="r in requests" :key="r.id" class="surface-card p-4">
-            <p class="text-sm font-medium">{{ peer(r.peerId)?.displayHint ?? r.peerId }}</p>
-            <p class="mt-1 text-xs text-muted-foreground">“{{ r.note }}”</p>
-            <p class="mt-2 text-[11px] text-muted-foreground">
-              Sent {{ timeAgo(r.sentAt) }} · refunds in {{ countdown(r.sentAt + 24 * 3600 * 1000) }}
-            </p>
-          </div>
-        </section>
-
-        <section v-if="canAccessRadarSpaces && waitingWaves.length > 0" class="space-y-3">
-          <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Waves waiting
-          </h2>
-          <div
-            v-for="w in waitingWaves"
-            :key="w.id"
-            class="surface-card flex items-center gap-3 p-4"
-          >
-            <CartoonAvatar
-              :seed="peer(w.peerId)?.avatarSeed ?? w.peerId"
-              :size="40"
-              :fuzz="peer(w.peerId)?.anonymity ?? 0"
-            />
-            <div class="min-w-0 flex-1">
-              <p class="truncate text-sm font-medium">
-                {{ peer(w.peerId)?.displayHint ?? w.peerId }}
-              </p>
-              <p class="text-xs text-muted-foreground">
-                Wave sent {{ timeAgo(w.sentAt) }} · refunds in
-                {{ countdown(w.sentAt + 24 * 3600 * 1000) }}
-              </p>
-            </div>
-          </div>
-        </section>
       </div>
     </div>
 
