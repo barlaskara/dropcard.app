@@ -5,7 +5,6 @@ import type { CachedChatMessage } from "~/utils/chat-cache";
 import { cn } from "~~/shared/utils";
 
 defineProps<{
-  chatId: string;
   chatState: ChatGetOutput;
   isOnline: boolean;
   isKeyboardOpen: boolean;

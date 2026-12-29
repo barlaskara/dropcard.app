@@ -34,6 +34,7 @@ import {
 
 export interface UseChatRoomDataOptions {
   chatId: ComputedRef<string>;
+  state: Ref<ChatGetOutput | null>;
   isOnline: Ref<boolean>;
   deviceReady: Ref<boolean>;
   mounted: Ref<boolean>;
@@ -43,13 +44,13 @@ export interface UseChatRoomDataOptions {
   messagesContainerRef: Ref<HTMLDivElement | null>;
   handleMessagesScroll: () => void;
   notifyIncomingWhileScrolledUp: () => void;
-  onChatSwitched: (id: string) => void;
   onRemoteMessageDeleted: (messageId: string) => void;
 }
 
 export function useChatRoomData(options: UseChatRoomDataOptions) {
   const {
     chatId,
+    state,
     isOnline,
     deviceReady,
     mounted,
@@ -59,14 +60,12 @@ export function useChatRoomData(options: UseChatRoomDataOptions) {
     messagesContainerRef,
     handleMessagesScroll,
     notifyIncomingWhileScrolledUp,
-    onChatSwitched,
     onRemoteMessageDeleted,
   } = options;
 
   const { setActiveChat, markChatRead, syncChats } = useNotifications();
   const { getDraft } = useChatDrafts();
 
-  const state = ref<ChatGetOutput | null>(null);
   const errorKind = ref<"expired" | "offline" | "error" | null>(
     CHAT_UUID_RE.test(chatId.value) ? null : "expired",
   );
@@ -276,8 +275,9 @@ export function useChatRoomData(options: UseChatRoomDataOptions) {
       hasMoreMessages.value = false;
       loadingOlder.value = false;
       stepUpRequired.value = false;
-      onChatSwitched(id);
       if (CHAT_UUID_RE.test(id)) {
+        error.value = null;
+        errorKind.value = null;
         if (mounted.value) {
           draft.value = getDraft(id);
         }
@@ -287,6 +287,8 @@ export function useChatRoomData(options: UseChatRoomDataOptions) {
           void hydrateCachedChatAsync(id);
         }
       } else {
+        errorKind.value = "expired";
+        error.value = "This chat link is no longer valid.";
         draft.value = "";
         setActiveChat(null);
       }

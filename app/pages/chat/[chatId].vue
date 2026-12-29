@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { hexToBytes } from "@dropnote/vision-core";
-import type { ChatRetentionConfig } from "@dropnote/contracts";
+import type { ChatGetOutput, ChatRetentionConfig } from "@dropnote/contracts";
 import AppShell from "~/components/matchbox/AppShell.vue";
 import BackButton from "~/components/matchbox/BackButton.vue";
 import OfflineFallbackCard from "~/components/matchbox/OfflineFallbackCard.vue";
@@ -49,22 +49,23 @@ const isOnline = useOnlineStatus();
 const { ready: deviceReady } = useDeviceIdentity();
 const { getDraft, setDraft, clearDraft } = useChatDrafts();
 
+const state = ref<ChatGetOutput | null>(null);
 const draft = ref("");
 const mounted = ref(false);
 const outbox = ref<OutboxMessage[]>([]);
 const loadingOlder = ref(false);
 
-// Late-bound callbacks so useChatRoomData and useChatRoomActions stay decoupled
-let resetActionsForChat: (id: string) => void = () => {};
-let cancelEditIfDeleted: (messageId: string) => void = () => {};
-let scrollMessageCount = computed(() => outbox.value.length);
-let latestMessageKey = computed<string | null>(() => {
+const messageCount = computed(
+  () => (state.value?.messages.length ?? 0) + outbox.value.length,
+);
+const latestMessageKey = computed<string | null>(() => {
   const lastOutbox = outbox.value[outbox.value.length - 1];
-  return lastOutbox ? `outbox:${lastOutbox.clientId}` : null;
+  if (lastOutbox) return `outbox:${lastOutbox.clientId}`;
+  const msgs = state.value?.messages;
+  const lastMsg = msgs?.[msgs.length - 1];
+  if (lastMsg) return `msg:${lastMsg.id}`;
+  return null;
 });
-
-const messageCountRef = computed(() => scrollMessageCount.value);
-const latestKeyRef = computed(() => latestMessageKey.value);
 
 const {
   isKeyboardOpen,
@@ -82,13 +83,22 @@ const {
   handleInputBlur,
 } = useChatScroll({
   chatId,
-  messageCount: messageCountRef,
-  latestMessageKey: latestKeyRef,
+  messageCount,
+  latestMessageKey,
   isPrepending: loadingOlder,
 });
 
+function registerContainer(el: HTMLDivElement | null) {
+  messagesContainerRef.value = el;
+}
+
+function registerInput(el: HTMLTextAreaElement | null) {
+  inputRef.value = el;
+}
+
+let cancelEditIfDeleted: (messageId: string) => void = () => {};
+
 const {
-  state,
   errorKind,
   error,
   loadingChat,
@@ -104,6 +114,7 @@ const {
   handleRetryOfflineChat,
 } = useChatRoomData({
   chatId,
+  state,
   isOnline,
   deviceReady,
   mounted,
@@ -113,20 +124,7 @@ const {
   messagesContainerRef,
   handleMessagesScroll,
   notifyIncomingWhileScrolledUp,
-  onChatSwitched: (id) => resetActionsForChat(id),
   onRemoteMessageDeleted: (messageId) => cancelEditIfDeleted(messageId),
-});
-
-scrollMessageCount = computed(
-  () => (state.value?.messages.length ?? 0) + outbox.value.length,
-);
-latestMessageKey = computed<string | null>(() => {
-  const lastOutbox = outbox.value[outbox.value.length - 1];
-  if (lastOutbox) return `outbox:${lastOutbox.clientId}`;
-  const msgs = state.value?.messages;
-  const lastMsg = msgs?.[msgs.length - 1];
-  if (lastMsg) return `msg:${lastMsg.id}`;
-  return null;
 });
 
 const secretNoteMessageId = computed<string | null>(() => {
@@ -138,7 +136,48 @@ const secretNoteMessageId = computed<string | null>(() => {
   return state.value?.chat.kind === "note" ? first.id : null;
 });
 
-const actions = useChatRoomActions({
+const {
+  dismissedSync,
+  optionsOpen,
+  togglingArchive,
+  pendingCardExpanded,
+  selectedMessageId,
+  safetyOpen,
+  leaveOpen,
+  leavingChat,
+  slipModalOpen,
+  isEditingNote,
+  editNoteDraft,
+  savingNote,
+  isRenamingChat,
+  renameChatDraft,
+  savingRename,
+  editingMessage,
+  savingMessageEdit,
+  confirmDeleteMessage,
+  deletingMessage,
+  draftLinkError,
+  isSecretNoteMessage,
+  openRenameChatModal,
+  handleSaveRenameChat,
+  dismissSyncBanner,
+  openEditNoteModal,
+  handleSaveEditedNote,
+  handleComposerKeydown,
+  handleComposerSubmit,
+  canMutateMessage,
+  toggleMessageActions,
+  handleCopyMessage,
+  handleToggleArchiveChat,
+  startEditMessage,
+  cancelEditMessage,
+  handleConfirmDeleteMessage,
+  retryOutboxItem,
+  discardOutboxItem,
+  handleKeepToggle,
+  handleLeaveChat,
+  handleBindAnon,
+} = useChatRoomActions({
   chatId,
   state,
   isOnline,
@@ -153,38 +192,28 @@ const actions = useChatRoomActions({
   seedCursor,
 });
 
-resetActionsForChat = (id) => actions.resetForChatSwitch(id);
 cancelEditIfDeleted = (messageId) => {
-  if (actions.editingMessage.value?.id === messageId) {
-    actions.cancelEditMessage();
+  if (editingMessage.value?.id === messageId) {
+    cancelEditMessage();
   }
 };
 
 function onGlobalKeydown(e: KeyboardEvent) {
   if (e.key !== "Escape") return;
-  if (
-    actions.optionsOpen.value ||
-    actions.safetyOpen.value ||
-    actions.leaveOpen.value ||
-    actions.slipModalOpen.value
-  ) {
+  if (optionsOpen.value || safetyOpen.value || leaveOpen.value || slipModalOpen.value) {
     return;
   }
-  if (
-    actions.isEditingNote.value ||
-    actions.isRenamingChat.value ||
-    actions.confirmDeleteMessage.value
-  ) {
+  if (isEditingNote.value || isRenamingChat.value || confirmDeleteMessage.value) {
     return;
   }
-  if (actions.selectedMessageId.value) {
-    actions.selectedMessageId.value = null;
+  if (selectedMessageId.value) {
+    selectedMessageId.value = null;
   }
 }
 
 onMounted(() => {
   mounted.value = true;
-  if (!draft.value && !actions.editingMessage.value && CHAT_UUID_RE.test(chatId.value)) {
+  if (!draft.value && !editingMessage.value && CHAT_UUID_RE.test(chatId.value)) {
     const saved = getDraft(chatId.value);
     if (saved) draft.value = saved;
   }
@@ -239,7 +268,7 @@ const headerSubtitle = computed(() =>
 const showExpandedPendingCard = computed(
   () =>
     waitingForJoin.value &&
-    (state.value?.messages.length === 0 || actions.pendingCardExpanded.value),
+    (state.value?.messages.length === 0 || pendingCardExpanded.value),
 );
 
 const showHeaderPeerAvatar = computed(() =>
@@ -356,9 +385,9 @@ const messageTimeline = computed(() =>
       :peer-label="peerLabel"
       :header-subtitle="headerSubtitle"
       :status-dot-class="statusDotClass"
-      @open-slip="actions.slipModalOpen.value = true"
-      @toggle-keep="actions.handleKeepToggle"
-      @open-options="actions.optionsOpen.value = true"
+      @open-slip="slipModalOpen = true"
+      @toggle-keep="handleKeepToggle"
+      @open-options="optionsOpen = true"
     />
 
     <ChatRoomMessageList
@@ -370,7 +399,7 @@ const messageTimeline = computed(() =>
       :doodle-bitmap="doodleBitmap"
       :pending-note-delete-days="retention.pendingNoteDeleteDays"
       :show-expanded-pending-card="showExpandedPendingCard"
-      :toggling-archive="actions.togglingArchive.value"
+      :toggling-archive="togglingArchive"
       :active-pool="activePool"
       :has-more-messages="hasMoreMessages"
       :loading-older="loadingOlder"
@@ -379,112 +408,111 @@ const messageTimeline = computed(() =>
       :server-loaded-for-chat="serverLoadedForChat"
       :message-timeline="messageTimeline"
       :outbox="outbox"
-      :editing-message-id="actions.editingMessage.value?.id ?? null"
-      :selected-message-id="actions.selectedMessageId.value"
-      :dismissed-sync="actions.dismissedSync.value"
+      :editing-message-id="editingMessage?.id ?? null"
+      :selected-message-id="selectedMessageId"
+      :dismissed-sync="dismissedSync"
       :floating-day-visible="floatingDayVisible"
       :active-floating-day-label="activeFloatingDayLabel"
       :show-jump-to-bottom="showJumpToBottom"
       :unseen-below-count="unseenBelowCount"
-      :is-secret-note-message="actions.isSecretNoteMessage"
-      :can-mutate-message="actions.canMutateMessage"
-      :register-container="(el) => { messagesContainerRef = el; }"
+      :is-secret-note-message="isSecretNoteMessage"
+      :can-mutate-message="canMutateMessage"
+      :register-container="registerContainer"
       @scroll="handleMessagesScroll"
-      @clear-selected="actions.selectedMessageId.value = null"
+      @clear-selected="selectedMessageId = null"
       @retry-offline="handleRetryOfflineChat"
-      @toggle-archive="actions.handleToggleArchiveChat"
-      @toggle-pending-card="actions.pendingCardExpanded.value = !actions.pendingCardExpanded.value"
-      @open-slip="actions.slipModalOpen.value = true"
-      @open-edit-note="actions.openEditNoteModal"
+      @toggle-archive="handleToggleArchiveChat"
+      @toggle-pending-card="pendingCardExpanded = !pendingCardExpanded"
+      @open-slip="slipModalOpen = true"
+      @open-edit-note="openEditNoteModal"
       @load-older="loadOlderMessages"
-      @toggle-message-actions="actions.toggleMessageActions"
-      @copy-message="actions.handleCopyMessage"
-      @edit-message="actions.startEditMessage"
-      @delete-message="(msg) => { actions.selectedMessageId.value = null; actions.confirmDeleteMessage.value = msg; }"
-      @retry-outbox="actions.retryOutboxItem"
-      @discard-outbox="actions.discardOutboxItem"
-      @bind-anon="actions.handleBindAnon"
+      @toggle-message-actions="toggleMessageActions"
+      @copy-message="handleCopyMessage"
+      @edit-message="startEditMessage"
+      @delete-message="(msg) => { selectedMessageId = null; confirmDeleteMessage = msg; }"
+      @retry-outbox="retryOutboxItem"
+      @discard-outbox="discardOutboxItem"
+      @bind-anon="handleBindAnon"
       @sign-in="navigateTo({ path: '/auth', query: { next: `/chat/${chatId}` } })"
-      @dismiss-sync="actions.dismissSyncBanner"
+      @dismiss-sync="dismissSyncBanner"
       @jump-to-bottom="jumpToBottom"
     />
 
     <ChatRoomComposer
-      :chat-id="chatId"
       :chat-state="state"
       :is-online="isOnline"
       :is-keyboard-open="isKeyboardOpen"
-      :leaving-chat="actions.leavingChat.value"
+      :leaving-chat="leavingChat"
       :step-up-required="stepUpRequired"
       :anon-replies-limit="anonRepliesLimit"
       :anon-replies-remaining="anonRepliesRemaining"
       :auth-next-path="authNextPath"
       :draft="draft"
-      :draft-link-error="actions.draftLinkError.value"
-      :editing-message="actions.editingMessage.value"
-      :saving-message-edit="actions.savingMessageEdit.value"
-      :register-input="(el) => { inputRef = el; }"
+      :draft-link-error="draftLinkError"
+      :editing-message="editingMessage"
+      :saving-message-edit="savingMessageEdit"
+      :register-input="registerInput"
       @update:draft="draft = $event"
-      @submit="actions.handleComposerSubmit"
-      @leave-chat="actions.handleLeaveChat"
+      @submit="handleComposerSubmit"
+      @leave-chat="handleLeaveChat"
       @persist-draft="setDraft(chatId, draft)"
-      @cancel-edit="actions.cancelEditMessage"
+      @cancel-edit="cancelEditMessage"
       @focus="handleInputFocus"
       @blur="handleInputBlur"
-      @keydown="actions.handleComposerKeydown"
+      @keydown="handleComposerKeydown"
     />
 
     <ChatRoomModals
-      v-model:options-open="actions.optionsOpen.value"
-      v-model:safety-open="actions.safetyOpen.value"
-      v-model:slip-modal-open="actions.slipModalOpen.value"
-      v-model:is-editing-note="actions.isEditingNote.value"
-      v-model:edit-note-draft="actions.editNoteDraft.value"
-      v-model:leave-open="actions.leaveOpen.value"
-      v-model:is-renaming-chat="actions.isRenamingChat.value"
-      v-model:rename-chat-draft="actions.renameChatDraft.value"
+      v-model:options-open="optionsOpen"
+      v-model:safety-open="safetyOpen"
+      v-model:slip-modal-open="slipModalOpen"
+      v-model:is-editing-note="isEditingNote"
+      v-model:edit-note-draft="editNoteDraft"
+      v-model:leave-open="leaveOpen"
+      v-model:is-renaming-chat="isRenamingChat"
+      v-model:rename-chat-draft="renameChatDraft"
       :chat-id="chatId"
       :chat-state="state"
       :peer-label="peerLabel"
       :default-peer-label="defaultPeerLabel"
       :waiting-for-join="waitingForJoin"
-      :toggling-archive="actions.togglingArchive.value"
-      :saving-note="actions.savingNote.value"
-      :leaving-chat="actions.leavingChat.value"
-      :saving-rename="actions.savingRename.value"
-      :confirm-delete-open="Boolean(actions.confirmDeleteMessage.value)"
-      :deleting-message="actions.deletingMessage.value"
+      :toggling-archive="togglingArchive"
+      :saving-note="savingNote"
+      :leaving-chat="leavingChat"
+      :saving-rename="savingRename"
+      :confirm-delete-open="Boolean(confirmDeleteMessage)"
+      :deleting-message="deletingMessage"
       @open-rename="
-        actions.optionsOpen.value = false;
-        actions.openRenameChatModal();
+        optionsOpen = false;
+        openRenameChatModal();
       "
       @open-slip="
-        actions.optionsOpen.value = false;
-        actions.slipModalOpen.value = true;
+        optionsOpen = false;
+        slipModalOpen = true;
       "
       @open-edit-note="
-        actions.optionsOpen.value = false;
-        actions.openEditNoteModal();
+        optionsOpen = false;
+        openEditNoteModal();
       "
-      @toggle-archive="actions.handleToggleArchiveChat"
+      @toggle-archive="handleToggleArchiveChat"
       @open-safety="
-        actions.optionsOpen.value = false;
-        actions.safetyOpen.value = true;
+        optionsOpen = false;
+        safetyOpen = true;
       "
       @open-leave="
-        actions.optionsOpen.value = false;
-        actions.leaveOpen.value = true;
+        optionsOpen = false;
+        leaveOpen = true;
       "
       @blocked="
         removeCachedChat(chatId);
         clearDraft(chatId);
         navigateTo('/chats');
       "
-      @save-note="actions.handleSaveEditedNote"
-      @leave="actions.handleLeaveChat"
-      @save-rename="actions.handleSaveRenameChat"
-      @close-confirm-delete="actions.confirmDeleteMessage.value = null"
-      @confirm-delete="actions.handleConfirmDeleteMessage"
+      @save-note="handleSaveEditedNote"
+      @leave="handleLeaveChat"
+      @save-rename="handleSaveRenameChat"
+      @close-confirm-delete="confirmDeleteMessage = null"
+      @confirm-delete="handleConfirmDeleteMessage"
     />
   </div>
 </template>

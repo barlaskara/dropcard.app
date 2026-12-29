@@ -90,6 +90,14 @@ export function useChatRoomActions(options: UseChatRoomActionsOptions) {
     dismissedSync.value = isSyncDismissedForChat(id);
   }
 
+  watch(
+    chatId,
+    (id) => {
+      resetForChatSwitch(id);
+    },
+    { immediate: true },
+  );
+
   function syncComposerHeight() {
     if (typeof window === "undefined") return;
     const el = inputRef.value;
