@@ -546,11 +546,40 @@ const activeChatSections = computed(() => [
       </button>
     </template>
 
-    <template v-if="!showingArchive || chats.length > 0" #tabs>
+    <template #tabs>
       <div class="space-y-2.5">
+        <!-- In-place Archived navigation header -->
+        <div v-if="showingArchive" class="flex items-center justify-between gap-2">
+          <div class="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              class="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-foreground hover:bg-secondary/80"
+              @click="exitArchiveView"
+            >
+              <ArrowLeft class="size-3.5" aria-hidden="true" />
+              <span>Chats</span>
+            </button>
+            <h2 class="truncate font-display text-base font-bold text-foreground">
+              Archived ({{
+                hasActiveFilters
+                  ? `${filteredArchivedChats.length} / ${archivedChats.length}`
+                  : archivedChats.length
+              }})
+            </h2>
+          </div>
+          <button
+            v-if="archivedChats.length > 0"
+            type="button"
+            class="min-h-9 shrink-0 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-foreground hover:bg-secondary/80"
+            @click="toggleSelectMode"
+          >
+            {{ selectMode ? "Done" : "Select" }}
+          </button>
+        </div>
+
         <!-- Top-level segmented tabs: Chats | Contacts -->
         <div
-          v-if="!showingArchive"
+          v-else
           role="tablist"
           aria-label="Chat categories"
           class="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-secondary/40 p-1"
@@ -657,6 +686,50 @@ const activeChatSections = computed(() => [
             <span>Unread</span>
           </button>
         </div>
+
+        <!-- Sticky Archive batch selection toolbar -->
+        <div
+          v-if="showingArchive && selectMode && archivedChats.length > 0"
+          class="surface-card flex flex-wrap items-center justify-between gap-2 p-2.5"
+        >
+          <button
+            type="button"
+            class="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-foreground hover:bg-secondary"
+            @click="toggleSelectAllArchived"
+          >
+            <span
+              :class="[
+                'grid size-4 place-items-center rounded border',
+                allArchivedSelected
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border bg-background',
+              ]"
+            >
+              <Check v-if="allArchivedSelected" class="size-3" :stroke-width="3" />
+            </span>
+            <span>{{ allArchivedSelected ? "Deselect all" : "Select all" }}</span>
+          </button>
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              :disabled="selectedArchiveIds.length === 0 || batchBusy"
+              class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-foreground hover:bg-secondary/80 disabled:opacity-40"
+              @click="handleBatchRestore"
+            >
+              <ArchiveRestore class="size-3.5 text-primary" aria-hidden="true" />
+              <span>Restore ({{ selectedArchiveIds.length }})</span>
+            </button>
+            <button
+              type="button"
+              :disabled="selectedArchiveIds.length === 0 || batchBusy"
+              class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-destructive/35 bg-destructive/12 px-3 text-xs font-semibold text-destructive hover:bg-destructive/20 disabled:opacity-40"
+              @click="confirmBatchDeleteOpen = true"
+            >
+              <Trash2 class="size-3.5" aria-hidden="true" />
+              <span>Delete ({{ selectedArchiveIds.length }})</span>
+            </button>
+          </div>
+        </div>
       </div>
     </template>
 
@@ -741,34 +814,6 @@ const activeChatSections = computed(() => [
 
       <!-- In-place Archived Chats View -->
       <section v-else-if="showingArchive" class="space-y-4">
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <button
-              type="button"
-              class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-foreground hover:bg-secondary/80"
-              @click="exitArchiveView"
-            >
-              <ArrowLeft class="size-3.5" aria-hidden="true" />
-              <span>Chats</span>
-            </button>
-            <h2 class="font-display text-base font-bold text-foreground">
-              Archived ({{
-                hasActiveFilters
-                  ? `${filteredArchivedChats.length} / ${archivedChats.length}`
-                  : archivedChats.length
-              }})
-            </h2>
-          </div>
-          <button
-            v-if="archivedChats.length > 0"
-            type="button"
-            class="min-h-9 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-foreground hover:bg-secondary/80"
-            @click="toggleSelectMode"
-          >
-            {{ selectMode ? "Done" : "Select" }}
-          </button>
-        </div>
-
         <div class="surface-card flex items-start gap-2.5 border-amber-500/30 bg-amber-500/5 p-3 text-xs text-muted-foreground">
           <Info class="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
           <p class="leading-relaxed">
@@ -778,49 +823,6 @@ const activeChatSections = computed(() => [
             <strong class="font-semibold text-foreground">{{ retention.pendingNoteDeleteDays }} days</strong>.
             Your joined chats and contacts stay until you delete them.
           </p>
-        </div>
-
-        <div
-          v-if="selectMode && archivedChats.length > 0"
-          class="surface-card flex flex-wrap items-center justify-between gap-2 p-2.5"
-        >
-          <button
-            type="button"
-            class="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-foreground hover:bg-secondary"
-            @click="toggleSelectAllArchived"
-          >
-            <span
-              :class="[
-                'grid size-4 place-items-center rounded border',
-                allArchivedSelected
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-border bg-background',
-              ]"
-            >
-              <Check v-if="allArchivedSelected" class="size-3" :stroke-width="3" />
-            </span>
-            <span>{{ allArchivedSelected ? "Deselect all" : "Select all" }}</span>
-          </button>
-          <div class="flex items-center gap-1.5">
-            <button
-              type="button"
-              :disabled="selectedArchiveIds.length === 0 || batchBusy"
-              class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-foreground hover:bg-secondary/80 disabled:opacity-40"
-              @click="handleBatchRestore"
-            >
-              <ArchiveRestore class="size-3.5 text-primary" aria-hidden="true" />
-              <span>Restore ({{ selectedArchiveIds.length }})</span>
-            </button>
-            <button
-              type="button"
-              :disabled="selectedArchiveIds.length === 0 || batchBusy"
-              class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-destructive/35 bg-destructive/12 px-3 text-xs font-semibold text-destructive hover:bg-destructive/20 disabled:opacity-40"
-              @click="confirmBatchDeleteOpen = true"
-            >
-              <Trash2 class="size-3.5" aria-hidden="true" />
-              <span>Delete ({{ selectedArchiveIds.length }})</span>
-            </button>
-          </div>
         </div>
 
         <div
